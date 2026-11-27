@@ -897,6 +897,75 @@ fn a_follower_who_opens_a_row_taller_than_the_screen_sees_its_start() {
     }
 }
 
+/// A press at the end, a scroll up under it, which reads, and a release on
+/// a fold: the fold opens as a reader's does, keeping its line on its row.
+#[test]
+fn a_fold_released_on_after_a_scroll_up_under_the_press_keeps_its_line() {
+    for view in [View::Quiet, View::Full] {
+        let what = format!("{view:?}");
+        let mut run = Run::new(view);
+        let name = run.read(9);
+        run.output(8);
+        run.draw();
+        assert!(run.following(), "{what}");
+        let press = run.row_of(&name).expect("the read shows") + 3;
+        run.mouse(MouseEventKind::Down(MouseButton::Left), press);
+        run.draw();
+        run.steps(MouseEventKind::ScrollUp, 1);
+        let read = run.draw();
+        assert!(run.held() && run.reading(), "{what}\n{}", read.join("\n"));
+        assert_eq!(run.row_of(&name), Some(press), "{what}");
+        run.mouse(MouseEventKind::Up(MouseButton::Left), press);
+        let opened = run.draw();
+        run.check(&what);
+        assert!(run.reading() && !run.held(), "{what}");
+        assert_eq!(
+            run.row_of(&name),
+            Some(press),
+            "{what}\n{}\n----\n{}",
+            read.join("\n"),
+            opened.join("\n")
+        );
+        assert_ne!(opened, read, "{what}: it opened");
+    }
+}
+
+/// A press while reading, a scroll down to the end under it, which follows,
+/// and a release on a fold: the fold opens as a follower's does, and the end
+/// stays on the last row.
+#[test]
+fn a_fold_released_on_after_a_scroll_to_the_end_under_the_press_follows() {
+    for view in [View::Quiet, View::Full] {
+        let what = format!("{view:?}");
+        let mut run = Run::new(view);
+        let name = run.read(6);
+        let output = run.output(8);
+        let last = output.last().expect("output");
+        run.draw();
+        let press = run.row_of(&name).expect("the read shows");
+        let end = run.row_of(last);
+        run.steps(MouseEventKind::ScrollUp, 1);
+        run.draw();
+        assert!(run.reading(), "{what}");
+        run.mouse(MouseEventKind::Down(MouseButton::Left), press);
+        run.draw();
+        run.steps(MouseEventKind::ScrollDown, 1);
+        let held = run.draw();
+        assert!(run.held() && !run.reading(), "{what}");
+        assert_eq!(run.row_of(&name), Some(press), "{what}");
+        run.mouse(MouseEventKind::Up(MouseButton::Left), press);
+        let opened = run.draw();
+        run.check(&what);
+        assert!(
+            run.following() && run.row_of(&name).is_some_and(|y| y < press),
+            "{what}\n{}\n----\n{}",
+            held.join("\n"),
+            opened.join("\n")
+        );
+        assert_eq!(run.row_of(last), end, "{what}: the end on the last row");
+    }
+}
+
 /// A reader who scrolled up with the end in sight and toggles a fold that
 /// leaves it in sight goes on reading, so what comes next doesn't move the
 /// lines they went back to. The fold closes, and the lines come down by the

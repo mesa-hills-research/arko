@@ -1345,11 +1345,15 @@ impl Transcript {
         }
     }
 
-    /// Whether the view followed the end when the reader toggled a fold, by
-    /// a key on the last frame drawn, or by a click on the frame of its
-    /// press, which held the view from there.
+    /// Whether the reader followed the end when they toggled a fold. That is
+    /// the last frame drawn following, for a key. For a click, whose press
+    /// held the view, it's the reader choosing to follow, with the end down
+    /// to its blank row on the last frame or on the frame of the press (as
+    /// output may have taken it off the screen since).
     fn at_end(&self) -> bool {
-        self.following() || (self.acted.released.is_some() && self.held_following)
+        self.choice == Choice::Follow
+            && (self.following()
+                || (self.acted.released.is_some() && (self.held_following || self.end_within(0))))
     }
 
     /// Opens (`Some(true)`), closes (`Some(false)`) or toggles (`None`) the
