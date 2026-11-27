@@ -2149,6 +2149,8 @@ impl Feed {
             .and_then(|text| crate::session::write_whole(&path, &text));
         if let Err(error) = written {
             log::warn!("could not keep {} ({error})", path.display());
+            // (So the next turn's end tries again.)
+            self.lock().stood.changed = true;
         }
     }
 
@@ -6206,6 +6208,18 @@ mod tests {
             .map(|(_, nth)| *nth)
             .collect();
         assert_eq!(nths, [0, 2]);
+        // A write that fails is tried again at the next turn's end, also
+        // when no call stood since.
+        let file = dir.path().join(STOOD_FILE);
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let next = Uuid::new_v4();
+        restored.event(&event("main", shell(next, "cargo build")), None);
+        clock.advance(quiet::STAND);
+        restored.save_stood_calls();
+        std::fs::remove_dir(&file).unwrap();
+        restored.save_stood_calls();
+        assert!(file.is_file());
     }
 
     /// The Quiet rows of the calls among `items`, by their words.
