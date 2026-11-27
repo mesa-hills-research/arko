@@ -2391,12 +2391,38 @@ impl Transcript {
         (lines, spans)
     }
 
-    /// The line of `block` the keyboard is on, if it's there. That is a
-    /// block's first line, or inside an open Quiet row the line that opens
-    /// and closes a call, a thinking or a content ([`Self::inner_line`]).
-    fn focus_line(&self, block: &Block) -> Option<usize> {
-        match self.focus? {
-            Target::Block(key) if key == block.key => Some(usize::from(block.gap)),
+    /// The line of `block` the keyboard is on, if it's there
+    /// ([`Self::target_line`]).
+    fn focus_line(
+        &mut self,
+        block: &Block,
+        theme: &Theme,
+        width: usize,
+        own: bool,
+    ) -> Option<usize> {
+        let focus = self.focus?;
+        self.target_line(focus, block, theme, width, own)
+    }
+
+    /// The line of `block` that the keyboard is on when it's on `target`,
+    /// if `target` is there. That is a block's first line below a surface's
+    /// edge, or inside an open Quiet row the line that opens and closes a
+    /// call, a thinking or a content ([`Self::inner_line`]). Its highlight,
+    /// what comes into sight and where the keyboard comes in all go by it.
+    fn target_line(
+        &mut self,
+        target: Target,
+        block: &Block,
+        theme: &Theme,
+        width: usize,
+        own: bool,
+    ) -> Option<usize> {
+        match target {
+            Target::Block(key) if key == block.key => {
+                let body = self.body(block, theme, width, own);
+                let edges = body.iter().take_while(|line| line.edge).count();
+                Some(usize::from(block.gap) + edges.min(body.len().saturating_sub(1)))
+            }
             Target::Inner { row, item } if row == block.key => self.inner_line(block, item),
             _ => None,
         }
@@ -2593,7 +2619,7 @@ impl Transcript {
             // The line the keyboard moved to (or opened) comes into sight.
             // From above the screen it's a move away from the end.
             let revealed = if acted.reveal
-                && let Some((item, line)) = rows.t.focused(&blocks)
+                && let Some((item, line)) = rows.t.focused(&blocks, theme, width, own)
             {
                 reveal(feed, &shown, item, line, height)
             } else {
@@ -2926,10 +2952,17 @@ impl Transcript {
 
     /// The feed's item that the line the keyboard is on is in, among
     /// `blocks`, and that line.
-    fn focused(&self, blocks: &[Block]) -> Option<(ItemId, u32)> {
-        let (key, line) = blocks
-            .iter()
-            .find_map(|block| self.focus_line(block).map(|line| (block.key, line)))?;
+    fn focused(
+        &mut self,
+        blocks: &[Block],
+        theme: &Theme,
+        width: usize,
+        own: bool,
+    ) -> Option<(ItemId, u32)> {
+        let (key, line) = blocks.iter().find_map(|block| {
+            self.focus_line(block, theme, width, own)
+                .map(|line| (block.key, line))
+        })?;
         let (item, _) = self.laid.slots.get(&key).copied()?;
         Some((item, u32::try_from(line).unwrap_or(u32::MAX)))
     }
@@ -3150,6 +3183,27 @@ impl Transcript {
                 _ => false,
             })
             .map(|block| block.key)
+            .collect()
+    }
+
+    /// Whether each row of the last frame, drawn in `filter`'s view with
+    /// `theme`, is a surface's edge (tests).
+    #[cfg(test)]
+    pub(super) fn edge_rows(&mut self, filter: &Filter, theme: &Theme) -> Vec<bool> {
+        let width = self.drawn.area.width as usize;
+        let own = matches!(filter, Filter::Worker(..));
+        let blocks = self.blocks(filter, theme, width);
+        let rows = self.drawn.rows.clone();
+        rows.into_iter()
+            .map(|row| {
+                row.and_then(|row| {
+                    let block = blocks.iter().find(|block| block.key == row.key)?;
+                    let at = row.line.checked_sub(usize::from(block.gap))?;
+                    let body = self.body(block, theme, width, own);
+                    body.get(at).map(|line| line.edge)
+                })
+                .unwrap_or(false)
+            })
             .collect()
     }
 
@@ -3554,24 +3608,35 @@ impl Transcript {
             Some(at) => at.saturating_add_signed(by).min(last),
             None => {
                 let width = self.drawn.area.width as usize;
+                let own = matches!(filter, Filter::Worker(..));
                 let blocks = self.blocks(filter, theme, width);
-                let block = |key: u64| blocks.iter().find(|block| block.key == key);
-                // (The line that opens it, on the screen.)
+                // The blocks the last frame drew, so only theirs are wrapped
+                // to find the line the keyboard would be on.
+                let drawn: HashSet<u64> = self
+                    .drawn
+                    .rows
+                    .iter()
+                    .flatten()
+                    .map(|row| row.key)
+                    .collect();
                 let shown = |target: &Target| {
-                    let (key, line) = match *target {
-                        Target::Block(key) => (key, block(key).map(|block| usize::from(block.gap))),
-                        Target::Inner { row, item } => (
-                            row,
-                            block(row).and_then(|block| self.inner_line(block, item)),
-                        ),
+                    let key = match *target {
+                        Target::Block(key) | Target::Inner { row: key, .. } => key,
                     };
-                    line.is_some_and(|line| {
-                        self.drawn
-                            .rows
-                            .iter()
-                            .flatten()
-                            .any(|row| row.key == key && row.line == line)
-                    })
+                    if !drawn.contains(&key) {
+                        return false;
+                    }
+                    let Some(block) = blocks.iter().find(|block| block.key == key) else {
+                        return false;
+                    };
+                    let Some(line) = self.target_line(*target, block, theme, width, own) else {
+                        return false;
+                    };
+                    self.drawn
+                        .rows
+                        .iter()
+                        .flatten()
+                        .any(|row| row.key == key && row.line == line)
                 };
                 keys.iter().rposition(shown).unwrap_or(last)
             }
@@ -4100,7 +4165,7 @@ impl FeedRows<u64> for Rows<'_> {
         let t = &mut *self.t;
         // The user's messages sit on a band the width of the screen.
         let band = t.is_user(block).then(|| Style::new().bg(theme.user));
-        let focused = t.focus_line(block);
+        let focused = t.focus_line(block, theme, width, self.own);
         // The thinking that streams, the live line, its spinner in the
         // markers' column on its first line.
         let thinking = matches!(block.shown, Shown::Entry(entry)
@@ -4874,7 +4939,8 @@ fn indented(lines: Vec<Wrapped>, indent: usize) -> Vec<Wrapped> {
 }
 
 /// A call's content (its result's block) at `width`, a file's numbers
-/// muted, its code in the theme's syntax colours, a diff's removed and added
+/// muted, its code in the theme's syntax colours (a code run's on the
+/// editor surface, between its [`surface_edges`]), a diff's removed and added
 /// lines on the theme's error and success tints (or in those colours, where
 /// the theme has no tints), and when its preview leaves some out the door
 /// to the rest, muted, or while it's `open` the whole and the line that
@@ -4892,6 +4958,13 @@ fn content_lines(item: &Item, theme: &Theme, width: usize, open: bool) -> Vec<Wr
     // The highlighting of its numbered lines, in their order.
     let mut painted = code_spans(kind, text, item.language.as_deref(), theme).into_iter();
     let mut out = Vec::new();
+    let edges = match kind {
+        ContentKind::Code => surface_edges(theme, width),
+        _ => None,
+    };
+    if let Some([above, _]) = &edges {
+        out.push(above.clone());
+    }
     for line in text.split('\n') {
         let (lead, spans, tinted) = match content::line(kind, line) {
             content::Line::Numbered { number, mark, text } => {
@@ -4991,6 +5064,9 @@ fn content_lines(item: &Item, theme: &Theme, width: usize, open: bool) -> Vec<Wr
         }
         out.extend(rows);
     }
+    if let Some([_, below]) = edges {
+        out.push(below);
+    }
     // (The line that closes it isn't text, so a copy leaves it out.)
     if whole.is_some() {
         out.extend(
@@ -5008,6 +5084,24 @@ fn content_lines(item: &Item, theme: &Theme, width: usize, open: bool) -> Vec<Wr
         out.extend(plain(more, theme.dim(), width));
     }
     out
+}
+
+/// The half rows above and below code on the editor surface, `width`
+/// columns of ▄ and of ▀ in the surface's colour on the background. A row
+/// is the least space a terminal has, so with them the surface holds its
+/// code half a row from its edges and stands half a row from the lines
+/// around it. `None` where the surface shows in the background's colour,
+/// so the edges would be blank rows (the terminal's own colours, and some
+/// themes' two colours in xterm's 256), or the terminal shows only ASCII.
+fn surface_edges(theme: &Theme, width: usize) -> Option<[Wrapped; 2]> {
+    if theme.surface == theme.background || glyphs::symbols() == glyphs::Symbols::Ascii {
+        return None;
+    }
+    let style = Style::new().fg(theme.surface).bg(theme.background);
+    Some(
+        ["▄", "▀"]
+            .map(|half| Wrapped::edge(Span::styled(glyphs::render(half).repeat(width), style))),
+    )
 }
 
 /// The highlighting of each numbered line of a content `text` of `kind`,
@@ -5845,6 +5939,7 @@ fn banner_lines(banner: &Banner, theme: &Theme, width: usize) -> Vec<Wrapped> {
             skip: MARGIN + 2 + lead_width,
             tail: pad + 2,
             bare: false,
+            edge: false,
             whole: None,
         }
     };
@@ -9971,6 +10066,247 @@ mod tests {
         );
     }
 
+    /// A code run's code sits on the editor surface between half rows of its
+    /// colour, ▄ above and ▀ below, across the columns the surface takes,
+    /// behind the same rail, and the door to the rest comes below them. They
+    /// aren't text, so a drag from one to the other copies the code and
+    /// highlights none of their cells, a click on one opens nothing, and the
+    /// keyboard on the block is on its first line of code. The terminal's
+    /// own colours and ASCII symbols have none.
+    #[test]
+    fn a_code_runs_surface_has_half_row_edges() {
+        use crate::glyphs::Symbols;
+        use crate::glyphs::tests::choose_symbols;
+        use crate::tui::theme::{Catalog, Depth};
+        let dark = Catalog::load(None).theme("macOS Classic Dark", Depth::Rgb);
+        let (feed, runs) = crate::remote::code_runs::feed();
+        let code: Vec<&str> = runs[0].code.lines().collect();
+        let preview = code[..content::PREVIEW_LINES].join("\n");
+        let filter = full();
+        let (width, height) = (100u16, 90u16);
+        let area = Rect::new(0, 0, width, height);
+        for (theme, symbols, edged) in [
+            (&dark, Symbols::Full, true),
+            (&dark, Symbols::Basic, true),
+            (&dark, Symbols::Ascii, false),
+            (&Theme::terminal(), Symbols::Full, false),
+        ] {
+            let case = format!("{} {symbols:?}", theme.name);
+            let _symbols = choose_symbols(symbols);
+            let mut t = Transcript::new();
+            t.reset(feed.subscribe().0);
+            let mut buffer = Buffer::empty(area);
+            t.draw(&mut buffer, area, &filter, theme);
+            let row = |buffer: &Buffer, y: usize| -> String {
+                (0..width)
+                    .map(|x| buffer.symbol((x, y as u16)).to_string())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            };
+            let rail = glyphs::render("│ ").into_owned();
+            let first = (0..height as usize)
+                .find(|y| row(&buffer, *y) == format!("{rail} {}", code[0]))
+                .unwrap_or_else(|| panic!("{case}"));
+            let last = first + content::PREVIEW_LINES - 1;
+            let door = format!("{rail}{}", glyphs::render("… 4 more lines"));
+            if !edged {
+                assert!(!row(&buffer, first - 1).contains('▄'), "{case}");
+                assert_eq!(row(&buffer, last + 1), door, "{case}");
+                continue;
+            }
+            let (above, below) = (first - 1, last + 1);
+            let inner = usize::from(width) - MARGIN;
+            assert_eq!(
+                row(&buffer, above),
+                format!("{rail}{}", "▄".repeat(inner)),
+                "{case}"
+            );
+            assert_eq!(
+                row(&buffer, below),
+                format!("{rail}{}", "▀".repeat(inner)),
+                "{case}"
+            );
+            assert_eq!(row(&buffer, below + 1), door, "{case}");
+            // In the surface's colour on the background, where the code's
+            // surface starts and to the same end, the rail as it is.
+            for y in [above, below] {
+                for x in MARGIN as u16..width {
+                    let cell = buffer.cell((x, y as u16)).unwrap();
+                    assert_eq!((cell.fg(), cell.bg()), (theme.surface, theme.background));
+                }
+                let rail = buffer.cell((0, y as u16)).unwrap().style();
+                assert_eq!(rail, buffer.cell((0, first as u16)).unwrap().style());
+            }
+            // A click on an edge opens nothing, and a drag from one to the
+            // other copies the code and leaves the edges as they were.
+            assert_eq!(t.fold_at(10, above as u16, &filter, theme), None, "{case}");
+            assert_eq!(t.fold_at(10, below as u16, &filter, theme), None, "{case}");
+            let (from, to) = (
+                t.point_at(10, above as u16).unwrap(),
+                t.point_at(10, below as u16).unwrap(),
+            );
+            t.select(from, to, &filter);
+            assert_eq!(t.selected_text(&filter, theme).unwrap(), preview, "{case}");
+            let mut buffer = Buffer::empty(area);
+            t.draw(&mut buffer, area, &filter, theme);
+            let highlighted =
+                |x: u16, y: usize| buffer.cell((x, y as u16)).unwrap().bg() == theme.selection;
+            assert!(
+                (0..width).all(|x| !highlighted(x, above) && !highlighted(x, below)),
+                "{case}"
+            );
+            assert!(highlighted(3, first) && highlighted(3, last), "{case}");
+            // The keyboard on the block is on its first line of code.
+            let code = t
+                .entries
+                .iter()
+                .find(|entry| entry.item.content == Some(ContentKind::Code))
+                .map(|entry| entry.item.id)
+                .unwrap();
+            t.selection = None;
+            t.focus = Some(Target::Block(code));
+            let mut buffer = Buffer::empty(area);
+            t.draw(&mut buffer, area, &filter, theme);
+            let highlighted =
+                |x: u16, y: usize| buffer.cell((x, y as u16)).unwrap().bg() == theme.selection;
+            assert!((0..width).all(|x| !highlighted(x, above)), "{case}");
+            assert!((0..width).all(|x| highlighted(x, first)), "{case}");
+        }
+    }
+
+    /// The edges show wherever the surface does, and nowhere it shows in
+    /// the background's colour, as in the terminal's own colours and in
+    /// some themes in xterm's 256, so no edge is a blank row.
+    #[test]
+    fn the_edges_show_only_where_the_surface_does() {
+        use crate::tui::theme::{Catalog, Depth};
+        let catalog = Catalog::load(None);
+        let mut blank = 0;
+        for (_, name) in catalog.names() {
+            for depth in [Depth::Rgb, Depth::Ansi256] {
+                let theme = catalog.theme(&name, depth);
+                let shows = theme.surface != theme.background;
+                blank += usize::from(!shows);
+                assert_eq!(
+                    surface_edges(&theme, 38).is_some(),
+                    shows,
+                    "{name} {depth:?}"
+                );
+            }
+        }
+        assert!(blank > 2, "{blank}");
+    }
+
+    /// The keyboard comes in on a code block whose top edge has just gone
+    /// above the screen while its code shows, as the line it highlights is
+    /// the one it looks for.
+    #[test]
+    fn the_keyboard_comes_in_on_code_whose_top_edge_is_above_the_screen() {
+        use crate::tui::theme::{Catalog, Depth};
+        let theme = Catalog::load(None).theme("macOS Classic Dark", Depth::Rgb);
+        let (feed, _) = crate::remote::code_runs::feed();
+        let filter = full();
+        let mut t = Transcript::new();
+        t.reset(feed.subscribe().0);
+        let code = t
+            .entries
+            .iter()
+            .find(|entry| entry.item.content == Some(ContentKind::Code))
+            .unwrap()
+            .item
+            .id;
+        let area = Rect::new(0, 0, 100, 10);
+        let mut buffer = Buffer::empty(area);
+        t.draw(&mut buffer, area, &filter, &theme);
+        let blocks = t.blocks(&filter, &theme, 100);
+        let block = blocks.iter().find(|block| block.key == code).unwrap();
+        let line = t
+            .target_line(Target::Block(code), block, &theme, 100, false)
+            .unwrap();
+        // The block's first line of code on the top row, its edge above it.
+        let (item, _) = t.laid.slots[&code];
+        t.view.feed_mut().place(item, line as u32, 0);
+        t.choice = Choice::Read;
+        let mut buffer = Buffer::empty(area);
+        t.draw(&mut buffer, area, &filter, &theme);
+        let top = t.drawn.rows[0].unwrap();
+        assert_eq!((top.key, top.line), (code, line));
+        let keys = t.openable(&filter, &theme);
+        assert_ne!(keys.last(), Some(&Target::Block(code)), "{keys:?}");
+        assert!(t.move_focus(0, &filter, &theme));
+        assert_eq!(t.focus, Some(Target::Block(code)));
+    }
+
+    /// Messages, once a turn and its run open, and a worker's own view draw
+    /// the edges too, and a click on one opens nothing.
+    #[test]
+    fn messages_and_a_workers_view_draw_the_edges() {
+        use crate::tui::theme::{Catalog, Depth};
+        let theme = Catalog::load(None).theme("macOS Classic Light", Depth::Rgb);
+        let (feed, _) = crate::remote::code_runs::feed();
+        let area = Rect::new(0, 0, 40, 120);
+        for filter in [
+            Filter::Main(View::Messages),
+            Filter::Worker("r1".into(), View::Full),
+        ] {
+            let mut snapshot = feed.subscribe().0;
+            if matches!(filter, Filter::Worker(..)) {
+                for item in &mut snapshot.items {
+                    item.agent = "r1".into();
+                }
+            }
+            let call = snapshot
+                .items
+                .iter()
+                .find(|item| {
+                    item.act
+                        .as_ref()
+                        .is_some_and(|act| act.kind == ActKind::Code)
+                })
+                .unwrap()
+                .id;
+            let mut t = Transcript::new();
+            t.reset(snapshot);
+            let draw = |t: &mut Transcript| {
+                let mut buffer = Buffer::empty(area);
+                t.draw(&mut buffer, area, &filter, &theme);
+                (0..area.height)
+                    .map(|y| {
+                        (0..area.width)
+                            .map(|x| buffer.symbol((x, y)).to_string())
+                            .collect::<String>()
+                    })
+                    .collect::<Vec<_>>()
+            };
+            if filter.view() == View::Messages {
+                assert!(draw(&mut t).iter().all(|row| !row.contains('▄')));
+                t.open_for_renderings(View::Messages);
+                let rows = draw(&mut t);
+                let at = rows
+                    .iter()
+                    .position(|row| row.contains("Ran code to count"))
+                    .unwrap();
+                t.toggle(call, at as u16, &filter, &theme).unwrap();
+            }
+            let rows = draw(&mut t);
+            let first = rows
+                .iter()
+                .position(|row| row.contains("const crates"))
+                .unwrap();
+            let door = rows
+                .iter()
+                .position(|row| row.contains("4 more lines"))
+                .unwrap();
+            assert!(rows[first - 1].contains('▄'), "{filter:?}: {rows:#?}");
+            assert!(rows[door - 1].contains('▀'), "{filter:?}: {rows:#?}");
+            for y in [first - 1, door - 1] {
+                assert_eq!(t.fold_at(10, y as u16, &filter, &theme), None, "{filter:?}");
+            }
+            assert!(t.fold_at(10, door as u16, &filter, &theme).is_some());
+        }
+    }
+
     /// A copy of code with a line separator in a string takes it as it is,
     /// so the copy runs as the code did.
     #[test]
@@ -9988,6 +10324,37 @@ mod tests {
             let at = |n: usize| ((0, n), &lines[n]);
             assert_eq!(copied((0..lines.len()).map(at), all).as_deref(), Some(code));
         }
+    }
+
+    /// The keyboard coming in from the input box looks for its line only in
+    /// what the screen shows, so it wraps none of the history above at a new
+    /// width.
+    #[test]
+    fn the_keyboard_coming_in_wraps_only_what_shows() {
+        let mut t = Transcript::new();
+        let filter = full();
+        for id in 1..=600 {
+            let text =
+                format!("Thought {id}, which says enough to wrap at a narrower width.\nMore.");
+            t.apply(Update::Item(item(id, Kind::Thinking, &text)));
+        }
+        rows(&mut t, &filter, 100, 10);
+        t.top();
+        let narrow = rows(&mut t, &filter, 45, 10);
+        assert!(
+            narrow.iter().any(|row| row.contains("Thought 1,")),
+            "{narrow:?}"
+        );
+        let wrapped = |t: &Transcript| {
+            t.entries
+                .iter()
+                .filter(|entry| entry.cache.as_ref().is_some_and(|cache| cache.width == 45))
+                .count()
+        };
+        let before = wrapped(&t);
+        assert!(before <= 20, "{before}");
+        assert!(t.move_focus(0, &filter, &Theme::terminal()));
+        assert_eq!(wrapped(&t), before);
     }
 
     /// A content whose whole is no longer kept says so where its door was,

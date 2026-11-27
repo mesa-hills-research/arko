@@ -15,491 +15,501 @@ style 3 40 43 fg=#9d9d9d bg=#131313
 style 3 43 44 fg=#30d158 bg=#131313
 style 3 44 52 fg=#9d9d9d bg=#131313
 style 3 52 60 fg=#dedede bg=#131313
-text 4 "│  const crates = [\"arko_agents\", \"arko_ai\", \"arko_index\"];"
+text 4 "│ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄"
 style 4 0 2 fg=#9d9d9d bg=#131313
-style 4 2 3 fg=#dedede bg=#232323
-style 4 3 8 fg=#87b1f6 bg=#232323
-style 4 8 19 fg=#dedede bg=#232323
-style 4 19 32 fg=#a3e09f bg=#232323
-style 4 32 34 fg=#dedede bg=#232323
-style 4 34 43 fg=#a3e09f bg=#232323
-style 4 43 45 fg=#dedede bg=#232323
-style 4 45 57 fg=#a3e09f bg=#232323
-style 4 57 60 fg=#dedede bg=#232323
-text 5 "│  const hits = [];"
+style 4 2 60 fg=#232323 bg=#131313
+text 5 "│  const crates = [\"arko_agents\", \"arko_ai\", \"arko_index\"];"
 style 5 0 2 fg=#9d9d9d bg=#131313
 style 5 2 3 fg=#dedede bg=#232323
 style 5 3 8 fg=#87b1f6 bg=#232323
-style 5 8 60 fg=#dedede bg=#232323
-text 6 "│  for (const name of crates) {"
+style 5 8 19 fg=#dedede bg=#232323
+style 5 19 32 fg=#a3e09f bg=#232323
+style 5 32 34 fg=#dedede bg=#232323
+style 5 34 43 fg=#a3e09f bg=#232323
+style 5 43 45 fg=#dedede bg=#232323
+style 5 45 57 fg=#a3e09f bg=#232323
+style 5 57 60 fg=#dedede bg=#232323
+text 6 "│  const hits = [];"
 style 6 0 2 fg=#9d9d9d bg=#131313
 style 6 2 3 fg=#dedede bg=#232323
-style 6 3 6 fg=#87b1f6 bg=#232323
-style 6 6 8 fg=#dedede bg=#232323
-style 6 8 13 fg=#87b1f6 bg=#232323
-style 6 13 19 fg=#dedede bg=#232323
-style 6 19 21 fg=#87b1f6 bg=#232323
-style 6 21 60 fg=#dedede bg=#232323
-text 7 "│    const listed = await tools.list_files({ directory:"
+style 6 3 8 fg=#87b1f6 bg=#232323
+style 6 8 60 fg=#dedede bg=#232323
+text 7 "│  for (const name of crates) {"
 style 7 0 2 fg=#9d9d9d bg=#131313
-style 7 2 5 fg=#dedede bg=#232323
-style 7 5 10 fg=#87b1f6 bg=#232323
-style 7 10 20 fg=#dedede bg=#232323
-style 7 20 25 fg=#87b1f6 bg=#232323
-style 7 25 32 fg=#dedede bg=#232323
-style 7 32 42 fg=#bcc4e0 bg=#232323
-style 7 42 45 fg=#dedede bg=#232323
-style 7 45 54 fg=#bcc4e0 bg=#232323
-style 7 54 60 fg=#dedede bg=#232323
-text 8 "│    `crates/${name}/src` });"
+style 7 2 3 fg=#dedede bg=#232323
+style 7 3 6 fg=#87b1f6 bg=#232323
+style 7 6 8 fg=#dedede bg=#232323
+style 7 8 13 fg=#87b1f6 bg=#232323
+style 7 13 19 fg=#dedede bg=#232323
+style 7 19 21 fg=#87b1f6 bg=#232323
+style 7 21 60 fg=#dedede bg=#232323
+text 8 "│    const listed = await tools.list_files({ directory:"
 style 8 0 2 fg=#9d9d9d bg=#131313
 style 8 2 5 fg=#dedede bg=#232323
-style 8 5 13 fg=#a3e09f bg=#232323
-style 8 13 20 fg=#dedede bg=#232323
-style 8 20 25 fg=#a3e09f bg=#232323
-style 8 25 60 fg=#dedede bg=#232323
-text 9 "│    const paths = listed"
+style 8 5 10 fg=#87b1f6 bg=#232323
+style 8 10 20 fg=#dedede bg=#232323
+style 8 20 25 fg=#87b1f6 bg=#232323
+style 8 25 32 fg=#dedede bg=#232323
+style 8 32 42 fg=#bcc4e0 bg=#232323
+style 8 42 45 fg=#dedede bg=#232323
+style 8 45 54 fg=#bcc4e0 bg=#232323
+style 8 54 60 fg=#dedede bg=#232323
+text 9 "│    `crates/${name}/src` });"
 style 9 0 2 fg=#9d9d9d bg=#131313
 style 9 2 5 fg=#dedede bg=#232323
-style 9 5 10 fg=#87b1f6 bg=#232323
-style 9 10 60 fg=#dedede bg=#232323
-text 10 "│      .split(\"\\n\")"
+style 9 5 13 fg=#a3e09f bg=#232323
+style 9 13 20 fg=#dedede bg=#232323
+style 9 20 25 fg=#a3e09f bg=#232323
+style 9 25 60 fg=#dedede bg=#232323
+text 10 "│    const paths = listed"
 style 10 0 2 fg=#9d9d9d bg=#131313
-style 10 2 8 fg=#dedede bg=#232323
-style 10 8 13 fg=#bcc4e0 bg=#232323
-style 10 13 14 fg=#dedede bg=#232323
-style 10 14 18 fg=#a3e09f bg=#232323
-style 10 18 60 fg=#dedede bg=#232323
-text 11 "│      .map((line) => line.trim())"
+style 10 2 5 fg=#dedede bg=#232323
+style 10 5 10 fg=#87b1f6 bg=#232323
+style 10 10 60 fg=#dedede bg=#232323
+text 11 "│      .split(\"\\n\")"
 style 11 0 2 fg=#9d9d9d bg=#131313
 style 11 2 8 fg=#dedede bg=#232323
-style 11 8 11 fg=#bcc4e0 bg=#232323
-style 11 11 27 fg=#dedede bg=#232323
-style 11 27 31 fg=#bcc4e0 bg=#232323
-style 11 31 60 fg=#dedede bg=#232323
-text 12 "│      .filter((line) => line.endsWith(\".rs\"));"
+style 11 8 13 fg=#bcc4e0 bg=#232323
+style 11 13 14 fg=#dedede bg=#232323
+style 11 14 18 fg=#a3e09f bg=#232323
+style 11 18 60 fg=#dedede bg=#232323
+text 12 "│      .map((line) => line.trim())"
 style 12 0 2 fg=#9d9d9d bg=#131313
 style 12 2 8 fg=#dedede bg=#232323
-style 12 8 14 fg=#bcc4e0 bg=#232323
-style 12 14 30 fg=#dedede bg=#232323
-style 12 30 38 fg=#bcc4e0 bg=#232323
-style 12 38 39 fg=#dedede bg=#232323
-style 12 39 44 fg=#a3e09f bg=#232323
-style 12 44 60 fg=#dedede bg=#232323
-text 13 "│    let count = 0;"
+style 12 8 11 fg=#bcc4e0 bg=#232323
+style 12 11 27 fg=#dedede bg=#232323
+style 12 27 31 fg=#bcc4e0 bg=#232323
+style 12 31 60 fg=#dedede bg=#232323
+text 13 "│      .filter((line) => line.endsWith(\".rs\"));"
 style 13 0 2 fg=#9d9d9d bg=#131313
-style 13 2 5 fg=#dedede bg=#232323
-style 13 5 8 fg=#87b1f6 bg=#232323
-style 13 8 17 fg=#dedede bg=#232323
-style 13 17 18 fg=#cc9e00 bg=#232323
-style 13 18 60 fg=#dedede bg=#232323
-text 14 "│    for (const path of paths) {"
+style 13 2 8 fg=#dedede bg=#232323
+style 13 8 14 fg=#bcc4e0 bg=#232323
+style 13 14 30 fg=#dedede bg=#232323
+style 13 30 38 fg=#bcc4e0 bg=#232323
+style 13 38 39 fg=#dedede bg=#232323
+style 13 39 44 fg=#a3e09f bg=#232323
+style 13 44 60 fg=#dedede bg=#232323
+text 14 "│    let count = 0;"
 style 14 0 2 fg=#9d9d9d bg=#131313
 style 14 2 5 fg=#dedede bg=#232323
 style 14 5 8 fg=#87b1f6 bg=#232323
-style 14 8 10 fg=#dedede bg=#232323
-style 14 10 15 fg=#87b1f6 bg=#232323
-style 14 15 21 fg=#dedede bg=#232323
-style 14 21 23 fg=#87b1f6 bg=#232323
-style 14 23 60 fg=#dedede bg=#232323
-text 15 "│      const text = await tools.read_file({ path:"
+style 14 8 17 fg=#dedede bg=#232323
+style 14 17 18 fg=#cc9e00 bg=#232323
+style 14 18 60 fg=#dedede bg=#232323
+text 15 "│    for (const path of paths) {"
 style 15 0 2 fg=#9d9d9d bg=#131313
-style 15 2 7 fg=#dedede bg=#232323
-style 15 7 12 fg=#87b1f6 bg=#232323
-style 15 12 20 fg=#dedede bg=#232323
-style 15 20 25 fg=#87b1f6 bg=#232323
-style 15 25 32 fg=#dedede bg=#232323
-style 15 32 41 fg=#bcc4e0 bg=#232323
-style 15 41 44 fg=#dedede bg=#232323
-style 15 44 48 fg=#bcc4e0 bg=#232323
-style 15 48 60 fg=#dedede bg=#232323
-text 16 "│      `crates/${name}/src/${path}` });"
+style 15 2 5 fg=#dedede bg=#232323
+style 15 5 8 fg=#87b1f6 bg=#232323
+style 15 8 10 fg=#dedede bg=#232323
+style 15 10 15 fg=#87b1f6 bg=#232323
+style 15 15 21 fg=#dedede bg=#232323
+style 15 21 23 fg=#87b1f6 bg=#232323
+style 15 23 60 fg=#dedede bg=#232323
+text 16 "│      const text = await tools.read_file({ path:"
 style 16 0 2 fg=#9d9d9d bg=#131313
 style 16 2 7 fg=#dedede bg=#232323
-style 16 7 15 fg=#a3e09f bg=#232323
-style 16 15 22 fg=#dedede bg=#232323
-style 16 22 27 fg=#a3e09f bg=#232323
-style 16 27 34 fg=#dedede bg=#232323
-style 16 34 35 fg=#a3e09f bg=#232323
-style 16 35 60 fg=#dedede bg=#232323
-text 17 "│      count += (text.match(/TODO/g) ?? []).length;"
+style 16 7 12 fg=#87b1f6 bg=#232323
+style 16 12 20 fg=#dedede bg=#232323
+style 16 20 25 fg=#87b1f6 bg=#232323
+style 16 25 32 fg=#dedede bg=#232323
+style 16 32 41 fg=#bcc4e0 bg=#232323
+style 16 41 44 fg=#dedede bg=#232323
+style 16 44 48 fg=#bcc4e0 bg=#232323
+style 16 48 60 fg=#dedede bg=#232323
+text 17 "│      `crates/${name}/src/${path}` });"
 style 17 0 2 fg=#9d9d9d bg=#131313
-style 17 2 22 fg=#dedede bg=#232323
-style 17 22 27 fg=#bcc4e0 bg=#232323
-style 17 27 29 fg=#dedede bg=#232323
-style 17 29 33 fg=#a3e09f bg=#232323
-style 17 33 34 fg=#dedede bg=#232323
+style 17 2 7 fg=#dedede bg=#232323
+style 17 7 15 fg=#a3e09f bg=#232323
+style 17 15 22 fg=#dedede bg=#232323
+style 17 22 27 fg=#a3e09f bg=#232323
+style 17 27 34 fg=#dedede bg=#232323
 style 17 34 35 fg=#a3e09f bg=#232323
-style 17 35 44 fg=#dedede bg=#232323
-style 17 44 50 fg=#bcc4e0 bg=#232323
-style 17 50 60 fg=#dedede bg=#232323
-text 18 "│    }"
+style 17 35 60 fg=#dedede bg=#232323
+text 18 "│      count += (text.match(/TODO/g) ?? []).length;"
 style 18 0 2 fg=#9d9d9d bg=#131313
-style 18 2 60 fg=#dedede bg=#232323
-text 19 "│    if (count) {"
+style 18 2 22 fg=#dedede bg=#232323
+style 18 22 27 fg=#bcc4e0 bg=#232323
+style 18 27 29 fg=#dedede bg=#232323
+style 18 29 33 fg=#a3e09f bg=#232323
+style 18 33 34 fg=#dedede bg=#232323
+style 18 34 35 fg=#a3e09f bg=#232323
+style 18 35 44 fg=#dedede bg=#232323
+style 18 44 50 fg=#bcc4e0 bg=#232323
+style 18 50 60 fg=#dedede bg=#232323
+text 19 "│    }"
 style 19 0 2 fg=#9d9d9d bg=#131313
-style 19 2 5 fg=#dedede bg=#232323
-style 19 5 7 fg=#87b1f6 bg=#232323
-style 19 7 60 fg=#dedede bg=#232323
-text 20 "│      hits.push(`${count} ${name}`);"
+style 19 2 60 fg=#dedede bg=#232323
+text 20 "│    if (count) {"
 style 20 0 2 fg=#9d9d9d bg=#131313
-style 20 2 12 fg=#dedede bg=#232323
-style 20 12 16 fg=#bcc4e0 bg=#232323
-style 20 16 17 fg=#dedede bg=#232323
-style 20 17 18 fg=#a3e09f bg=#232323
-style 20 18 26 fg=#dedede bg=#232323
-style 20 26 27 fg=#a3e09f bg=#232323
-style 20 27 34 fg=#dedede bg=#232323
-style 20 34 35 fg=#a3e09f bg=#232323
-style 20 35 60 fg=#dedede bg=#232323
-text 21 "│    }"
+style 20 2 5 fg=#dedede bg=#232323
+style 20 5 7 fg=#87b1f6 bg=#232323
+style 20 7 60 fg=#dedede bg=#232323
+text 21 "│      hits.push(`${count} ${name}`);"
 style 21 0 2 fg=#9d9d9d bg=#131313
-style 21 2 60 fg=#dedede bg=#232323
-text 22 "│ … 4 more lines"
-style 22 0 16 fg=#9d9d9d bg=#131313
-style 22 16 60 fg=#dedede bg=#131313
-text 23 "│ · list crates · ✓ 4 entries"
-style 23 0 18 fg=#9d9d9d bg=#131313
-style 23 18 19 fg=#30d158 bg=#131313
-style 23 19 29 fg=#9d9d9d bg=#131313
-style 23 29 60 fg=#dedede bg=#131313
-text 24 "│ · read crates/arko_agents/src/runtime/loop.rs · ✓ 2 lines"
-style 24 0 50 fg=#9d9d9d bg=#131313
-style 24 50 51 fg=#30d158 bg=#131313
-style 24 51 59 fg=#9d9d9d bg=#131313
-style 24 59 60 fg=#dedede bg=#131313
-text 25 "│ · read crates/arko_ai/src/model.rs · ✓ 2 lines"
-style 25 0 39 fg=#9d9d9d bg=#131313
-style 25 39 40 fg=#30d158 bg=#131313
-style 25 40 48 fg=#9d9d9d bg=#131313
-style 25 48 60 fg=#dedede bg=#131313
-text 26 "│ · read crates/arko_index/src/lib.rs · ✓ 2 lines"
-style 26 0 40 fg=#9d9d9d bg=#131313
-style 26 40 41 fg=#30d158 bg=#131313
-style 26 41 49 fg=#9d9d9d bg=#131313
-style 26 49 60 fg=#dedede bg=#131313
-text 27 "│ 31 arko_agents"
-style 27 0 16 fg=#9d9d9d bg=#131313
-style 27 16 60 fg=#dedede bg=#131313
-text 28 "│ 12 arko_ai"
-style 28 0 12 fg=#9d9d9d bg=#131313
-style 28 12 60 fg=#dedede bg=#131313
-text 29 "│ 4 arko_index"
-style 29 0 14 fg=#9d9d9d bg=#131313
-style 29 14 60 fg=#dedede bg=#131313
-text 30 ""
-style 30 0 60 fg=#dedede bg=#131313
-text 31 "▾ run_code rename the setting in every crate · ✗ Failed"
-style 31 0 2 fg=#9d9d9d bg=#131313
-style 31 2 44 fg=#dedede bg=#131313
-style 31 44 47 fg=#9d9d9d bg=#131313
-style 31 47 48 fg=#ff5257 bg=#131313
-style 31 48 55 fg=#9d9d9d bg=#131313
-style 31 55 60 fg=#dedede bg=#131313
-text 32 "│  for (const path of [\"crates/arko_ai/src/config.rs\","
-style 32 0 2 fg=#9d9d9d bg=#131313
-style 32 2 3 fg=#dedede bg=#232323
-style 32 3 6 fg=#87b1f6 bg=#232323
-style 32 6 8 fg=#dedede bg=#232323
-style 32 8 13 fg=#87b1f6 bg=#232323
-style 32 13 19 fg=#dedede bg=#232323
-style 32 19 21 fg=#87b1f6 bg=#232323
-style 32 21 23 fg=#dedede bg=#232323
-style 32 23 53 fg=#a3e09f bg=#232323
-style 32 53 60 fg=#dedede bg=#232323
-text 33 "│  \"crates/arko_ui/src/config.rs\"]) {"
+style 21 2 12 fg=#dedede bg=#232323
+style 21 12 16 fg=#bcc4e0 bg=#232323
+style 21 16 17 fg=#dedede bg=#232323
+style 21 17 18 fg=#a3e09f bg=#232323
+style 21 18 26 fg=#dedede bg=#232323
+style 21 26 27 fg=#a3e09f bg=#232323
+style 21 27 34 fg=#dedede bg=#232323
+style 21 34 35 fg=#a3e09f bg=#232323
+style 21 35 60 fg=#dedede bg=#232323
+text 22 "│    }"
+style 22 0 2 fg=#9d9d9d bg=#131313
+style 22 2 60 fg=#dedede bg=#232323
+text 23 "│ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀"
+style 23 0 2 fg=#9d9d9d bg=#131313
+style 23 2 60 fg=#232323 bg=#131313
+text 24 "│ … 4 more lines"
+style 24 0 16 fg=#9d9d9d bg=#131313
+style 24 16 60 fg=#dedede bg=#131313
+text 25 "│ · list crates · ✓ 4 entries"
+style 25 0 18 fg=#9d9d9d bg=#131313
+style 25 18 19 fg=#30d158 bg=#131313
+style 25 19 29 fg=#9d9d9d bg=#131313
+style 25 29 60 fg=#dedede bg=#131313
+text 26 "│ · read crates/arko_agents/src/runtime/loop.rs · ✓ 2 lines"
+style 26 0 50 fg=#9d9d9d bg=#131313
+style 26 50 51 fg=#30d158 bg=#131313
+style 26 51 59 fg=#9d9d9d bg=#131313
+style 26 59 60 fg=#dedede bg=#131313
+text 27 "│ · read crates/arko_ai/src/model.rs · ✓ 2 lines"
+style 27 0 39 fg=#9d9d9d bg=#131313
+style 27 39 40 fg=#30d158 bg=#131313
+style 27 40 48 fg=#9d9d9d bg=#131313
+style 27 48 60 fg=#dedede bg=#131313
+text 28 "│ · read crates/arko_index/src/lib.rs · ✓ 2 lines"
+style 28 0 40 fg=#9d9d9d bg=#131313
+style 28 40 41 fg=#30d158 bg=#131313
+style 28 41 49 fg=#9d9d9d bg=#131313
+style 28 49 60 fg=#dedede bg=#131313
+text 29 "│ 31 arko_agents"
+style 29 0 16 fg=#9d9d9d bg=#131313
+style 29 16 60 fg=#dedede bg=#131313
+text 30 "│ 12 arko_ai"
+style 30 0 12 fg=#9d9d9d bg=#131313
+style 30 12 60 fg=#dedede bg=#131313
+text 31 "│ 4 arko_index"
+style 31 0 14 fg=#9d9d9d bg=#131313
+style 31 14 60 fg=#dedede bg=#131313
+text 32 ""
+style 32 0 60 fg=#dedede bg=#131313
+text 33 "▾ run_code rename the setting in every crate · ✗ Failed"
 style 33 0 2 fg=#9d9d9d bg=#131313
-style 33 2 3 fg=#dedede bg=#232323
-style 33 3 33 fg=#a3e09f bg=#232323
-style 33 33 60 fg=#dedede bg=#232323
-text 34 "│    const text = await tools.read_file({ path });"
+style 33 2 44 fg=#dedede bg=#131313
+style 33 44 47 fg=#9d9d9d bg=#131313
+style 33 47 48 fg=#ff5257 bg=#131313
+style 33 48 55 fg=#9d9d9d bg=#131313
+style 33 55 60 fg=#dedede bg=#131313
+text 34 "│ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄"
 style 34 0 2 fg=#9d9d9d bg=#131313
-style 34 2 5 fg=#dedede bg=#232323
-style 34 5 10 fg=#87b1f6 bg=#232323
-style 34 10 18 fg=#dedede bg=#232323
-style 34 18 23 fg=#87b1f6 bg=#232323
-style 34 23 30 fg=#dedede bg=#232323
-style 34 30 39 fg=#bcc4e0 bg=#232323
-style 34 39 42 fg=#dedede bg=#232323
-style 34 42 46 fg=#bcc4e0 bg=#232323
-style 34 46 60 fg=#dedede bg=#232323
-text 35 "│    await tools.write_file({ path, content:"
+style 34 2 60 fg=#232323 bg=#131313
+text 35 "│  for (const path of [\"crates/arko_ai/src/config.rs\","
 style 35 0 2 fg=#9d9d9d bg=#131313
-style 35 2 5 fg=#dedede bg=#232323
-style 35 5 10 fg=#87b1f6 bg=#232323
-style 35 10 17 fg=#dedede bg=#232323
-style 35 17 27 fg=#bcc4e0 bg=#232323
-style 35 27 30 fg=#dedede bg=#232323
-style 35 30 34 fg=#bcc4e0 bg=#232323
-style 35 34 36 fg=#dedede bg=#232323
-style 35 36 43 fg=#bcc4e0 bg=#232323
-style 35 43 60 fg=#dedede bg=#232323
-text 36 "│    text.replaceAll(\"keep_warm\", \"warm\") });"
+style 35 2 3 fg=#dedede bg=#232323
+style 35 3 6 fg=#87b1f6 bg=#232323
+style 35 6 8 fg=#dedede bg=#232323
+style 35 8 13 fg=#87b1f6 bg=#232323
+style 35 13 19 fg=#dedede bg=#232323
+style 35 19 21 fg=#87b1f6 bg=#232323
+style 35 21 23 fg=#dedede bg=#232323
+style 35 23 53 fg=#a3e09f bg=#232323
+style 35 53 60 fg=#dedede bg=#232323
+text 36 "│  \"crates/arko_ui/src/config.rs\"]) {"
 style 36 0 2 fg=#9d9d9d bg=#131313
-style 36 2 10 fg=#dedede bg=#232323
-style 36 10 20 fg=#bcc4e0 bg=#232323
-style 36 20 21 fg=#dedede bg=#232323
-style 36 21 32 fg=#a3e09f bg=#232323
-style 36 32 34 fg=#dedede bg=#232323
-style 36 34 40 fg=#a3e09f bg=#232323
-style 36 40 60 fg=#dedede bg=#232323
-text 37 "│  }"
+style 36 2 3 fg=#dedede bg=#232323
+style 36 3 33 fg=#a3e09f bg=#232323
+style 36 33 60 fg=#dedede bg=#232323
+text 37 "│    const text = await tools.read_file({ path });"
 style 37 0 2 fg=#9d9d9d bg=#131313
-style 37 2 60 fg=#dedede bg=#232323
-text 38 "│ · read crates/arko_ai/src/config.rs · ✓ 2 lines"
-style 38 0 40 fg=#9d9d9d bg=#131313
-style 38 40 41 fg=#30d158 bg=#131313
-style 38 41 49 fg=#9d9d9d bg=#131313
-style 38 49 60 fg=#dedede bg=#131313
-text 39 "│ · write crates/arko_ai/src/config.rs (1 line) · ✓"
-style 39 0 50 fg=#9d9d9d bg=#131313
-style 39 50 51 fg=#30d158 bg=#131313
-style 39 51 60 fg=#dedede bg=#131313
-text 40 "│ · read crates/arko_ui/src/config.rs · ✗ No such file or"
-style 40 0 40 fg=#9d9d9d bg=#131313
-style 40 40 41 fg=#ff5257 bg=#131313
-style 40 41 57 fg=#9d9d9d bg=#131313
-style 40 57 60 fg=#dedede bg=#131313
-text 41 "│   directory (os error 2)"
+style 37 2 5 fg=#dedede bg=#232323
+style 37 5 10 fg=#87b1f6 bg=#232323
+style 37 10 18 fg=#dedede bg=#232323
+style 37 18 23 fg=#87b1f6 bg=#232323
+style 37 23 30 fg=#dedede bg=#232323
+style 37 30 39 fg=#bcc4e0 bg=#232323
+style 37 39 42 fg=#dedede bg=#232323
+style 37 42 46 fg=#bcc4e0 bg=#232323
+style 37 46 60 fg=#dedede bg=#232323
+text 38 "│    await tools.write_file({ path, content:"
+style 38 0 2 fg=#9d9d9d bg=#131313
+style 38 2 5 fg=#dedede bg=#232323
+style 38 5 10 fg=#87b1f6 bg=#232323
+style 38 10 17 fg=#dedede bg=#232323
+style 38 17 27 fg=#bcc4e0 bg=#232323
+style 38 27 30 fg=#dedede bg=#232323
+style 38 30 34 fg=#bcc4e0 bg=#232323
+style 38 34 36 fg=#dedede bg=#232323
+style 38 36 43 fg=#bcc4e0 bg=#232323
+style 38 43 60 fg=#dedede bg=#232323
+text 39 "│    text.replaceAll(\"keep_warm\", \"warm\") });"
+style 39 0 2 fg=#9d9d9d bg=#131313
+style 39 2 10 fg=#dedede bg=#232323
+style 39 10 20 fg=#bcc4e0 bg=#232323
+style 39 20 21 fg=#dedede bg=#232323
+style 39 21 32 fg=#a3e09f bg=#232323
+style 39 32 34 fg=#dedede bg=#232323
+style 39 34 40 fg=#a3e09f bg=#232323
+style 39 40 60 fg=#dedede bg=#232323
+text 40 "│  }"
+style 40 0 2 fg=#9d9d9d bg=#131313
+style 40 2 60 fg=#dedede bg=#232323
+text 41 "│ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀"
 style 41 0 2 fg=#9d9d9d bg=#131313
-style 41 2 4 fg=#dedede bg=#131313
-style 41 4 26 fg=#9d9d9d bg=#131313
-style 41 26 60 fg=#dedede bg=#131313
-text 42 "│ The code threw on line 2, at a call of read_file that"
-style 42 0 55 fg=#9d9d9d bg=#131313
-style 42 55 60 fg=#dedede bg=#131313
-text 43 "│ failed: No such file or directory (os error 2)"
-style 43 0 48 fg=#9d9d9d bg=#131313
-style 43 48 60 fg=#dedede bg=#131313
-text 44 "│ Before it ended, the code wrote 1 file."
-style 44 0 41 fg=#9d9d9d bg=#131313
-style 44 41 60 fg=#dedede bg=#131313
-text 45 ""
-style 45 0 60 fg=#dedede bg=#131313
-text 46 "▾ run_code clean the build folders · ✓ 2 lines"
-style 46 0 2 fg=#9d9d9d bg=#131313
-style 46 2 34 fg=#dedede bg=#131313
-style 46 34 37 fg=#9d9d9d bg=#131313
-style 46 37 38 fg=#30d158 bg=#131313
-style 46 38 46 fg=#9d9d9d bg=#131313
-style 46 46 60 fg=#dedede bg=#131313
-text 47 "│  for (const name of [\"target\", \"web/dist\"]) {"
-style 47 0 2 fg=#9d9d9d bg=#131313
-style 47 2 3 fg=#dedede bg=#232323
-style 47 3 6 fg=#87b1f6 bg=#232323
-style 47 6 8 fg=#dedede bg=#232323
-style 47 8 13 fg=#87b1f6 bg=#232323
-style 47 13 19 fg=#dedede bg=#232323
-style 47 19 21 fg=#87b1f6 bg=#232323
-style 47 21 23 fg=#dedede bg=#232323
-style 47 23 31 fg=#a3e09f bg=#232323
-style 47 31 33 fg=#dedede bg=#232323
-style 47 33 43 fg=#a3e09f bg=#232323
-style 47 43 60 fg=#dedede bg=#232323
-text 48 "│    try {"
-style 48 0 2 fg=#9d9d9d bg=#131313
-style 48 2 5 fg=#dedede bg=#232323
-style 48 5 8 fg=#87b1f6 bg=#232323
-style 48 8 60 fg=#dedede bg=#232323
-text 49 "│      await tools.shell({ command: `rm -rf ${name}` });"
-style 49 0 2 fg=#9d9d9d bg=#131313
-style 49 2 7 fg=#dedede bg=#232323
-style 49 7 12 fg=#87b1f6 bg=#232323
-style 49 12 19 fg=#dedede bg=#232323
-style 49 19 24 fg=#bcc4e0 bg=#232323
-style 49 24 27 fg=#dedede bg=#232323
-style 49 27 34 fg=#bcc4e0 bg=#232323
-style 49 34 36 fg=#dedede bg=#232323
-style 49 36 44 fg=#a3e09f bg=#232323
-style 49 44 51 fg=#dedede bg=#232323
-style 49 51 52 fg=#a3e09f bg=#232323
-style 49 52 60 fg=#dedede bg=#232323
-text 50 "│    } catch (error) {"
+style 41 2 60 fg=#232323 bg=#131313
+text 42 "│ · read crates/arko_ai/src/config.rs · ✓ 2 lines"
+style 42 0 40 fg=#9d9d9d bg=#131313
+style 42 40 41 fg=#30d158 bg=#131313
+style 42 41 49 fg=#9d9d9d bg=#131313
+style 42 49 60 fg=#dedede bg=#131313
+text 43 "│ · write crates/arko_ai/src/config.rs (1 line) · ✓"
+style 43 0 50 fg=#9d9d9d bg=#131313
+style 43 50 51 fg=#30d158 bg=#131313
+style 43 51 60 fg=#dedede bg=#131313
+text 44 "│ · read crates/arko_ui/src/config.rs · ✗ No such file or"
+style 44 0 40 fg=#9d9d9d bg=#131313
+style 44 40 41 fg=#ff5257 bg=#131313
+style 44 41 57 fg=#9d9d9d bg=#131313
+style 44 57 60 fg=#dedede bg=#131313
+text 45 "│   directory (os error 2)"
+style 45 0 2 fg=#9d9d9d bg=#131313
+style 45 2 4 fg=#dedede bg=#131313
+style 45 4 26 fg=#9d9d9d bg=#131313
+style 45 26 60 fg=#dedede bg=#131313
+text 46 "│ The code threw on line 2, at a call of read_file that"
+style 46 0 55 fg=#9d9d9d bg=#131313
+style 46 55 60 fg=#dedede bg=#131313
+text 47 "│ failed: No such file or directory (os error 2)"
+style 47 0 48 fg=#9d9d9d bg=#131313
+style 47 48 60 fg=#dedede bg=#131313
+text 48 "│ Before it ended, the code wrote 1 file."
+style 48 0 41 fg=#9d9d9d bg=#131313
+style 48 41 60 fg=#dedede bg=#131313
+text 49 ""
+style 49 0 60 fg=#dedede bg=#131313
+text 50 "▾ run_code clean the build folders · ✓ 2 lines"
 style 50 0 2 fg=#9d9d9d bg=#131313
-style 50 2 7 fg=#dedede bg=#232323
-style 50 7 12 fg=#87b1f6 bg=#232323
-style 50 12 60 fg=#dedede bg=#232323
-text 51 "│      console.log(`${name}: ${error.message}`);"
+style 50 2 34 fg=#dedede bg=#131313
+style 50 34 37 fg=#9d9d9d bg=#131313
+style 50 37 38 fg=#30d158 bg=#131313
+style 50 38 46 fg=#9d9d9d bg=#131313
+style 50 46 60 fg=#dedede bg=#131313
+text 51 "│ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄"
 style 51 0 2 fg=#9d9d9d bg=#131313
-style 51 2 15 fg=#dedede bg=#232323
-style 51 15 18 fg=#bcc4e0 bg=#232323
-style 51 18 19 fg=#dedede bg=#232323
-style 51 19 20 fg=#a3e09f bg=#232323
-style 51 20 27 fg=#dedede bg=#232323
-style 51 27 29 fg=#a3e09f bg=#232323
-style 51 29 37 fg=#dedede bg=#232323
-style 51 37 44 fg=#bcc4e0 bg=#232323
-style 51 44 45 fg=#dedede bg=#232323
-style 51 45 46 fg=#a3e09f bg=#232323
-style 51 46 60 fg=#dedede bg=#232323
-text 52 "│    }"
+style 51 2 60 fg=#232323 bg=#131313
+text 52 "│  for (const name of [\"target\", \"web/dist\"]) {"
 style 52 0 2 fg=#9d9d9d bg=#131313
-style 52 2 60 fg=#dedede bg=#232323
-text 53 "│  }"
+style 52 2 3 fg=#dedede bg=#232323
+style 52 3 6 fg=#87b1f6 bg=#232323
+style 52 6 8 fg=#dedede bg=#232323
+style 52 8 13 fg=#87b1f6 bg=#232323
+style 52 13 19 fg=#dedede bg=#232323
+style 52 19 21 fg=#87b1f6 bg=#232323
+style 52 21 23 fg=#dedede bg=#232323
+style 52 23 31 fg=#a3e09f bg=#232323
+style 52 31 33 fg=#dedede bg=#232323
+style 52 33 43 fg=#a3e09f bg=#232323
+style 52 43 60 fg=#dedede bg=#232323
+text 53 "│    try {"
 style 53 0 2 fg=#9d9d9d bg=#131313
-style 53 2 60 fg=#dedede bg=#232323
-text 54 "│  return \"Done.\";"
+style 53 2 5 fg=#dedede bg=#232323
+style 53 5 8 fg=#87b1f6 bg=#232323
+style 53 8 60 fg=#dedede bg=#232323
+text 54 "│      await tools.shell({ command: `rm -rf ${name}` });"
 style 54 0 2 fg=#9d9d9d bg=#131313
-style 54 2 3 fg=#dedede bg=#232323
-style 54 3 9 fg=#87b1f6 bg=#232323
-style 54 9 10 fg=#dedede bg=#232323
-style 54 10 17 fg=#a3e09f bg=#232323
-style 54 17 60 fg=#dedede bg=#232323
-text 55 "│ · $ rm -rf target · ✗ refused"
-style 55 0 22 fg=#9d9d9d bg=#131313
-style 55 22 23 fg=#ff5257 bg=#131313
-style 55 23 31 fg=#9d9d9d bg=#131313
-style 55 31 60 fg=#dedede bg=#131313
-text 56 "│ · $ rm -rf web/dist · ✓ 0.1 s"
-style 56 0 24 fg=#9d9d9d bg=#131313
-style 56 24 25 fg=#30d158 bg=#131313
-style 56 25 31 fg=#9d9d9d bg=#131313
-style 56 31 60 fg=#dedede bg=#131313
-text 57 "│ target: refused (The command guard refused it.)"
-style 57 0 49 fg=#9d9d9d bg=#131313
-style 57 49 60 fg=#dedede bg=#131313
-text 58 "│ Done."
-style 58 0 7 fg=#9d9d9d bg=#131313
-style 58 7 60 fg=#dedede bg=#131313
-text 59 ""
-style 59 0 60 fg=#dedede bg=#131313
-text 60 "▾ run_code build each crate · ✗ stopped"
+style 54 2 7 fg=#dedede bg=#232323
+style 54 7 12 fg=#87b1f6 bg=#232323
+style 54 12 19 fg=#dedede bg=#232323
+style 54 19 24 fg=#bcc4e0 bg=#232323
+style 54 24 27 fg=#dedede bg=#232323
+style 54 27 34 fg=#bcc4e0 bg=#232323
+style 54 34 36 fg=#dedede bg=#232323
+style 54 36 44 fg=#a3e09f bg=#232323
+style 54 44 51 fg=#dedede bg=#232323
+style 54 51 52 fg=#a3e09f bg=#232323
+style 54 52 60 fg=#dedede bg=#232323
+text 55 "│    } catch (error) {"
+style 55 0 2 fg=#9d9d9d bg=#131313
+style 55 2 7 fg=#dedede bg=#232323
+style 55 7 12 fg=#87b1f6 bg=#232323
+style 55 12 60 fg=#dedede bg=#232323
+text 56 "│      console.log(`${name}: ${error.message}`);"
+style 56 0 2 fg=#9d9d9d bg=#131313
+style 56 2 15 fg=#dedede bg=#232323
+style 56 15 18 fg=#bcc4e0 bg=#232323
+style 56 18 19 fg=#dedede bg=#232323
+style 56 19 20 fg=#a3e09f bg=#232323
+style 56 20 27 fg=#dedede bg=#232323
+style 56 27 29 fg=#a3e09f bg=#232323
+style 56 29 37 fg=#dedede bg=#232323
+style 56 37 44 fg=#bcc4e0 bg=#232323
+style 56 44 45 fg=#dedede bg=#232323
+style 56 45 46 fg=#a3e09f bg=#232323
+style 56 46 60 fg=#dedede bg=#232323
+text 57 "│    }"
+style 57 0 2 fg=#9d9d9d bg=#131313
+style 57 2 60 fg=#dedede bg=#232323
+text 58 "│  }"
+style 58 0 2 fg=#9d9d9d bg=#131313
+style 58 2 60 fg=#dedede bg=#232323
+text 59 "│  return \"Done.\";"
+style 59 0 2 fg=#9d9d9d bg=#131313
+style 59 2 3 fg=#dedede bg=#232323
+style 59 3 9 fg=#87b1f6 bg=#232323
+style 59 9 10 fg=#dedede bg=#232323
+style 59 10 17 fg=#a3e09f bg=#232323
+style 59 17 60 fg=#dedede bg=#232323
+text 60 "│ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀"
 style 60 0 2 fg=#9d9d9d bg=#131313
-style 60 2 27 fg=#dedede bg=#131313
-style 60 27 30 fg=#9d9d9d bg=#131313
-style 60 30 31 fg=#ff5257 bg=#131313
-style 60 31 39 fg=#9d9d9d bg=#131313
-style 60 39 60 fg=#dedede bg=#131313
-text 61 "│  for (const name of [\"arko_ai\", \"arko_agents\"]) {"
-style 61 0 2 fg=#9d9d9d bg=#131313
-style 61 2 3 fg=#dedede bg=#232323
-style 61 3 6 fg=#87b1f6 bg=#232323
-style 61 6 8 fg=#dedede bg=#232323
-style 61 8 13 fg=#87b1f6 bg=#232323
-style 61 13 19 fg=#dedede bg=#232323
-style 61 19 21 fg=#87b1f6 bg=#232323
-style 61 21 23 fg=#dedede bg=#232323
-style 61 23 32 fg=#a3e09f bg=#232323
-style 61 32 34 fg=#dedede bg=#232323
-style 61 34 47 fg=#a3e09f bg=#232323
-style 61 47 60 fg=#dedede bg=#232323
-text 62 "│    await tools.shell({ command: `cargo build -p ${name}`"
-style 62 0 2 fg=#9d9d9d bg=#131313
-style 62 2 5 fg=#dedede bg=#232323
-style 62 5 10 fg=#87b1f6 bg=#232323
-style 62 10 17 fg=#dedede bg=#232323
-style 62 17 22 fg=#bcc4e0 bg=#232323
-style 62 22 25 fg=#dedede bg=#232323
-style 62 25 32 fg=#bcc4e0 bg=#232323
-style 62 32 34 fg=#dedede bg=#232323
-style 62 34 50 fg=#a3e09f bg=#232323
-style 62 50 57 fg=#dedede bg=#232323
-style 62 57 58 fg=#a3e09f bg=#232323
-style 62 58 60 fg=#dedede bg=#232323
-text 63 "│    });"
-style 63 0 2 fg=#9d9d9d bg=#131313
-style 63 2 60 fg=#dedede bg=#232323
-text 64 "│  }"
-style 64 0 2 fg=#9d9d9d bg=#131313
-style 64 2 60 fg=#dedede bg=#232323
-text 65 "│ · $ cargo build -p arko_ai · ✓ 41.2 s"
-style 65 0 31 fg=#9d9d9d bg=#131313
-style 65 31 32 fg=#30d158 bg=#131313
-style 65 32 39 fg=#9d9d9d bg=#131313
-style 65 39 60 fg=#dedede bg=#131313
-text 66 "│ · $ cargo build -p arko_agents · ✗ stopped"
-style 66 0 35 fg=#9d9d9d bg=#131313
-style 66 35 36 fg=#ff5257 bg=#131313
-style 66 36 44 fg=#9d9d9d bg=#131313
-style 66 44 60 fg=#dedede bg=#131313
-text 67 ""
-style 67 0 60 fg=#dedede bg=#131313
-text 68 "▾ run_code run each crate's tests · 41s …"
+style 60 2 60 fg=#232323 bg=#131313
+text 61 "│ · $ rm -rf target · ✗ refused"
+style 61 0 22 fg=#9d9d9d bg=#131313
+style 61 22 23 fg=#ff5257 bg=#131313
+style 61 23 31 fg=#9d9d9d bg=#131313
+style 61 31 60 fg=#dedede bg=#131313
+text 62 "│ · $ rm -rf web/dist · ✓ 0.1 s"
+style 62 0 24 fg=#9d9d9d bg=#131313
+style 62 24 25 fg=#30d158 bg=#131313
+style 62 25 31 fg=#9d9d9d bg=#131313
+style 62 31 60 fg=#dedede bg=#131313
+text 63 "│ target: refused (The command guard refused it.)"
+style 63 0 49 fg=#9d9d9d bg=#131313
+style 63 49 60 fg=#dedede bg=#131313
+text 64 "│ Done."
+style 64 0 7 fg=#9d9d9d bg=#131313
+style 64 7 60 fg=#dedede bg=#131313
+text 65 ""
+style 65 0 60 fg=#dedede bg=#131313
+text 66 "▾ run_code build each crate · ✗ stopped"
+style 66 0 2 fg=#9d9d9d bg=#131313
+style 66 2 27 fg=#dedede bg=#131313
+style 66 27 30 fg=#9d9d9d bg=#131313
+style 66 30 31 fg=#ff5257 bg=#131313
+style 66 31 39 fg=#9d9d9d bg=#131313
+style 66 39 60 fg=#dedede bg=#131313
+text 67 "│ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄"
+style 67 0 2 fg=#9d9d9d bg=#131313
+style 67 2 60 fg=#232323 bg=#131313
+text 68 "│  for (const name of [\"arko_ai\", \"arko_agents\"]) {"
 style 68 0 2 fg=#9d9d9d bg=#131313
-style 68 2 33 fg=#dedede bg=#131313
-style 68 33 41 fg=#9d9d9d bg=#131313
-style 68 41 60 fg=#dedede bg=#131313
-text 69 "│  for (const name of [\"arko_index\", \"arko_ai\"]) {"
+style 68 2 3 fg=#dedede bg=#232323
+style 68 3 6 fg=#87b1f6 bg=#232323
+style 68 6 8 fg=#dedede bg=#232323
+style 68 8 13 fg=#87b1f6 bg=#232323
+style 68 13 19 fg=#dedede bg=#232323
+style 68 19 21 fg=#87b1f6 bg=#232323
+style 68 21 23 fg=#dedede bg=#232323
+style 68 23 32 fg=#a3e09f bg=#232323
+style 68 32 34 fg=#dedede bg=#232323
+style 68 34 47 fg=#a3e09f bg=#232323
+style 68 47 60 fg=#dedede bg=#232323
+text 69 "│    await tools.shell({ command: `cargo build -p ${name}`"
 style 69 0 2 fg=#9d9d9d bg=#131313
-style 69 2 3 fg=#dedede bg=#232323
-style 69 3 6 fg=#87b1f6 bg=#232323
-style 69 6 8 fg=#dedede bg=#232323
-style 69 8 13 fg=#87b1f6 bg=#232323
-style 69 13 19 fg=#dedede bg=#232323
-style 69 19 21 fg=#87b1f6 bg=#232323
-style 69 21 23 fg=#dedede bg=#232323
-style 69 23 35 fg=#a3e09f bg=#232323
-style 69 35 37 fg=#dedede bg=#232323
-style 69 37 46 fg=#a3e09f bg=#232323
-style 69 46 60 fg=#dedede bg=#232323
-text 70 "│    const output = await tools.shell({ command: `cargo test"
+style 69 2 5 fg=#dedede bg=#232323
+style 69 5 10 fg=#87b1f6 bg=#232323
+style 69 10 17 fg=#dedede bg=#232323
+style 69 17 22 fg=#bcc4e0 bg=#232323
+style 69 22 25 fg=#dedede bg=#232323
+style 69 25 32 fg=#bcc4e0 bg=#232323
+style 69 32 34 fg=#dedede bg=#232323
+style 69 34 50 fg=#a3e09f bg=#232323
+style 69 50 57 fg=#dedede bg=#232323
+style 69 57 58 fg=#a3e09f bg=#232323
+style 69 58 60 fg=#dedede bg=#232323
+text 70 "│    });"
 style 70 0 2 fg=#9d9d9d bg=#131313
-style 70 2 5 fg=#dedede bg=#232323
-style 70 5 10 fg=#87b1f6 bg=#232323
-style 70 10 20 fg=#dedede bg=#232323
-style 70 20 25 fg=#87b1f6 bg=#232323
-style 70 25 32 fg=#dedede bg=#232323
-style 70 32 37 fg=#bcc4e0 bg=#232323
-style 70 37 40 fg=#dedede bg=#232323
-style 70 40 47 fg=#bcc4e0 bg=#232323
-style 70 47 49 fg=#dedede bg=#232323
-style 70 49 60 fg=#a3e09f bg=#232323
-text 71 "│    -p ${name}` });"
+style 70 2 60 fg=#dedede bg=#232323
+text 71 "│  }"
 style 71 0 2 fg=#9d9d9d bg=#131313
-style 71 2 5 fg=#dedede bg=#232323
-style 71 5 8 fg=#a3e09f bg=#232323
-style 71 8 15 fg=#dedede bg=#232323
-style 71 15 16 fg=#a3e09f bg=#232323
-style 71 16 60 fg=#dedede bg=#232323
-text 72 "│    console.log(output.split(\"\\n\").pop());"
+style 71 2 60 fg=#dedede bg=#232323
+text 72 "│ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀"
 style 72 0 2 fg=#9d9d9d bg=#131313
-style 72 2 13 fg=#dedede bg=#232323
-style 72 13 16 fg=#bcc4e0 bg=#232323
-style 72 16 24 fg=#dedede bg=#232323
-style 72 24 29 fg=#bcc4e0 bg=#232323
-style 72 29 30 fg=#dedede bg=#232323
-style 72 30 34 fg=#a3e09f bg=#232323
-style 72 34 36 fg=#dedede bg=#232323
-style 72 36 39 fg=#bcc4e0 bg=#232323
-style 72 39 60 fg=#dedede bg=#232323
-text 73 "│  }"
-style 73 0 2 fg=#9d9d9d bg=#131313
-style 73 2 60 fg=#dedede bg=#232323
-text 74 "│ · list crates · ✓ 4 entries"
-style 74 0 18 fg=#9d9d9d bg=#131313
-style 74 18 19 fg=#30d158 bg=#131313
-style 74 19 29 fg=#9d9d9d bg=#131313
-style 74 29 60 fg=#dedede bg=#131313
-text 75 "│ · $ cargo test -p arko_index · ✓ 24 passed"
-style 75 0 33 fg=#9d9d9d bg=#131313
-style 75 33 34 fg=#30d158 bg=#131313
-style 75 34 44 fg=#9d9d9d bg=#131313
-style 75 44 60 fg=#dedede bg=#131313
-text 76 "│ · $ cargo test -p arko_ai …"
-style 76 0 4 fg=#9d9d9d bg=#131313
-style 76 4 27 fg=#dedede bg=#131313
-style 76 27 29 fg=#9d9d9d bg=#131313
-style 76 29 60 fg=#dedede bg=#131313
-text 77 ""
-style 77 0 60 fg=#dedede bg=#131313
-text 78 ""
-style 78 0 60 fg=#dedede bg=#131313
-text 79 ""
-style 79 0 60 fg=#dedede bg=#131313
-text 80 ""
-style 80 0 60 fg=#dedede bg=#131313
-text 81 ""
-style 81 0 60 fg=#dedede bg=#131313
-text 82 ""
-style 82 0 60 fg=#dedede bg=#131313
-text 83 ""
-style 83 0 60 fg=#dedede bg=#131313
-text 84 ""
-style 84 0 60 fg=#dedede bg=#131313
-text 85 ""
-style 85 0 60 fg=#dedede bg=#131313
-text 86 ""
-style 86 0 60 fg=#dedede bg=#131313
+style 72 2 60 fg=#232323 bg=#131313
+text 73 "│ · $ cargo build -p arko_ai · ✓ 41.2 s"
+style 73 0 31 fg=#9d9d9d bg=#131313
+style 73 31 32 fg=#30d158 bg=#131313
+style 73 32 39 fg=#9d9d9d bg=#131313
+style 73 39 60 fg=#dedede bg=#131313
+text 74 "│ · $ cargo build -p arko_agents · ✗ stopped"
+style 74 0 35 fg=#9d9d9d bg=#131313
+style 74 35 36 fg=#ff5257 bg=#131313
+style 74 36 44 fg=#9d9d9d bg=#131313
+style 74 44 60 fg=#dedede bg=#131313
+text 75 ""
+style 75 0 60 fg=#dedede bg=#131313
+text 76 "▾ run_code run each crate's tests · 41s …"
+style 76 0 2 fg=#9d9d9d bg=#131313
+style 76 2 33 fg=#dedede bg=#131313
+style 76 33 41 fg=#9d9d9d bg=#131313
+style 76 41 60 fg=#dedede bg=#131313
+text 77 "│ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄"
+style 77 0 2 fg=#9d9d9d bg=#131313
+style 77 2 60 fg=#232323 bg=#131313
+text 78 "│  for (const name of [\"arko_index\", \"arko_ai\"]) {"
+style 78 0 2 fg=#9d9d9d bg=#131313
+style 78 2 3 fg=#dedede bg=#232323
+style 78 3 6 fg=#87b1f6 bg=#232323
+style 78 6 8 fg=#dedede bg=#232323
+style 78 8 13 fg=#87b1f6 bg=#232323
+style 78 13 19 fg=#dedede bg=#232323
+style 78 19 21 fg=#87b1f6 bg=#232323
+style 78 21 23 fg=#dedede bg=#232323
+style 78 23 35 fg=#a3e09f bg=#232323
+style 78 35 37 fg=#dedede bg=#232323
+style 78 37 46 fg=#a3e09f bg=#232323
+style 78 46 60 fg=#dedede bg=#232323
+text 79 "│    const output = await tools.shell({ command: `cargo test"
+style 79 0 2 fg=#9d9d9d bg=#131313
+style 79 2 5 fg=#dedede bg=#232323
+style 79 5 10 fg=#87b1f6 bg=#232323
+style 79 10 20 fg=#dedede bg=#232323
+style 79 20 25 fg=#87b1f6 bg=#232323
+style 79 25 32 fg=#dedede bg=#232323
+style 79 32 37 fg=#bcc4e0 bg=#232323
+style 79 37 40 fg=#dedede bg=#232323
+style 79 40 47 fg=#bcc4e0 bg=#232323
+style 79 47 49 fg=#dedede bg=#232323
+style 79 49 60 fg=#a3e09f bg=#232323
+text 80 "│    -p ${name}` });"
+style 80 0 2 fg=#9d9d9d bg=#131313
+style 80 2 5 fg=#dedede bg=#232323
+style 80 5 8 fg=#a3e09f bg=#232323
+style 80 8 15 fg=#dedede bg=#232323
+style 80 15 16 fg=#a3e09f bg=#232323
+style 80 16 60 fg=#dedede bg=#232323
+text 81 "│    console.log(output.split(\"\\n\").pop());"
+style 81 0 2 fg=#9d9d9d bg=#131313
+style 81 2 13 fg=#dedede bg=#232323
+style 81 13 16 fg=#bcc4e0 bg=#232323
+style 81 16 24 fg=#dedede bg=#232323
+style 81 24 29 fg=#bcc4e0 bg=#232323
+style 81 29 30 fg=#dedede bg=#232323
+style 81 30 34 fg=#a3e09f bg=#232323
+style 81 34 36 fg=#dedede bg=#232323
+style 81 36 39 fg=#bcc4e0 bg=#232323
+style 81 39 60 fg=#dedede bg=#232323
+text 82 "│  }"
+style 82 0 2 fg=#9d9d9d bg=#131313
+style 82 2 60 fg=#dedede bg=#232323
+text 83 "│ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀"
+style 83 0 2 fg=#9d9d9d bg=#131313
+style 83 2 60 fg=#232323 bg=#131313
+text 84 "│ · list crates · ✓ 4 entries"
+style 84 0 18 fg=#9d9d9d bg=#131313
+style 84 18 19 fg=#30d158 bg=#131313
+style 84 19 29 fg=#9d9d9d bg=#131313
+style 84 29 60 fg=#dedede bg=#131313
+text 85 "│ · $ cargo test -p arko_index · ✓ 24 passed"
+style 85 0 33 fg=#9d9d9d bg=#131313
+style 85 33 34 fg=#30d158 bg=#131313
+style 85 34 44 fg=#9d9d9d bg=#131313
+style 85 44 60 fg=#dedede bg=#131313
+text 86 "│ · $ cargo test -p arko_ai …"
+style 86 0 4 fg=#9d9d9d bg=#131313
+style 86 4 27 fg=#dedede bg=#131313
+style 86 27 29 fg=#9d9d9d bg=#131313
+style 86 29 60 fg=#dedede bg=#131313
 text 87 ""
 style 87 0 60 fg=#dedede bg=#131313
 text 88 ""

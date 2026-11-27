@@ -15,6 +15,12 @@
 - A drag over a code run's code, or over a diff's added and removed lines, highlights and copies
   each line whole. It took only the start of a long line and nothing of a short one, since those
   rows are drawn to the screen's edge.
+- In the terminal, a code run's code stands half a row inside its surface, at the top as at the
+  bottom, and the surface half a row from the lines around it, with a half row of the surface's
+  colour above and below the code. The line after the block ("Wrote 1 file and ran 1 command") used
+  to sit right against the surface. Where the surface shows in the background's colour, as in the
+  `terminal` theme and in some themes on a terminal of 256 colours, and with ASCII symbols, there
+  are none.
 
 ## 0.24.1 (2026-11-25)
 
