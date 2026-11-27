@@ -317,37 +317,6 @@ async fn the_facts_say_which_skills_are_built_in_and_which_are_left_out() {
     }));
 }
 
-/// A built-in skill that `builtin-skills.json` loads automatically on the
-/// main agent's model is always loaded in the facts and in `/skills`, and
-/// listed last as such skills are. One loaded so only on another model isn't.
-#[tokio::test]
-async fn the_facts_say_which_built_in_skills_load_automatically_on_the_main_model() {
-    let temp = tempfile::tempdir().unwrap();
-    let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
-    with_folders(&mut harness, Vec::new());
-    harness.settings.builtin_skills = BuiltinSkills::default();
-    let main = providers::resolve_model(&harness.settings.main.model).unwrap();
-    let main = providers::model_name(&main);
-    // A pattern for every model reached another way than the main agent's.
-    let other = if main.starts_with("cc:") { "*" } else { "cc:*" };
-    let (load, warnings) = crate::skill_load::LoadSettings::parse(&format!(
-        r#"{{"prose": {{"load": "auto"}}, "ui-taste": {{"models": {{"{main}": "auto"}}}}, "worker-choice": {{"models": {{"{other}": "auto"}}}}}}"#
-    ));
-    assert!(warnings.is_empty(), "{warnings:?}");
-    harness.details.set_skill_load(load);
-    harness.publish_details();
-    let facts = harness.details.skills().unwrap();
-    let skills: Vec<(&str, bool)> = facts
-        .skills
-        .iter()
-        .map(|skill| (skill.name.as_str(), skill.always))
-        .collect();
-    assert_eq!(
-        skills,
-        [("worker-choice", false), ("prose", true), ("ui-taste", true)]
-    );
-}
-
 /// Prints to a list of lines.
 #[derive(Clone, Default)]
 struct Printed(Arc<Mutex<Vec<String>>>);

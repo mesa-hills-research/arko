@@ -1537,8 +1537,18 @@ impl Harness {
     /// Tells the session's details what changed, meaning what front ends read and
     /// the commands say.
     pub(crate) fn publish_details(&self) {
+        // The conversation's own configuration once it started, else the
+        // one a new conversation gets.
+        let config = self
+            .conversation_result()
+            .map_or(&self.main_config, |run| &run.info().agent_config);
+        let auto_loaded = config
+            .skills_config
+            .as_ref()
+            .map(|skills| skills.embedded_auto_load.clone())
+            .unwrap_or_default();
         self.details
-            .publish_session(self.session_facts(), self.settings.clone());
+            .publish_session(self.session_facts(), self.settings.clone(), auto_loaded);
     }
 
     /// The workers, as the banner and `/session` say it.

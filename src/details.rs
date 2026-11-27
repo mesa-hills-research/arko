@@ -264,11 +264,9 @@ pub struct Details {
     /// What a resumed session's agents weren't offered.
     unoffered: Mutex<Option<String>>,
     /// The session's facts and settings, as the session last published
-    /// them.
-    session: Mutex<Option<(SessionFacts, Settings)>>,
-    /// Which built-in skills load automatically on which models, as the
-    /// session holds the choice.
-    skill_load: Mutex<crate::skill_load::LoadSettings>,
+    /// them, with the built-in skills the conversation going on has in its
+    /// instructions from the start.
+    session: Mutex<Option<(SessionFacts, Settings, Vec<String>)>>,
 }
 
 /// What `/cost` says.
@@ -474,9 +472,10 @@ pub struct SkillFacts {
     /// What it is for.
     pub description: String,
     /// It is always in the agents' instructions (else they load it when
-    /// they need it). For a built-in skill, it is in the main agent's, on the
-    /// session's model, as `builtin-skills.json` chose when the session
-    /// started; workers on other models may load it the other way.
+    /// they need it). For a built-in skill, it is in the instructions of the
+    /// main agent's conversation going on, which keeps the choice of
+    /// `builtin-skills.json` it started with; workers on other models, and
+    /// conversations that start after a change, may load it the other way.
     pub always: bool,
     /// It is one of Arko's built-in skills, held in the program and not in
     /// a folder.
@@ -532,20 +531,20 @@ impl Details {
             mcp: (mcp, mcp_notes),
             unoffered: Mutex::new(None),
             session: Mutex::new(None),
-            skill_load: Mutex::default(),
         }
-    }
-
-    /// The session's choice of which built-in skills load automatically,
-    /// which `skills` goes by from now on.
-    pub(crate) fn set_skill_load(&self, load: crate::skill_load::LoadSettings) {
-        *lock(&self.skill_load) = load;
     }
 
     /// The session's facts change (a command, a model, a setting), which is what
     /// `/session` and `/cost` go by from now on.
-    pub(crate) fn publish_session(&self, facts: SessionFacts, settings: Settings) {
-        *lock(&self.session) = Some((facts, settings));
+    /// `auto_loaded` is the built-in skills the conversation going on has in
+    /// its instructions from the start (its `embedded_auto_load`).
+    pub(crate) fn publish_session(
+        &self,
+        facts: SessionFacts,
+        settings: Settings,
+        auto_loaded: Vec<String>,
+    ) {
+        *lock(&self.session) = Some((facts, settings, auto_loaded));
     }
 
     /// What a resumed session's agents weren't offered, as they started
@@ -594,14 +593,14 @@ impl Details {
     fn settings(&self) -> Option<Settings> {
         lock(&self.session)
             .as_ref()
-            .map(|(_, settings)| settings.clone())
+            .map(|(_, settings, _)| settings.clone())
     }
 
     /// The session's facts, as `/session` says them.
     pub fn session(&self) -> SessionFacts {
         lock(&self.session)
             .as_ref()
-            .map(|(facts, _)| facts.clone())
+            .map(|(facts, _, _)| facts.clone())
             .unwrap_or_else(|| SessionFacts {
                 id: self.session_id.clone(),
                 dir: self.session_dir.clone(),
@@ -659,7 +658,7 @@ impl Details {
     pub(crate) fn builtin_skills(&self) -> BuiltinSkills {
         lock(&self.session)
             .as_ref()
-            .map(|(_, settings)| settings.builtin_skills.clone())
+            .map(|(_, settings, _)| settings.builtin_skills.clone())
             .unwrap_or_default()
     }
 
@@ -668,11 +667,11 @@ impl Details {
         let workspace = self.session().workspace;
         let builtin = self.builtin_skills();
         let scanned = skills::scan(&self.skill_folders, &builtin, &workspace);
-        // The built-in skills the main agent's model loads automatically.
+        // The built-in skills in the conversation's instructions from the
+        // start.
         let main_auto = lock(&self.session)
             .as_ref()
-            .and_then(|(_, settings)| providers::resolve_model(&settings.main.model).ok())
-            .map(|model| lock(&self.skill_load).auto_loaded(&builtin, &skills::model_names(&model)))
+            .map(|(_, _, auto)| auto.clone())
             .unwrap_or_default();
         let always = |skill: &arko_agents::skill::SkillScan| {
             skill.auto_load || (skill.embedded && main_auto.contains(&skill.name))
