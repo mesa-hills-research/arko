@@ -465,6 +465,11 @@ impl Block {
             sig: 0,
         }
     }
+
+    /// Whether it's a Quiet row of several calls.
+    fn merged(&self) -> bool {
+        matches!(&self.shown, Shown::Quiet(row) if row.merged)
+    }
 }
 
 /// What an entry's or a Quiet row's lines are drawn from in a view, besides
@@ -989,8 +994,10 @@ impl Transcript {
     }
 
     /// [`Transcript::folds`] for `item` inside an open Quiet row, whose
-    /// lines are a rail's width narrower.
-    fn folds_inside(&self, item: &Item) -> bool {
+    /// lines are a rail's width narrower, and inside a `merged` row a
+    /// call's content another margin in, as [`Self::quiet_lines`] draws
+    /// them.
+    fn folds_inside(&self, item: &Item, merged: bool) -> bool {
         let width = self.width.saturating_sub(MARGIN);
         match item.kind {
             Kind::Thinking => self.cuts(item, width, true, false),
@@ -999,9 +1006,26 @@ impl Transcript {
                     || self.contents.contains(&item.id)
                     || self.cuts(item, width, true, false)
             }
-            Kind::Result => self.cuts(item, width.saturating_sub(MARGIN).max(1), true, false),
+            Kind::Result => {
+                let width = match merged {
+                    true => width.saturating_sub(MARGIN),
+                    false => width,
+                };
+                self.cuts(item, width.max(1), true, false)
+            }
             _ => false,
         }
+    }
+
+    /// Whether the item `id` is inside an open Quiet row of several calls
+    /// in `filter`'s view.
+    fn inside_merged(&mut self, id: u64, filter: &Filter, theme: &Theme) -> bool {
+        let width = self.drawn.area.width as usize;
+        let blocks = self.blocks(filter, theme, width);
+        blocks
+            .iter()
+            .find(|block| self.inner_line(block, id).is_some())
+            .is_some_and(Block::merged)
     }
 
     /// Whether the line of `item`, a thinking or a call, at `width` (inside
@@ -2171,7 +2195,7 @@ impl Transcript {
                 let mut first = true;
                 for member in &row.members {
                     let item = &self.entries[*member].item;
-                    if item.kind != Kind::Call || !self.folds_inside(item) {
+                    if item.kind != Kind::Call || !self.folds_inside(item, true) {
                         continue;
                     }
                     let failed = item.status == Some(CallStatus::Failed);
@@ -2352,7 +2376,7 @@ impl Transcript {
             }
             match item.kind {
                 Kind::Call => {
-                    let folds = self.folds_inside(item);
+                    let folds = self.folds_inside(item, true);
                     let open = folds && entry.open_quiet;
                     gap(&mut lines, open);
                     let start = lines.len();
@@ -3304,7 +3328,10 @@ impl Transcript {
                         }
                     })
                     .map(|(id, _)| *id)
-                    .filter(|id| self.item(*id).is_some_and(|item| self.folds_inside(item)))
+                    .filter(|id| {
+                        self.item(*id)
+                            .is_some_and(|item| self.folds_inside(item, block.merged()))
+                    })
             }),
             Shown::Entry(index) if self.folds_in(&self.entries[*index].item, filter) => {
                 let thinking = self.entries[*index].item.kind == Kind::Thinking;
@@ -3338,8 +3365,10 @@ impl Transcript {
                     _ => return None,
                 }
             } else {
-                self.inner_line(block, item)
-                    .filter(|_| self.item(item).is_some_and(|item| self.folds_inside(item)))
+                self.inner_line(block, item).filter(|_| {
+                    self.item(item)
+                        .is_some_and(|item| self.folds_inside(item, block.merged()))
+                })
             };
             if let Some(line) = line {
                 return Some(Fold {
@@ -3424,9 +3453,10 @@ impl Transcript {
         } else {
             let quiet = self.shown_quiet(item, filter);
             let alone = self.shown_alone(item, filter, theme);
+            let merged = !alone && self.inside_merged(item, filter, theme);
             let folds = self.item(item).is_some_and(|item| match alone {
                 true => self.folds_in(item, filter),
-                false => self.folds_inside(item),
+                false => self.folds_inside(item, merged),
             });
             if !folds {
                 return None;
@@ -3580,7 +3610,8 @@ impl Transcript {
                                 .iter()
                                 .map(|(id, _)| *id)
                                 .filter(|id| {
-                                    self.item(*id).is_some_and(|item| self.folds_inside(item))
+                                    self.item(*id)
+                                        .is_some_and(|item| self.folds_inside(item, block.merged()))
                                 })
                                 .map(|item| Target::Inner {
                                     row: block.key,
@@ -3725,7 +3756,11 @@ impl Transcript {
             // A call or a thinking inside a Quiet row opens there, a
             // content to its whole.
             Target::Inner { item, .. } => {
-                if !self.item(item).is_some_and(|item| self.folds_inside(item)) {
+                let merged = self.inside_merged(item, filter, theme);
+                if !self
+                    .item(item)
+                    .is_some_and(|item| self.folds_inside(item, merged))
+                {
                     return None;
                 }
                 let entry = self.find_mut(item)?;
@@ -10481,6 +10516,43 @@ mod tests {
         assert!(before <= 20, "{before}");
         assert!(t.move_focus(0, &filter, &Theme::terminal()));
         assert_eq!(wrapped(&t), before);
+    }
+
+    /// A content inside an open Quiet row of one call opens where it shows
+    /// more rows than a preview, at the width it's drawn at there, a margin
+    /// wider than inside a row of several calls.
+    #[test]
+    fn a_content_alone_in_a_quiet_row_folds_as_it_shows() {
+        let theme = Theme::terminal();
+        let quiet = Filter::Main(View::Quiet);
+        let mut t = Transcript::new();
+        let mut call = item(1, Kind::Call, "$ printf output");
+        call.status = Some(CallStatus::Ok);
+        call.act = Some(crate::remote::Act {
+            kind: ActKind::Command,
+            ..Default::default()
+        });
+        t.apply(Update::Item(call));
+        // (17 rows at 38 columns, 18 at 36.)
+        let mut output = item(2, Kind::Result, &"x".repeat(17 * 38));
+        output.content = Some(ContentKind::Plain);
+        output.call = Some(1);
+        t.apply(Update::Item(output));
+        let shown = rows(&mut t, &quiet, 40, 30);
+        let y = shown.iter().position(|row| row.starts_with("▸")).unwrap();
+        t.toggle(1, y as u16, &quiet, &theme).unwrap();
+        let shown = rows(&mut t, &quiet, 40, 30);
+        let lines: Vec<usize> = (0..shown.len())
+            .filter(|at| shown[*at].contains("xxxxxxxxxx"))
+            .collect();
+        assert_eq!(lines.len(), 17, "{shown:#?}");
+        assert!(
+            !shown.iter().any(|row| row.contains("more lines")),
+            "{shown:#?}"
+        );
+        for y in lines {
+            assert_eq!(t.fold_at(5, y as u16, &quiet, &theme), None, "row {y}");
+        }
     }
 
     /// A content whose whole is no longer kept says so where its door was,
