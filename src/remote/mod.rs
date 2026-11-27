@@ -54,6 +54,8 @@ use tokio::sync::mpsc;
 /// The types of [`PlanStatus`]'s credits and extra usage, so an app needs no
 /// dependency of its own on arko_ai to read or build them.
 pub use arko_ai::{ExtraUsage, PlanCredits};
+#[cfg(test)]
+pub(crate) use feed::ManualClock;
 pub(crate) use feed::family_order_of;
 pub use feed::{
     Act, ActKind, Activity, Batches, CallLine, CallStatus, Calls, Came, ContentKind, Delivery,

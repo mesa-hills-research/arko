@@ -133,11 +133,13 @@ pub fn moves_rows(old: &ItemData, new: &ItemData, view: View) -> bool {
         || said_by_rows(old) != said_by_rows(new)
         // A call's status moves a Messages count, and what a call did and
         // how it went words its Quiet row, which a count that's open shows.
+        // A long call that stood shows on a Quiet row of its own.
         || (view != View::Full
             && (old.status != new.status
                 || old.act != new.act
                 || old.outcome != new.outcome
-                || old.job != new.job))
+                || old.job != new.job
+                || old.stood != new.stood))
 }
 
 /// What the Messages view keeps of the main transcript.

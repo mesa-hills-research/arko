@@ -8630,7 +8630,8 @@ mod tests {
     #[test]
     fn a_call_shows_only_in_the_row_it_stays_in() {
         use crate::shell::SHELL_TOOL_NAME;
-        let feed = crate::remote::Feed::new(MAIN_AGENT);
+        let clock = crate::remote::ManualClock::new();
+        let feed = crate::remote::Feed::with_clock(MAIN_AGENT, clock.clone());
         feed.user("Find it", crate::remote::Source::Terminal, Delivery::Turn);
         feed.turn_started();
         let mut frames = Frames::new(feed);
@@ -8661,6 +8662,25 @@ mod tests {
         assert!(
             last.iter()
                 .any(|row| row.contains("Ran 4 commands (ls, rg, sed and 1 more)")),
+            "{last:#?}"
+        );
+        // One that runs past a second shows on its own row then, the live
+        // line, and stays there as it ends.
+        let build = frames.call(
+            SHELL_TOOL_NAME,
+            serde_json::json!({"command": "cargo build"}),
+        );
+        clock.advance(crate::remote::quiet::STAND);
+        frames.frame("a second");
+        let (_, shown) = frames.drawn.last().unwrap();
+        assert!(
+            shown.iter().any(|row| row.contains("Running cargo build")),
+            "{shown:#?}"
+        );
+        frames.result(build, SHELL_TOOL_NAME, "exit code 0, 9.0 s\nbuilt");
+        let (_, last) = frames.drawn.last().unwrap();
+        assert!(
+            last.iter().any(|row| row.contains("Ran cargo build")),
             "{last:#?}"
         );
     }

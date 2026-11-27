@@ -2004,28 +2004,49 @@ impl Feed {
         });
     }
 
-    /// The long calls of `item`'s agent that run and haven't stood stand,
-    /// now that `item` comes after them, unless it's one of the calls of
-    /// their kind that wait beside them ([`quiet::beside`](super::quiet::beside)),
-    /// or what such a call or theirs returned.
+    /// The long calls that run and haven't stood stand, now that `item`
+    /// comes after them in their agent's view. Those of `item`'s agent do,
+    /// unless it's one of the calls of their kind that wait beside them
+    /// ([`quiet::beside`](super::quiet::beside)) or what such a call or
+    /// theirs returned. Those of its lead do where it's a worker's report or
+    /// message to the lead, which shows in the lead's view.
     fn stand_before(&self, state: &mut State, item: &Item) {
-        if !state.holding.iter().any(|(agent, _)| *agent == item.agent) {
+        if state.holding.is_empty() {
             return;
         }
-        let lane = match item.agent == MAIN_AGENT {
-            true => &state.main,
-            false => &state.workers_lane,
-        };
-        let act_of = |id: u64| {
-            let at = lane.index(id)?;
-            lane.items[at].act.as_ref()
-        };
-        let standing: Vec<u64> = state
+        let lead = state
+            .workers
+            .iter()
+            .find(|worker| worker.summary.id == item.agent)
+            .and_then(|worker| worker.summary.parent.clone())
+            .unwrap_or_else(|| MAIN_AGENT.to_string());
+        let to_lead = item.agent != lead
+            && super::quiet::WorkerRow::of(
+                item.kind,
+                item.act.as_ref(),
+                item.status,
+                item.outcome.as_deref(),
+                &lead,
+            )
+            .is_some();
+        let standing: Vec<(String, u64)> = state
             .holding
             .iter()
-            .filter(|(agent, _)| *agent == item.agent)
-            .map(|(_, held)| *held)
-            .filter(|held| {
+            .filter(|(agent, held)| {
+                if to_lead && *agent == lead {
+                    return true;
+                }
+                if *agent != item.agent {
+                    return false;
+                }
+                let lane = match item.agent == MAIN_AGENT {
+                    true => &state.main,
+                    false => &state.workers_lane,
+                };
+                let act_of = |id: u64| {
+                    let at = lane.index(id)?;
+                    lane.items[at].act.as_ref()
+                };
                 let Some(first) = act_of(*held) else {
                     return true;
                 };
@@ -2037,9 +2058,9 @@ impl Feed {
                 };
                 !waits
             })
+            .cloned()
             .collect();
-        let agent = item.agent.clone();
-        for held in standing {
+        for (agent, held) in standing {
             self.stand(state, &agent, held);
         }
     }
@@ -5998,6 +6019,15 @@ mod tests {
         );
         assert_eq!(stood(&feed, "grep -r y"), Some(true));
         ended(grep);
+        // A worker's report, which shows in the lead's view, but not the
+        // worker's other items.
+        feed.worker("r1", "Count", WorkerChange::Started);
+        let wc = run("wc -c b");
+        feed.event(&event("worker", shell(Uuid::new_v4(), "ls")), Some("r1"));
+        assert_eq!(stood(&feed, "wc -c b"), Some(false));
+        feed.worker("r1", "Count", WorkerChange::Finished { report: "Counted." });
+        assert_eq!(stood(&feed, "wc -c b"), Some(true));
+        ended(wc);
     }
 
     /// The Quiet rows of the calls among `items`, by their words.
