@@ -13,12 +13,14 @@
 //! ```
 //!
 //! `load` is for every model the `models` don't name, and without it a skill
-//! loads as the table in [`crate::builtin_skills`] says. A model pattern is a skill's
-//! `models` pattern ([`arko_agents::skill::models_match`]): a model's ID or a
-//! short name for it, `*` and `?` as wildcards, and `cc:` in front for the
-//! model run through Claude Code (the Claude plan), so `opus` and `cc:opus`
-//! tell the API and the plan apart. Where several patterns match a model, the
-//! most specific wins ([`specificity`]).
+//! loads as the table in [`crate::builtin_skills`] says. A model pattern names
+//! a model as Arko does, by its ID or a short name for it (`claude-opus-5-5`,
+//! `opus`), with `*` and `?` as wildcards, and names one way of reaching it:
+//! without a prefix by API key, with `cc:` in Claude Code on the Claude plan,
+//! with `agy:` in Antigravity, and with `openrouter:` on OpenRouter. So `opus`
+//! is Opus by API key and `cc:opus` Opus on the plan, and a choice for both
+//! takes both. Where several patterns match, the most specific wins
+//! ([`specificity`]).
 //!
 //! A session reads the file when it starts. A run keeps the choice it started
 //! with (`SkillsConfig::embedded_auto_load` is saved with it), so a change
@@ -102,20 +104,71 @@ pub static NO_CHOICE: LoadSettings = LoadSettings {
     skills: BTreeMap::new(),
 };
 
-/// How specific a model pattern is, compared in order: a pattern with a
-/// prefix such as `cc:` or `openrouter:` (it says how the model is reached)
-/// beats one without, a pattern without wildcards beats one with, and then
-/// the pattern with more characters that aren't wildcards wins. So for Opus on
-/// the Claude plan, `cc:opus` beats `opus`, `claude-opus-5-5` beats
-/// `claude-opus-*`, and `claude-opus-*` beats `claude-*`.
-pub fn specificity(pattern: &str) -> (bool, bool, usize) {
-    let pattern = pattern.trim();
-    let prefixed = pattern
-        .split_once(':')
-        .is_some_and(|(prefix, _)| !prefix.is_empty() && !prefix.contains(['*', '?']));
-    let wildcards = pattern.contains(['*', '?']);
-    let literal = pattern.chars().filter(|c| !matches!(c, '*' | '?')).count();
-    (prefixed, !wildcards, literal)
+/// The ways of reaching a model that a pattern or a model name can start
+/// with, `claude-code:` read as `cc:`.
+const ROUTES: [&str; 4] = ["cc:", "claude-code:", "agy:", "openrouter:"];
+
+/// `text`'s way of reaching a model (its prefix, `cc:` for `claude-code:`, or
+/// none for the API) and the rest.
+fn route(text: &str) -> (&'static str, &str) {
+    let text = text.trim();
+    for prefix in ROUTES {
+        if text.len() >= prefix.len() && text[..prefix.len()].eq_ignore_ascii_case(prefix) {
+            let route = if prefix == "claude-code:" {
+                "cc:"
+            } else {
+                prefix
+            };
+            return (route, &text[prefix.len()..]);
+        }
+    }
+    ("", text)
+}
+
+/// `pattern` as the file keeps it: its way of reaching a model in one
+/// spelling (`cc:` for `claude-code:`) and in lower case, as matching reads it,
+/// so two spellings of one pattern are one entry.
+pub fn canonical(pattern: &str) -> String {
+    let (route, rest) = route(pattern);
+    format!("{route}{}", rest.trim().to_lowercase())
+}
+
+/// Whether `pattern` matches a model that goes by `model_names`
+/// ([`crate::skills::model_names`]): both name the same way of reaching it,
+/// and the rest of the pattern matches the rest of one of the model's names
+/// on that way, as a skill's `models` pattern does
+/// ([`arko_agents::skill::models_match`]). A model reached another way than by
+/// API key also goes by its plain names, which only patterns for the API
+/// would match, so those are left out.
+fn pattern_matches(pattern: &str, model_names: &[String]) -> bool {
+    let routed = model_names
+        .iter()
+        .map(|name| route(name).0)
+        .find(|route| !route.is_empty())
+        .unwrap_or("");
+    let (wanted, rest) = route(pattern);
+    if wanted != routed || rest.is_empty() {
+        return false;
+    }
+    let names: Vec<&str> = model_names
+        .iter()
+        .map(|name| route(name))
+        .filter(|(route, _)| *route == routed)
+        .map(|(_, rest)| rest)
+        .collect();
+    arko_agents::skill::models_match(&[rest], &names)
+}
+
+/// How specific a model pattern is, compared in order: a pattern without
+/// wildcards beats one with, and then the pattern with more characters that
+/// aren't wildcards wins. So `claude-opus-5-5` beats `claude-opus-*`, and
+/// `claude-opus-*` beats `claude-*`. (Two patterns for different ways of
+/// reaching a model never both match it.)
+pub fn specificity(pattern: &str) -> (bool, usize) {
+    let (_, rest) = route(pattern);
+    let wildcards = rest.contains(['*', '?']);
+    let literal = rest.chars().filter(|c| !matches!(c, '*' | '?')).count();
+    (!wildcards, literal)
 }
 
 impl LoadSettings {
@@ -136,10 +189,7 @@ impl LoadSettings {
         choice
             .models
             .iter()
-            .filter(|(pattern, _)| {
-                !model_names.is_empty()
-                    && arko_agents::skill::models_match(&[pattern.as_str()], model_names)
-            })
+            .filter(|(pattern, _)| pattern_matches(pattern, model_names))
             .max_by_key(|(pattern, load)| (specificity(pattern), **load == Load::OnDemand))
             .map(|(_, load)| *load)
             .or(choice.load)
@@ -215,7 +265,17 @@ impl LoadSettings {
                                         "{FILE} has an empty model pattern for `{name}`, so Arko skips it"
                                     ));
                                 } else if let Some(load) = load_in(load, &place, &mut warnings) {
-                                    skill.models.insert(pattern.trim().to_string(), load);
+                                    // Two spellings of one pattern that disagree give
+                                    // on demand, as two patterns as specific do.
+                                    skill
+                                        .models
+                                        .entry(canonical(pattern))
+                                        .and_modify(|kept| {
+                                            if *kept != load {
+                                                *kept = Load::OnDemand;
+                                            }
+                                        })
+                                        .or_insert(load);
                                 }
                             }
                         }
@@ -262,13 +322,13 @@ impl LoadSettings {
     )]
     pub fn set(&mut self, skill: &str, pattern: Option<&str>, load: Option<Load>) {
         let choice = self.skills.entry(skill.to_string()).or_default();
-        match (pattern.map(str::trim), load) {
+        match (pattern.map(canonical), load) {
             (None, load) => choice.load = load,
             (Some(pattern), Some(load)) => {
-                choice.models.insert(pattern.to_string(), load);
+                choice.models.insert(pattern, load);
             }
             (Some(pattern), None) => {
-                choice.models.remove(pattern);
+                choice.models.remove(&pattern);
             }
         }
         if choice.is_empty() {
@@ -277,30 +337,43 @@ impl LoadSettings {
     }
 
     /// Reads the file in `folder` again, makes `change` to what it holds, and
-    /// writes it back (a temporary file renamed over it), so a change made by
-    /// another session since this one read it is kept. It returns the
-    /// settings written. Parts the read passed over are dropped from the file.
+    /// writes it back whole, all under a lock on a file beside it, so a change
+    /// another session makes meanwhile isn't lost. It returns the settings
+    /// written. Parts the read passed over are dropped from the file. It
+    /// blocks while another session holds the lock.
     #[allow(
         dead_code,
         reason = "the settings and /builtin-skills take it up with their drawings"
     )]
     pub fn update(folder: &Path, change: impl FnOnce(&mut Self)) -> Result<Self, String> {
+        let _lock = lock(folder)?;
         let (mut settings, _) = Self::read(folder);
         change(&mut settings);
-        let mut bytes = serde_json::to_vec_pretty(&settings).map_err(|error| error.to_string())?;
-        bytes.push(b'\n');
-        std::fs::create_dir_all(folder)
-            .map_err(|error| format!("could not create {} ({error})", folder.display()))?;
         let path = folder.join(FILE);
-        let temporary = folder.join(format!(".{FILE}.{}.tmp", std::process::id()));
-        std::fs::write(&temporary, &bytes)
-            .map_err(|error| format!("could not write {} ({error})", temporary.display()))?;
-        std::fs::rename(&temporary, &path).map_err(|error| {
-            let _ = std::fs::remove_file(&temporary);
-            format!("could not write {} ({error})", path.display())
-        })?;
+        let text = serde_json::to_string_pretty(&settings).map_err(|error| error.to_string())?;
+        crate::session::write_whole(&path, (text + "\n").as_bytes())
+            .map_err(|error| format!("Couldn't write {} ({error})", path.display()))?;
         Ok(settings)
     }
+}
+
+/// The lock on `builtin-skills.json.lock` in `folder`, held until the file
+/// it returns is dropped, as `extension_prefs` locks its file.
+fn lock(folder: &Path) -> Result<std::fs::File, String> {
+    let path = folder.join(format!("{FILE}.lock"));
+    let file = std::fs::create_dir_all(folder)
+        .and_then(|()| {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(&path)
+        })
+        .map_err(|error| format!("Couldn't open {} ({error})", path.display()))?;
+    file.lock()
+        .map_err(|error| format!("Couldn't lock {} ({error})", path.display()))?;
+    Ok(file)
 }
 
 #[cfg(test)]

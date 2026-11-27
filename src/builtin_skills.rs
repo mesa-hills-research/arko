@@ -373,7 +373,7 @@ mod tests {
     #[test]
     fn the_choice_for_the_agents_model_puts_a_skill_in_the_instructions() {
         let (load, warnings) = crate::skill_load::LoadSettings::parse(
-            r#"{"prose": {"models": {"opus": "auto"}}, "ui-taste": {"load": "auto", "models": {"cc:*": "on_demand"}}}"#,
+            r#"{"prose": {"models": {"opus": "auto", "cc:opus": "auto"}}, "ui-taste": {"load": "auto", "models": {"cc:*": "on_demand"}}}"#,
         );
         assert!(warnings.is_empty(), "{warnings:?}");
         let loads = |load: &crate::skill_load::LoadSettings, model: &str| {

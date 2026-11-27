@@ -41,51 +41,71 @@ fn without_a_choice_a_skill_loads_as_the_table_says() {
 }
 
 /// The owner's example: prose auto-loaded for Claude Opus 5.5 and not for
-/// Gemini 4 Neon, and the API told apart from the Claude plan with `cc:`.
+/// Gemini 4 Neon, and the API told apart from the Claude plan: a pattern
+/// without a prefix is for the API, and `cc:` for the plan.
 #[test]
 fn a_model_pattern_decides_for_its_models_and_load_for_the_rest() {
-    let opus_only = settings(r#"{"prose": {"models": {"claude-opus-5-5": "auto"}}}"#);
-    assert_eq!(opus_only.load_of(prose(), &names_of("opus")), Load::Auto);
-    // A plain pattern matches the model on the plan too.
-    assert_eq!(opus_only.load_of(prose(), &names_of("cc:opus")), Load::Auto);
+    let api = settings(r#"{"prose": {"models": {"claude-opus-5-5": "auto"}}}"#);
+    assert_eq!(api.load_of(prose(), &names_of("opus")), Load::Auto);
+    assert_eq!(api.load_of(prose(), &names_of("cc:opus")), Load::OnDemand);
     assert_eq!(
-        opus_only.load_of(prose(), &names_of("gemini-4-neon")),
+        api.load_of(prose(), &names_of("gemini-4-neon")),
         Load::OnDemand
     );
 
-    let api_only = settings(
+    let both = settings(
         r#"{"prose": {"load": "auto", "models": {"cc:opus": "on_demand", "gemini-4-neon": "on_demand"}}}"#,
     );
-    assert_eq!(api_only.load_of(prose(), &names_of("opus")), Load::Auto);
+    assert_eq!(both.load_of(prose(), &names_of("opus")), Load::Auto);
+    assert_eq!(both.load_of(prose(), &names_of("cc:opus")), Load::OnDemand);
     assert_eq!(
-        api_only.load_of(prose(), &names_of("cc:opus")),
+        both.load_of(prose(), &names_of("gemini-4-neon")),
         Load::OnDemand
     );
-    assert_eq!(
-        api_only.load_of(prose(), &names_of("gemini-4-neon")),
-        Load::OnDemand
-    );
-    assert_eq!(api_only.load_of(prose(), &names_of("sol")), Load::Auto);
+    // Gemini 4 Neon in Antigravity is another way of reaching it.
+    assert_eq!(both.load_of(prose(), &names_of("agy:neon")), Load::Auto);
+    assert_eq!(both.load_of(prose(), &names_of("sol")), Load::Auto);
     // An agent whose model has no names gets the choice for every model.
-    assert_eq!(api_only.load_of(prose(), &[]), Load::Auto);
+    assert_eq!(both.load_of(prose(), &[]), Load::Auto);
 }
 
-/// The most specific pattern wins: one with a prefix over one without, one
-/// without wildcards over a glob, and a longer glob over a shorter one. Two
-/// as specific that disagree give on demand.
+/// Each way of reaching a model has its prefix, the API none, and a pattern
+/// for one never matches a model reached another way.
+#[test]
+fn a_pattern_names_one_way_of_reaching_a_model() {
+    let cases = [
+        ("opus", "opus", true),
+        ("opus", "cc:opus", false),
+        ("cc:opus", "cc:opus", true),
+        ("claude-code:claude-opus-5-5", "cc:opus", true),
+        ("CC:Opus", "cc:opus", true),
+        ("cc:*", "cc:haiku", true),
+        ("cc:*", "opus", false),
+        ("*", "opus", true),
+        ("*", "cc:opus", false),
+        ("*", "agy:neon", false),
+        ("agy:neon", "agy:neon", true),
+        ("agy:gemini-4-*", "agy:neon", true),
+        ("gemini-4-neon", "agy:neon", false),
+        ("openrouter:*", "openrouter:anthropic/claude-opus-5.5", true),
+        ("opus", "openrouter:anthropic/claude-opus-5.5", false),
+        ("cc:", "cc:opus", false),
+    ];
+    for (pattern, model, matches) in cases {
+        assert_eq!(
+            pattern_matches(pattern, &names_of(model)),
+            matches,
+            "{pattern} on {model}"
+        );
+    }
+}
+
+/// The most specific pattern wins: one without wildcards over a glob, and a
+/// longer pattern over a shorter one. Two as specific that disagree give on
+/// demand.
 #[test]
 fn the_most_specific_pattern_wins() {
     let cases = [
-        (
-            r#"{"opus": "on_demand", "cc:opus": "auto"}"#,
-            "cc:opus",
-            Load::Auto,
-        ),
-        (
-            r#"{"opus": "auto", "cc:*": "on_demand"}"#,
-            "cc:opus",
-            Load::OnDemand,
-        ),
         (
             r#"{"claude-*": "on_demand", "claude-opus-5-5": "auto"}"#,
             "opus",
@@ -101,7 +121,12 @@ fn the_most_specific_pattern_wins() {
             "opus",
             Load::Auto,
         ),
-        // The ID and an alias, as specific as each other.
+        (
+            r#"{"cc:*": "auto", "cc:opus": "on_demand"}"#,
+            "cc:opus",
+            Load::OnDemand,
+        ),
+        // The ID and an alias, both without wildcards: the longer wins.
         (
             r#"{"claude-opus-5-5": "auto", "opus": "on_demand"}"#,
             "opus",
@@ -121,11 +146,9 @@ fn the_most_specific_pattern_wins() {
             "{models} on {model}"
         );
     }
-    assert!(specificity("cc:opus") > specificity("opus"));
     assert!(specificity("opus") > specificity("claude-opus-*"));
     assert!(specificity("claude-opus-*") > specificity("claude-*"));
-    assert!(specificity("cc:*") > specificity("claude-opus-5-5"));
-    assert!(!specificity("*:x").0, "a wildcard isn't a prefix");
+    assert_eq!(specificity("cc:opus"), specificity("opus"));
 }
 
 /// The list a configuration gets has the skills that load automatically and
@@ -245,9 +268,83 @@ fn a_change_is_made_to_the_file_as_it_is_now() {
     })
     .unwrap();
     assert_eq!(cleared.skills.keys().collect::<Vec<_>>(), ["prose"]);
-    // No temporary file is left beside it.
-    let entries: Vec<_> = std::fs::read_dir(folder.path()).unwrap().collect();
-    assert_eq!(entries.len(), 1);
+    // No temporary file is left beside it, only the lock.
+    let mut entries: Vec<String> = std::fs::read_dir(folder.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    entries.sort();
+    assert_eq!(entries, [FILE.to_string(), format!("{FILE}.lock")]);
+}
+
+/// Two sessions that change the file at once both keep their change: the
+/// second waits for the first's write, then reads it (r10's probe).
+#[test]
+fn sessions_changing_the_file_at_once_keep_both_changes() {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path();
+    std::thread::scope(|scope| {
+        let (read_tx, read_rx) = channel();
+        let (go_tx, go_rx) = channel::<()>();
+        let first = scope.spawn(move || {
+            LoadSettings::update(folder, |settings| {
+                settings.set("prose", None, Some(Load::Auto));
+                read_tx.send(()).unwrap();
+                // Holds the file until the second has had time to try.
+                let _ = go_rx.recv_timeout(Duration::from_secs(3));
+            })
+            .unwrap();
+        });
+        read_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        let second = scope.spawn(move || {
+            LoadSettings::update(folder, |settings| {
+                settings.set("ui-taste", None, Some(Load::Auto));
+            })
+            .unwrap();
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!second.is_finished(), "the second waits for the lock");
+        go_tx.send(()).unwrap();
+        first.join().unwrap();
+        second.join().unwrap();
+    });
+    let (saved, warnings) = LoadSettings::read(folder);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        saved.skills.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["prose", "ui-taste"]
+    );
+}
+
+/// Two spellings of one pattern (`claude-code:` and `cc:`, or another case)
+/// are one entry, and when they disagree on demand wins, as it does between
+/// two patterns as specific (r10's probe). A change spells the pattern as the
+/// file keeps it.
+#[test]
+fn two_spellings_of_a_pattern_are_one() {
+    let (settings, warnings) = LoadSettings::parse(
+        r#"{"prose": {"models": {"claude-code:opus": "auto", "cc:opus": "on_demand", "Sol": "auto", "sol": "auto"}}}"#,
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        settings.load_of(prose(), &names_of("cc:opus")),
+        Load::OnDemand
+    );
+    assert_eq!(
+        settings.skills["prose"].models,
+        BTreeMap::from([
+            ("cc:opus".to_string(), Load::OnDemand),
+            ("sol".to_string(), Load::Auto)
+        ])
+    );
+    let mut settings = settings;
+    settings.set("prose", Some(" Claude-Code:Opus "), Some(Load::Auto));
+    assert_eq!(settings.skills["prose"].models["cc:opus"], Load::Auto);
+    settings.set("prose", Some("CC:OPUS"), None);
+    assert!(!settings.skills["prose"].models.contains_key("cc:opus"));
+    assert_eq!(canonical("claude-code:Claude-Opus-*"), "cc:claude-opus-*");
 }
 
 #[test]

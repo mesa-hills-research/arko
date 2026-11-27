@@ -12,9 +12,10 @@
 ### Built-in skills
 
 - A built-in skill can load automatically, its whole text in the instructions, for every model or
-  for some, chosen in `builtin-skills.json` in Arko's folder (see `docs/skills.md`). `cc:` in a
-  model pattern tells the Claude plan from the API. Each conversation and worker keeps the choice
-  it started with, also when resumed, and a worker on another model gets that model's choice.
+  for some, chosen in `builtin-skills.json` in Arko's folder (see `docs/skills.md`). A model
+  pattern names one way of reaching a model, so `cc:opus` is the Claude plan and `opus` the API.
+  Each conversation and worker keeps the choice it started with, also when resumed, and a worker on
+  another model gets that model's choice.
 
 ### Handovers
 

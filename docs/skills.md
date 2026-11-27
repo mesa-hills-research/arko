@@ -107,12 +107,12 @@ worker on those models. The choice is in `builtin-skills.json` in Arko's folder:
 ```
 
 `load` is `auto` or `on_demand`, for every model that `models` doesn't name. A pattern in `models`
-is written as a skill's `models` are: a model's ID or short name, `*` and `?` as wildcards, and
-`cc:` in front for the model in Claude Code, on the Claude plan. So `claude-opus-5-5` matches Opus
-by API key and on the plan, and `cc:claude-opus-5-5` only on the plan. When several patterns match,
-the most specific wins: one with a prefix such as `cc:` beats one without, a name beats a pattern
-with wildcards, and a longer pattern beats a shorter one. Two as specific that disagree give on
-demand.
+names a model by its ID or short name, with `*` and `?` as wildcards, and one way of reaching it:
+without a prefix by API key, `cc:` in Claude Code on the Claude plan, `agy:` in Antigravity and
+`openrouter:` on OpenRouter. So `claude-opus-5-5` is Opus by API key and `cc:claude-opus-5-5` Opus on
+the plan, and a choice for both takes both. When several patterns match, the most specific wins: a
+name beats a pattern with wildcards, and a longer pattern beats a shorter one. Two as specific that
+disagree give on demand. Changes from two sessions at once both stay.
 
 A session reads the file when it starts, and says what in it it skips. Each conversation and each
 worker keeps the choice it started with, also when it's resumed, so its instructions, and its
