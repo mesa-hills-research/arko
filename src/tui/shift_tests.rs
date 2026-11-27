@@ -1477,7 +1477,7 @@ impl<'m> Run<'m> {
         let long = matches!(kind, ActKind::Read | ActKind::Command | ActKind::List)
             && self.doors.chance(45);
         let lines = if long {
-            content::PREVIEW_LINES as u64 + 1 + self.doors.below(20)
+            content::PREVIEW_LINES as u64 + 2 + self.doors.below(20)
         } else {
             lines
         };
@@ -1544,7 +1544,7 @@ impl<'m> Run<'m> {
         self.update(Update::Change(ended));
         if let Some((kind, text)) = content {
             // (As the feed makes it, its preview and the door to the rest.)
-            let (preview, more) = content::preview(kind, &text);
+            let (preview, more) = content::preview(&text);
             let mut result = self.item(Kind::Result, &preview);
             result.call = Some(id);
             result.content = Some(kind);
@@ -1595,13 +1595,13 @@ impl<'m> Run<'m> {
         self.calls.push((ActKind::Code, purpose, true));
         let long = self.rng.chance(30);
         let lines = if long {
-            content::PREVIEW_LINES as u64 + 1 + self.rng.below(10)
+            content::PREVIEW_LINES as u64 + 2 + self.rng.below(10)
         } else {
             1 + self.rng.below(6)
         };
         let code: Vec<String> = (0..lines).map(|_| self.some(2, 4)).collect();
         let code = code.join("\n");
-        let (preview, more) = content::preview(ContentKind::Code, &code);
+        let (preview, more) = content::preview(&code);
         let mut block = self.item(Kind::Result, &preview);
         block.call = Some(id);
         block.content = Some(ContentKind::Code);

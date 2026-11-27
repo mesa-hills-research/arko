@@ -8181,7 +8181,7 @@ mod tests {
         let output = (1..=20).map(|n| n.to_string()).collect::<Vec<_>>();
         run(&output.join("\n"));
         let block = items(&feed).pop().unwrap();
-        assert_eq!(block.text, output[..16].join("\n"));
+        assert_eq!(block.text, output[..17].join("\n"));
         assert_eq!(block.more.as_deref(), Some("… 4 more lines"));
         assert_eq!(block.whole.as_deref(), Some(output.join("\n").as_str()));
         let json = serde_json::to_value(&block).unwrap();

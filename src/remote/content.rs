@@ -13,12 +13,46 @@
 
 use super::protocol::{ContentKind, noun};
 
-/// The lines a content shows before its door ("… 97 more lines"), which
-/// opens the rest.
+/// The rows a content shows before its door ("… 97 more lines"), which
+/// opens the rest. A client counts rows as it shows them, a line that
+/// wraps as many.
 pub const PREVIEW_LINES: usize = 16;
 
-/// The most characters a line of a preview shows.
-pub const PREVIEW_LINE_CHARS: usize = 400;
+/// The widest client a preview fills, in columns.
+pub const PREVIEW_COLUMNS: usize = 512;
+
+/// The most characters a preview holds, enough for one row more than
+/// [`PREVIEW_LINES`] at [`PREVIEW_COLUMNS`].
+pub const PREVIEW_CHARS: usize = (PREVIEW_LINES + 1) * PREVIEW_COLUMNS;
+
+/// Whether a content of `rows` rows shows whole. It does unless its door
+/// would leave out more than one, since a door never stands for one row.
+pub fn shows_whole(rows: usize) -> bool {
+    rows <= PREVIEW_LINES + 1
+}
+
+/// The rows a content of `rows` rows shows closed.
+pub fn shown_rows(rows: usize) -> usize {
+    if shows_whole(rows) {
+        rows
+    } else {
+        PREVIEW_LINES
+    }
+}
+
+/// What a door says, the lines it opens ("… 97 more lines"), or before
+/// they're counted that there are more ("… more lines"). Every door says
+/// it this way.
+pub fn more_lines(count: Option<usize>) -> String {
+    match count {
+        Some(count) => format!(
+            "… {} {}",
+            grouped(count),
+            noun(count, "more line", "more lines")
+        ),
+        None => "… more lines".to_string(),
+    }
+}
 
 /// A line of a content, as a client draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,49 +189,47 @@ pub fn grouped(count: usize) -> String {
     out
 }
 
-/// The door of a preview that leaves out `lines` lines, or when it leaves
-/// out none, `characters` characters. A preview leaves out either the lines
-/// after its last or the characters after its cut, never both.
-pub fn door(lines: usize, characters: usize) -> Option<String> {
-    let more = |count: usize, one: &str, many: &str| {
-        format!("… {} {}", grouped(count), noun(count, one, many))
-    };
-    if lines > 0 {
-        Some(more(lines, "more line", "more lines"))
-    } else if characters > 0 {
-        Some(more(characters, "more character", "more characters"))
-    } else {
-        None
+/// The preview of the content `text`, its first lines, from which every
+/// client shows the rows its width makes of them, and when it leaves some
+/// out, the door as a client that doesn't wrap would say it. It holds
+/// [`PREVIEW_LINES`] lines and one more, so a content of one line more
+/// shows whole, and at most [`PREVIEW_CHARS`] characters, where it cuts a
+/// long line. Its text is the start of `text`, each line as written, so
+/// the highlighting of the whole holds for it.
+///
+/// A client that wraps cuts it by its rows ([`shown_rows`]) and counts the
+/// rows it leaves out, of the whole, which it has or asks for.
+pub fn preview(text: &str) -> (String, Option<String>) {
+    let total = text.lines().count();
+    let mut shown = String::new();
+    let mut room = PREVIEW_CHARS;
+    // The lines it holds whole.
+    let mut whole = 0;
+    for each in text.lines().take(PREVIEW_LINES + 1) {
+        let end = each.char_indices().nth(room).map(|(end, _)| end);
+        if end == Some(0) {
+            break;
+        }
+        if whole > 0 {
+            shown.push('\n');
+        }
+        match end {
+            Some(end) => {
+                shown.push_str(&each[..end]);
+                break;
+            }
+            None => {
+                shown.push_str(each);
+                room -= each.chars().count();
+                whole += 1;
+            }
+        }
     }
-}
-
-/// The preview of the content `text` of `kind`, which is its first
-/// [`PREVIEW_LINES`] lines, and the door to the rest when it leaves any out.
-/// A line over [`PREVIEW_LINE_CHARS`] characters ends it at its cut, so
-/// the door counts the characters that follow it, the line's rest and every
-/// line after.
-pub fn preview(kind: ContentKind, text: &str) -> (String, Option<String>) {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut shown = Vec::new();
-    for (at, text_line) in lines.iter().enumerate().take(PREVIEW_LINES) {
-        let Some((end, _)) = text_line.char_indices().nth(PREVIEW_LINE_CHARS) else {
-            shown.push(text_line.to_string());
-            continue;
-        };
-        shown.push(format!("{}…", &text_line[..end]));
-        let after: usize = lines[at + 1..]
-            .iter()
-            .map(|each| match line(kind, each) {
-                Line::Numbered { text, .. } | Line::Plain(text) => text.chars().count(),
-            })
-            .sum();
-        return (
-            shown.join("\n"),
-            door(0, text_line[end..].chars().count() + after),
-        );
+    if whole == total {
+        return (shown, None);
     }
-    let more = lines.len().saturating_sub(PREVIEW_LINES);
-    (shown.join("\n"), door(more, 0))
+    let hidden = total - whole.min(PREVIEW_LINES);
+    (shown, Some(more_lines(Some(hidden))))
 }
 
 #[cfg(test)]
@@ -242,57 +274,55 @@ mod tests {
         assert_eq!(line(ContentKind::Lines, "a\tb"), Line::Plain("a\tb"));
     }
 
+    /// A preview holds a line more than a client shows closed, so a content
+    /// of one line more shows whole and a door never stands for one line.
     #[test]
-    fn a_preview_shows_sixteen_lines_and_says_how_many_more() {
-        let text: Vec<String> = (1..=113).map(|n| format!("line {n}")).collect();
-        let (shown, more) = preview(ContentKind::Plain, &text.join("\n"));
-        assert_eq!(shown.lines().count(), PREVIEW_LINES);
+    fn a_preview_holds_seventeen_lines_and_a_door_never_stands_for_one() {
+        let text = |count: usize| -> String {
+            let lines: Vec<String> = (1..=count).map(|n| format!("line {n}")).collect();
+            lines.join("\n")
+        };
+        let (shown, more) = preview(&text(113));
+        assert_eq!(shown, text(PREVIEW_LINES + 1));
         assert_eq!(more.as_deref(), Some("… 97 more lines"));
-        assert_eq!(
-            preview(ContentKind::Plain, "a\nb"),
-            ("a\nb".to_string(), None)
-        );
-        let (_, more) = preview(ContentKind::Plain, &"x".repeat(PREVIEW_LINE_CHARS + 1240));
-        assert_eq!(more.as_deref(), Some("… 1,240 more characters"));
-        assert_eq!(door(0, 0), None);
-        assert_eq!(door(1, 0).as_deref(), Some("… 1 more line"));
-        assert_eq!(door(2, 0).as_deref(), Some("… 2 more lines"));
-        assert_eq!(door(0, 1).as_deref(), Some("… 1 more character"));
-        assert_eq!(door(0, 2).as_deref(), Some("… 2 more characters"));
+        assert_eq!(preview(&text(17)), (text(17), None));
+        assert_eq!(preview(&text(18)).1.as_deref(), Some("… 2 more lines"));
+        assert_eq!(preview("a\nb"), ("a\nb".to_string(), None));
+        for rows in 0..=PREVIEW_LINES + 1 {
+            assert!(shows_whole(rows));
+            assert_eq!(shown_rows(rows), rows);
+        }
+        assert!(!shows_whole(PREVIEW_LINES + 2));
+        assert_eq!(shown_rows(PREVIEW_LINES + 2), PREVIEW_LINES);
+        assert_eq!(more_lines(Some(1)), "… 1 more line");
+        assert_eq!(more_lines(Some(1240)), "… 1,240 more lines");
+        assert_eq!(more_lines(None), "… more lines");
     }
 
-    /// A long line ends the preview at its cut, so the door counts what
-    /// follows the last line shown, and the lines after the cut aren't shown.
+    /// A long line is cut where the preview's characters end, without a
+    /// mark, as the start of the line it is, and what follows stays behind
+    /// the door.
     #[test]
-    fn a_cut_line_ends_the_preview_and_the_door_counts_what_follows_it() {
-        let first = format!("{}tail.", "x".repeat(PREVIEW_LINE_CHARS));
-        let second = "Second paragraph.";
-        let (shown, more) = preview(ContentKind::Plain, &format!("{first}\n\n{second}"));
-        assert_eq!(shown, format!("{}…", "x".repeat(PREVIEW_LINE_CHARS)));
-        // The rest of its line, then the second paragraph.
-        let hidden = "tail.".len() + second.len();
-        assert_eq!(more, door(0, hidden));
+    fn a_long_line_fills_the_preview_and_is_cut_where_it_ends() {
+        let long = "x".repeat(PREVIEW_CHARS + 1240);
+        let (shown, more) = preview(&format!("{long}\nnext"));
+        assert_eq!(shown, "x".repeat(PREVIEW_CHARS));
+        assert_eq!(more.as_deref(), Some("… 2 more lines"));
+        // The lines before it count toward the characters, and a cut at the
+        // start of a line leaves none of it.
+        let first = "y".repeat(PREVIEW_CHARS);
+        let (shown, more) = preview(&format!("{first}\nz"));
         assert_eq!(
-            more.as_deref(),
-            Some(format!("… {hidden} more characters").as_str())
+            (shown.as_str(), more.as_deref()),
+            (first.as_str(), Some("… 1 more line"))
         );
-        // A cut in the last line leaves nothing after it.
-        let (shown, more) = preview(
-            ContentKind::Plain,
-            &format!("short\n{}", "y".repeat(PREVIEW_LINE_CHARS + 11)),
-        );
-        assert_eq!(shown.lines().count(), 2);
-        assert_eq!(more.as_deref(), Some("… 11 more characters"));
-        // A file's lines count their text, not their numbers.
-        let lines = [
-            numbered(1, &"z".repeat(PREVIEW_LINE_CHARS)),
-            numbered(2, "abc"),
-            numbered(10, "de"),
-        ];
-        let (shown, more) = preview(ContentKind::Lines, &lines.join("\n"));
-        assert_eq!(shown.lines().count(), 1);
-        // (Its number and tab take two of the 400, so two of its text are cut.)
-        assert_eq!(more.as_deref(), Some("… 7 more characters"));
+        let whole = format!("ab\n{long}");
+        let (shown, _) = preview(&whole);
+        assert_eq!(shown, format!("ab\n{}", "x".repeat(PREVIEW_CHARS - 2)));
+        assert!(whole.starts_with(&shown));
+        // Each line as written, a file's numbers too.
+        let lines = [numbered(1, "fn a() {"), numbered(2, "}")].join("\n");
+        assert_eq!(preview(&lines), (lines.clone(), None));
     }
 
     #[test]

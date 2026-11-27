@@ -982,7 +982,9 @@ impl Transcript {
                     || self.contents.contains(&item.id)
                     || self.cuts(item, self.width, false, who)
             }
-            _ => item.whole.is_some(),
+            // (A content stands a margin in, as a call's rail.)
+            Kind::Result => self.cuts(item, self.width.saturating_sub(MARGIN).max(1), false, false),
+            _ => false,
         }
     }
 
@@ -997,7 +999,8 @@ impl Transcript {
                     || self.contents.contains(&item.id)
                     || self.cuts(item, width, true, false)
             }
-            _ => item.whole.is_some(),
+            Kind::Result => self.cuts(item, width.saturating_sub(MARGIN).max(1), true, false),
+            _ => false,
         }
     }
 
@@ -1007,6 +1010,7 @@ impl Transcript {
     fn cuts(&self, item: &Item, width: usize, inside: bool, who: bool) -> bool {
         let cuts = || match item.kind {
             Kind::Thinking => thought_has_more(&item.text, width),
+            Kind::Result => content_cut(item, width),
             _ => call_cut(item, width, who, inside),
         };
         let Some(entry) = self.index(item.id).map(|at| &self.entries[at]) else {
@@ -3455,6 +3459,9 @@ impl Transcript {
         };
         let fold = self.fold(item, inner, filter, theme)?;
         let row = shown_at.unwrap_or(y.saturating_sub(self.drawn.area.y) as usize);
+        // (Where its line wasn't drawn, as for the second click of a double
+        // click that opened it, its line takes the row clicked.)
+        let was = was.filter(|_| shown_at.is_some());
         self.acted.pin = Some(Pin::held(was, fold, row as i64, closes));
         Some(fold)
     }
@@ -4942,21 +4949,59 @@ fn indented(lines: Vec<Wrapped>, indent: usize) -> Vec<Wrapped> {
 /// muted, its code in the theme's syntax colours (a code run's on the
 /// editor surface, between its [`surface_edges`]), a diff's removed and added
 /// lines on the theme's error and success tints (or in those colours, where
-/// the theme has no tints), and when its preview leaves some out the door
-/// to the rest, muted, or while it's `open` the whole and the line that
-/// closes it. Its numbers and marks are not copied with its text.
+/// the theme has no tints). Closed, a content of more rows than a preview
+/// shows has its first rows and the door to the rest, muted, which counts
+/// the rows it leaves out, and while it's `open` it has them all and the
+/// line that closes it ([`content::shows_whole`]). Its numbers and marks
+/// are not copied with its text.
 fn content_lines(item: &Item, theme: &Theme, width: usize, open: bool) -> Vec<Wrapped> {
     // (A result from an Arko before contents reads as muted text.)
     let kind = item.content.unwrap_or(ContentKind::Muted);
-    let whole = item.whole.as_deref().filter(|_| open);
-    let text = whole.unwrap_or(&item.text);
+    let gone = content_gone(item);
+    let text = content_text(item);
     // (Its numbers fit the whole's widest, so the lines it shows either way
     // keep their columns as it opens, also once the whole goes.)
     let numbers = item
         .number_width
-        .unwrap_or_else(|| content::number_width(kind, item.whole.as_deref().unwrap_or(text)));
-    // The highlighting of its numbered lines, in their order.
-    let mut painted = code_spans(kind, text, item.language.as_deref(), theme).into_iter();
+        .unwrap_or_else(|| content::number_width(kind, text));
+    // The highlighting of its numbered lines, in their order, the whole's,
+    // so what the preview cuts keeps its colour. (Past the size highlighted,
+    // its preview has its own.)
+    let language = item.language.as_deref();
+    let mut painted = code_spans(kind, text, language, theme);
+    if painted.is_empty() && item.whole.is_some() {
+        painted = code_spans(kind, &item.text, language, theme);
+    }
+    let mut painted = painted.into_iter();
+    let shows_all = open && !gone;
+    let mut rows = Vec::new();
+    // Its rows, of which those past one more than a preview shows are only
+    // counted while it's closed.
+    let mut total = 0;
+    for line in text.split('\n') {
+        let line = content::line(kind, line);
+        let takes_spans =
+            matches!(line, content::Line::Numbered { .. }) || kind == ContentKind::Code;
+        if shows_all || rows.len() <= content::PREVIEW_LINES {
+            let spans = match takes_spans {
+                true => painted.next().unwrap_or_default(),
+                false => Vec::new(),
+            };
+            let built = content_line_rows(kind, line, numbers, &spans, theme, width);
+            total += built.len();
+            rows.extend(built);
+        } else {
+            total += content_line_count(kind, line, numbers, width);
+        }
+    }
+    let cut = !content::shows_whole(total);
+    if gone {
+        // (Its whole had more rows than a preview shows, so it keeps the
+        // rows its door showed, and says it's gone in the door's.)
+        rows.truncate(content::PREVIEW_LINES);
+    } else if !shows_all {
+        rows.truncate(content::shown_rows(total));
+    }
     let mut out = Vec::new();
     let edges = match kind {
         ContentKind::Code => surface_edges(theme, width),
@@ -4965,125 +5010,204 @@ fn content_lines(item: &Item, theme: &Theme, width: usize, open: bool) -> Vec<Wr
     if let Some([above, _]) = &edges {
         out.push(above.clone());
     }
-    for line in text.split('\n') {
-        let (lead, spans, tinted) = match content::line(kind, line) {
-            content::Line::Numbered { number, mark, text } => {
-                let spans = painted.next().unwrap_or_default();
-                let tint = match mark {
-                    content::Mark::Removed => Some(Tint::Removed),
-                    content::Mark::Added => Some(Tint::Added),
-                    _ => None,
-                };
-                let tinted = tint.and_then(|tint| theme.tint(tint));
-                // (Shaded to read on the tint.)
-                let on = |style: Style| tint.map_or(style, |tint| theme.on_tint(style, tint));
-                let (lead, lead_style, base) = match mark {
-                    content::Mark::None => {
-                        (format!("{number:>numbers$}  "), theme.dim(), theme.text())
-                    }
-                    content::Mark::Kept => {
-                        (format!("{number:>numbers$}   "), theme.dim(), theme.text())
-                    }
-                    content::Mark::Removed => (
-                        format!("{number:>numbers$} - "),
-                        on(theme.error()),
-                        if tinted.is_some() {
-                            on(theme.text())
-                        } else {
-                            theme.error()
-                        },
-                    ),
-                    content::Mark::Added => (
-                        format!("{number:>numbers$} + "),
-                        on(theme.success()),
-                        if tinted.is_some() {
-                            on(theme.text())
-                        } else {
-                            theme.success()
-                        },
-                    ),
-                };
-                let spans =
-                    painted_spans(text, &spans, base, |name| theme.syntax(name, tint).map(on));
-                (Some(Span::styled(lead, lead_style)), spans, tinted)
-            }
-            // Code on the editor surface, a column in, in the theme's syntax
-            // colours.
-            content::Line::Plain(text) if kind == ContentKind::Code => {
-                let surface = Style::new().bg(theme.surface);
-                let spans = painted.next().unwrap_or_default();
-                let spans = painted_spans(text, &spans, theme.text().patch(surface), |name| {
-                    theme.syntax(name, None).map(|style| style.patch(surface))
-                });
-                (Some(Span::styled(" ", surface)), spans, Some(surface))
-            }
-            content::Line::Plain(text) => {
-                let style = match kind {
-                    ContentKind::Plain => theme.text(),
-                    _ => theme.dim(),
-                };
-                (None, painted_spans(text, &[], style, |_| None), None)
-            }
-        };
-        let hang = lead.as_ref().map_or(0, |lead| text_width(&lead.content));
-        let room = width.saturating_sub(hang).max(1);
-        // A line that wraps goes on at its own indent, so it reads as one
-        // line, a file's under its code and a job's output under its words.
-        // (At most half the room, so a deep indent leaves the line some.)
-        let text: String = spans.iter().map(|span| span.content.as_ref()).collect();
-        let code_hang = content::indent(&text).min(room / 2);
-        let mut wrapped = wrap::wrap_lines(&spans, room, code_hang);
-        // (The tint runs under the indent too.)
-        if code_hang > 0
-            && let Some(tinted) = tinted
-        {
-            for row in wrapped.iter_mut().skip(1) {
-                if let Some(first) = row.spans.first_mut() {
-                    first.style = tinted;
-                }
-            }
-        }
-        // (A blank line keeps its row.)
-        if wrapped.is_empty() {
-            wrapped.push(Wrapped::line(Vec::new()));
-        }
-        let mut rows = match lead {
-            Some(lead) => {
-                let rest = Span::styled(" ".repeat(hang), tinted.unwrap_or_default());
-                wrap::prefixed(wrapped, lead, rest)
-            }
-            None => wrapped,
-        };
-        // A tinted line's tint runs to its end.
-        if let Some(tinted) = tinted {
-            for row in &mut rows {
-                let pad = width.saturating_sub(spans_width(&row.spans));
-                row.spans.push(Span::styled(" ".repeat(pad), tinted));
-                row.tail += pad;
-            }
-        }
-        out.extend(rows);
-    }
+    out.extend(rows);
     if let Some([_, below]) = edges {
         out.push(below);
     }
-    // (The line that closes it isn't text, so a copy leaves it out.)
-    if whole.is_some() {
+    if gone {
+        // (Its whole went, to keep the transcript's budget.)
+        out.extend(plain(NO_LONGER_KEPT, theme.dim(), width));
+    } else if cut && shows_all {
+        // (The line that closes it isn't text, so a copy leaves it out.)
         out.extend(
             plain(FOLD_CLOSE, theme.dim(), width)
                 .into_iter()
                 .map(|line| Wrapped { bare: true, ..line }),
         );
-    } else if let Some(more) = &item.more {
-        // (Its whole went, to keep the transcript's budget.)
-        let more = if item.whole.is_some() {
-            more.as_str()
-        } else {
-            NO_LONGER_KEPT
-        };
-        out.extend(plain(more, theme.dim(), width));
+    } else if cut {
+        let door = content::more_lines(Some(total - content::PREVIEW_LINES));
+        out.extend(plain(&door, theme.dim(), width));
     }
     out
+}
+
+/// What a content holds, its whole where its preview leaves some out and
+/// the whole is kept.
+fn content_text(item: &Item) -> &str {
+    item.whole.as_deref().unwrap_or(&item.text)
+}
+
+/// Whether a content's preview leaves some out whose whole went, to keep
+/// the transcript's budget, so its door can't open.
+fn content_gone(item: &Item) -> bool {
+    item.more.is_some() && item.whole.is_none()
+}
+
+/// Whether a content at `width` has more rows than a preview shows, so it
+/// opens to the rest.
+fn content_cut(item: &Item, width: usize) -> bool {
+    if content_gone(item) {
+        return false;
+    }
+    let kind = item.content.unwrap_or(ContentKind::Muted);
+    let text = content_text(item);
+    let numbers = item
+        .number_width
+        .unwrap_or_else(|| content::number_width(kind, text));
+    let mut total = 0;
+    for line in text.split('\n') {
+        total += content_line_count(kind, content::line(kind, line), numbers, width);
+        if !content::shows_whole(total) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The columns before a content's line `line` (its number, its mark, the
+/// column before code), with its text.
+fn content_lead<'a>(
+    kind: ContentKind,
+    line: content::Line<'a>,
+    numbers: usize,
+) -> (usize, &'a str) {
+    match line {
+        content::Line::Numbered { number, mark, text } => {
+            let gap = match mark {
+                content::Mark::None => 2,
+                _ => 3,
+            };
+            (numbers.max(text_width(number)) + gap, text)
+        }
+        content::Line::Plain(text) if kind == ContentKind::Code => (1, text),
+        content::Line::Plain(text) => (0, text),
+    }
+}
+
+/// How many rows a content's line `line` takes at `width`, as
+/// [`content_line_rows`] draws it.
+fn content_line_count(
+    kind: ContentKind,
+    line: content::Line,
+    numbers: usize,
+    width: usize,
+) -> usize {
+    let (hang, text) = content_lead(kind, line, numbers);
+    let room = width.saturating_sub(hang).max(1);
+    let text = wrap::clean(&glyphs::render(text));
+    if text_width(&text) <= room {
+        return 1;
+    }
+    let code_hang = content::indent(&text).min(room / 2);
+    wrap::wrap_lines(&[Span::raw(text)], room, code_hang)
+        .len()
+        .max(1)
+}
+
+/// The rows of a content's line `line` at `width`, its number muted, its
+/// code in the theme's syntax colours as `spans` (of its text) say, a code
+/// run's on the editor surface, a diff's removed and added lines on their
+/// tints.
+fn content_line_rows(
+    kind: ContentKind,
+    line: content::Line,
+    numbers: usize,
+    spans: &[[u32; 3]],
+    theme: &Theme,
+    width: usize,
+) -> Vec<Wrapped> {
+    let (lead, spans, tinted) = match line {
+        content::Line::Numbered { number, mark, text } => {
+            let tint = match mark {
+                content::Mark::Removed => Some(Tint::Removed),
+                content::Mark::Added => Some(Tint::Added),
+                _ => None,
+            };
+            let tinted = tint.and_then(|tint| theme.tint(tint));
+            // (Shaded to read on the tint.)
+            let on = |style: Style| tint.map_or(style, |tint| theme.on_tint(style, tint));
+            let (lead, lead_style, base) = match mark {
+                content::Mark::None => (format!("{number:>numbers$}  "), theme.dim(), theme.text()),
+                content::Mark::Kept => {
+                    (format!("{number:>numbers$}   "), theme.dim(), theme.text())
+                }
+                content::Mark::Removed => (
+                    format!("{number:>numbers$} - "),
+                    on(theme.error()),
+                    if tinted.is_some() {
+                        on(theme.text())
+                    } else {
+                        theme.error()
+                    },
+                ),
+                content::Mark::Added => (
+                    format!("{number:>numbers$} + "),
+                    on(theme.success()),
+                    if tinted.is_some() {
+                        on(theme.text())
+                    } else {
+                        theme.success()
+                    },
+                ),
+            };
+            let spans = painted_spans(text, spans, base, |name| theme.syntax(name, tint).map(on));
+            (Some(Span::styled(lead, lead_style)), spans, tinted)
+        }
+        // Code on the editor surface, a column in, in the theme's syntax
+        // colours.
+        content::Line::Plain(text) if kind == ContentKind::Code => {
+            let surface = Style::new().bg(theme.surface);
+            let spans = painted_spans(text, spans, theme.text().patch(surface), |name| {
+                theme.syntax(name, None).map(|style| style.patch(surface))
+            });
+            (Some(Span::styled(" ", surface)), spans, Some(surface))
+        }
+        content::Line::Plain(text) => {
+            let style = match kind {
+                ContentKind::Plain => theme.text(),
+                _ => theme.dim(),
+            };
+            (None, painted_spans(text, &[], style, |_| None), None)
+        }
+    };
+    let hang = lead.as_ref().map_or(0, |lead| text_width(&lead.content));
+    let room = width.saturating_sub(hang).max(1);
+    // A line that wraps goes on at its own indent, so it reads as one
+    // line, a file's under its code and a job's output under its words.
+    // (At most half the room, so a deep indent leaves the line some.)
+    let text: String = spans.iter().map(|span| span.content.as_ref()).collect();
+    let code_hang = content::indent(&text).min(room / 2);
+    let mut wrapped = wrap::wrap_lines(&spans, room, code_hang);
+    // (The tint runs under the indent too.)
+    if code_hang > 0
+        && let Some(tinted) = tinted
+    {
+        for row in wrapped.iter_mut().skip(1) {
+            if let Some(first) = row.spans.first_mut() {
+                first.style = tinted;
+            }
+        }
+    }
+    // (A blank line keeps its row.)
+    if wrapped.is_empty() {
+        wrapped.push(Wrapped::line(Vec::new()));
+    }
+    let mut rows = match lead {
+        Some(lead) => {
+            let rest = Span::styled(" ".repeat(hang), tinted.unwrap_or_default());
+            wrap::prefixed(wrapped, lead, rest)
+        }
+        None => wrapped,
+    };
+    // A tinted line's tint runs to its end.
+    if let Some(tinted) = tinted {
+        for row in &mut rows {
+            let pad = width.saturating_sub(spans_width(&row.spans));
+            row.spans.push(Span::styled(" ".repeat(pad), tinted));
+            row.tail += pad;
+        }
+    }
+    rows
 }
 
 /// The half rows above and below code on the editor surface, `width`
@@ -10294,10 +10418,12 @@ mod tests {
                 .iter()
                 .position(|row| row.contains("const crates"))
                 .unwrap();
-            let door = rows
-                .iter()
-                .position(|row| row.contains("4 more lines"))
-                .unwrap();
+            // (Its lines wrap at this width, and the door counts its rows.)
+            let door = first
+                + rows[first..]
+                    .iter()
+                    .position(|row| row.contains(" more lines"))
+                    .unwrap();
             assert!(rows[first - 1].contains('▄'), "{filter:?}: {rows:#?}");
             assert!(rows[door - 1].contains('▀'), "{filter:?}: {rows:#?}");
             for y in [first - 1, door - 1] {
@@ -10632,7 +10758,7 @@ mod tests {
             result.content = Some(kind);
             result.more = fixture.more.map(str::to_string);
             // (The whole, which the feed keeps when the preview leaves some out.)
-            result.whole = fixture.more.map(|_| Arc::from(preview));
+            result.whole = fixture.whole.map(Arc::from);
             result.call = Some(1);
             result.turn = Some(1);
             items.push(result);

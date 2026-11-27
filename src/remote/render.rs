@@ -1712,7 +1712,7 @@ impl Content {
     /// Its block, which shows its preview, and keeps the whole when the
     /// preview leaves some out.
     fn block(self) -> Item {
-        let (preview, more) = content::preview(self.kind, &self.text);
+        let (preview, more) = content::preview(&self.text);
         let mut block = Item::new(Kind::Result, preview);
         block.content = Some(self.kind);
         block.number_width = more
@@ -2408,6 +2408,11 @@ mod tests {
                 fixture.more,
                 "{name}"
             );
+            assert_eq!(
+                block.and_then(|block| block.whole.as_deref()),
+                fixture.whole,
+                "{name}"
+            );
             // The whole content is kept when the preview leaves some out.
             assert_eq!(
                 block.is_some_and(|block| block.whole.is_some()),
@@ -2589,30 +2594,34 @@ mod tests {
         assert_eq!(edit.block.unwrap().text, "-1\ta\n+1\tb\n 2\t");
     }
 
-    /// A message of two long paragraphs previews as a start of the first,
-    /// cut with its door under it, and the second paragraph stays behind
-    /// the door, which counts everything after the cut.
+    /// A message of two long paragraphs previews whole, since its lines are
+    /// far fewer than a preview holds, and every client cuts it by the rows
+    /// it wraps into. One longer than a preview holds keeps its whole.
     #[test]
-    fn a_message_cut_in_its_first_paragraph_hides_the_second() {
+    fn a_message_of_long_paragraphs_previews_by_its_lines() {
         let first = format!("{} end.", "word ".repeat(80));
         let second = "Also add the patterns, and tell me if that belongs in the skill.";
         let message = format!("{first}\n\n{second}");
-        let sent = super::outcome(
-            crew::MESSAGE_AGENT,
-            &params(&[("to", "r82".into()), ("message", message.as_str().into())]),
-            "Sent to r82.",
-        );
-        let block = sent.block.unwrap();
+        let sent = |message: &str| {
+            super::outcome(
+                crew::MESSAGE_AGENT,
+                &params(&[("to", "r82".into()), ("message", message.into())]),
+                "Sent to r82.",
+            )
+            .block
+            .unwrap()
+        };
+        let block = sent(&message);
         assert_eq!(
-            block.text,
-            format!("{}…", &first[..content::PREVIEW_LINE_CHARS])
+            (block.text.as_str(), block.more, block.whole),
+            (message.as_str(), None, None)
         );
-        let hidden = first.chars().count() - content::PREVIEW_LINE_CHARS + second.chars().count();
-        assert_eq!(
-            block.more.as_deref(),
-            Some(format!("… {hidden} more characters").as_str())
-        );
-        assert_eq!(block.whole.as_deref(), Some(message.as_str()));
+        let long = format!("{}\n\n{second}", "word ".repeat(2000));
+        let block = sent(&long);
+        assert!(long.starts_with(&block.text));
+        assert_eq!(block.text.chars().count(), content::PREVIEW_CHARS);
+        assert_eq!(block.more.as_deref(), Some("… 3 more lines"));
+        assert_eq!(block.whole.as_deref(), Some(long.trim_end()));
     }
 
     /// A skill's load opens to the skill's text, its first lines and the
@@ -2633,7 +2642,7 @@ mod tests {
         let block = loaded.block.unwrap();
         assert_eq!(block.content, Some(ContentKind::Plain));
         assert_eq!(block.text.lines().next(), Some("Rule 1."));
-        assert_eq!(block.text.lines().count(), content::PREVIEW_LINES);
+        assert_eq!(block.text.lines().count(), content::PREVIEW_LINES + 1);
         assert_eq!(block.whole.as_deref(), Some(skill.trim_end()));
         let missing = super::outcome(
             LOAD_SKILL_TOOL_NAME,
@@ -3735,17 +3744,24 @@ mod tests {
             (short.text.as_str(), short.more, short.whole),
             ("short\nlines", None, None)
         );
-        let long = "x".repeat(500);
+        let long = "x".repeat(content::PREVIEW_CHARS);
         let cut = block(&format!("exit code 0, 0.1 s\nshort\n{long}"));
-        assert_eq!(cut.more.as_deref(), Some("… 100 more characters"));
+        assert_eq!(cut.more.as_deref(), Some("… 1 more line"));
         assert_eq!(
             cut.whole.as_deref(),
             Some(format!("short\n{long}").as_str())
         );
-        let lines: Vec<String> = (1..=17).map(|n| n.to_string()).collect();
-        let many = block(&format!("exit code 0, 0.1 s\n{}", lines.join("\n")));
-        assert_eq!(many.text.lines().count(), content::PREVIEW_LINES);
-        assert_eq!(many.more.as_deref(), Some("… 1 more line"));
+        let lines = |count: usize| -> String {
+            let lines: Vec<String> = (1..=count).map(|n| n.to_string()).collect();
+            lines.join("\n")
+        };
+        // (A line more than the door would leave shows.)
+        let seventeen = block(&format!("exit code 0, 0.1 s\n{}", lines(17)));
+        assert_eq!((seventeen.text, seventeen.more), (lines(17), None));
+        let many = block(&format!("exit code 0, 0.1 s\n{}", lines(18)));
+        assert_eq!(many.text, lines(17));
+        assert_eq!(many.more.as_deref(), Some("… 2 more lines"));
+        assert_eq!(many.whole.as_deref(), Some(lines(18).as_str()));
     }
 
     /// A command moved to the background shows as such, with its output so

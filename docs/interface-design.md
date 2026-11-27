@@ -81,11 +81,11 @@ of single lines under it.
   spinner appear once per call, whatever is open.
 - A row has a triangle exactly while opening shows something. One with no content and no detail
   has none (in the terminal, a dot in its place), also while its call runs, and gains ▸ in the same
-  column when its result comes. Long content shows its first 16 lines and one line that says how
-  much more there is ("… 97 more lines"), which opens the rest. That line is muted text on every
-  surface. A line too long to show whole ends the preview where it's cut, so nothing hidden sits
-  above text that shows, and the count is of the characters after the cut ("… 1,240 more
-  characters").
+  column when its result comes. Long content shows its first 16 lines as they show on screen, a
+  line that wraps counting as each of its rows, and one line that says how many more there are
+  ("… 97 more lines"), which opens the rest. That line is muted text on every surface. It never
+  stands for one line, so content of 17 lines shows whole. A preview's code keeps the colours it
+  has in the whole.
 - A row never moves. It keeps its place, its calls and its height once shown, and opening it adds
   below it. A row's words change in place while calls join it, and only the last row of a run takes
   new calls.
