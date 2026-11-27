@@ -159,20 +159,20 @@ style 13 63 69 fg=#f2f9ff bg=#006ee5
 style 13 69 95 fg=#dedede bg=#101010
 style 13 95 96 fg=#303030 bg=#101010
 style 13 96 120 fg=#dedede bg=#131313
-text 14 "                        │                     It applies from the next message, which reads    │"
+text 14 "                        │                     Uses run_code for files, the shell and search.   │"
 style 14 0 24 fg=#dedede bg=#131313
 style 14 24 25 fg=#303030 bg=#101010
 style 14 25 46 fg=#dedede bg=#101010
-style 14 46 91 fg=#9d9d9d bg=#101010
-style 14 91 95 fg=#dedede bg=#101010
+style 14 46 92 fg=#9d9d9d bg=#101010
+style 14 92 95 fg=#dedede bg=#101010
 style 14 95 96 fg=#303030 bg=#101010
 style 14 96 120 fg=#dedede bg=#131313
-text 15 "                        │                     the whole conversation again without the         │"
+text 15 "                        │                     A change rereads the conversation without the    │"
 style 15 0 24 fg=#dedede bg=#131313
 style 15 24 25 fg=#303030 bg=#101010
 style 15 25 46 fg=#dedede bg=#101010
-style 15 46 86 fg=#9d9d9d bg=#101010
-style 15 86 95 fg=#dedede bg=#101010
+style 15 46 91 fg=#9d9d9d bg=#101010
+style 15 91 95 fg=#dedede bg=#101010
 style 15 95 96 fg=#303030 bg=#101010
 style 15 96 120 fg=#dedede bg=#131313
 text 16 "                        │                     prompt cache.                                    │"

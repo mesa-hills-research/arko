@@ -571,6 +571,26 @@ pub struct Models {
     pub main_fast: bool,
 }
 
+/// The tools in the current conversation and what a choice affects.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ToolsStatus {
+    pub session: crate::code_mode::Tools,
+    pub current: Option<crate::code_mode::Tools>,
+    pub pending: Option<crate::code_mode::Tools>,
+    pub new_only: bool,
+    pub about: String,
+}
+
+impl ToolsStatus {
+    pub fn chosen(&self) -> crate::code_mode::Tools {
+        if self.new_only {
+            self.session
+        } else {
+            self.pending.or(self.current).unwrap_or(self.session)
+        }
+    }
+}
+
 /// The session's settings that can change while it runs.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LiveSettings {
@@ -588,9 +608,8 @@ pub struct LiveSettings {
     /// `complete_task`). It changes only before the conversation starts
     /// (`Models::started`).
     pub text_replies: bool,
-    /// The session's tool mode in Agent. Chat has no tools.
-    #[serde(skip)]
-    pub tools: Option<crate::code_mode::Tools>,
+    /// The Tools control when the session can change its tools.
+    pub tools: Option<ToolsStatus>,
     /// The agents on `cc:` models compact at the handover size (else they
     /// hand over). It changes only before the conversation starts.
     pub cc_compact: bool,
@@ -658,7 +677,7 @@ impl Default for LiveSettings {
             handover_at: 0,
             workers_handover_at: 0,
             text_replies: false,
-            tools: Some(crate::code_mode::Tools::NEW_SESSION),
+            tools: Some(ToolsStatus::default()),
             cc_compact: false,
             project_instructions: Default::default(),
             worker_project_instructions: false,

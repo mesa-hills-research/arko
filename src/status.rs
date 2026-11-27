@@ -34,7 +34,7 @@ pub(crate) struct Gauges {
     /// harness last published it.
     pub(crate) text_replies: std::sync::atomic::AtomicBool,
     /// The tool mode in Agent. Chat has no tools.
-    pub(crate) tools: Mutex<Option<crate::code_mode::Tools>>,
+    pub(crate) tools: Mutex<Option<remote::ToolsStatus>>,
     /// The agents on `cc:` models compact instead of handing over, as the
     /// harness last published it.
     pub(crate) cc_compact: std::sync::atomic::AtomicBool,
@@ -400,7 +400,7 @@ impl remote::Meter for Gauges {
         let (outside, handover_at) = (self.outside.is_on(), self.handover.at());
         reading("reading the status");
         let last_request = stats.last_request.clone();
-        let tools = *lock(&self.tools);
+        let tools = lock(&self.tools).clone();
         remote::Reading {
             cost,
             api_price,

@@ -2531,15 +2531,16 @@ impl App {
         self.reading.settings.outside
     }
 
-    /// Whether changing tools would affect a conversation already under way.
-    pub fn tools_reconfigures(&self) -> bool {
-        self.reading.conversations.iter().any(|entry| entry.current)
-    }
-
     pub fn tools_index(&self) -> usize {
+        let chosen = self
+            .reading
+            .settings
+            .tools
+            .as_ref()
+            .map(crate::remote::ToolsStatus::chosen);
         crate::code_mode::Tools::ALL
             .iter()
-            .position(|tools| Some(*tools) == self.reading.settings.tools)
+            .position(|tools| Some(*tools) == chosen)
             .unwrap_or(0)
     }
 
@@ -4851,10 +4852,13 @@ pub(super) mod tests {
         press(&mut app, KeyCode::Right, KeyModifiers::NONE);
         assert_eq!(app.overlay, settings);
         assert_eq!(sent(&mut app), ["/tools both"]);
-        app.reading.settings.tools = Some(Tools::Both);
+        let tools = app.reading.settings.tools.as_mut().unwrap();
+        tools.current = Some(Tools::Classic);
+        tools.session = Tools::Both;
+        tools.pending = Some(Tools::Both);
         press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
         assert_eq!(sent(&mut app), ["/tools code"]);
-        app.reading.settings.tools = Some(Tools::Code);
+        app.reading.settings.tools.as_mut().unwrap().pending = Some(Tools::Code);
         press(&mut app, KeyCode::Left, KeyModifiers::NONE);
         assert_eq!(sent(&mut app), ["/tools both"]);
         app.reading.settings.tools = None;

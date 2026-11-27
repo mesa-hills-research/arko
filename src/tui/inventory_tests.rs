@@ -237,16 +237,19 @@ fn states() -> Vec<State> {
         }),
         s("settings", |app, _| settings(app, SettingsRow::View)),
         #[cfg(feature = "code-mode")]
-        s("settings-tools", |app, _| settings(app, SettingsRow::Tools)),
+        s("settings-tools", |app, _| {
+            app.reading.settings.tools.as_mut().unwrap().about =
+                "Calls tools one at a time.".into();
+            settings(app, SettingsRow::Tools)
+        }),
         #[cfg(feature = "code-mode")]
         s("settings-tools-started", |app, _| {
-            app.reading.settings.tools = Some(crate::code_mode::Tools::Code);
-            app.reading.conversations.push(ConversationEntry {
-                number: 1,
-                title: "Read the notes".into(),
-                model: "gpt-6-luna".into(),
-                last_used: None,
-                current: true,
+            use crate::code_mode::Tools;
+            app.reading.settings.tools = Some(crate::remote::ToolsStatus {
+                session: Tools::Code,
+                current: Some(Tools::Code),
+                about: "Uses run_code for files, the shell and search. A change rereads the conversation without the prompt cache.".into(),
+                ..Default::default()
             });
             settings(app, SettingsRow::Tools)
         }),
@@ -504,6 +507,43 @@ fn render(state: &State, size: (u16, u16), dir: &Path) -> String {
 
 fn golden_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/screens")
+}
+
+#[cfg(feature = "code-mode")]
+#[test]
+fn a_tools_choice_says_which_conversation_it_changes() {
+    use crate::code_mode::Tools;
+    let _frozen = Frozen::new();
+    let draw = |status| {
+        let mut app = fresh(Look::Dark);
+        app.reading.settings.tools = Some(status);
+        settings(&mut app, SettingsRow::Tools);
+        rows(&mut app, (120, 40))
+            .join(" ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let pending = draw(crate::remote::ToolsStatus {
+        session: Tools::Code,
+        current: Some(Tools::Classic),
+        pending: Some(Tools::Code),
+        about: "Uses run_code for files, the shell and search. Currently classic. The next message reads the whole conversation again without the prompt cache.".into(),
+        ..Default::default()
+    });
+    assert!(pending.contains("Currently classic."), "{pending}");
+    let new_only = draw(crate::remote::ToolsStatus {
+        session: Tools::Code,
+        current: Some(Tools::Classic),
+        new_only: true,
+        about: "Uses run_code for files, the shell and search. This conversation keeps classic. Use /new to take the session's tools.".into(),
+        ..Default::default()
+    });
+    assert!(
+        new_only.contains("This conversation keeps classic."),
+        "{new_only}"
+    );
+    assert!(!new_only.contains("prompt cache"));
 }
 
 /// The first line where `old` and `new` differ.

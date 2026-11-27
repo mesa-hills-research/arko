@@ -196,7 +196,8 @@ async fn antigravity_reads_through_arko_in_a_saved_session() {
         tokio::time::timeout(Duration::from_secs(45), async move {
             let mut transcript = Vec::new();
             for (line, expected) in [
-                ("/tools code\n", "Antigravity can't change tools and keep the whole conversation. Use /new, then /tools."),
+                ("/tools code\n", "Tools are set to code. This conversation keeps classic. Use /new to take the session's tools."),
+                ("/tools\n", "Session tools are code. This conversation uses classic. Use /new to take the session's tools."),
                 ("Carry on.\n", "I can still read the note."),
             ] {
                 stdin.write_all(line.as_bytes()).await.unwrap();

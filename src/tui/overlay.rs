@@ -633,6 +633,27 @@ fn choices(theme: &Theme, options: &[&str], current: usize) -> Vec<Span<'static>
     spans
 }
 
+/// Shows one choice with arrows when the whole list won't fit.
+fn choices_in(theme: &Theme, options: &[&str], current: usize, room: usize) -> Vec<Span<'static>> {
+    let width = options
+        .iter()
+        .map(|option| text_width(option) + 2)
+        .sum::<usize>()
+        + options.len().saturating_sub(1);
+    if room >= width {
+        choices(theme, options, current)
+    } else {
+        let longest = options
+            .iter()
+            .map(|option| text_width(option))
+            .max()
+            .unwrap_or(0);
+        let value = options[current];
+        let padding = " ".repeat(longest.saturating_sub(text_width(value)));
+        stepper(theme, &format!("{value}{padding}"))
+    }
+}
+
 /// A value that ← and → change.
 fn stepper(theme: &Theme, value: &str) -> Vec<Span<'static>> {
     vec![
@@ -857,19 +878,9 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 let modes = crate::code_mode::Tools::ALL.map(crate::code_mode::Tools::name);
                 let selected = app.tools_index();
                 let room = (width as usize).saturating_sub(label_width + 6);
-                let choices_width = modes.iter().map(|mode| mode.len() + 3).sum::<usize>() - 1;
-                let value = if room >= choices_width {
-                    choices(theme, &modes, selected)
-                } else {
-                    let longest = modes.iter().map(|mode| mode.len()).max().unwrap();
-                    stepper(theme, &format!("{:<longest$}", modes[selected]))
-                };
-                let info = if app.tools_reconfigures() {
-                    "It applies from the next message, which reads the whole conversation again without the prompt cache."
-                } else {
-                    "Classic calls tools one at a time. Both adds run_code, which calls them from JavaScript. Code reaches files, the shell and search only from run_code."
-                };
-                ("Session", "Tools", value, info.to_string())
+                let value = choices_in(theme, &modes, selected, room);
+                let info = app.reading.settings.tools.as_ref().map(|tools| tools.about.clone()).unwrap_or_default();
+                ("Session", "Tools", value, info)
             }
             SettingsRow::Compact => (
                 "Handover",

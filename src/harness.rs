@@ -1273,6 +1273,7 @@ impl Harness {
         self.publish_conversations();
         self.update_earlier();
         self.details.set_unoffered(self.unoffered.clone());
+        self.publish_tools();
         self.publish_details();
         Ok(())
     }
@@ -1440,6 +1441,9 @@ impl Harness {
                 &self.images,
             ));
             self.end_restored_jobs(run.agent_run_id);
+        }
+        if let Some(tools) = self.tools_notice() {
+            self.say(Level::Info, &tools);
         }
         if let Conversation::Answered(result) = &self.conversation {
             if result
@@ -2446,11 +2450,11 @@ impl Harness {
         let chat = config.tool_config.chat;
         if self.settings.mode == Mode::Agent
             && !chat
-            && self.settings.tools_run == Some(result.agent_run_id)
-            && agents::tools_of(config) != self.settings.tools
+            && let Some(&target) = self.settings.tools_pending.get(&result.agent_run_id)
+            && agents::tools_of(config) != target
         {
             let mut config = config.clone();
-            agents::set_tools(&mut config, self.settings.tools);
+            agents::set_tools(&mut config, target);
             return options.reconfigure(config);
         }
         if !self.keeps_run_configs() || chat == (self.settings.mode == Mode::Chat) {
@@ -2854,7 +2858,7 @@ impl Harness {
     /// The workflow again, from its latest checkpoint, with the agents'
     /// configurations now (between turns). The conversations go on where
     /// they are.
-    fn reopen_workflow(&mut self) -> Result<(), String> {
+    pub(crate) fn reopen_workflow(&mut self) -> Result<(), String> {
         // As it is now, because `/new` may have left the conversation it was
         // in. (A conversation whose run failed stays current, so the next
         // message starts it over in its place.)
@@ -3997,6 +4001,7 @@ impl Harness {
     /// One turn. The message goes to the main agent, and its reply is
     /// printed.
     pub(crate) async fn turn(&mut self, prompt: Prompt, input: &mut Inputs) -> TurnEnd {
+        self.register_tools_when_idle().await;
         let answers_turn = matches!(prompt, Prompt::Answers);
         // A turn Arko stopped in the middle of (a crash) goes on where it
         // was saved, without a message. The message follows it, with its
@@ -4493,6 +4498,7 @@ impl Harness {
                 TurnEnd::Failed
             }
         };
+        self.settle_tools();
         // (Before the footer ends the turn in the feed, so a client that
         // sees it ended can edit the message.)
         if let Some(item) = user_item {
@@ -5876,7 +5882,7 @@ pub(crate) mod tests {
                 .any(|(_, text, _)| text == "Chat has no tools to change.")
         );
         assert_eq!(harness.settings.tools, crate::code_mode::Tools::Classic);
-        assert_eq!(harness.settings.tools_run, None);
+        assert!(harness.settings.tools_pending.is_empty());
     }
 
     #[cfg(not(feature = "code-mode"))]
@@ -5894,7 +5900,7 @@ pub(crate) mod tests {
                 i + 1
             );
             assert_eq!(harness.settings.tools, crate::code_mode::Tools::Classic);
-            assert_eq!(harness.settings.tools_run, None);
+            assert!(harness.settings.tools_pending.is_empty());
         }
     }
 

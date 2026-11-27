@@ -614,6 +614,9 @@ impl Harness {
             log::warn!("could not save the session after /resume: {error}");
         }
         self.show_conversation(index, result.as_ref());
+        if let Some(tools) = self.tools_notice() {
+            self.say(Level::Info, &tools);
+        }
     }
 
     /// Shows where the conversation at `index` left off, after `/resume`.

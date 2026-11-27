@@ -202,9 +202,9 @@ pub struct Settings {
     /// saved before code mode.
     #[serde(default, skip_serializing_if = "crate::code_mode::Tools::is_classic")]
     pub tools: crate::code_mode::Tools,
-    /// The main run `/tools` switches to `tools` on its next message.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tools_run: Option<uuid::Uuid>,
+    /// The tool switches waiting for each conversation's next turn.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub tools_pending: std::collections::BTreeMap<uuid::Uuid, crate::code_mode::Tools>,
 }
 
 fn default_background_after() -> u64 {
@@ -282,7 +282,7 @@ impl Settings {
                 off: Vec::new(),
             },
             tools: Default::default(),
-            tools_run: None,
+            tools_pending: Default::default(),
         }
     }
 

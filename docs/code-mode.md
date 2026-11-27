@@ -16,14 +16,20 @@ tools, the shell and the index searches only from code. `run_code`'s description
 each of them with its arguments. `index_create`, jobs, terminals, monitors, workers, questions,
 messages, notes, skills and MCP servers stay direct calls.
 
-Use `/tools classic`, `/tools both` or `/tools code` between turns to change the current
-conversation and new workers. The next message reads the whole conversation again without
-the prompt cache. Existing workers keep their tools. `/tools` shows the session setting and
-whether this conversation uses it.
+Use `/tools classic`, `/tools both` or `/tools code` between turns. The next message reads the
+whole conversation again without the prompt cache. If your message continues a turn stopped
+with Ctrl+C, that turn keeps its tools and the next one gets the change. New workers get the
+new tools. Existing workers keep theirs.
 
-On resume, `--tools` changes what new conversations and workers start with. Use `/tools` to
-change the current conversation too. An Antigravity conversation keeps its tools until you
-start a new one with `/new`.
+`/tools` shows the session setting, the current conversation's tools when they differ, and
+any switch waiting for its next turn. An Antigravity conversation keeps its tools. Use `/new`
+to take the session's tools.
+
+On resume, `--tools` changes what new conversations and workers start with. Saved conversations
+on the session's model take the session's tools at their next handover unless they already switched
+tools or have their own setup (for example, from `/new continue`). After `/tools` changes the
+session setting, handovers take the new tools once the workers finish. Use `/tools` again to
+change a saved conversation without waiting for a handover.
 
 ## What the code does
 

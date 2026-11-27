@@ -610,7 +610,6 @@ impl Engine {
                         return false;
                     }
                     settings.tools = tools;
-                    settings.tools_run = None;
                     true
                 });
                 // So can how workers are paid for.

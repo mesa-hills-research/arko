@@ -617,20 +617,22 @@ pub(crate) fn set_tools(config: &mut AgentConfig, setting: crate::code_mode::Too
         return;
     }
     let tools = &config.tool_config;
-    let index_tools: Vec<_> = index::TOOL_NAMES
-        .iter()
-        .copied()
-        .filter(|name| {
-            tools.is_nested_only(name) || tools.available_tool_names.iter().any(|tool| tool == name)
-        })
-        .collect();
-    let code_only = code_only_instructions(&index_tools);
-    if before.calls_only_from_code() {
-        config.instructions = config.instructions.replacen(code_only.as_str(), "", 1);
-    } else if setting.calls_only_from_code()
-        && let Some((start, after)) = config.instructions.split_once(TOOLS_INTRO)
-    {
-        config.instructions = format!("{start}{TOOLS_INTRO}{code_only}{after}");
+    if let Some(at) = code_instruction_position(&config.instructions) {
+        if before.calls_only_from_code() {
+            let guidance = &config.instructions[at..];
+            if let Some((paragraph, _)) = guidance.split_once("\n\n")
+                && paragraph.ends_with(CODE_INSTRUCTION)
+            {
+                let end = at + paragraph.len() + 2;
+                config.instructions.replace_range(at..end, "");
+            }
+        } else if setting.calls_only_from_code() {
+            let guidance = code_only_instructions(|name| {
+                tools.is_nested_only(name)
+                    || tools.available_tool_names.iter().any(|tool| tool == name)
+            });
+            config.instructions.insert_str(at, &guidance);
+        }
     }
     set_tool_names(&mut config.tool_config, setting);
 }
@@ -906,20 +908,26 @@ fn main_instructions(settings: &AgentSettings) -> String {
 
 const TOOLS_INTRO: &str = "\n# Tools\nPaths and file names the user gives are relative to the working directory unless they say otherwise: look for them there, not across the disk.\n\n";
 
-fn code_only_instructions(index_tools: &[&str]) -> String {
+const CODE_INSTRUCTION: &str = "are reachable only from code. Call them with `run_code`, as its description shows, also for a single read, edit or command.";
+
+/// Older conversations have a Tools section without the current opening paragraph.
+fn code_instruction_position(instructions: &str) -> Option<usize> {
+    if let Some(at) = instructions.find(TOOLS_INTRO) {
+        return Some(at + TOOLS_INTRO.len());
+    }
+    let tools = instructions
+        .strip_prefix("# Tools\n")
+        .or_else(|| instructions.split_once("\n# Tools\n").map(|(_, rest)| rest))?;
+    Some(instructions.len() - tools.strip_prefix('\n').unwrap_or(tools).len())
+}
+
+fn code_only_instructions(has: impl Fn(&str) -> bool) -> String {
     let names: Vec<String> = crate::code_mode::CALLABLE
         .iter()
-        .filter(|name| {
-            FILE_TOOL_NAMES.contains(name)
-                || **name == SHELL_TOOL_NAME
-                || index_tools.contains(name)
-        })
+        .filter(|name| has(name))
         .map(|name| format!("`{name}`"))
         .collect();
-    format!(
-        "{} are reachable only from code. Call them with `run_code`, as its description shows, also for a single read, edit or command.\n\n",
-        crate::and_list(&names)
-    )
+    format!("{} {CODE_INSTRUCTION}\n\n", crate::and_list(&names))
 }
 
 /// The Tools section and the sections of the tools the session has, for
@@ -938,7 +946,11 @@ fn tool_instructions(settings: &AgentSettings, worker: bool) -> String {
         }
     };
     let from_code = if settings.tools.calls_only_from_code() {
-        code_only_instructions(settings.index_tools)
+        code_only_instructions(|name| {
+            FILE_TOOL_NAMES.contains(&name)
+                || name == SHELL_TOOL_NAME
+                || settings.index_tools.contains(&name)
+        })
     } else {
         String::new()
     };

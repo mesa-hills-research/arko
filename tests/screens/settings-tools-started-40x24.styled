@@ -72,31 +72,31 @@ style 7 34 36 fg=#9d9d9d bg=#101010
 style 7 36 38 fg=#dedede bg=#101010
 style 7 38 39 fg=#303030 bg=#101010
 style 7 39 40 fg=#dedede bg=#131313
-text 8 " │                     It applies     │"
+text 8 " │                     Uses run_code  │"
 style 8 0 1 fg=#dedede bg=#131313
 style 8 1 2 fg=#303030 bg=#101010
 style 8 2 23 fg=#dedede bg=#101010
-style 8 23 33 fg=#9d9d9d bg=#101010
-style 8 33 38 fg=#dedede bg=#101010
+style 8 23 36 fg=#9d9d9d bg=#101010
+style 8 36 38 fg=#dedede bg=#101010
 style 8 38 39 fg=#303030 bg=#101010
 style 8 39 40 fg=#dedede bg=#131313
-text 9 " │                     from the next  │"
+text 9 " │                     for files, the │"
 style 9 0 1 fg=#dedede bg=#131313
 style 9 1 2 fg=#303030 bg=#101010
 style 9 2 23 fg=#dedede bg=#101010
-style 9 23 36 fg=#9d9d9d bg=#101010
-style 9 36 38 fg=#dedede bg=#101010
+style 9 23 37 fg=#9d9d9d bg=#101010
+style 9 37 38 fg=#dedede bg=#101010
 style 9 38 39 fg=#303030 bg=#101010
 style 9 39 40 fg=#dedede bg=#131313
-text 10 " │                     message, which │"
+text 10 " │                     shell and      │"
 style 10 0 1 fg=#dedede bg=#131313
 style 10 1 2 fg=#303030 bg=#101010
 style 10 2 23 fg=#dedede bg=#101010
-style 10 23 37 fg=#9d9d9d bg=#101010
-style 10 37 38 fg=#dedede bg=#101010
+style 10 23 32 fg=#9d9d9d bg=#101010
+style 10 32 38 fg=#dedede bg=#101010
 style 10 38 39 fg=#303030 bg=#101010
 style 10 39 40 fg=#dedede bg=#131313
-text 11 "▎│                     reads the      │"
+text 11 "▎│                     search. A      │"
 style 11 0 1 fg=#419cff bg=#202020
 style 11 1 2 fg=#303030 bg=#101010
 style 11 2 23 fg=#dedede bg=#101010
@@ -104,44 +104,44 @@ style 11 23 32 fg=#9d9d9d bg=#101010
 style 11 32 38 fg=#dedede bg=#101010
 style 11 38 39 fg=#303030 bg=#101010
 style 11 39 40 fg=#dedede bg=#202020
-text 12 " │                     whole          │"
+text 12 " │                     change rereads │"
 style 12 0 1 fg=#dedede bg=#131313
 style 12 1 2 fg=#303030 bg=#101010
 style 12 2 23 fg=#dedede bg=#101010
-style 12 23 28 fg=#9d9d9d bg=#101010
-style 12 28 38 fg=#dedede bg=#101010
+style 12 23 37 fg=#9d9d9d bg=#101010
+style 12 37 38 fg=#dedede bg=#101010
 style 12 38 39 fg=#303030 bg=#101010
 style 12 39 40 fg=#dedede bg=#131313
-text 13 " │                     conversation   │"
+text 13 " │                     the            │"
 style 13 0 1 fg=#dedede bg=#131313
 style 13 1 2 fg=#303030 bg=#101010
 style 13 2 23 fg=#dedede bg=#101010
-style 13 23 35 fg=#9d9d9d bg=#101010
-style 13 35 38 fg=#dedede bg=#101010
+style 13 23 26 fg=#9d9d9d bg=#101010
+style 13 26 38 fg=#dedede bg=#101010
 style 13 38 39 fg=#303030 bg=#101010
 style 13 39 40 fg=#dedede bg=#131313
-text 14 " │                     again without  │"
+text 14 " │                     conversation   │"
 style 14 0 1 fg=#dedede bg=#131313
 style 14 1 2 fg=#303030 bg=#101010
 style 14 2 23 fg=#dedede bg=#101010
-style 14 23 36 fg=#9d9d9d bg=#101010
-style 14 36 38 fg=#dedede bg=#101010
+style 14 23 35 fg=#9d9d9d bg=#101010
+style 14 35 38 fg=#dedede bg=#101010
 style 14 38 39 fg=#303030 bg=#101010
 style 14 39 40 fg=#dedede bg=#131313
-text 15 " │                     the prompt     │"
+text 15 " │                     without the    │"
 style 15 0 1 fg=#dedede bg=#131313
 style 15 1 2 fg=#303030 bg=#101010
 style 15 2 23 fg=#dedede bg=#101010
-style 15 23 33 fg=#9d9d9d bg=#101010
-style 15 33 38 fg=#dedede bg=#101010
+style 15 23 34 fg=#9d9d9d bg=#101010
+style 15 34 38 fg=#dedede bg=#101010
 style 15 38 39 fg=#303030 bg=#101010
 style 15 39 40 fg=#dedede bg=#131313
-text 16 " │                     cache.         │"
+text 16 " │                     prompt cache.  │"
 style 16 0 1 fg=#dedede bg=#131313
 style 16 1 2 fg=#303030 bg=#101010
 style 16 2 23 fg=#dedede bg=#101010
-style 16 23 29 fg=#9d9d9d bg=#101010
-style 16 29 38 fg=#dedede bg=#101010
+style 16 23 36 fg=#9d9d9d bg=#101010
+style 16 36 38 fg=#dedede bg=#101010
 style 16 38 39 fg=#303030 bg=#101010
 style 16 39 40 fg=#dedede bg=#131313
 text 17 " │                                    │"

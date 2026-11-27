@@ -227,55 +227,55 @@ style 21 63 69 fg=#9d9d9d bg=#101010
 style 21 69 95 fg=#dedede bg=#101010
 style 21 95 96 fg=#303030 bg=#101010
 style 21 96 120 fg=#dedede bg=#131313
-text 22 "                        │                     Classic calls tools one at a time. Both adds     │"
+text 22 "                        │                     Calls tools one at a time.                       │"
 style 22 0 24 fg=#dedede bg=#131313
 style 22 24 25 fg=#303030 bg=#101010
 style 22 25 46 fg=#dedede bg=#101010
-style 22 46 90 fg=#9d9d9d bg=#101010
-style 22 90 95 fg=#dedede bg=#101010
+style 22 46 72 fg=#9d9d9d bg=#101010
+style 22 72 95 fg=#dedede bg=#101010
 style 22 95 96 fg=#303030 bg=#101010
 style 22 96 120 fg=#dedede bg=#131313
-text 23 "                        │                     run_code, which calls them from JavaScript.      │"
+text 23 "                        │   Keep warm         ←  off  →                                        │"
 style 23 0 24 fg=#dedede bg=#131313
 style 23 24 25 fg=#303030 bg=#101010
 style 23 25 46 fg=#dedede bg=#101010
-style 23 46 89 fg=#9d9d9d bg=#101010
-style 23 89 95 fg=#dedede bg=#101010
+style 23 46 48 fg=#9d9d9d bg=#101010
+style 23 48 53 fg=#f2f9ff bg=#006ee5
+style 23 53 55 fg=#9d9d9d bg=#101010
+style 23 55 95 fg=#dedede bg=#101010
 style 23 95 96 fg=#303030 bg=#101010
 style 23 96 120 fg=#dedede bg=#131313
-text 24 "                        │                     Code reaches files, the shell and search only    │"
+text 24 "                        │   Web page           on   off                                        │"
 style 24 0 24 fg=#dedede bg=#131313
 style 24 24 25 fg=#303030 bg=#101010
 style 24 25 46 fg=#dedede bg=#101010
-style 24 46 91 fg=#9d9d9d bg=#101010
-style 24 91 95 fg=#dedede bg=#101010
+style 24 46 50 fg=#9d9d9d bg=#101010
+style 24 50 51 fg=#dedede bg=#101010
+style 24 51 56 fg=#f2f9ff bg=#006ee5
+style 24 56 95 fg=#dedede bg=#101010
 style 24 95 96 fg=#303030 bg=#101010
 style 24 96 120 fg=#dedede bg=#131313
-text 25 "                        │                     from run_code.                                   │"
+text 25 "                        │                                                                      │"
 style 25 0 24 fg=#dedede bg=#131313
 style 25 24 25 fg=#303030 bg=#101010
-style 25 25 46 fg=#dedede bg=#101010
-style 25 46 60 fg=#9d9d9d bg=#101010
-style 25 60 95 fg=#dedede bg=#101010
+style 25 25 95 fg=#dedede bg=#101010
 style 25 95 96 fg=#303030 bg=#101010
 style 25 96 120 fg=#dedede bg=#131313
-text 26 "                        │   Keep warm         ←  off  →                                        │"
+text 26 "                        │ Handover                                                             │"
 style 26 0 24 fg=#dedede bg=#131313
 style 26 24 25 fg=#303030 bg=#101010
-style 26 25 46 fg=#dedede bg=#101010
-style 26 46 48 fg=#9d9d9d bg=#101010
-style 26 48 53 fg=#f2f9ff bg=#006ee5
-style 26 53 55 fg=#9d9d9d bg=#101010
-style 26 55 95 fg=#dedede bg=#101010
+style 26 25 26 fg=#dedede bg=#101010
+style 26 26 34 fg=#9d9d9d bg=#101010 bold
+style 26 34 95 fg=#dedede bg=#101010
 style 26 95 96 fg=#303030 bg=#101010
 style 26 96 120 fg=#dedede bg=#131313
-text 27 "                        │   Web page           on   off                                        │"
+text 27 "                        │   Main agent        ←  250k  →                                       │"
 style 27 0 24 fg=#dedede bg=#131313
 style 27 24 25 fg=#303030 bg=#101010
 style 27 25 46 fg=#dedede bg=#101010
-style 27 46 50 fg=#9d9d9d bg=#101010
-style 27 50 51 fg=#dedede bg=#101010
-style 27 51 56 fg=#f2f9ff bg=#006ee5
+style 27 46 48 fg=#9d9d9d bg=#101010
+style 27 48 54 fg=#f2f9ff bg=#006ee5
+style 27 54 56 fg=#9d9d9d bg=#101010
 style 27 56 95 fg=#dedede bg=#101010
 style 27 95 96 fg=#303030 bg=#101010
 style 27 96 120 fg=#dedede bg=#131313
@@ -285,22 +285,24 @@ style 28 24 25 fg=#303030 bg=#101010
 style 28 25 95 fg=#dedede bg=#101010
 style 28 95 96 fg=#303030 bg=#101010
 style 28 96 120 fg=#dedede bg=#131313
-text 29 "                        │ Handover                                                             │"
+text 29 "                        │ Project instructions                                                 │"
 style 29 0 24 fg=#dedede bg=#131313
 style 29 24 25 fg=#303030 bg=#101010
 style 29 25 26 fg=#dedede bg=#101010
-style 29 26 34 fg=#9d9d9d bg=#101010 bold
-style 29 34 95 fg=#dedede bg=#101010
+style 29 26 46 fg=#9d9d9d bg=#101010 bold
+style 29 46 95 fg=#dedede bg=#101010
 style 29 95 96 fg=#303030 bg=#101010
 style 29 96 120 fg=#dedede bg=#131313
-text 30 "                        │   Main agent        ←  250k  →                                       │"
+text 30 "                        │   Files              one   both   off                                │"
 style 30 0 24 fg=#dedede bg=#131313
 style 30 24 25 fg=#303030 bg=#101010
 style 30 25 46 fg=#dedede bg=#101010
-style 30 46 48 fg=#9d9d9d bg=#101010
-style 30 48 54 fg=#f2f9ff bg=#006ee5
-style 30 54 56 fg=#9d9d9d bg=#101010
-style 30 56 95 fg=#dedede bg=#101010
+style 30 46 51 fg=#f2f9ff bg=#006ee5
+style 30 51 52 fg=#dedede bg=#101010
+style 30 52 58 fg=#9d9d9d bg=#101010
+style 30 58 59 fg=#dedede bg=#101010
+style 30 59 64 fg=#9d9d9d bg=#101010
+style 30 64 95 fg=#dedede bg=#101010
 style 30 95 96 fg=#303030 bg=#101010
 style 30 96 120 fg=#dedede bg=#131313
 text 31 "                        │                                                                      │"
@@ -309,12 +311,12 @@ style 31 24 25 fg=#303030 bg=#101010
 style 31 25 95 fg=#dedede bg=#101010
 style 31 95 96 fg=#303030 bg=#101010
 style 31 96 120 fg=#dedede bg=#131313
-text 32 "                        │ Project instructions                                                 │"
+text 32 "                        │ Skills                                                               │"
 style 32 0 24 fg=#dedede bg=#131313
 style 32 24 25 fg=#303030 bg=#101010
 style 32 25 26 fg=#dedede bg=#101010
-style 32 26 46 fg=#9d9d9d bg=#101010 bold
-style 32 46 95 fg=#dedede bg=#101010
+style 32 26 32 fg=#9d9d9d bg=#101010 bold
+style 32 32 95 fg=#dedede bg=#101010
 style 32 95 96 fg=#303030 bg=#101010
 style 32 96 120 fg=#dedede bg=#131313
 text 33 "                        │                                                                      │"

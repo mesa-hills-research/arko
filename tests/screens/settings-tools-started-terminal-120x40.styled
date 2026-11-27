@@ -74,10 +74,10 @@ style 21 28 46 fg=cyan bold
 style 21 46 55 dim
 style 21 56 62 dim
 style 21 63 69 reverse
-text 22 "                        │                     It applies from the next message, which reads    │"
-style 22 46 91 dim
-text 23 "                        │                     the whole conversation again without the         │"
-style 23 46 86 dim
+text 22 "                        │                     Uses run_code for files, the shell and search.   │"
+style 22 46 92 dim
+text 23 "                        │                     A change rereads the conversation without the    │"
+style 23 46 91 dim
 text 24 "                        │                     prompt cache.                                    │"
 style 24 46 59 dim
 text 25 "                        │   Keep warm         ←  off  →                                        │"

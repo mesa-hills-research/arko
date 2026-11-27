@@ -15,7 +15,7 @@ style 1 5 75 fg=#dedede bg=#101010
 style 1 75 76 fg=#303030 bg=#101010
 style 1 76 78 fg=#303030 bg=#131313
 style 1 78 80 fg=#dedede bg=#131313
-text 2 "  │ │   Ask first          on   off                                        │ │"
+text 2 "  │ │   Mouse              on   off                                        │ │"
 style 2 0 2 fg=#dedede bg=#131313
 style 2 2 4 fg=#303030 bg=#131313
 style 2 4 5 fg=#303030 bg=#101010
@@ -35,24 +35,24 @@ style 3 5 75 fg=#dedede bg=#101010
 style 3 75 76 fg=#303030 bg=#101010
 style 3 76 78 fg=#303030 bg=#131313
 style 3 78 80 fg=#dedede bg=#131313
-text 4 "  │ │ Status line                                                          │ │"
+text 4 "  │ │ Quitting                                                             │ │"
 style 4 0 2 fg=#dedede bg=#131313
 style 4 2 4 fg=#303030 bg=#131313
 style 4 4 5 fg=#303030 bg=#101010
 style 4 5 6 fg=#dedede bg=#101010
-style 4 6 17 fg=#9d9d9d bg=#101010 bold
-style 4 17 75 fg=#dedede bg=#101010
+style 4 6 14 fg=#9d9d9d bg=#101010 bold
+style 4 14 75 fg=#dedede bg=#101010
 style 4 75 76 fg=#303030 bg=#101010
 style 4 76 78 fg=#303030 bg=#131313
 style 4 78 80 fg=#dedede bg=#131313
-text 5 "  │ │   API prices         on   off                                        │ │"
+text 5 "  │ │   Ask first          on   off                                        │ │"
 style 5 0 2 fg=#dedede bg=#131313
 style 5 2 4 fg=#303030 bg=#131313
 style 5 4 5 fg=#303030 bg=#101010
 style 5 5 26 fg=#dedede bg=#101010
-style 5 26 30 fg=#9d9d9d bg=#101010
+style 5 26 30 fg=#f2f9ff bg=#006ee5
 style 5 30 31 fg=#dedede bg=#101010
-style 5 31 36 fg=#f2f9ff bg=#006ee5
+style 5 31 36 fg=#9d9d9d bg=#101010
 style 5 36 75 fg=#dedede bg=#101010
 style 5 75 76 fg=#303030 bg=#101010
 style 5 76 78 fg=#303030 bg=#131313
@@ -65,17 +65,17 @@ style 6 5 75 fg=#dedede bg=#101010
 style 6 75 76 fg=#303030 bg=#101010
 style 6 76 78 fg=#303030 bg=#131313
 style 6 78 80 fg=#dedede bg=#131313
-text 7 "  │ │ Session                                                              │ │"
+text 7 "  │ │ Status line                                                          │ │"
 style 7 0 2 fg=#dedede bg=#131313
 style 7 2 4 fg=#303030 bg=#131313
 style 7 4 5 fg=#303030 bg=#101010
 style 7 5 6 fg=#dedede bg=#101010
-style 7 6 13 fg=#9d9d9d bg=#101010 bold
-style 7 13 75 fg=#dedede bg=#101010
+style 7 6 17 fg=#9d9d9d bg=#101010 bold
+style 7 17 75 fg=#dedede bg=#101010
 style 7 75 76 fg=#303030 bg=#101010
 style 7 76 78 fg=#303030 bg=#131313
 style 7 78 80 fg=#dedede bg=#131313
-text 8 "  └─│   Outside            on   off                                        │─┘"
+text 8 "  └─│   API prices         on   off                                        │─┘"
 style 8 0 2 fg=#dedede bg=#131313
 style 8 2 4 fg=#303030 bg=#131313
 style 8 4 5 fg=#303030 bg=#101010
@@ -87,28 +87,22 @@ style 8 36 75 fg=#dedede bg=#101010
 style 8 75 76 fg=#303030 bg=#101010
 style 8 76 78 fg=#303030 bg=#131313
 style 8 78 80 fg=#dedede bg=#131313
-text 9 "    │   Background        ←  off  →                                        │"
+text 9 "    │                                                                      │"
 style 9 0 4 fg=#dedede bg=#131313
 style 9 4 5 fg=#303030 bg=#101010
-style 9 5 26 fg=#dedede bg=#101010
-style 9 26 28 fg=#9d9d9d bg=#101010
-style 9 28 33 fg=#f2f9ff bg=#006ee5
-style 9 33 35 fg=#9d9d9d bg=#101010
-style 9 35 75 fg=#dedede bg=#101010
+style 9 5 75 fg=#dedede bg=#101010
 style 9 75 76 fg=#303030 bg=#101010
 style 9 76 80 fg=#dedede bg=#131313
-text 10 "▎ Ad│   Monitor wakes     ←  auto  →                                       │"
+text 10 "▎ Ad│ Session                                                              │"
 style 10 0 2 fg=#419cff bg=#202020
 style 10 2 4 fg=#dedede bg=#202020
 style 10 4 5 fg=#303030 bg=#101010
-style 10 5 26 fg=#dedede bg=#101010
-style 10 26 28 fg=#9d9d9d bg=#101010
-style 10 28 34 fg=#f2f9ff bg=#006ee5
-style 10 34 36 fg=#9d9d9d bg=#101010
-style 10 36 75 fg=#dedede bg=#101010
+style 10 5 6 fg=#dedede bg=#101010
+style 10 6 13 fg=#9d9d9d bg=#101010 bold
+style 10 13 75 fg=#dedede bg=#101010
 style 10 75 76 fg=#303030 bg=#101010
 style 10 76 80 fg=#dedede bg=#202020
-text 11 "    │   Text replies       on   off                                        │"
+text 11 "    │   Outside            on   off                                        │"
 style 11 0 4 fg=#dedede bg=#131313
 style 11 4 5 fg=#303030 bg=#101010
 style 11 5 26 fg=#dedede bg=#101010
@@ -118,50 +112,56 @@ style 11 31 36 fg=#f2f9ff bg=#006ee5
 style 11 36 75 fg=#dedede bg=#101010
 style 11 75 76 fg=#303030 bg=#101010
 style 11 76 80 fg=#dedede bg=#131313
-text 12 "  Do│ ▸ Tools              classic   both   code                           │"
+text 12 "  Do│   Background        ←  off  →                                        │"
 style 12 0 4 fg=#dedede bg=#131313
 style 12 4 5 fg=#303030 bg=#101010
-style 12 5 6 fg=#dedede bg=#101010
-style 12 6 8 fg=#419cff bg=#101010
-style 12 8 26 fg=#419cff bg=#101010 bold
-style 12 26 35 fg=#f2f9ff bg=#006ee5
-style 12 35 36 fg=#dedede bg=#101010
-style 12 36 42 fg=#9d9d9d bg=#101010
-style 12 42 43 fg=#dedede bg=#101010
-style 12 43 49 fg=#9d9d9d bg=#101010
-style 12 49 75 fg=#dedede bg=#101010
+style 12 5 26 fg=#dedede bg=#101010
+style 12 26 28 fg=#9d9d9d bg=#101010
+style 12 28 33 fg=#f2f9ff bg=#006ee5
+style 12 33 35 fg=#9d9d9d bg=#101010
+style 12 35 75 fg=#dedede bg=#101010
 style 12 75 76 fg=#303030 bg=#101010
 style 12 76 80 fg=#dedede bg=#131313
-text 13 "    │                     Classic calls tools one at a time. Both adds     │"
+text 13 "    │   Monitor wakes     ←  auto  →                                       │"
 style 13 0 4 fg=#dedede bg=#131313
 style 13 4 5 fg=#303030 bg=#101010
 style 13 5 26 fg=#dedede bg=#101010
-style 13 26 70 fg=#9d9d9d bg=#101010
-style 13 70 75 fg=#dedede bg=#101010
+style 13 26 28 fg=#9d9d9d bg=#101010
+style 13 28 34 fg=#f2f9ff bg=#006ee5
+style 13 34 36 fg=#9d9d9d bg=#101010
+style 13 36 75 fg=#dedede bg=#101010
 style 13 75 76 fg=#303030 bg=#101010
 style 13 76 80 fg=#dedede bg=#131313
-text 14 "    │                     run_code, which calls them from JavaScript.      │"
+text 14 "    │   Text replies       on   off                                        │"
 style 14 0 4 fg=#dedede bg=#131313
 style 14 4 5 fg=#303030 bg=#101010
 style 14 5 26 fg=#dedede bg=#101010
-style 14 26 69 fg=#9d9d9d bg=#101010
-style 14 69 75 fg=#dedede bg=#101010
+style 14 26 30 fg=#9d9d9d bg=#101010
+style 14 30 31 fg=#dedede bg=#101010
+style 14 31 36 fg=#f2f9ff bg=#006ee5
+style 14 36 75 fg=#dedede bg=#101010
 style 14 75 76 fg=#303030 bg=#101010
 style 14 76 80 fg=#dedede bg=#131313
-text 15 "    │                     Code reaches files, the shell and search only    │"
+text 15 "    │ ▸ Tools              classic   both   code                           │"
 style 15 0 4 fg=#dedede bg=#131313
 style 15 4 5 fg=#303030 bg=#101010
-style 15 5 26 fg=#dedede bg=#101010
-style 15 26 71 fg=#9d9d9d bg=#101010
-style 15 71 75 fg=#dedede bg=#101010
+style 15 5 6 fg=#dedede bg=#101010
+style 15 6 8 fg=#419cff bg=#101010
+style 15 8 26 fg=#419cff bg=#101010 bold
+style 15 26 35 fg=#f2f9ff bg=#006ee5
+style 15 35 36 fg=#dedede bg=#101010
+style 15 36 42 fg=#9d9d9d bg=#101010
+style 15 42 43 fg=#dedede bg=#101010
+style 15 43 49 fg=#9d9d9d bg=#101010
+style 15 49 75 fg=#dedede bg=#101010
 style 15 75 76 fg=#303030 bg=#101010
 style 15 76 80 fg=#dedede bg=#131313
-text 16 "    │                     from run_code.                                   │"
+text 16 "    │                     Calls tools one at a time.                       │"
 style 16 0 4 fg=#dedede bg=#131313
 style 16 4 5 fg=#303030 bg=#101010
 style 16 5 26 fg=#dedede bg=#101010
-style 16 26 40 fg=#9d9d9d bg=#101010
-style 16 40 75 fg=#dedede bg=#101010
+style 16 26 52 fg=#9d9d9d bg=#101010
+style 16 52 75 fg=#dedede bg=#101010
 style 16 75 76 fg=#303030 bg=#101010
 style 16 76 80 fg=#dedede bg=#131313
 text 17 "    │                                                                      │"

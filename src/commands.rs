@@ -142,7 +142,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "/tools",
         args: "[classic|both|code]",
-        about: "show or change the tools in this conversation and for new workers",
+        about: "show or change the tools for this conversation and new workers. A stopped turn keeps its tools. On Antigravity, use /new to take the session's tools",
         aliases: &[],
         runs: Runs::Session,
     },
