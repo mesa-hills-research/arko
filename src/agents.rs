@@ -554,21 +554,85 @@ fn tool_config(tools: Vec<String>, setting: crate::code_mode::Tools) -> AgentToo
         .into_iter()
         .map(|name| (name.to_string(), anywhere.clone()))
         .collect();
-    let (nested_only, tools) = if setting.calls_only_from_code() {
-        tools
-            .into_iter()
-            .partition(|name| crate::code_mode::CALLABLE.contains(&name.as_str()))
-    } else {
-        (Vec::new(), tools)
-    };
-    AgentToolConfig {
+    let mut config = AgentToolConfig {
         available_tool_names: tools,
-        nested_only_tool_names: nested_only,
         default_auto_approve_tool_use: true,
         tool_specific_configs: overrides,
         read_file_line_ranges: true,
         ..AgentToolConfig::default()
+    };
+    set_tool_names(&mut config, setting);
+    config
+}
+
+/// The tool mode of an agent's saved configuration.
+pub(crate) fn tools_of(config: &AgentConfig) -> crate::code_mode::Tools {
+    use crate::code_mode::{CALLABLE, RUN_CODE, Tools};
+    let tools = &config.tool_config;
+    if !tools
+        .available_tool_names
+        .iter()
+        .any(|name| name == RUN_CODE)
+    {
+        Tools::Classic
+    } else if CALLABLE.iter().any(|name| tools.is_nested_only(name)) {
+        Tools::Code
+    } else {
+        Tools::Both
     }
+}
+
+fn set_tool_names(config: &mut AgentToolConfig, setting: crate::code_mode::Tools) {
+    use crate::code_mode::{CALLABLE, RUN_CODE};
+    let mut offered = std::mem::take(&mut config.available_tool_names);
+    if !setting.calls_only_from_code() {
+        config.nested_only_tool_names.retain(|name| {
+            if CALLABLE.contains(&name.as_str()) {
+                offered.push(name.clone());
+                false
+            } else {
+                true
+            }
+        });
+    }
+    offered.retain(|name| {
+        if setting.calls_only_from_code() && CALLABLE.contains(&name.as_str()) {
+            config.nested_only_tool_names.push(name.clone());
+            false
+        } else {
+            name != RUN_CODE || setting.offers_code()
+        }
+    });
+    if setting.offers_code() && !offered.iter().any(|name| name == RUN_CODE) {
+        offered.push(RUN_CODE.into());
+    }
+    config.available_tool_names = offered;
+}
+
+/// Changes only the tools named by `/tools` and the instructions for them.
+/// A conversation keeps its model, effort, skills and any other tools it had.
+pub(crate) fn set_tools(config: &mut AgentConfig, setting: crate::code_mode::Tools) {
+    let before = tools_of(config);
+    if before == setting {
+        return;
+    }
+    let tools = &config.tool_config;
+    let index_tools: Vec<_> = index::TOOL_NAMES
+        .iter()
+        .copied()
+        .filter(|name| {
+            tools.is_nested_only(name) || tools.available_tool_names.iter().any(|tool| tool == name)
+        })
+        .collect();
+    let code_only = code_only_instructions(&index_tools);
+    if before.calls_only_from_code() {
+        config.instructions = config.instructions.replacen(code_only.as_str(), "", 1);
+    } else if setting.calls_only_from_code()
+        && let Some((start, after)) = config.instructions.split_once(TOOLS_INTRO)
+    {
+        config.instructions = format!("{start}{TOOLS_INTRO}{code_only}{after}");
+    }
+    set_tool_names(&mut config.tool_config, setting);
 }
 
 fn environment() -> EnvironmentDetailsConfig {
@@ -733,6 +797,7 @@ pub(crate) fn worker_setup(
             worker.handover_at.unwrap_or(handover_at),
             cc_compact,
         )),
+        tools: None,
         context_added: None,
         tools_added: Vec::new(),
         profile: None,
@@ -839,6 +904,24 @@ fn main_instructions(settings: &AgentSettings) -> String {
     )
 }
 
+const TOOLS_INTRO: &str = "\n# Tools\nPaths and file names the user gives are relative to the working directory unless they say otherwise: look for them there, not across the disk.\n\n";
+
+fn code_only_instructions(index_tools: &[&str]) -> String {
+    let names: Vec<String> = crate::code_mode::CALLABLE
+        .iter()
+        .filter(|name| {
+            FILE_TOOL_NAMES.contains(name)
+                || **name == SHELL_TOOL_NAME
+                || index_tools.contains(name)
+        })
+        .map(|name| format!("`{name}`"))
+        .collect();
+    format!(
+        "{} are reachable only from code. Call them with `run_code`, as its description shows, also for a single read, edit or command.\n\n",
+        crate::and_list(&names)
+    )
+}
+
 /// The Tools section and the sections of the tools the session has, for
 /// the main agent or (`worker`) a worker.
 fn tool_instructions(settings: &AgentSettings, worker: bool) -> String {
@@ -854,28 +937,13 @@ fn tool_instructions(settings: &AgentSettings, worker: bool) -> String {
             " Use `monitor_start` instead of polling, as soon as a wait or watch begins, without being asked. Your monitors stop when your run ends."
         }
     };
-    // Under `--tools code`, the tools code calls, in its order.
     let from_code = if settings.tools.calls_only_from_code() {
-        let names: Vec<String> = crate::code_mode::CALLABLE
-            .iter()
-            .filter(|name| {
-                FILE_TOOL_NAMES.contains(name)
-                    || **name == SHELL_TOOL_NAME
-                    || settings.index_tools.contains(name)
-            })
-            .map(|name| format!("`{name}`"))
-            .collect();
-        format!(
-            "{} are reachable only from code. Call them with `run_code`, as its description shows, also for a single read, edit or command.\n\n",
-            crate::and_list(&names)
-        )
+        code_only_instructions(settings.index_tools)
     } else {
         String::new()
     };
     let mut text = format!(
-        "\n# Tools\n\
-         Paths and file names the user gives are relative to the working directory unless they say otherwise: look for them there, not across the disk.\n\n\
-         {from_code}\
+        "{TOOLS_INTRO}{from_code}\
          Use `shell` for what you would do in a terminal: {uses}. Use the terminal tools only when `shell` doesn't fit: for servers, watchers, long builds you want to keep an eye on, and programs that ask questions. Cancel the jobs you start once you no longer need them. Wait for a job with `terminal_control wait` and a long `wait_ms` rather than with `sleep`.{monitors}\n\n\
          Change files with `edit_file` and `write_file` rather than with heredocs and scripts in the shell, which fail on long text. Put several changes to one file in one `edit_file` call with `edits`. Use the shell for mechanical changes across many files, such as a rename with `sed`.\n\n\
          A command guard refuses commands that would delete, move or overwrite the filesystem root, the home directory, system directories or devices, and paths outside the working directory unless the user has turned on outside access. The file tools' writes follow the same rule. The user can turn outside access on and off at any time, and a note tells you when they do. A refusal is the guard working, not an obstacle: don't rephrase, split or encode the command to get past it. Do the work another way, or say what was refused and why you needed it.\n",

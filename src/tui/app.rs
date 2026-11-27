@@ -2056,6 +2056,9 @@ impl App {
         if commands::find("/text-replies on").is_some() {
             rows.push(SettingsRow::Replies);
         }
+        if cfg!(feature = "code-mode") && self.reading.settings.tools.is_some() {
+            rows.push(SettingsRow::Tools);
+        }
         if commands::find("/keep-warm default off").is_some() {
             rows.push(SettingsRow::KeepWarm);
             if self.keep_warm_setting().is_some() {
@@ -2345,6 +2348,12 @@ impl App {
                         "/text-replies off"
                     });
                 }
+                SettingsRow::Tools => {
+                    use crate::code_mode::Tools;
+                    let next =
+                        (self.tools_index() as i32 + step).rem_euclid(Tools::ALL.len() as i32);
+                    self.send(&format!("/tools {}", Tools::ALL[next as usize].name()));
+                }
                 SettingsRow::Compact => {
                     let on = !self.cc_compact();
                     self.send(if on {
@@ -2520,6 +2529,18 @@ impl App {
     /// Whether the agents may work outside the workspace now.
     pub fn outside(&self) -> bool {
         self.reading.settings.outside
+    }
+
+    /// Whether changing tools would affect a conversation already under way.
+    pub fn tools_reconfigures(&self) -> bool {
+        self.reading.conversations.iter().any(|entry| entry.current)
+    }
+
+    pub fn tools_index(&self) -> usize {
+        crate::code_mode::Tools::ALL
+            .iter()
+            .position(|tools| Some(*tools) == self.reading.settings.tools)
+            .unwrap_or(0)
     }
 
     /// Whether the main agent ends its turns with a reply in plain text.
@@ -4813,6 +4834,31 @@ pub(super) mod tests {
         assert!(!app.conversation_started());
         press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
         assert_eq!(sent(&mut app), ["/text-replies off"]);
+    }
+
+    #[cfg(feature = "code-mode")]
+    #[test]
+    fn tools_switch_from_settings_sends_the_command() {
+        use crate::code_mode::Tools;
+        let mut app = app();
+        let row = app
+            .settings_rows()
+            .iter()
+            .position(|row| *row == SettingsRow::Tools)
+            .unwrap();
+        let settings = Some(Overlay::Settings { row, picker: None });
+        app.overlay = settings.clone();
+        press(&mut app, KeyCode::Right, KeyModifiers::NONE);
+        assert_eq!(app.overlay, settings);
+        assert_eq!(sent(&mut app), ["/tools both"]);
+        app.reading.settings.tools = Some(Tools::Both);
+        press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        assert_eq!(sent(&mut app), ["/tools code"]);
+        app.reading.settings.tools = Some(Tools::Code);
+        press(&mut app, KeyCode::Left, KeyModifiers::NONE);
+        assert_eq!(sent(&mut app), ["/tools both"]);
+        app.reading.settings.tools = None;
+        assert!(!app.settings_rows().contains(&SettingsRow::Tools));
     }
 
     /// What agents in Claude Code do at the handover size is a session

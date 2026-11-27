@@ -130,12 +130,19 @@ pub const COMMANDS: &[Command] = &[
     Command::screen(
         "/settings",
         "",
-        "the view, theme, mouse, outside access, handover size, background jobs, monitor wakes, keep warm, models for workers, worker depth, worker retry cap, message copies, whether agents ask before adding MCP servers, whether they ask before saving project skills, whether agents' project files stay out of git, whether the repository root's profiles are read, text replies, Claude Code compaction, project instructions, built-in skills, web page, API keys and ChatGPT logins",
+        "the view, theme, mouse, outside access, handover size, background jobs, monitor wakes, keep warm, models for workers, worker depth, worker retry cap, message copies, whether agents ask before adding MCP servers, whether they ask before saving project skills, whether agents' project files stay out of git, whether the repository root's profiles are read, text replies, tools, Claude Code compaction, project instructions, built-in skills, web page, API keys and ChatGPT logins",
     ),
     Command {
         name: "/model",
         args: "[MODEL] [EFFORT] | worker [MODEL|main] [EFFORT]",
         about: "the main agent's model and effort, in a new conversation that carries this one over once it has started, or the model of workers started from now on. /model worker main has workers follow the main agent's model again",
+        aliases: &[],
+        runs: Runs::Session,
+    },
+    Command {
+        name: "/tools",
+        args: "[classic|both|code]",
+        about: "show or change the tools in this conversation and for new workers",
         aliases: &[],
         runs: Runs::Session,
     },
@@ -528,6 +535,7 @@ const CHOICES: &[(&str, &[&str], &[&str])] = &[
     ("/jobs", &["stop"], &["all"]),
     ("/text-replies", &[], ON_OFF),
     ("/cc-compact", &[], ON_OFF),
+    ("/tools", &[], &["classic", "both", "code"]),
     (
         "/project-instructions",
         &[],

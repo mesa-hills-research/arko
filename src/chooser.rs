@@ -61,6 +61,8 @@ pub struct Basis {
     pub cc_compact: bool,
     /// The handover size when the model's settings give none.
     pub handover_at: usize,
+    /// Which tool mode new workers start with.
+    pub tools: crate::code_mode::Tools,
     /// Who picks a worker's model.
     pub choice: ModelChoice,
     /// How many levels of workers the session allows (`/worker-depth`).
@@ -365,6 +367,7 @@ fn finish_choice(
         Some(name) if fast => format!("The profile `{name}` asks for fast mode. {why}"),
         _ => why,
     })?;
+    setup.tools = Some(basis.tools);
 
     // Claude Code has its own cache unless the short one is asked for
     // outright.

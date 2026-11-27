@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+`/tools classic|both|code` changes the tools in a running conversation. The next message reads
+the whole conversation without the prompt cache. New workers get the new tools.
+
 ## 0.24.1 (2026-11-25)
 
 ### Code mode

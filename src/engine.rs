@@ -605,9 +605,14 @@ impl Engine {
                 });
                 // So can the tools, for the conversations and workers that
                 // start after it.
-                let tools = options
-                    .tools
-                    .is_some_and(|tools| std::mem::replace(&mut settings.tools, tools) != tools);
+                let tools = options.tools.is_some_and(|tools| {
+                    if settings.tools == tools {
+                        return false;
+                    }
+                    settings.tools = tools;
+                    settings.tools_run = None;
+                    true
+                });
                 // So can how workers are paid for.
                 let billing = options.worker_billing.is_some_and(|billing| {
                     std::mem::replace(&mut settings.worker_billing, billing) != billing
@@ -1011,6 +1016,7 @@ impl Engine {
             handover: handover.clone(),
             keys: keys.clone(),
             text_replies: Default::default(),
+            tools: Default::default(),
             cc_compact: Default::default(),
             worker_models: Default::default(),
             billing: Default::default(),

@@ -27,6 +27,7 @@ fn basis(temp: &std::path::Path, worker: ModelSettings) -> Basis {
         thinking_text: true,
         cc_compact: true,
         handover_at: 200_000,
+        tools: Default::default(),
         choice: ModelChoice::Agent,
         worker_depth: 2,
         billing: WorkerBilling::Api,

@@ -92,6 +92,7 @@ pub enum SettingsRow {
     /// agent.
     MonitorWakes,
     Replies,
+    Tools,
     /// How long every session keeps its prompt cache warm while it waits
     /// for the user (the keep-warm setting's hours).
     KeepWarm,
@@ -650,6 +651,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
     let selected = selected.min(rows.len() - 1);
     let page_on = app.reading.page.is_some();
     let label_width = 18;
+    let width = 72.min(area.width.saturating_sub(2));
     let mut lines: Vec<Line<'static>> = Vec::new();
     // The last line of the chosen row's description, kept in view.
     let mut chosen_end = 0;
@@ -851,6 +853,24 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                     }
                 },
             ),
+            SettingsRow::Tools => {
+                let modes = crate::code_mode::Tools::ALL.map(crate::code_mode::Tools::name);
+                let selected = app.tools_index();
+                let room = (width as usize).saturating_sub(label_width + 6);
+                let choices_width = modes.iter().map(|mode| mode.len() + 3).sum::<usize>() - 1;
+                let value = if room >= choices_width {
+                    choices(theme, &modes, selected)
+                } else {
+                    let longest = modes.iter().map(|mode| mode.len()).max().unwrap();
+                    stepper(theme, &format!("{:<longest$}", modes[selected]))
+                };
+                let info = if app.tools_reconfigures() {
+                    "It applies from the next message, which reads the whole conversation again without the prompt cache."
+                } else {
+                    "Classic calls tools one at a time. Both adds run_code, which calls them from JavaScript. Code reaches files, the shell and search only from run_code."
+                };
+                ("Session", "Tools", value, info.to_string())
+            }
             SettingsRow::Compact => (
                 "Handover",
                 "Claude Code",
@@ -1147,7 +1167,6 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
             chosen_end = lines.len() - 1;
         }
     }
-    let width = 72.min(area.width.saturating_sub(2));
     let height = (lines.len() as u16 + 4).min(area.height);
     let rect = centred(area, width, height);
     let inner = frame_box(frame, rect, theme, "Settings");

@@ -16,8 +16,14 @@ tools, the shell and the index searches only from code. `run_code`'s description
 each of them with its arguments. `index_create`, jobs, terminals, monitors, workers, questions,
 messages, notes, skills and MCP servers stay direct calls.
 
-A resumed session takes `--tools` for the conversations and workers that start after. A saved one
-keeps its tools for now, and the notice Arko shows as it resumes says when it gets the new ones.
+Use `/tools classic`, `/tools both` or `/tools code` between turns to change the current
+conversation and new workers. The next message reads the whole conversation again without
+the prompt cache. Existing workers keep their tools. `/tools` shows the session setting and
+whether this conversation uses it.
+
+On resume, `--tools` changes what new conversations and workers start with. Use `/tools` to
+change the current conversation too. An Antigravity conversation keeps its tools until you
+start a new one with `/new`.
 
 ## What the code does
 

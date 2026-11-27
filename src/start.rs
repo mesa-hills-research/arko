@@ -320,6 +320,7 @@ pub(crate) fn new_settings(
         nested_start: true,
         builtin_skills,
         tools: tools_for(options)?,
+        tools_run: None,
     };
     project_from_options(options, &mut settings);
     if settings.mode == crate::session::Mode::Chat {

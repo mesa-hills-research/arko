@@ -588,6 +588,9 @@ pub struct LiveSettings {
     /// `complete_task`). It changes only before the conversation starts
     /// (`Models::started`).
     pub text_replies: bool,
+    /// The session's tool mode in Agent. Chat has no tools.
+    #[serde(skip)]
+    pub tools: Option<crate::code_mode::Tools>,
     /// The agents on `cc:` models compact at the handover size (else they
     /// hand over). It changes only before the conversation starts.
     pub cc_compact: bool,
@@ -655,6 +658,7 @@ impl Default for LiveSettings {
             handover_at: 0,
             workers_handover_at: 0,
             text_replies: false,
+            tools: Some(crate::code_mode::Tools::NEW_SESSION),
             cc_compact: false,
             project_instructions: Default::default(),
             worker_project_instructions: false,

@@ -424,6 +424,7 @@ async fn remote_page_demo() {
         handover: harness.handover.clone(),
         keys: harness.keys.clone(),
         text_replies: Default::default(),
+        tools: Default::default(),
         cc_compact: Default::default(),
         worker_models: Default::default(),
         billing: Default::default(),

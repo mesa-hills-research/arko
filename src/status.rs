@@ -33,6 +33,8 @@ pub(crate) struct Gauges {
     /// The main agent ends its turns with a reply in plain text, as the
     /// harness last published it.
     pub(crate) text_replies: std::sync::atomic::AtomicBool,
+    /// The tool mode in Agent. Chat has no tools.
+    pub(crate) tools: Mutex<Option<crate::code_mode::Tools>>,
     /// The agents on `cc:` models compact instead of handing over, as the
     /// harness last published it.
     pub(crate) cc_compact: std::sync::atomic::AtomicBool,
@@ -398,6 +400,7 @@ impl remote::Meter for Gauges {
         let (outside, handover_at) = (self.outside.is_on(), self.handover.at());
         reading("reading the status");
         let last_request = stats.last_request.clone();
+        let tools = *lock(&self.tools);
         remote::Reading {
             cost,
             api_price,
@@ -411,6 +414,7 @@ impl remote::Meter for Gauges {
                 handover_at,
                 workers_handover_at,
                 text_replies: self.text_replies.load(std::sync::atomic::Ordering::Relaxed),
+                tools,
                 cc_compact: self.cc_compact.load(std::sync::atomic::Ordering::Relaxed),
                 worker_models,
                 worker_billing,
@@ -628,6 +632,7 @@ mod tests {
             )),
             keys: keys::Keys::new(Arc::new(arko_ai::LLMClient::new()), None, None, None),
             text_replies: Default::default(),
+            tools: Default::default(),
             cc_compact: Default::default(),
             worker_models: Default::default(),
             billing: Default::default(),

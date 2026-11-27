@@ -118,6 +118,7 @@ mod terminal;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod tool_modes;
+mod tools_command;
 #[cfg(feature = "tui")]
 mod tui;
 mod ui;

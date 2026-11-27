@@ -236,6 +236,20 @@ fn states() -> Vec<State> {
             app.overlay = Some(Overlay::Help { scroll: 14 });
         }),
         s("settings", |app, _| settings(app, SettingsRow::View)),
+        #[cfg(feature = "code-mode")]
+        s("settings-tools", |app, _| settings(app, SettingsRow::Tools)),
+        #[cfg(feature = "code-mode")]
+        s("settings-tools-started", |app, _| {
+            app.reading.settings.tools = Some(crate::code_mode::Tools::Code);
+            app.reading.conversations.push(ConversationEntry {
+                number: 1,
+                title: "Read the notes".into(),
+                model: "gpt-6-luna".into(),
+                last_used: None,
+                current: true,
+            });
+            settings(app, SettingsRow::Tools)
+        }),
         s("settings-handover", |app, _| {
             settings(app, SettingsRow::Handover)
         }),
