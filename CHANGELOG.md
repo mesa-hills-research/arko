@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Waiting
+
+- The main agent waits for its workers and jobs with `wait_for_agents` and `terminal_control wait`
+  instead of ending its turn, so its prompt cache stays warm while they run. Notes from you still
+  end its waits. Workers are told the same, without `sleep`, and wait for a job or a monitor with
+  `terminal_control wait` rather than `wait_for_agents`.
+
 ### Handovers
 
 - `/handover-at MODEL SIZE` sets the handover size for workers on one model, and

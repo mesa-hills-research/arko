@@ -945,6 +945,7 @@ fn tool_instructions(settings: &AgentSettings, worker: bool) -> String {
             " Use `monitor_start` instead of polling, as soon as a wait or watch begins, without being asked. Your monitors stop when your run ends."
         }
     };
+    let waits = waiting_rule(settings, worker);
     let from_code = if settings.tools.calls_only_from_code() {
         code_only_instructions(|name| {
             FILE_TOOL_NAMES.contains(&name)
@@ -956,7 +957,7 @@ fn tool_instructions(settings: &AgentSettings, worker: bool) -> String {
     };
     let mut text = format!(
         "{TOOLS_INTRO}{from_code}\
-         Use `shell` for what you would do in a terminal: {uses}. Use the terminal tools only when `shell` doesn't fit: for servers, watchers, long builds you want to keep an eye on, and programs that ask questions. Cancel the jobs you start once you no longer need them. Wait for a job with `terminal_control wait` and a long `wait_ms` rather than with `sleep`.{monitors}\n\n\
+         Use `shell` for what you would do in a terminal: {uses}. Use the terminal tools only when `shell` doesn't fit: for servers, watchers, long builds you want to keep an eye on, and programs that ask questions. Cancel the jobs you start once you no longer need them. {waits}{monitors}\n\n\
          Change files with `edit_file` and `write_file` rather than with heredocs and scripts in the shell, which fail on long text. Put several changes to one file in one `edit_file` call with `edits`. Use the shell for mechanical changes across many files, such as a rename with `sed`.\n\n\
          A command guard refuses commands that would delete, move or overwrite the filesystem root, the home directory, system directories or devices, and paths outside the working directory unless the user has turned on outside access. The file tools' writes follow the same rule. The user can turn outside access on and off at any time, and a note tells you when they do. A refusal is the guard working, not an obstacle: don't rephrase, split or encode the command to get past it. Do the work another way, or say what was refused and why you needed it.\n",
     );
@@ -1170,6 +1171,32 @@ fn cache_paragraph(settings: &AgentSettings) -> String {
     }
 }
 
+/// How to wait. An agent that ends its turn or sleeps while its jobs or
+/// workers run lets its prompt cache lapse, and the wait tools return
+/// before it does. A worker that ends its turn ends its run, so only the
+/// main agent is told not to.
+fn waiting_rule(settings: &AgentSettings, worker: bool) -> String {
+    let jobs = if settings.monitors {
+        "for a job or a monitor"
+    } else {
+        "for a job"
+    };
+    let not = if worker {
+        "rather than with `sleep`"
+    } else {
+        "rather than with `sleep` or by ending your turn"
+    };
+    if worker || settings.max_workers > 0 {
+        format!(
+            "When you have nothing to do but wait, wait with `terminal_control wait` {jobs} and with `wait_for_agents` for workers and messages, {not}."
+        )
+    } else {
+        format!(
+            "When you have nothing to do but wait {jobs}, wait with `terminal_control wait`, {not}."
+        )
+    }
+}
+
 fn worker_instructions(settings: &AgentSettings) -> String {
     let limit = if settings.max_workers == NO_LIMIT {
         "There is no limit on how many run at once.".to_string()
@@ -1184,7 +1211,7 @@ fn worker_instructions(settings: &AgentSettings) -> String {
          `start_agent` with `agent: worker` starts a worker, a subagent with your tools that carries out one task while you go on with your own work. {limit}\n\n\
          Use workers for independent parts of a large task, or to keep a long investigation out of your own context, and do small things yourself. Give each worker enough context to finish its part, link workers whose results affect each other, and check what a worker reports before you rely on it.\n\n\
          A worker that changes files works in a worktree of its own (`isolated: true`), a checkout of the current commit on its own branch, so workers don't edit each other's files or yours. Commit what it needs first. When it reports, review its branch, merge it, and remove the worktree with `stop_agent`. Investigations, reviews and small changes to files no one else touches can run in the working directory.\n\n\
-         Workers report on their own. Their reports and messages reach you as notes from their runs (`r1` and so on) while you work, and start a turn for you if you have ended yours, so don't wait idly. Use `wait_for_agents` only when you can't go on without a result. Send follow-up work to the worker that already knows the code with `message_agent`.\n"
+         Workers report on their own. Their reports and messages reach you as notes from their runs (`r1` and so on) while you work. Send follow-up work to the worker that already knows the code with `message_agent`.\n"
     );
     // With every worker on the session's model, or with one level, none
     // starts workers.
@@ -1932,20 +1959,49 @@ mod tests {
         }
     }
 
-    /// Both agents wait for a job with `terminal_control wait`, which lasts
-    /// as long as it's asked to inside the prompt cache, and not by running
-    /// `sleep` in the shell.
+    /// Both agents wait for a job or a monitor with `terminal_control wait`,
+    /// and for workers and messages with `wait_for_agents`, whose waits end
+    /// before the prompt cache lapses, rather than by running `sleep` in the
+    /// shell. The main agent is told not to end its turn either, since an
+    /// ended turn waits past the cache, and a main agent without workers
+    /// isn't told about them.
     #[test]
     fn both_agents_wait_for_a_job_with_the_terminal_tool() {
         let opus = model("opus", false);
         let settings = AgentSettings::for_test(&opus, &opus);
-        for config in [
-            main_config(&settings).unwrap(),
-            worker_config(&settings).unwrap(),
+        let alone = AgentSettings {
+            max_workers: 0,
+            ..settings
+        };
+        let no_monitors = AgentSettings {
+            monitors: false,
+            ..settings
+        };
+        let both = "When you have nothing to do but wait, wait with `terminal_control wait` for a job or a monitor and with `wait_for_agents` for workers and messages,";
+        for (config, rule) in [
+            (
+                main_config(&settings).unwrap(),
+                format!("{both} rather than with `sleep` or by ending your turn."),
+            ),
+            (
+                main_config(&alone).unwrap(),
+                "When you have nothing to do but wait for a job or a monitor, wait with `terminal_control wait`, rather than with `sleep` or by ending your turn.".to_string(),
+            ),
+            (
+                worker_config(&settings).unwrap(),
+                format!("{both} rather than with `sleep`."),
+            ),
+            (
+                main_config(&no_monitors).unwrap(),
+                "When you have nothing to do but wait, wait with `terminal_control wait` for a job and with `wait_for_agents`".to_string(),
+            ),
         ] {
-            assert!(config.instructions.contains(
-                "Wait for a job with `terminal_control wait` and a long `wait_ms` rather than with `sleep`."
-            ));
+            assert!(
+                config.instructions.contains(&rule),
+                "{rule}\n{}",
+                config.instructions
+            );
+            assert!(!config.instructions.contains("don't wait idly"));
             let names = &config.tool_config.available_tool_names;
             assert!(names.iter().any(|name| name == "terminal_control"));
         }
@@ -2139,6 +2195,8 @@ mod tests {
                     "start several in one response",
                     "doesn't see this conversation",
                     "your lead never sees it",
+                    "cache lapses",
+                    "wait_ms",
                 ] {
                     assert!(
                         !config.instructions.contains(told_by_a_tool),
@@ -2147,10 +2205,6 @@ mod tests {
                     );
                 }
             }
-            assert!(
-                main.instructions
-                    .contains("Use `wait_for_agents` only when")
-            );
         }
         let worker = worker_config(&with).unwrap();
         let summary = worker.complete_task_summary_prompt_override.unwrap();
