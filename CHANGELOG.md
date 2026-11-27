@@ -10,6 +10,12 @@
   the top of its block, in the terminal and on the web page, and its errors counted that line. The
   code still runs as it was written.
 
+### The transcript
+
+- A drag over a code run's code, or over a diff's added and removed lines, highlights and copies
+  each line whole. It took only the start of a long line and nothing of a short one, since those
+  rows are drawn to the screen's edge.
+
 ## 0.24.1 (2026-11-25)
 
 ### Code mode

@@ -4315,14 +4315,21 @@ pub(super) fn selected_columns(
     (from < to).then_some((from, to))
 }
 
-/// The column after a line's text (its tail not counted).
+/// The column after a line's text, its last character before its tail. (A
+/// tail may end in blank columns, as a code row's fill to the surface's
+/// edge does, or in ink, as a tag does.)
 fn text_end(line: &Wrapped) -> usize {
-    cells(line)
+    let cells = cells(line);
+    let tail = cells
+        .last()
+        .map_or(0, |(_, col, w)| col + w)
+        .saturating_sub(line.tail);
+    cells
         .iter()
         .rev()
+        .filter(|(_, col, w)| col + w <= tail)
         .find(|(c, _, _)| !blank(c))
         .map_or(0, |(_, col, w)| col + w)
-        .saturating_sub(line.tail)
 }
 
 /// The text of `line` in columns `from` to `to`.
@@ -9286,6 +9293,145 @@ mod tests {
         );
     }
 
+    /// A line's text ends at its last character before its tail, whether
+    /// the tail is blank, a mark or a tag, after wide characters too.
+    #[test]
+    fn a_lines_text_ends_before_its_tail() {
+        for tail in ["     ", " ✗", "  \u{254f}", "  [tag]"] {
+            for text in ["a界", "a界  "] {
+                let mut line = Wrapped::line(vec![Span::raw(text), Span::raw(tail)]);
+                line.tail = text_width(tail);
+                let all = ((0, 0, 0), (0, 0, 100));
+                assert_eq!(text_end(&line), 3, "{text:?} {tail:?}");
+                assert_eq!(selected_columns(all, (0, 0), &line), Some((0, 3)));
+                assert_eq!(copied([((0, 0), &line)], all).as_deref(), Some("a界"));
+            }
+        }
+    }
+
+    /// A drag over all of a code run's code, its preview and opened whole,
+    /// lights every cell of its text and none of the surface after it, and
+    /// copies the code as it runs, though each row is drawn to the
+    /// surface's edge. One over a diff's lines on their tints does the
+    /// same.
+    #[cfg(feature = "remote")]
+    #[test]
+    fn a_drag_over_code_or_a_diff_lights_and_copies_all_of_it() {
+        use crate::tui::theme::{Catalog, Depth};
+        let dark = Catalog::load(None).theme("macOS Classic Dark", Depth::Rgb);
+        let filter = full();
+        let (width, height) = (120u16, 200u16);
+        let area = Rect::new(0, 0, width, height);
+        let (feed, runs) = crate::remote::code_runs::feed();
+        let shown = crate::code_mode::shown(&runs[0].code);
+        let code: Vec<&str> = shown.text.lines().collect();
+        let diff = [
+            " 1\tfn a() {}",
+            "-2\tlet y = 1;",
+            "+2\tlet y = 2;",
+            " 3\tx(y);",
+        ];
+        for theme in [&dark, &Theme::terminal()] {
+            let lit = |buffer: &Buffer, x: u16, y: usize| {
+                let cell = buffer.cell((x, y as u16)).unwrap();
+                if theme.is_terminal() {
+                    cell.modifier().contains(Modifier::REVERSED)
+                } else {
+                    cell.bg() == theme.selection
+                }
+            };
+            let row = |buffer: &Buffer, y: usize| -> String {
+                (0..width)
+                    .map(|x| buffer.symbol((x, y as u16)).to_string())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            };
+            // Drags `t` from the start of the row that shows `lines[0]` to
+            // the end of the one that shows the last, whose text starts
+            // `start` columns in, and checks what it lights and copies.
+            let check = |t: &mut Transcript, lines: &[&str], start: usize, case: &str| {
+                let mut buffer = Buffer::empty(area);
+                t.draw(&mut buffer, area, &filter, theme);
+                let first = (0..height as usize)
+                    .find(|y| row(&buffer, *y).ends_with(lines[0]))
+                    .unwrap_or_else(|| panic!("{case}"));
+                let last = first + lines.len() - 1;
+                assert!(
+                    row(&buffer, last).ends_with(lines[lines.len() - 1]),
+                    "{case}"
+                );
+                let (from, to) = (
+                    t.point_at(0, first as u16).unwrap(),
+                    t.point_at(width - 1, last as u16).unwrap(),
+                );
+                t.select(from, to, &filter);
+                assert_eq!(
+                    t.selected_text(&filter, theme).as_deref(),
+                    Some(lines.join("\n").as_str()),
+                    "{case}"
+                );
+                let mut buffer = Buffer::empty(area);
+                t.draw(&mut buffer, area, &filter, theme);
+                for (y, line) in (first..=last).zip(lines) {
+                    let end = start + text_width(line.trim_end());
+                    for x in 0..width {
+                        let text = (start..end).contains(&usize::from(x));
+                        assert_eq!(lit(&buffer, x, y), text, "{case} {line:?} at {x}");
+                    }
+                }
+                t.selection = None;
+            };
+            let mut t = Transcript::new();
+            t.reset(feed.subscribe().0);
+            let preview = &code[..content::PREVIEW_LINES];
+            // (After the rail and the column before the code.)
+            check(
+                &mut t,
+                preview,
+                MARGIN + 1,
+                &format!("{} preview", theme.name),
+            );
+            let call = t
+                .entries
+                .iter()
+                .find(|entry| {
+                    entry
+                        .item
+                        .act
+                        .as_ref()
+                        .is_some_and(|act| act.kind == ActKind::Code)
+                })
+                .map(|entry| entry.item.id)
+                .unwrap();
+            let mut buffer = Buffer::empty(area);
+            t.draw(&mut buffer, area, &filter, theme);
+            let door = glyphs::render("… 4 more lines").into_owned();
+            let door = (0..height as usize)
+                .find(|y| row(&buffer, *y).ends_with(&door))
+                .unwrap();
+            t.toggle(call + 1, door as u16, &filter, theme);
+            check(&mut t, &code, MARGIN + 1, &format!("{} whole", theme.name));
+            let mut t = Transcript::new();
+            let mut edit = item(1, Kind::Call, "edit src/a.rs");
+            edit.status = Some(CallStatus::Ok);
+            edit.act = Some(crate::remote::Act {
+                kind: ActKind::Edit,
+                ..Default::default()
+            });
+            t.apply(Update::Item(edit));
+            let mut result = item(2, Kind::Result, &diff.join("\n"));
+            result.content = Some(ContentKind::Diff);
+            result.language = Some("rs".into());
+            result.call = Some(1);
+            t.apply(Update::Item(result));
+            t.open_for_renderings(View::Full);
+            let lines = diff.map(|line| line.split_once('\t').unwrap().1);
+            // (After the rail and the numbers' column.)
+            check(&mut t, &lines, MARGIN + 4, &format!("{} diff", theme.name));
+        }
+    }
+
     /// The banner is a box that fits the screen, with a blank line above it
     /// and the same margin on both sides, its long path cut in the middle,
     /// its notes under a rule. A copy takes the values and notes, not the
@@ -9823,6 +9969,25 @@ mod tests {
             word(&plain[0], "fn main() {}").fg,
             Theme::terminal().text().fg
         );
+    }
+
+    /// A copy of code with a line separator in a string takes it as it is,
+    /// so the copy runs as the code did.
+    #[test]
+    fn a_copy_of_code_keeps_its_line_separators() {
+        use crate::tui::theme::{Catalog, Depth};
+        let dark = Catalog::load(None).theme("macOS Classic Dark", Depth::Rgb);
+        let code = "const s = `a\u{2028}b\u{2029}c`;\nreturn s.length;";
+        let shown = crate::code_mode::shown(code);
+        assert_eq!(shown.text, code);
+        let mut block = item(1, Kind::Result, &shown.text);
+        block.content = Some(ContentKind::Code);
+        for theme in [&dark, &Theme::terminal()] {
+            let lines = content_lines(&block, theme, 100, false);
+            let all = ((0, 0, 0), (0, lines.len() - 1, 100));
+            let at = |n: usize| ((0, n), &lines[n]);
+            assert_eq!(copied((0..lines.len()).map(at), all).as_deref(), Some(code));
+        }
     }
 
     /// A content whose whole is no longer kept says so where its door was,
