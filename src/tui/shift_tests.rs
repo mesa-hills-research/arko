@@ -248,8 +248,8 @@ enum Allowed {
     /// top row, so the rows are the blank the close would have left below
     /// the end.
     Closed,
-    /// The end got shorter while the reader followed, and every line went
-    /// down by the same rows, after which the end is on the last row.
+    /// The transcript got shorter while the reader followed, and every line
+    /// went down by as many rows, after which the end is on the last row.
     Shorter,
 }
 
@@ -762,6 +762,8 @@ struct Shot {
     bottom: bool,
     /// The transcript's start is on the top row.
     start: bool,
+    /// The rows of the whole transcript.
+    measured: usize,
     /// The first row of "Working…", the notes waiting to be read and the
     /// blank rows below the end.
     end: usize,
@@ -1009,6 +1011,7 @@ impl<'m> Run<'m> {
             lines,
             following: self.app.transcript.following(),
             gap: self.app.transcript.gap(),
+            measured: self.app.transcript.rows_measured(&filter, &theme),
             bottom: self.app.transcript.bottom_shows(),
             start: self.app.transcript.shows_start(),
             end: self.app.transcript.end_starts(),
@@ -1098,9 +1101,10 @@ impl<'m> Run<'m> {
                 && shot.bottom
                 && shot.gap == 0
                 && let Some(down) = down_alike(&last.lines, &shot.lines, usize::MAX)
+                && last.measured.checked_sub(shot.measured) == Some(down)
             {
-                // Following, the end got shorter, and every line came down
-                // with it, so the end stays on the last row
+                // Following, the transcript got shorter, and every line came
+                // down by as many rows, so the end stays on the last row
                 // ([`Allowed::Shorter`]).
                 self.meter
                     .allowed
@@ -2753,6 +2757,64 @@ fn a_message_read_as_its_calls_result_comes_moves_with_the_end() {
             .sum();
         assert!(room > 0, "scrolled {scrolled}\n{}", meter.allowed_table());
     }
+}
+
+/// A follower's lines that all come down count as the end getting shorter
+/// only where the whole transcript got shorter by as many rows. A frame
+/// whose lines came down a row with the transcript as tall is a shift.
+#[test]
+fn only_a_shorter_transcript_lets_a_followers_lines_come_down() {
+    let _full = choose_symbols(Symbols::Full);
+    let full = View::ALL
+        .iter()
+        .position(|view| *view == View::Full)
+        .unwrap();
+    let start = |run: &mut Run| {
+        for _ in 0..30 {
+            let words = run.words(3);
+            let item = run.item(Kind::Output, &words);
+            run.add(item);
+        }
+        run.moved();
+    };
+    // As tall, every line a row down.
+    let mut meter = Meter::default();
+    let mut run = Run::new(1, full, (70, 24), false, &mut meter);
+    start(&mut run);
+    let mut before = run.shot();
+    assert!(before.following && before.gap == 0 && before.bottom && !before.start);
+    before.lines.rotate_left(1);
+    *before.lines.last_mut().unwrap() = "a line no frame shows".into();
+    before.rows = before.lines.clone();
+    run.last = Some(before);
+    run.frame(Step::Notice);
+    drop(run);
+    assert!(meter.shifted() > 0, "{}", meter.table());
+    assert!(!meter.allowed.keys().any(|key| key.0 == Allowed::Shorter));
+    // The end three rows shorter.
+    let mut meter = Meter::default();
+    let mut run = Run::new(1, full, (70, 24), false, &mut meter);
+    start(&mut run);
+    let lines: Vec<String> = (0..4).map(|_| run.words(3)).collect();
+    let mut item = run.item(Kind::Output, &lines.join("\n"));
+    run.add(item.clone());
+    run.frame(Step::Notice);
+    item.text = lines[0].clone();
+    run.update(Update::Change(item));
+    run.frame(Step::Notice);
+    drop(run);
+    assert_eq!(
+        meter.shifted(),
+        0,
+        "{}\n{}",
+        meter.table(),
+        meter.examples()
+    );
+    assert!(
+        meter.allowed.keys().any(|key| key.0 == Allowed::Shorter),
+        "{}",
+        meter.allowed_table()
+    );
 }
 
 /// A worker's start, which says "starting" until the worker's first event

@@ -191,8 +191,8 @@ of single lines under it.
   hidden above. Every line comes down by the blank it would leave, so the end is on the last row,
   as before the fold opened, and that is the one time the clicked line moves. Reading with the end
   in sight, an end that gets shorter leaves blank rows below it, so the lines the reader went back
-  to stay, and a scroll down, End, Esc, the marker, sending, another width or another view follows
-  and brings the end down to the last row. A scroll down otherwise stops where the end reaches the
+  to stay. A scroll down, End, Esc, the marker or sending follows and brings the end down to the
+  last row, and another view brings it down while the reader reads on. A scroll down otherwise stops where the end reaches the
   last row. A panel below the transcript that opens and closes again puts every line back on its
   row. Reading, the row at the top keeps its text through streaming, folds elsewhere,
   another width and another view, and output fills the blank rows. Once it passes the bottom row,

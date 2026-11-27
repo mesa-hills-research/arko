@@ -3231,6 +3231,19 @@ impl Transcript {
             .is_some_and(|first| first.y == 0 && feed.first() == Some(first.item))
     }
 
+    /// The rows of the whole transcript at the last frame's width, each
+    /// block measured here (tests).
+    #[cfg(test)]
+    pub(super) fn rows_measured(&mut self, filter: &Filter, theme: &Theme) -> usize {
+        let width = self.drawn.area.width as usize;
+        let own = matches!(filter, Filter::Worker(..));
+        let blocks = self.blocks(filter, theme, width);
+        blocks
+            .iter()
+            .map(|block| self.height(block, theme, width, own))
+            .sum()
+    }
+
     /// Whether a press holds the view (tests).
     #[cfg(test)]
     pub(super) fn held(&self) -> bool {
