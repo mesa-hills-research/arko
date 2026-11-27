@@ -4964,6 +4964,7 @@ pub(super) mod tests {
         let skill = |name: &str, on| BuiltinSkillSetting {
             name: name.into(),
             on,
+            ..Default::default()
         };
         let mut reading = app.reading.clone();
         reading.settings.builtin_skills = true;

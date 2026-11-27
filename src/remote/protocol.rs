@@ -1988,12 +1988,27 @@ impl ToolsData {
     }
 }
 
-/// A built-in skill and whether it is on.
+/// A built-in skill, whether it is on, and how it loads.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
 #[allow(dead_code)]
 pub struct SkillData {
     pub name: String,
     pub on: bool,
+    /// `auto` or `on_demand`, on models without a row of their own.
+    pub load: String,
+    pub models: Vec<ModelLoadData>,
+}
+
+/// How a built-in skill loads on the models one pattern names.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+#[allow(dead_code)]
+pub struct ModelLoadData {
+    pub pattern: String,
+    pub model: String,
+    pub route: String,
+    pub load: String,
 }
 
 /// The agents' models.

@@ -2742,6 +2742,7 @@ mod tests {
         app.reading.settings.builtin_skill_list = vec![BuiltinSkillSetting {
             name: "ui-taste".into(),
             on: true,
+            ..Default::default()
         }];
         for (row, name, about) in [
             (SettingsRow::BuiltinSkills, SETTING_NAME, SETTING_ABOUT),

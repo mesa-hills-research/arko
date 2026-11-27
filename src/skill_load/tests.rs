@@ -126,11 +126,12 @@ fn the_most_specific_pattern_wins() {
             "cc:opus",
             Load::OnDemand,
         ),
-        // The ID and an alias, both without wildcards: the longer wins.
+        // The ID and an alias are one entry, and when they disagree on
+        // demand wins.
         (
             r#"{"claude-opus-5-5": "auto", "opus": "on_demand"}"#,
             "opus",
-            Load::Auto,
+            Load::OnDemand,
         ),
         (
             r#"{"opus": "auto", "OPUS": "on_demand"}"#,
@@ -196,7 +197,7 @@ fn a_mistake_in_the_file_is_skipped_with_a_warning() {
                     "prose".to_string(),
                     SkillLoad {
                         load: None,
-                        models: BTreeMap::from([("opus".to_string(), Load::Auto)]),
+                        models: BTreeMap::from([("claude-opus-5-5".to_string(), Load::Auto)]),
                     }
                 ),
                 (
@@ -258,7 +259,7 @@ fn a_change_is_made_to_the_file_as_it_is_now() {
     let text = std::fs::read_to_string(folder.path().join(FILE)).unwrap();
     assert_eq!(
         text,
-        "{\n  \"prose\": {\n    \"load\": \"auto\",\n    \"models\": {\n      \"cc:opus\": \"on_demand\"\n    }\n  },\n  \"ui-taste\": {\n    \"models\": {\n      \"gemini-4-neon\": \"auto\"\n    }\n  }\n}\n"
+        "{\n  \"prose\": {\n    \"load\": \"auto\",\n    \"models\": {\n      \"cc:claude-opus-5-5\": \"on_demand\"\n    }\n  },\n  \"ui-taste\": {\n    \"models\": {\n      \"gemini-4-neon\": \"auto\"\n    }\n  }\n}\n"
     );
     assert_eq!(LoadSettings::read(folder.path()), (written, Vec::new()));
 
@@ -318,8 +319,8 @@ fn sessions_changing_the_file_at_once_keep_both_changes() {
     );
 }
 
-/// Two spellings of one pattern (`claude-code:` and `cc:`, or another case)
-/// are one entry, and when they disagree on demand wins, as it does between
+/// Two spellings of one pattern (`claude-code:` and `cc:`, another case, or
+/// a model's alias and its ID) are one entry, and when they disagree on demand wins, as it does between
 /// two patterns as specific. A change spells the pattern as the
 /// file keeps it.
 #[test]
@@ -335,15 +336,24 @@ fn two_spellings_of_a_pattern_are_one() {
     assert_eq!(
         settings.skills["prose"].models,
         BTreeMap::from([
-            ("cc:opus".to_string(), Load::OnDemand),
-            ("sol".to_string(), Load::Auto)
+            ("cc:claude-opus-5-5".to_string(), Load::OnDemand),
+            ("gpt-6.2-sol".to_string(), Load::Auto)
         ])
     );
     let mut settings = settings;
     settings.set("prose", Some(" Claude-Code:Opus "), Some(Load::Auto));
-    assert_eq!(settings.skills["prose"].models["cc:opus"], Load::Auto);
+    assert_eq!(
+        settings.skills["prose"].models["cc:claude-opus-5-5"],
+        Load::Auto
+    );
     settings.set("prose", Some("CC:OPUS"), None);
-    assert!(!settings.skills["prose"].models.contains_key("cc:opus"));
+    assert!(
+        !settings.skills["prose"]
+            .models
+            .contains_key("cc:claude-opus-5-5")
+    );
+    // A pattern Arko can't resolve is kept as written, lower case.
+    assert_eq!(canonical("My-Model"), "my-model");
     assert_eq!(canonical("claude-code:Claude-Opus-*"), "cc:claude-opus-*");
 }
 

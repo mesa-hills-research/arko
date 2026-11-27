@@ -279,47 +279,70 @@ impl Harness {
         };
         let pattern = model.map(crate::skill_load::pattern_for).transpose()?;
         let skill = find(name).expect("the caller checked the name");
-        let before = self.skill_load.clone();
-        let mut after = before.clone();
-        after.set(name, pattern.as_deref(), load);
         let place = pattern.as_deref().map(crate::skill_load::describe_pattern);
-        if after == before {
-            return Ok(match (&place, load) {
-                (Some(place), None) => format!("{name} has no choice for {place}."),
-                _ => format!(
-                    "{name} loads {} {} already.",
-                    crate::skill_load::load_words(after.load_on(skill, pattern.as_deref())),
-                    place
-                        .as_deref()
-                        .unwrap_or("on every model without a row of its own")
-                ),
-            });
-        }
+        // Whether the file had the choice already, decided on the file as it
+        // is, under its lock, since another session may have changed it.
+        let mut had = false;
         let root = self.root.clone();
         let written = crate::blocking(|| {
             crate::skill_load::LoadSettings::update(&root, |settings| {
-                settings.set(name, pattern.as_deref(), load)
+                let before = settings.clone();
+                settings.set(name, pattern.as_deref(), load);
+                had = *settings == before;
             })
         })?;
+        // The session's copy may be older than the file, so it takes the
+        // file's even when this change was there already.
+        let changed = written != self.skill_load;
         self.skill_load = written;
-        let mut text = match (&place, load) {
-            (None, Some(load)) => format!(
+        let loads = |load| crate::skill_load::load_words(load);
+        // How the skill loads on the model `pattern` names, when it names one
+        // model.
+        let there = pattern
+            .as_deref()
+            .filter(|pattern| !pattern.contains(['*', '?']))
+            .and_then(|pattern| crate::providers::resolve_model(pattern).ok())
+            .map(|model| {
+                self.skill_load
+                    .load_of(skill, &crate::skills::model_names(&model))
+            });
+        let mut text = match (&place, load, had) {
+            (Some(place), None, true) => format!("{name} has no row for {place}."),
+            (place, Some(_), true) => format!(
+                "{name} loads {} {} already.",
+                loads(self.skill_load.load_on(skill, pattern.as_deref())),
+                place.as_deref().map_or(
+                    "on every model without a row of its own".to_string(),
+                    |place| { format!("on {place}") }
+                )
+            ),
+            (None, None, true) => format!(
+                "{name} loads as Arko does by default already, {}.",
+                loads(self.skill_load.load_on(skill, None))
+            ),
+            (None, Some(load), false) => format!(
                 "{name} now loads {} on every model without a row of its own.",
-                crate::skill_load::load_words(load)
+                loads(load)
             ),
-            (None, None) => format!(
+            (None, None, false) => format!(
                 "{name} now loads as Arko does by default, {}, on every model without a row of its own.",
-                crate::skill_load::load_words(self.skill_load.load_on(skill, None))
+                loads(self.skill_load.load_on(skill, None))
             ),
-            (Some(place), Some(load)) => format!(
-                "{name} now loads {} on {place}.",
-                crate::skill_load::load_words(load)
-            ),
-            (Some(place), None) => format!(
-                "{name} on {place} now loads as on every model, {}.",
-                crate::skill_load::load_words(self.skill_load.load_on(skill, None))
-            ),
+            (Some(place), Some(load), false) => {
+                format!("{name} now loads {} on {place}.", loads(load))
+            }
+            (Some(place), None, false) => match there {
+                Some(load) => format!(
+                    "{name} has no row for {place} now, so it loads {} there.",
+                    loads(load)
+                ),
+                None => format!("{name} has no row for {place} now."),
+            },
         };
+        if !changed {
+            return Ok(text);
+        }
+        self.publish_models();
         if self.conversation_started() {
             self.give_new_skills();
             text.push(' ');

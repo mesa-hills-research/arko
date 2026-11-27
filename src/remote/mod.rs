@@ -698,11 +698,32 @@ impl Default for LiveSettings {
     }
 }
 
-/// A built-in skill and whether `/builtin-skills` leaves it out by name.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// A built-in skill, whether `/builtin-skills` leaves it out by name, and
+/// how it loads (`builtin-skills.json`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct BuiltinSkillSetting {
     pub name: String,
     pub on: bool,
+    /// How it loads on models without a row of their own, `auto` or
+    /// `on_demand`.
+    pub load: String,
+    /// The rows for models, in the file's order.
+    pub models: Vec<ModelLoadSetting>,
+}
+
+/// How a built-in skill loads on the models one pattern names.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ModelLoadSetting {
+    /// The pattern as the file keeps it (`cc:claude-opus-5-5`), which
+    /// `/builtin-skills NAME default PATTERN` takes.
+    pub pattern: String,
+    /// The model, or the pattern, without its way of reaching it.
+    pub model: String,
+    /// The way of reaching it, as the settings say it (`API key`,
+    /// `Claude plan`, `Antigravity`, `OpenRouter`).
+    pub route: String,
+    /// `auto` or `on_demand`.
+    pub load: String,
 }
 
 /// A random token of `bytes` bytes, in URL-safe base64.

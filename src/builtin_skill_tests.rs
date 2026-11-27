@@ -684,23 +684,36 @@ async fn builtin_skills_sets_how_a_skill_loads_per_model() {
     let listing = say(&mut harness, "/builtin-skills");
     assert!(
         listing.contains(
-            "prose loads automatically, and on demand on claude-opus-5-5 on the Claude plan."
+            "prose loads automatically on models without a row, on demand on claude-opus-5-5 on the Claude plan."
         ),
         "{listing}"
     );
     assert!(
         listing.contains(
-            "ui-taste loads on demand, and automatically on claude-opus-5-5 by API key."
+            "ui-taste loads on demand on models without a row, automatically on claude-opus-5-5 by API key."
         ),
         "{listing}"
     );
+    // The clients read the choice from the status.
+    let live = remote::Meter::read(harness.gauges.as_ref()).settings;
+    let prose = &live.builtin_skill_list[0];
+    assert_eq!((prose.name.as_str(), prose.load.as_str()), ("prose", "auto"));
     assert_eq!(
-        say(&mut harness, "/builtin-skills prose default cc:opus"),
-        "prose on claude-opus-5-5 on the Claude plan now loads as on every model, automatically."
+        prose.models,
+        [remote::ModelLoadSetting {
+            pattern: "cc:claude-opus-5-5".into(),
+            model: "claude-opus-5-5".into(),
+            route: "Claude plan".into(),
+            load: "on_demand".into(),
+        }]
     );
     assert_eq!(
         say(&mut harness, "/builtin-skills prose default cc:opus"),
-        "prose has no choice for claude-opus-5-5 on the Claude plan."
+        "prose has no row for claude-opus-5-5 on the Claude plan now, so it loads automatically there."
+    );
+    assert_eq!(
+        say(&mut harness, "/builtin-skills prose default cc:opus"),
+        "prose has no row for claude-opus-5-5 on the Claude plan."
     );
     assert_eq!(
         say(&mut harness, "/builtin-skills prose default"),
@@ -726,6 +739,100 @@ async fn builtin_skills_sets_how_a_skill_loads_per_model() {
     ] {
         assert_eq!(say(&mut harness, &format!("/builtin-skills {bad}")), said, "{bad}");
     }
+    harness.crew.as_ref().unwrap().shutdown().await;
+}
+
+/// A session in `temp` for the `/builtin-skills` tests that need no turn.
+async fn quiet_session(temp: &Path) -> (Harness, ModelServer) {
+    let server =
+        ModelServer::start(Arc::new(|_, _| Box::pin(async { complete("k1", "Done.") }))).await;
+    let (harness, _inputs, _sender) = harness(temp, server.client(), true);
+    (harness, server)
+}
+
+/// A row the file has under a model's alias is the same row as the
+/// command's, so `default` removes it.
+#[tokio::test]
+async fn default_removes_a_row_the_file_has_under_an_alias() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, _server) = quiet_session(temp.path()).await;
+    let file = harness.root.join(crate::skill_load::FILE);
+    std::fs::write(&file, r#"{"prose":{"models":{"cc:opus":"auto"}}}"#).unwrap();
+    harness.skill_load = crate::skill_load::LoadSettings::read(&harness.root).0;
+    assert!(harness.live_command("/builtin-skills prose default cc:opus", Source::Terminal));
+    assert_eq!(
+        last_said(&harness.feed),
+        "prose has no row for claude-opus-5-5 on the Claude plan now, so it loads on demand there."
+    );
+    assert!(crate::skill_load::LoadSettings::read(&harness.root).0.skills.is_empty());
+    harness.crew.as_ref().unwrap().shutdown().await;
+}
+
+/// A command goes by the file as it is, not by the session's older copy:
+/// one that another session undid since is made again, and the session
+/// takes the file's choices.
+#[tokio::test]
+async fn a_command_goes_by_the_file_as_another_session_left_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, _server) = quiet_session(temp.path()).await;
+    assert!(harness.live_command("/builtin-skills prose auto", Source::Terminal));
+    crate::skill_load::LoadSettings::update(&harness.root, |settings| {
+        settings.set("prose", None, Some(crate::skill_load::Load::OnDemand));
+        settings.set("ui-taste", None, Some(crate::skill_load::Load::Auto));
+    })
+    .unwrap();
+    assert!(harness.live_command("/builtin-skills prose auto", Source::Terminal));
+    assert_eq!(
+        last_said(&harness.feed),
+        "prose now loads automatically on every model without a row of its own."
+    );
+    let prose = crate::builtin_skills::find("prose").unwrap();
+    let ui = crate::builtin_skills::find("ui-taste").unwrap();
+    let file = crate::skill_load::LoadSettings::read(&harness.root).0;
+    assert_eq!(file.load_of(prose, &[]), crate::skill_load::Load::Auto);
+    assert_eq!(harness.skill_load, file);
+    assert_eq!(harness.skill_load.load_of(ui, &[]), crate::skill_load::Load::Auto);
+    // The same again changes nothing, and says so.
+    assert!(harness.live_command("/builtin-skills prose auto", Source::Terminal));
+    assert_eq!(
+        last_said(&harness.feed),
+        "prose loads automatically on every model without a row of its own already."
+    );
+    harness.crew.as_ref().unwrap().shutdown().await;
+}
+
+/// With a pattern's row and a model's row as its exception, `default`
+/// says how the skill loads on the model after, and the listing names
+/// both rows.
+#[tokio::test]
+async fn a_row_under_a_pattern_is_said_as_it_is() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, _server) = quiet_session(temp.path()).await;
+    assert!(harness.live_command("/builtin-skills on", Source::Terminal));
+    for command in [
+        "/builtin-skills prose auto claude-*",
+        "/builtin-skills prose on-demand opus",
+        "/builtin-skills",
+    ] {
+        assert!(harness.live_command(command, Source::Terminal));
+    }
+    let listing = last_said(&harness.feed);
+    assert!(
+        listing.contains(
+            "prose loads on demand on models without a row, automatically on claude-* by API key and on demand on claude-opus-5-5 by API key."
+        ),
+        "{listing}"
+    );
+    assert!(harness.live_command("/builtin-skills prose default opus", Source::Terminal));
+    assert_eq!(
+        last_said(&harness.feed),
+        "prose has no row for claude-opus-5-5 by API key now, so it loads automatically there."
+    );
+    assert!(harness.live_command("/builtin-skills prose default claude-*", Source::Terminal));
+    assert_eq!(
+        last_said(&harness.feed),
+        "prose has no row for claude-* by API key now."
+    );
     harness.crew.as_ref().unwrap().shutdown().await;
 }
 

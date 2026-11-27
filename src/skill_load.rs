@@ -132,9 +132,20 @@ fn route(text: &str) -> (&'static str, &str) {
 /// `pattern` as the file keeps it: its way of reaching a model in one
 /// spelling (`cc:` for `claude-code:`) and in lower case, as matching reads it,
 /// so two spellings of one pattern are one entry.
+/// A pattern without wildcards that names a model Arko knows is kept as Arko
+/// names that model (`cc:opus` as `cc:claude-opus-5-5`), so its alias and its
+/// ID are one entry, whether the file or a command gives it.
 pub fn canonical(pattern: &str) -> String {
-    let (route, rest) = route(pattern);
-    format!("{route}{}", rest.trim().to_lowercase())
+    let (way, rest) = route(pattern);
+    let written = format!("{way}{}", rest.trim().to_lowercase());
+    if rest.contains(['*', '?']) {
+        return written;
+    }
+    crate::providers::resolve_model(&written)
+        .map(|model| crate::providers::model_name(&model).to_lowercase())
+        .ok()
+        .filter(|named| route(named).0 == way)
+        .unwrap_or(written)
 }
 
 /// Whether `pattern` matches a model that goes by `model_names`
@@ -352,7 +363,11 @@ impl LoadSettings {
     pub fn update(folder: &Path, change: impl FnOnce(&mut Self)) -> Result<Self, String> {
         let _lock = lock(folder)?;
         let (mut settings, _) = Self::read(folder);
+        let before = settings.clone();
         change(&mut settings);
+        if settings == before && folder.join(FILE).exists() {
+            return Ok(settings);
+        }
         let path = folder.join(FILE);
         let text = serde_json::to_string_pretty(&settings).map_err(|error| error.to_string())?;
         crate::session::write_whole(&path, (text + "\n").as_bytes())
@@ -371,7 +386,7 @@ pub fn pattern_for(word: &str) -> Result<String, String> {
         return Ok(canonical(word));
     }
     crate::providers::resolve_model(word)
-        .map(|model| canonical(&crate::providers::model_name(&model)))
+        .map(|_| canonical(word))
         .map_err(|_| {
             format!(
                 "{word} isn't a model Arko knows. /model lists them, and a pattern with * names several."
@@ -390,6 +405,19 @@ pub fn describe_pattern(pattern: &str) -> String {
         _ => "by API key",
     };
     format!("{rest} {way}")
+}
+
+/// A pattern's model (or pattern) without its way of reaching it, and that way
+/// as the settings say it.
+pub fn route_name(pattern: &str) -> (&str, &'static str) {
+    let (route, rest) = route(pattern);
+    let way = match route {
+        "cc:" => "Claude plan",
+        "agy:" => "Antigravity",
+        "openrouter:" => "OpenRouter",
+        _ => "API key",
+    };
+    (rest, way)
 }
 
 /// How a reply says a load: it loads `automatically` or `on demand`.
@@ -421,42 +449,75 @@ impl LoadSettings {
         }
     }
 
+    /// Each built-in skill as the settings show it: whether `builtin` leaves
+    /// it out by name, and how it loads, on models without a row and on each
+    /// row's.
+    pub fn settings_rows(
+        &self,
+        builtin: &BuiltinSkills,
+    ) -> Vec<crate::remote::BuiltinSkillSetting> {
+        crate::builtin_skills::BUILTIN
+            .iter()
+            .map(|skill| crate::remote::BuiltinSkillSetting {
+                name: skill.name.to_string(),
+                on: !builtin.off.iter().any(|off| off == skill.name),
+                load: self.load_on(skill, None).name().to_string(),
+                models: self
+                    .skills
+                    .get(skill.name)
+                    .map(|choice| {
+                        choice
+                            .models
+                            .iter()
+                            .map(|(pattern, load)| {
+                                let (model, route) = route_name(pattern);
+                                crate::remote::ModelLoadSetting {
+                                    pattern: pattern.clone(),
+                                    model: model.to_string(),
+                                    route: route.to_string(),
+                                    load: load.name().to_string(),
+                                }
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            })
+            .collect()
+    }
+
     /// How the built-in skills `builtin` gives load, as `/builtin-skills`
-    /// says it: those loaded one way on every model together, then each that
-    /// loads the other way on some models.
+    /// says it: those with no rows for models together, by their load on
+    /// every model, then each with rows, every row as the file has it (a row
+    /// can be an exception to a pattern's row, so none is left out).
     pub fn describe(&self, builtin: &BuiltinSkills) -> String {
         let mut simple: Vec<(Load, Vec<&str>)> = Vec::new();
-        let mut mixed: Vec<String> = Vec::new();
+        let mut with_rows: Vec<String> = Vec::new();
         for skill in builtin.given() {
             let every = self.load_on(skill, None);
-            let other: Vec<String> = self
+            let rows: Vec<String> = self
                 .skills
                 .get(skill.name)
                 .map(|choice| {
                     choice
                         .models
                         .iter()
-                        .filter(|(_, load)| **load != every)
-                        .map(|(pattern, _)| describe_pattern(pattern))
+                        .map(|(pattern, load)| {
+                            format!("{} on {}", load_words(*load), describe_pattern(pattern))
+                        })
                         .collect()
                 })
                 .unwrap_or_default();
-            if other.is_empty() {
+            if rows.is_empty() {
                 match simple.iter_mut().find(|(load, _)| *load == every) {
                     Some((_, names)) => names.push(skill.name),
                     None => simple.push((every, vec![skill.name])),
                 }
             } else {
-                let otherwise = match every {
-                    Load::Auto => Load::OnDemand,
-                    Load::OnDemand => Load::Auto,
-                };
-                mixed.push(format!(
-                    "{} loads {}, and {} on {}.",
+                with_rows.push(format!(
+                    "{} loads {} on models without a row, {}.",
                     skill.name,
                     load_words(every),
-                    load_words(otherwise),
-                    crate::and_list(&other)
+                    crate::and_list(&rows)
                 ));
             }
         }
@@ -476,7 +537,7 @@ impl LoadSettings {
                 }
             })
             .collect();
-        sentences.extend(mixed);
+        sentences.extend(with_rows);
         sentences.join(" ")
     }
 }

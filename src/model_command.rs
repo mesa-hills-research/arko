@@ -699,6 +699,7 @@ impl Harness {
             std::sync::atomic::Ordering::Relaxed,
         );
         *lock(&self.gauges.builtin_skills) = self.settings.builtin_skills.clone();
+        *lock(&self.gauges.skill_load) = self.skill_load.clone();
         self.publish_extensions();
         *lock(&self.gauges.project) = (
             self.settings.project_instructions,
