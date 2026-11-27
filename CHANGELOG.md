@@ -36,7 +36,11 @@
 - At the line prompt, a command's output of five lines shows whole, and so does a skill's diff of
   201 lines, where a last line said "… 1 more line".
 - A preview's code keeps its colours where the preview ends inside a string or a template that
-  closes further on. It showed without colours until opened.
+  closes further on. It showed without colours until opened. On the web page, two previews of the
+  same lines could show each other's colours.
+- On the web page, a door asks for the rest of its content as it nears the screen, so it can count
+  the lines it opens. Until the count comes it says "… more lines", and a click opens the rest
+  either way.
 - A double click on "… N more lines" selects a word and leaves the view where it was. It used to
   move the view up by the lines the first click opened.
 

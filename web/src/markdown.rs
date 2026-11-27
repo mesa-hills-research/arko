@@ -79,9 +79,15 @@ fn code_html(html: &mut String, code: &str) {
 
 /// `code`'s lines as HTML, escaped, in the spans Arko highlighted it with,
 /// a span over a line break split at it. `None` when Arko sent no spans for
-/// it.
-pub fn code_lines_html(code: &str) -> Option<Vec<String>> {
-    let spans = CODE.with(|kept| kept.borrow().get(&code_hash(code)).cloned())?;
+/// it. Spans in `given` for its code come first, such as a result's
+/// preview's, which are of its whole and so differ for previews of the
+/// same text.
+pub fn code_lines_html(code: &str, given: &[CodeSpans]) -> Option<Vec<String>> {
+    let hash = code_hash(code);
+    let spans = match given.iter().find(|block| block.hash == hash) {
+        Some(block) => Rc::new(block.spans.clone()),
+        None => CODE.with(|kept| kept.borrow().get(&hash).cloned())?,
+    };
     let mut lines = vec![String::new()];
     let mut push = |text: &str, class: Option<&str>| {
         for (n, part) in text.split('\n').enumerate() {

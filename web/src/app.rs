@@ -1024,7 +1024,7 @@ fn on_reset(page: Page, data: &str) -> Result<(), String> {
     for value in raw.items {
         match serde_json::from_str::<ItemData>(value.get()) {
             Ok(mut item) => {
-                if crate::markdown::remember(&std::mem::take(&mut item.code)) {
+                if crate::markdown::remember(&take_code(&mut item)) {
                     new_code.insert(item.id);
                 }
                 items.push(item);
@@ -1200,7 +1200,7 @@ fn refresh(cell: &Cell, item: ItemData, code: bool) {
 
 fn on_item_event(page: Page, data: &str) -> Result<(), String> {
     let mut item: ItemData = parse(data)?;
-    let code = std::mem::take(&mut item.code);
+    let code = take_code(&mut item);
     crate::markdown::remember(&code);
     // This device's clock against Arko's, the smallest gap a new item
     // shows (the rest is the network's delay). Only a smaller gap is news
@@ -1280,11 +1280,22 @@ fn on_append(_page: Page, data: &str) -> Result<(), String> {
 
 fn on_change(page: Page, data: &str) -> Result<(), String> {
     let mut item: ItemData = parse(data)?;
-    let code = std::mem::take(&mut item.code);
+    let code = take_code(&mut item);
     crate::markdown::remember(&code);
     take_change(page, item, !code.is_empty(), js_sys::Date::now());
     crate::scroll::changed();
     Ok(())
+}
+
+/// The spans of `item`'s code blocks, for the Markdown that shows them by
+/// their code. A result keeps its own with it, since they're of its
+/// preview as its whole has it, and two previews of the same text may
+/// differ.
+fn take_code(item: &mut ItemData) -> Vec<crate::protocol::CodeSpans> {
+    match item.kind {
+        Kind::Result => Vec::new(),
+        _ => std::mem::take(&mut item.code),
+    }
 }
 
 /// The page takes a `change` of `item`, come at `now`, whose code blocks'
