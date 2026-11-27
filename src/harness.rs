@@ -361,9 +361,8 @@ pub(crate) fn unoffered(
     unoffered_with(saved, fresh, true)
 }
 
-/// What a resumed session's saved runs aren't offered, as they started
-/// without it, meaning the tools Arko has now that their saved tool lists leave out,
-/// those they reach only from code that Arko now offers directly, and skills.
+/// What a resumed session's saved runs started without, in the tools and
+/// skills Arko has now. `/tools` reports differences in tool mode.
 /// A saved conversation or worker keeps the configuration it was saved with
 /// until a handover gives it the session's, unless `/model` or `/new
 /// continue` gave it its own, and new ones take the session's now. Claude
@@ -376,9 +375,6 @@ pub(crate) fn unoffered_with(
     nested_known: bool,
 ) -> Option<String> {
     let mut missing: Vec<&str> = Vec::new();
-    // Those a saved run reaches only from code (`--tools code`) that the
-    // session offers now.
-    let mut from_code: Vec<&str> = Vec::new();
     let mut skills = false;
     // Whether the saved runs that lack something hand over, and whether
     // they compact.
@@ -408,19 +404,16 @@ pub(crate) fn unoffered_with(
                 && offered
                     .iter()
                     .any(|name| mcp::split_tool_name(name).is_some());
-            if edits_with_apply_diff || reaches_servers {
+            if name == crate::code_mode::RUN_CODE
+                || has(name)
+                || edits_with_apply_diff
+                || reaches_servers
+            {
                 continue;
             }
-            let lacks = if !has(name) {
-                &mut missing
-            } else if !offered.contains(name) && fresh_tools.available_tool_names.contains(name) {
-                &mut from_code
-            } else {
-                continue;
-            };
             lacks_any = true;
-            if !lacks.contains(&name.as_str()) {
-                lacks.push(name);
+            if !missing.contains(&name.as_str()) {
+                missing.push(name);
             }
         }
         // (The built-in skills are not the user's, so a session saved without
@@ -498,28 +491,6 @@ pub(crate) fn unoffered_with(
     if missing.contains(&mcp::MCP_TOOL_NAME) {
         parts.push("MCP servers (mcp)".to_string());
     }
-    if missing.contains(&crate::code_mode::RUN_CODE) {
-        parts.push("code mode (run_code)".to_string());
-    }
-    if !from_code.is_empty() {
-        let mut kinds = Vec::new();
-        if from_code
-            .iter()
-            .any(|name| agents::FILE_TOOL_NAMES.contains(name) || *name == EDIT_FILE_TOOL_NAME)
-        {
-            kinds.push("the file tools");
-        }
-        if from_code.contains(&shell::SHELL_TOOL_NAME) {
-            kinds.push("the shell");
-        }
-        if from_code
-            .iter()
-            .any(|name| index::TOOL_NAMES.contains(name))
-        {
-            kinds.push("the search index tools");
-        }
-        parts.push(format!("{} as direct calls", and_list(&kinds)));
-    }
     let mut servers: Vec<&str> = Vec::new();
     for (server, _) in missing.iter().filter_map(|name| mcp::split_tool_name(name)) {
         if !servers.contains(&server) {
@@ -553,7 +524,6 @@ pub(crate) fn unoffered_with(
             || name == message::MESSAGE_USER
             || kept_notes::TOOL_NAMES.contains(&name)
             || skill_install::TOOL_NAMES.contains(&name)
-            || name == crate::code_mode::RUN_CODE
     };
     let others = missing.iter().filter(|name| !named(name)).count();
     if others > 0 {
@@ -585,6 +555,12 @@ pub(crate) enum Conversation {
     Answered(AgentResult),
     /// The last turn was stopped, so the next message reopens it.
     Stopped(StoppedRun),
+}
+
+/// A change the next message makes to the conversation's prompt prefix.
+enum Reconfiguration {
+    Tools(crate::code_mode::Tools),
+    Mode,
 }
 
 pub(crate) enum TurnEnd {
@@ -1303,6 +1279,8 @@ impl Harness {
         self.publish_conversations();
         self.update_earlier();
         self.details.set_unoffered(self.unoffered.clone());
+        self.publish_tools();
+        self.publish_cache_route();
         self.publish_details();
         Ok(())
     }
@@ -1470,6 +1448,9 @@ impl Harness {
                 &self.images,
             ));
             self.end_restored_jobs(run.agent_run_id);
+        }
+        if let Some(tools) = self.tools_notice() {
+            self.say(Level::Info, &tools);
         }
         if let Conversation::Answered(result) = &self.conversation {
             if result
@@ -2301,6 +2282,7 @@ impl Harness {
             "/session-names" => self.session_names_command(argument, source),
             "/handover" => self.handover_command(source),
             "/text-replies" => self.text_replies_command(argument, source),
+            "/tools" => self.tools_command(argument, source),
             "/cc-compact" => self.cc_compact_command(argument, source),
             "/project-instructions" => self.project_command(argument, source),
             "/builtin-skills" => self.builtin_skills_command(argument, source),
@@ -2463,22 +2445,47 @@ impl Harness {
         self.feed.questions_counted(last);
     }
 
-    /// How the conversation goes on, in the session's mode, when it was in
-    /// the other (the session switched between Chat and Agent), with the
-    /// agent's configuration now, in the session's folder.
-    fn continue_options(&self, conversation: &Conversation) -> ContinueOptions {
-        let options = ContinueOptions::new();
+    fn next_reconfiguration<'a>(
+        &self,
+        conversation: &'a Conversation,
+    ) -> Option<(&'a AgentResult, Reconfiguration)> {
         let result = match conversation {
-            Conversation::New => return options,
+            Conversation::New => return None,
             Conversation::Answered(result) => result,
             // A run recovered takes no message, and one reopened keeps its
             // configuration. The message after it changes it.
-            Conversation::Stopped(run) if run.restart != Restart::Continue => return options,
+            Conversation::Stopped(run) if run.restart != Restart::Continue => return None,
             Conversation::Stopped(run) => &run.result,
         };
-        let chat = result.info().agent_config.tool_config.chat;
-        if !self.keeps_run_configs() || chat == (self.settings.mode == Mode::Chat) {
+        let config = &result.info().agent_config;
+        let chat = config.tool_config.chat;
+        if self.settings.mode == Mode::Agent
+            && !chat
+            && let Some(&target) = self.settings.tools_pending.get(&result.agent_run_id)
+            && agents::tools_of(config) != target
+        {
+            return Some((result, Reconfiguration::Tools(target)));
+        }
+        (self.keeps_run_configs() && chat != (self.settings.mode == Mode::Chat))
+            .then_some((result, Reconfiguration::Mode))
+    }
+
+    /// Whether the next message keeps the current prompt and tools.
+    pub(crate) fn next_message_reuses_cache(&self) -> bool {
+        self.next_reconfiguration(&self.conversation).is_none()
+    }
+
+    /// A switch between Chat and Agent uses the session's configuration and
+    /// folder. `/tools` changes just the current conversation's tools.
+    fn continue_options(&self, conversation: &Conversation) -> ContinueOptions {
+        let options = ContinueOptions::new();
+        let Some((result, change)) = self.next_reconfiguration(conversation) else {
             return options;
+        };
+        if let Reconfiguration::Tools(target) = change {
+            let mut config = result.info().agent_config.clone();
+            agents::set_tools(&mut config, target);
+            return options.reconfigure(config);
         }
         let options = options.reconfigure(self.main_config.clone());
         if self.settings.mode == Mode::Agent
@@ -2630,7 +2637,7 @@ impl Harness {
 
     /// The latest run of the conversation the session is in, once it
     /// started.
-    fn conversation_result(&self) -> Option<&AgentResult> {
+    pub(crate) fn conversation_result(&self) -> Option<&AgentResult> {
         match &self.conversation {
             Conversation::New => None,
             Conversation::Answered(result) => Some(result),
@@ -2741,6 +2748,9 @@ impl Harness {
         &mut self,
         own: bool,
     ) -> Result<Option<arko_ai::UsageInfo>, String> {
+        if !self.next_message_reuses_cache() {
+            return Err("Your next message makes a new prompt cache.".into());
+        }
         let result = match &self.conversation {
             Conversation::New => {
                 return Err("There is no conversation to keep warm yet.".into());
@@ -2878,7 +2888,7 @@ impl Harness {
     /// The workflow again, from its latest checkpoint, with the agents'
     /// configurations now (between turns). The conversations go on where
     /// they are.
-    fn reopen_workflow(&mut self) -> Result<(), String> {
+    pub(crate) fn reopen_workflow(&mut self) -> Result<(), String> {
         // As it is now, because `/new` may have left the conversation it was
         // in. (A conversation whose run failed stays current, so the next
         // message starts it over in its place.)
@@ -3003,6 +3013,7 @@ impl Harness {
             .save_settings(&settings)
             .map_err(|error| format!("could not save the session ({error})"))?;
         self.settings = settings;
+        self.publish_cache_route();
         self.say(
             Level::Info,
             &match to {
@@ -4237,6 +4248,7 @@ impl Harness {
     /// One turn. The message goes to the main agent, and its reply is
     /// printed.
     pub(crate) async fn turn(&mut self, prompt: Prompt, input: &mut Inputs) -> TurnEnd {
+        self.register_tools_when_idle().await;
         let answers_turn = matches!(prompt, Prompt::Answers);
         // A turn Arko stopped in the middle of (a crash) goes on where it
         // was saved, without a message. The message follows it, with its
@@ -4733,6 +4745,8 @@ impl Harness {
                 TurnEnd::Failed
             }
         };
+        self.settle_tools();
+        self.publish_cache_route();
         // (Before the footer ends the turn in the feed, so a client that
         // sees it ended can edit the message.)
         if let Some(item) = user_item {
@@ -5888,7 +5902,7 @@ pub(crate) fn publish_title_from_disk(session: &Session, gauges: &Gauges) {
 /// an argument, meaning `/outside`, `/model`, `/handover`, `/handover-at`, `/keys`.
 /// And `/message`, `/approve` and `/reject`, which work while the agent
 /// works too.
-pub(crate) const LIVE_COMMANDS: [&str; 30] = [
+pub(crate) const LIVE_COMMANDS: [&str; 31] = [
     "/outside",
     "/model",
     "/handover",
@@ -5898,6 +5912,7 @@ pub(crate) const LIVE_COMMANDS: [&str; 30] = [
     "/chatgpt",
     "/session-names",
     "/text-replies",
+    "/tools",
     "/cc-compact",
     "/project-instructions",
     "/builtin-skills",
@@ -6089,6 +6104,52 @@ pub(crate) mod tests {
     mod code_mode_sessions {
         use super::*;
         include!("code_mode_session_tests.rs");
+    }
+
+    #[tokio::test]
+    async fn tools_switch_refuses_an_unknown_mode_and_explains_chat() {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+        assert!(harness.live_command("/tools direct", Source::Terminal));
+        assert!(
+            shown(&harness.feed)
+                .iter()
+                .any(|(_, text, _)| text == "Use /tools classic, /tools both or /tools code.")
+        );
+        harness.settings.mode = Mode::Chat;
+        assert!(harness.live_command("/tools", Source::Terminal));
+        assert!(
+            shown(&harness.feed)
+                .iter()
+                .any(|(_, text, _)| text == "Session tools are classic. Chat has no tools.")
+        );
+        assert!(harness.live_command("/tools classic", Source::Terminal));
+        assert!(
+            shown(&harness.feed)
+                .iter()
+                .any(|(_, text, _)| text == "Chat has no tools to change.")
+        );
+        assert_eq!(harness.settings.tools, crate::code_mode::Tools::Classic);
+        assert!(harness.settings.tools_pending.is_empty());
+    }
+
+    #[cfg(not(feature = "code-mode"))]
+    #[tokio::test]
+    async fn tools_switch_refuses_code_when_it_isnt_built() {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+        for (i, command) in ["/tools both", "/tools code"].into_iter().enumerate() {
+            assert!(harness.live_command(command, Source::Terminal));
+            assert_eq!(
+                shown(&harness.feed)
+                    .iter()
+                    .filter(|(_, text, _)| text == "This build of Arko has no code mode.")
+                    .count(),
+                i + 1
+            );
+            assert_eq!(harness.settings.tools, crate::code_mode::Tools::Classic);
+            assert!(harness.settings.tools_pending.is_empty());
+        }
     }
 
     /// The end-to-end tests of commands moving to the background, in their
@@ -7399,12 +7460,10 @@ pub(crate) mod tests {
         );
     }
 
-    /// A session resumed with another `--tools` says what its saved runs
-    /// lack, `run_code` or the direct calls of the tools code calls, and a
-    /// gain is not news. A saved run that Claude Code compacts keeps its
-    /// tools, so the notice doesn't promise them at a handover.
+    /// Tool modes change how a run reaches its tools. They aren't missing
+    /// capabilities and don't belong in the resume notice.
     #[test]
-    fn a_session_resumed_with_other_tools_says_what_its_saved_runs_lack() {
+    fn a_resume_notice_leaves_tool_modes_to_the_tools_command() {
         use crate::code_mode::Tools;
         let opus = ModelSettings {
             model: resolve_model("opus").unwrap().id,
@@ -7413,17 +7472,13 @@ pub(crate) mod tests {
             cache_1h: false,
             handover_at: None,
         };
-        let cc_opus = ModelSettings {
-            model: providers::model_name(&resolve_model("cc:opus").unwrap()),
-            ..opus.clone()
-        };
         type Configs = (arko_agents::AgentConfig, arko_agents::AgentConfig);
-        let setup = |model: &ModelSettings, tools| -> Configs {
+        let setup = |tools| -> Configs {
             let settings = AgentSettings {
                 tools,
                 index_tools: index::TOOL_NAMES,
                 indexes: &[],
-                ..AgentSettings::for_test(model, model)
+                ..AgentSettings::for_test(&opus, &opus)
             };
             (
                 agents::main_config(&settings).unwrap(),
@@ -7438,56 +7493,15 @@ pub(crate) mod tests {
         let said = |was: Configs, now: Configs| {
             unoffered(&saved(was), &[(MAIN, &now.0), (WORKER, &now.1)])
         };
-        let tail = ", so they get them only from their next handover (those started after /model changed the model, or by /new continue, keep theirs). New conversations (/new) and new workers have them from the start.";
-        for now in [Tools::Both, Tools::Code] {
-            assert_eq!(
-                said(setup(&opus, Tools::Classic), setup(&opus, now)).unwrap(),
-                format!(
-                    "This session's saved conversations and workers started without code mode (run_code){tail}"
-                ),
-                "{now:?}"
-            );
+        for before in Tools::ALL {
+            for after in Tools::ALL {
+                assert_eq!(
+                    said(setup(before), setup(after)),
+                    None,
+                    "{before:?} to {after:?}"
+                );
+            }
         }
-        assert_eq!(
-            said(setup(&opus, Tools::Both), setup(&opus, Tools::Classic)),
-            None
-        );
-        assert_eq!(
-            said(setup(&opus, Tools::Both), setup(&opus, Tools::Code)),
-            None
-        );
-        for now in [Tools::Classic, Tools::Both] {
-            assert_eq!(
-                said(setup(&opus, Tools::Code), setup(&opus, now)).unwrap(),
-                format!(
-                    "This session's saved conversations and workers started without the file tools, the shell, and the search index tools as direct calls{tail}"
-                ),
-                "{now:?}"
-            );
-        }
-        assert_eq!(
-            said(
-                setup(&cc_opus, Tools::Classic),
-                setup(&cc_opus, Tools::Code)
-            )
-            .unwrap(),
-            "This session's saved conversations and workers started without code mode (run_code). Claude Code compacts them instead of handing over, so they keep what they started with. New conversations (/new) and new workers have them from the start."
-        );
-        // A main agent that compacts beside workers that hand over.
-        let mixed = |tools| -> Configs {
-            let settings = AgentSettings {
-                tools,
-                ..AgentSettings::for_test(&cc_opus, &opus)
-            };
-            (
-                agents::main_config(&settings).unwrap(),
-                agents::worker_config(&settings).unwrap(),
-            )
-        };
-        assert_eq!(
-            said(mixed(Tools::Classic), mixed(Tools::Both)).unwrap(),
-            "This session's saved conversations and workers started without code mode (run_code), so they get them only from their next handover (those started after /model changed the model, or by /new continue, keep theirs). Those that Claude Code compacts instead keep what they started with. New conversations (/new) and new workers have them from the start."
-        );
     }
 
     /// What `harness`'s agents are built from, meaning its settings, without MCP
@@ -7598,6 +7612,7 @@ pub(crate) mod tests {
             handover: handover.clone(),
             keys: keys.clone(),
             text_replies: Default::default(),
+            tools: Default::default(),
             cc_compact: Default::default(),
             worker_models: Default::default(),
             billing: Default::default(),

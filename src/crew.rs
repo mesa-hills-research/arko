@@ -286,6 +286,10 @@ pub struct WorkerSetup {
     pub antigravity: Option<AntigravitySettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handover: Option<HandoverConfig>,
+    /// The tool mode this worker started with. Older records use the mode in
+    /// the workflow's registered worker configuration at a handover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<crate::code_mode::Tools>,
     /// Text for the top of the run's first message, after the project's
     /// instructions, meaning the profile's instructions and nested worker
     /// instructions. It is copied here when the run starts, so an edit or the
@@ -333,6 +337,7 @@ impl WorkerSetup {
             claude_code: config.claude_code.clone(),
             antigravity: config.antigravity.clone(),
             handover: config.handover.clone(),
+            tools: Some(crate::agents::tools_of(config)),
             context_added: None,
             tools_added: Vec::new(),
             profile: None,
@@ -369,6 +374,9 @@ impl WorkerSetup {
         config.claude_code = self.claude_code.clone();
         config.antigravity = self.antigravity.clone();
         config.handover = self.handover.clone();
+        if let Some(tools) = self.tools {
+            crate::agents::set_tools(config, tools);
+        }
         // The skills are the run's own too, also over a list that a
         // configuration of another run was saved with. A worker never has
         // the skills kept to the main agent, also from a configuration saved
@@ -2475,6 +2483,7 @@ mod tests {
                 thinking_text: true,
                 cc_compact: true,
                 handover_at: 200_000,
+                tools: Default::default(),
                 choice: crate::agents::ModelChoice::Agent,
                 worker_depth: 2,
                 billing: crate::billing::WorkerBilling::Api,
@@ -3194,9 +3203,7 @@ mod tests {
         expected.handover = on_sol.handover.clone();
         assert_eq!(applied, serde_json::to_value(&expected).unwrap());
         assert_eq!(crew.config().start_context.unwrap()(&request), None);
-        // A record written now has the old fields, and the effort and the
-        // model's names, which an older Arko ignores, when nothing else is
-        // added.
+        // An older Arko ignores the new fields, including the tool mode.
         let mut fresh = start("r2", &[]);
         fresh.run_id = Uuid::new_v4();
         prepared(&crew, &fresh, &registered);
@@ -3209,7 +3216,10 @@ mod tests {
             .unwrap()
             .keys()
             .collect();
-        assert_eq!(keys, ["effort", "handover", "llm_config", "model_names"]);
+        assert_eq!(
+            keys,
+            ["effort", "handover", "llm_config", "model_names", "tools"]
+        );
     }
 
     /// The project's instructions come first in a worker's first message,
@@ -3599,6 +3609,7 @@ mod tests {
                 thinking_text: true,
                 cc_compact: true,
                 handover_at: 200_000,
+                tools: Default::default(),
                 choice: crate::agents::ModelChoice::Agent,
                 worker_depth: 2,
                 billing,

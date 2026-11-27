@@ -1927,6 +1927,7 @@ pub struct SettingsData {
     #[serde(deserialize_with = "lenient")]
     pub text_replies: bool,
     pub cc_compact: Option<bool>,
+    pub tools: Option<ToolsData>,
     /// `one`, `both` or `off`.
     pub project_instructions: Option<String>,
     #[serde(deserialize_with = "lenient")]
@@ -1960,6 +1961,31 @@ pub struct SettingsData {
     pub keep_agents_files_out_of_git: Option<bool>,
     /// The keep-warm setting, none for off.
     pub keep_warm: Option<KeepWarmSettingData>,
+}
+
+/// The Tools control, absent in Chat and builds without code mode.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ToolsData {
+    pub session: String,
+    pub current: Option<String>,
+    pub pending: Option<String>,
+    pub new_only: bool,
+    pub about: String,
+}
+
+impl ToolsData {
+    #[allow(dead_code)] // The web page reads the choice.
+    pub fn chosen(&self) -> &str {
+        if self.new_only {
+            &self.session
+        } else {
+            self.pending
+                .as_deref()
+                .or(self.current.as_deref())
+                .unwrap_or(&self.session)
+        }
+    }
 }
 
 /// A built-in skill and whether it is on.

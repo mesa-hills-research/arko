@@ -199,11 +199,13 @@ pub struct Settings {
     /// turned off. All in sessions saved before they existed.
     #[serde(default, skip_serializing_if = "BuiltinSkills::is_all")]
     pub builtin_skills: BuiltinSkills,
-    /// Which tools the agents are offered (`--tools`), for the
-    /// conversations and workers that start after it changes. Classic in
-    /// sessions saved before code mode.
+    /// Which tools new conversations and workers get. Classic in sessions
+    /// saved before code mode.
     #[serde(default, skip_serializing_if = "crate::code_mode::Tools::is_classic")]
     pub tools: crate::code_mode::Tools,
+    /// The tool switches waiting for each conversation's next turn.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub tools_pending: std::collections::BTreeMap<uuid::Uuid, crate::code_mode::Tools>,
 }
 
 fn default_background_after() -> u64 {
@@ -282,6 +284,7 @@ impl Settings {
                 off: Vec::new(),
             },
             tools: Default::default(),
+            tools_pending: Default::default(),
         }
     }
 

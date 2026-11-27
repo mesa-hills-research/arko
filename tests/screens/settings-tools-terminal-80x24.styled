@@ -1,0 +1,82 @@
+size 80 24
+cursor 0 0 hidden
+text 0 "    ┌ Settings ────────────────────────────────────────────────────────────┐"
+style 0 5 15 bold
+text 1 "  ┌ │                                                                      │─┐"
+style 1 2 3 dim
+style 1 3 4 bold
+style 1 76 78 dim
+text 2 "  │ │   Mouse              on   off                                        │ │"
+style 2 2 4 dim
+style 2 26 30 reverse
+style 2 31 36 dim
+style 2 76 78 dim
+text 3 "  │ │                                                                      │ │"
+style 3 2 4 dim
+style 3 76 78 dim
+text 4 "  │ │ Quitting                                                             │ │"
+style 4 2 4 dim
+style 4 6 14 bold dim
+style 4 76 78 dim
+text 5 "  │ │   Ask first          on   off                                        │ │"
+style 5 2 4 dim
+style 5 26 30 reverse
+style 5 31 36 dim
+style 5 76 78 dim
+text 6 "  │ │                                                                      │ │"
+style 6 2 4 dim
+style 6 76 78 dim
+text 7 "  │ │ Status line                                                          │ │"
+style 7 2 4 dim
+style 7 6 17 bold dim
+style 7 76 78 dim
+text 8 "  └─│   API prices         on   off                                        │─┘"
+style 8 2 4 dim
+style 8 26 30 dim
+style 8 31 36 reverse
+style 8 76 78 dim
+text 9 "    │                                                                      │"
+text 10 "▎ Ad│ Session                                                              │"
+style 10 0 2 fg=cyan
+style 10 6 13 bold dim
+text 11 "    │   Outside            on   off                                        │"
+style 11 26 30 dim
+style 11 31 36 reverse
+text 12 "  Do│   Background        ←  off  →                                        │"
+style 12 26 28 dim
+style 12 28 33 reverse
+style 12 33 35 dim
+text 13 "    │   Monitor wakes     ←  auto  →                                       │"
+style 13 26 28 dim
+style 13 28 34 reverse
+style 13 34 36 dim
+text 14 "    │   Text replies       on   off                                        │"
+style 14 26 30 dim
+style 14 31 36 reverse
+text 15 "    │ ▸ Tools              classic   both   code                           │"
+style 15 6 8 fg=cyan
+style 15 8 26 fg=cyan bold
+style 15 26 35 reverse
+style 15 36 42 dim
+style 15 43 49 dim
+text 16 "    │                     Calls tools one at a time.                       │"
+style 16 26 52 dim
+text 17 "    │                                                                      │"
+text 18 "    └───────────────────────────── ↑ ↓  choose   ← →  change   Esc  close ─┘"
+style 18 34 39 reverse
+style 18 39 46 dim
+style 18 48 53 reverse
+style 18 53 60 dim
+style 18 62 67 reverse
+style 18 67 73 dim
+text 19 "────────────────────────────────────────────────────────────────────────────────"
+style 19 0 80 dim
+text 20 " last turn 34s"
+style 20 1 14 dim
+text 21 "────────────────────────────────────────────────────────────────────────────────"
+style 21 0 80 dim
+text 22 " › Message  / for commands"
+style 22 1 3 fg=cyan
+style 22 3 26 dim
+text 23 "────────────────────────────────────────────────────────────────────────────────"
+style 23 0 80 dim

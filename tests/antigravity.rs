@@ -2,7 +2,7 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::Output;
+use std::process::{Output, Stdio};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -181,7 +181,43 @@ async fn antigravity_reads_through_arko_in_a_saved_session() {
         "the main and worker share the sign-in check"
     );
 
-    let second = run(command().args(["-c", "-p", "Carry on."])).await;
+    let second = if cfg!(feature = "code-mode") {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let mut child = command()
+            .args(["-c", "--repl"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();
+        tokio::time::timeout(Duration::from_secs(45), async move {
+            let mut transcript = Vec::new();
+            for (line, expected) in [
+                ("/tools code\n", "Tools are set to code. This conversation keeps classic. Use /new to take the session's tools."),
+                ("/tools\n", "Session tools are code. This conversation uses classic. Use /new to take the session's tools."),
+                ("Carry on.\n", "I can still read the note."),
+            ] {
+                stdin.write_all(line.as_bytes()).await.unwrap();
+                loop {
+                    let heard = stdout.next_line().await.unwrap().unwrap_or_else(|| panic!("Missing {expected:?} in {transcript:?}"));
+                    let found = heard.contains(expected);
+                    transcript.push(heard);
+                    if found {
+                        break;
+                    }
+                }
+            }
+            drop(stdin);
+            let mut output = child.wait_with_output().await.unwrap();
+            output.stdout = transcript.join("\n").into_bytes();
+            output
+        }).await.expect("Arko exited")
+    } else {
+        run(command().args(["-c", "-p", "Carry on."])).await
+    };
     assert!(
         second.status.success(),
         "{}",
@@ -208,14 +244,32 @@ async fn antigravity_reads_through_arko_in_a_saved_session() {
     let args = launch["argv"].as_array().unwrap();
     let at = args.iter().position(|arg| arg == "--gemini-dir").unwrap();
     assert_eq!(args[at + 1], directory.to_str().unwrap());
+    let served = after
+        .iter()
+        .find(|entry| entry["pid"] == resume["pid"] && entry["event"] == "tools")
+        .unwrap();
+    let has_tool = |name: &str| {
+        served["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == name)
+    };
+    assert!(has_tool("read_file") && !has_tool("run_code"), "{served}");
     let prompt = after
         .iter()
         .find(|entry| entry["pid"] == resume["pid"] && entry["event"] == "prompt")
         .unwrap();
     assert_eq!(&prompt["sessionId"], session_id);
-    assert_eq!(
-        prompt["blocks"],
-        json!([{"type": "text", "text": "Carry on."}])
+    let blocks = prompt["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0]["type"], "text");
+    let text = blocks[0]["text"].as_str().unwrap();
+    assert!(
+        text == "Carry on."
+            || (text.starts_with("# Session capabilities\n")
+                && text.ends_with("# My message\n\nCarry on.")),
+        "{text}"
     );
 
     let outdated = run(command().env("FAKE_AGY_VERSION", "1.5.13").args([
@@ -231,6 +285,121 @@ async fn antigravity_reads_through_arko_in_a_saved_session() {
     let signed_out = run(command().args(["-m", "agy:neon", "-p", "Read the note."])).await;
     assert!(!signed_out.status.success());
     assert!(String::from_utf8_lossy(&signed_out.stderr).contains("Run `agy` to sign in."));
+}
+
+#[tokio::test]
+async fn a_reconfigured_antigravity_session_gets_a_shortened_record() {
+    use arko_agents::{AgentConfig, AgentLLMConfig, AgentToolConfig, AntigravitySettings};
+    use arko_ai::{LLMClient, Model, antigravity::HelperCommand};
+    use arko_workflows::prelude::{ContinueOptions, Workflow};
+    use std::sync::Arc;
+
+    let temp = tempfile::tempdir().unwrap();
+    let work = temp.path().join("proj");
+    std::fs::create_dir(&work).unwrap();
+    let file = format!(
+        "{}\nThe middle marker.\n{}\n",
+        "a short line\n".repeat(150),
+        "another line\n".repeat(150)
+    );
+    std::fs::write(work.join("note.txt"), &file).unwrap();
+    let log = temp.path().join("fake.jsonl");
+    let script = temp.path().join("turns.json");
+    std::fs::write(
+        &script,
+        json!({"turns": [
+            {"match": "Read the note.", "steps": [
+                {"tool": "read_file", "input": {"path": "note.txt"}},
+                {"tool": "complete_task", "input": {"summary": "Read it."}}
+            ]},
+            {"match": "Continue the task.", "steps": [
+                {"tool": "complete_task", "input": {"summary": "Carried on."}}
+            ]}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let config = AgentConfig::builder(
+        "main".into(),
+        "Example".into(),
+        AgentLLMConfig {
+            model: Model::antigravity(Model::google_gemini_4_neon()),
+            generation_config: Default::default(),
+        },
+    )
+    .role_description("Read the example project.".into())
+    .instructions("Read files directly.".into())
+    .tool_config(AgentToolConfig {
+        available_tool_names: vec!["read_file".into()],
+        default_auto_approve_tool_use: true,
+        ..Default::default()
+    })
+    .antigravity(AntigravitySettings {
+        cli_path: Some(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_agy_agent.py"),
+        ),
+        profile_root: Some(temp.path().join("profiles")),
+        helper_command: Some(HelperCommand {
+            program: ARKO.into(),
+            args: vec!["agy-helper".into()],
+        }),
+        env: [
+            ("FAKE_AGY_SCRIPT".into(), script.display().to_string()),
+            ("FAKE_AGY_LOG".into(), log.display().to_string()),
+        ]
+        .into(),
+        ..Default::default()
+    })
+    .build()
+    .unwrap();
+    let workflow = Workflow::builder()
+        .name("Example workflow")
+        .workspace(&work)
+        .llm_client(Arc::new(LLMClient::new()))
+        .agent("main", config.clone())
+        .build()
+        .unwrap();
+    let first = workflow.run_agent("main", "Read the note.").await.unwrap();
+    let mut next = config;
+    next.instructions = "Read files from code.".into();
+    next.tool_config.available_tool_names.clear();
+    let rest = workflow
+        .continue_agent_with(
+            &first,
+            "Continue the task.",
+            ContinueOptions::new().reconfigure(next),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.agent_run_id, rest.agent_run_id);
+    let entries: Vec<Value> = std::fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let read = entries
+        .iter()
+        .find(|entry| entry["event"] == "tool_result" && entry["tool"] == "read_file")
+        .unwrap();
+    assert!(
+        read["text"]
+            .as_str()
+            .unwrap()
+            .contains("The middle marker.")
+    );
+    let prompts: Vec<_> = entries
+        .iter()
+        .filter(|entry| entry["event"] == "prompt")
+        .collect();
+    assert_eq!(prompts.len(), 2);
+    assert_ne!(prompts[0]["sessionId"], prompts[1]["sessionId"]);
+    let record = prompts[1]["text"].as_str().unwrap();
+    assert!(
+        record.contains("Called `read_file`") && record.contains("characters left out"),
+        "{record}"
+    );
+    assert!(!record.contains("The middle marker."), "{record}");
+    assert!(record.ends_with("Continue the task."), "{record}");
 }
 
 #[tokio::test]

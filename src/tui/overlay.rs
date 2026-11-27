@@ -92,6 +92,7 @@ pub enum SettingsRow {
     /// agent.
     MonitorWakes,
     Replies,
+    Tools,
     /// How long every session keeps its prompt cache warm while it waits
     /// for the user (the keep-warm setting's hours).
     KeepWarm,
@@ -632,6 +633,27 @@ fn choices(theme: &Theme, options: &[&str], current: usize) -> Vec<Span<'static>
     spans
 }
 
+/// Shows one choice with arrows when the whole list won't fit.
+fn choices_in(theme: &Theme, options: &[&str], current: usize, room: usize) -> Vec<Span<'static>> {
+    let width = options
+        .iter()
+        .map(|option| text_width(option) + 2)
+        .sum::<usize>()
+        + options.len().saturating_sub(1);
+    if room >= width {
+        choices(theme, options, current)
+    } else {
+        let longest = options
+            .iter()
+            .map(|option| text_width(option))
+            .max()
+            .unwrap_or(0);
+        let value = options[current];
+        let padding = " ".repeat(longest.saturating_sub(text_width(value)));
+        stepper(theme, &format!("{value}{padding}"))
+    }
+}
+
 /// A value that ← and → change.
 fn stepper(theme: &Theme, value: &str) -> Vec<Span<'static>> {
     vec![
@@ -650,6 +672,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
     let selected = selected.min(rows.len() - 1);
     let page_on = app.reading.page.is_some();
     let label_width = 18;
+    let width = 72.min(area.width.saturating_sub(2));
     let mut lines: Vec<Line<'static>> = Vec::new();
     // The last line of the chosen row's description, kept in view.
     let mut chosen_end = 0;
@@ -851,6 +874,14 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                     }
                 },
             ),
+            SettingsRow::Tools => {
+                let modes = crate::code_mode::Tools::ALL.map(crate::code_mode::Tools::name);
+                let selected = app.tools_index();
+                let room = (width as usize).saturating_sub(label_width + 6);
+                let value = choices_in(theme, &modes, selected, room);
+                let info = app.reading.settings.tools.as_ref().map(|tools| tools.about.clone()).unwrap_or_default();
+                ("Session", "Tools", value, info)
+            }
             SettingsRow::Compact => (
                 "Handover",
                 "Claude Code",
@@ -1147,7 +1178,6 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
             chosen_end = lines.len() - 1;
         }
     }
-    let width = 72.min(area.width.saturating_sub(2));
     let height = (lines.len() as u16 + 4).min(area.height);
     let rect = centred(area, width, height);
     let inner = frame_box(frame, rect, theme, "Settings");

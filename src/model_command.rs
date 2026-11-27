@@ -645,6 +645,7 @@ impl Harness {
             thinking_text: !settings.hide_thinking,
             cc_compact: !settings.cc_handover,
             handover_at: settings.handover_at,
+            tools: settings.tools,
             choice: settings.worker_models,
             worker_depth: settings.worker_depth,
             billing: settings.worker_billing,
@@ -678,6 +679,7 @@ impl Harness {
             !self.settings.cc_handover,
             std::sync::atomic::Ordering::Relaxed,
         );
+        self.publish_tools();
         *lock(&self.gauges.worker_models) = self.settings.worker_models;
         *lock(&self.gauges.billing) = (self.settings.worker_billing, self.settings.api_budget);
         *lock(&self.gauges.monitor_wakes) = self.settings.monitor_wakes;
@@ -699,7 +701,7 @@ impl Harness {
             self.settings.project_instructions,
             self.settings.worker_project_instructions,
         );
-        *lock(&self.gauges.keep_warm_route) = self.refresh_route();
+        self.publish_cache_route();
         let conversation = self.conversation_settings();
         *lock(&self.gauges.models) = remote::Models {
             main: self.settings.main.model.clone(),

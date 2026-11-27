@@ -15,7 +15,7 @@ use crate::app::{
 };
 use crate::composer::gloo_wait;
 use crate::layout::View;
-use crate::protocol::{Delivery, ItemData, Kind, Level, LinkData, SettingsData};
+use crate::protocol::{Delivery, ItemData, Kind, Level, LinkData, SettingsData, ToolsData};
 use crate::select::{Choice, Select};
 use crate::theme_list::THEMES;
 use crate::transcript::{WorkerCard, show_worker};
@@ -354,6 +354,32 @@ fn Options(
 }
 
 #[component]
+fn ToolsControl(#[prop(into)] tools: Signal<Option<ToolsData>>) -> impl IntoView {
+    let settings = expect_context::<Settings>();
+    let options: Vec<_> = ["classic", "both", "code"]
+        .into_iter()
+        .map(|mode| (mode.to_string(), mode.to_string(), String::new()))
+        .collect();
+    view! {
+        <Show when=move || tools.with(Option::is_some)>
+            <div class="setting">
+                <span class="setting-text"><span class="setting-name">"Tools"</span></span>
+            </div>
+            <Options label="Tools" key="tools" options=options.clone()
+                chosen=Signal::derive(move || tools.with(|value| value.as_ref().map(|tools| tools.chosen().to_string()).unwrap_or_default()))
+                choose=move |key: String| {
+                    let want = key.clone();
+                    settings.command(format!("/tools {key}"), "tools",
+                        Some(Box::new(move |s| s.tools.as_ref().is_some_and(|tools| tools.chosen() == want))),
+                        Some(("tools", key)));
+                } />
+            <p class="setting-about">{move || tools.with(|value| value.as_ref().map(|tools| tools.about.clone()).unwrap_or_default())}</p>
+            <Note key="tools" />
+        </Show>
+    }
+}
+
+#[component]
 fn Note(key: &'static str) -> impl IntoView {
     let settings = expect_context::<Settings>();
     move || {
@@ -573,7 +599,7 @@ fn SettingsBody() -> impl IntoView {
         </section>
 
         <section class="group">
-            <h3>"Replies"</h3>
+            <h3>"Conversation"</h3>
             <Switch name="Text replies" key="replies"
                 about=Signal::derive(move || format!("{}{}",
                     if s().text_replies { "The agent ends its turn with a plain reply." } else { "The agent ends its turn by calling complete_task." },
@@ -583,6 +609,7 @@ fn SettingsBody() -> impl IntoView {
                 toggle=move |on| settings.command(format!("/text-replies {}", if on { "on" } else { "off" }), "replies",
                     Some(Box::new(move |s| s.text_replies == on)), Some(("replies", on.to_string()))) />
             <Note key="replies" />
+            <ToolsControl tools=Signal::derive(move || s().tools) />
         </section>
 
         <section class="group">
@@ -956,6 +983,47 @@ fn safe_svg(source: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use tachys::view::RenderHtml;
+
+    #[test]
+    fn tools_shows_the_conversation_mode_or_the_pending_choice() {
+        let owner = Owner::new();
+        owner.with(|| {
+            provide_context(Settings {
+                shows: RwSignal::new(None),
+                notes: RwSignal::new(HashMap::new()),
+            });
+            let wire = RwSignal::new(None);
+            let drawn = || view! { <ToolsControl tools=wire /> }.to_html();
+            assert!(!drawn().contains("role=\"radiogroup\""));
+            let chosen = |html: String| {
+                html.split("role=\"radio\"")
+                    .skip(1)
+                    .position(|option| option.contains("aria-checked=\"true\""))
+            };
+            wire.set(Some(ToolsData {
+                session: "code".into(),
+                current: Some("classic".into()),
+                about: "Calls tools one at a time.".into(),
+                ..Default::default()
+            }));
+            assert_eq!(chosen(drawn()), Some(0));
+            assert!(drawn().contains("Calls tools one at a time."));
+            wire.update(|status| status.as_mut().unwrap().pending = Some("both".into()));
+            assert_eq!(chosen(drawn()), Some(1));
+            wire.update(|status| {
+                let status = status.as_mut().unwrap();
+                status.new_only = true;
+                status.pending = None;
+                status.about =
+                    "This conversation keeps classic. Use /new to take the session's tools.".into();
+            });
+            assert_eq!(chosen(drawn()), Some(2));
+            assert!(drawn().contains("This conversation keeps classic."));
+        });
+    }
+
     #[test]
     fn a_qr_code_with_anything_but_shapes_is_refused() {
         assert!(

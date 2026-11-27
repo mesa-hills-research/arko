@@ -10,6 +10,8 @@
 
 ### Code mode
 
+- `/tools classic|both|code` changes the tools in a running conversation. The next message reads
+  the whole conversation without the prompt cache. New workers get the new tools.
 - A code run's block shows its code without the blank lines it starts with and the white space it
   ends with, and an error names its line as the block numbers it ("The code threw on line 3"), or
   says it's at the end of the code. Code that started with a blank line used to show a blank row at

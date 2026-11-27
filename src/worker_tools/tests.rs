@@ -28,6 +28,7 @@ fn basis(temp: &std::path::Path, choice: ModelChoice) -> Basis {
         thinking_text: true,
         cc_compact: true,
         handover_at: 200_000,
+        tools: Default::default(),
         choice,
         worker_depth: 2,
         billing: crate::billing::WorkerBilling::Api,

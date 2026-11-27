@@ -2056,10 +2056,10 @@ async fn every_offered_tool_moves_as_the_runtime_offers_it() {
         none: false,
         off: Vec::new(),
     };
+    harness.settings.tools = crate::code_mode::Tools::Both;
     let setup = providers::Setup::new(harness.settings.openai_auth);
     let settings = AgentSettings {
         index_tools: crate::index::TOOL_NAMES,
-        tools: crate::code_mode::Tools::Both,
         ..AgentSettings::for_session(&harness.settings, &setup)
     };
     harness.main_config = agents::main_config(&settings).unwrap();

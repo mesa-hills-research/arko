@@ -128,6 +128,8 @@ pub(crate) struct Route {
     /// A plan pays (a `cc:` model, the ChatGPT login), where nothing caps a
     /// refresh's output, so its price is an estimate.
     pub(crate) plan: bool,
+    /// The next message keeps the prefix a refresh would read.
+    pub(crate) reuses_cache: bool,
 }
 
 /// The setting, which keeps every session's cache warm while it waits for
@@ -986,7 +988,13 @@ impl crate::Harness {
             model,
             fast: settings.fast,
             plan,
+            reuses_cache: self.next_message_reuses_cache(),
         })
+    }
+
+    pub(crate) fn publish_cache_route(&self) {
+        let route = self.refresh_route();
+        *lock(&self.gauges.keep_warm_route) = route;
     }
 
     /// The cache keep-warm refreshes and what a refresh of it costs, while
@@ -995,7 +1003,7 @@ impl crate::Harness {
     fn keep_warm_cache(&self) -> Cache {
         let route = self
             .refresh_route()
-            .filter(|route| refreshes_out_of_band(&route.model));
+            .filter(|route| route.reuses_cache && refreshes_out_of_band(&route.model));
         let Some(route) = route.filter(|_| !matches!(self.conversation, crate::Conversation::New))
         else {
             return Cache::default();
@@ -1138,8 +1146,10 @@ impl crate::Harness {
         if limits.ends_at.is_none() && limits.refreshes.is_none() && limits.idle_hours.is_none() {
             return Err(format!("Give a time or a number of refreshes. {USAGE}"));
         }
-        let quote =
-            route.and_then(|route| crate::status::refresh_quote(&lock(&self.stats), &route));
+        let reuses_cache = route.as_ref().is_none_or(|route| route.reuses_cache);
+        let quote = route
+            .filter(|route| route.reuses_cache)
+            .and_then(|route| crate::status::refresh_quote(&lock(&self.stats), &route));
         if let (Some(most), Some(quote)) = (limits.dollars, quote)
             && quote > most
         {
@@ -1159,7 +1169,7 @@ impl crate::Harness {
                         .passed(Moment::now())
                 })
         };
-        if lapsed && !self.feed.activity().working {
+        if reuses_cache && lapsed && !self.feed.activity().working {
             return Err(
                 "The prompt cache has expired, so there's nothing to keep warm. Your next message caches the conversation again."
                     .into(),
@@ -1236,7 +1246,11 @@ impl crate::Harness {
         }
         if cache.keep_warm.is_some_and(|kept| kept.waits) {
             text.push(' ');
-            text.push_str(cache_timer::KEEP_WARM_WAITS);
+            text.push_str(if route.is_some_and(|route| !route.reuses_cache) {
+                "It waits for your next message, which writes a new prompt cache."
+            } else {
+                cache_timer::KEEP_WARM_WAITS
+            });
         }
         if kept.follows_setting() {
             text.push_str(" The setting turned it on, and /keep-warm off turns it off here.");
@@ -2225,6 +2239,135 @@ mod tests {
         assert!(harness.live_command("/keep-warm default off", Source::Terminal));
         assert_eq!(load(&harness.root), None);
         harness.crew.as_ref().unwrap().shutdown().await;
+    }
+
+    /// The timer and the refresh loop both look at the prefix the next
+    /// message will use. A pending switch leaves keep-warm on for the new one.
+    async fn a_pending_switch_waits_for_the_next_prefix(to_chat: bool) {
+        let bodies: Arc<Mutex<Vec<String>>> = Arc::default();
+        let server = ModelServer::start(Arc::new({
+            let bodies = bodies.clone();
+            move |_, body: String| {
+                let streamed = body.contains("\"stream\":true");
+                let chat = body.contains("Continue as a chat.");
+                bodies.lock().unwrap().push(body);
+                Box::pin(async move {
+                    if !streamed {
+                        crate::mock_model::whole_reply("k", "Noted.", 900)
+                    } else if chat {
+                        crate::mock_model::reply("chat", "Noted.")
+                    } else {
+                        crate::mock_model::complete("a", "Noted.")
+                    }
+                })
+            }
+        }))
+        .await;
+        let temp = tempfile::tempdir().unwrap();
+        let (mut harness, mut inputs, _sender) = answered(temp.path(), &server).await;
+        assert!(
+            crate::remote::Meter::read(harness.gauges.as_ref())
+                .cache
+                .expires_at()
+                .is_some()
+        );
+        if to_chat {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            harness
+                .request(
+                    crate::Request::SwitchMode {
+                        to: crate::session::Mode::Chat,
+                        workspace: None,
+                        reply,
+                    },
+                    false,
+                )
+                .await;
+            answer.await.unwrap().unwrap();
+        } else {
+            assert!(harness.live_command("/tools both", Source::Terminal));
+            assert!(!harness.settings.tools_pending.is_empty());
+        }
+        assert!(harness.live_command("/keep-warm 8h", Source::Terminal));
+        assert!(
+            said(&harness.feed)
+                .last()
+                .unwrap()
+                .ends_with("It waits for your next message, which writes a new prompt cache.")
+        );
+        let used = lock(&harness.stats).cache_used().unwrap();
+        let due = used.plus(Duration::from_secs(1));
+        harness.keep_warm_tick(due).await;
+        let cache = crate::remote::Meter::read(harness.gauges.as_ref()).cache;
+        assert_eq!(
+            bodies.lock().unwrap().len(),
+            1,
+            "refreshed the discarded cache: {cache:?}"
+        );
+        assert!(
+            cache
+                .keep_warm
+                .is_some_and(|kept| kept.waits && kept.next_at.is_none()),
+            "{cache:?}"
+        );
+        assert_eq!(cache_timer::CacheTimer::of(&cache, false, now_ms()), None);
+        assert!(harness.keep_warm_limits().is_some());
+        assert!(harness.keep_warm_wake().is_none_or(|wake| wake > due.seen));
+        assert!(
+            harness
+                .refresh_out_of_band(false)
+                .await
+                .unwrap_err()
+                .contains("next message")
+        );
+        assert_eq!(bodies.lock().unwrap().len(), 1);
+
+        if to_chat {
+            (harness.main_config, harness.worker_config) = harness
+                .agent_configs(&harness.settings, &harness.providers)
+                .unwrap();
+            harness.open(true).unwrap();
+        }
+        let prompt = if to_chat {
+            "Continue as a chat."
+        } else {
+            "Continue with both."
+        };
+        assert!(matches!(
+            harness.turn(Prompt::User(prompt.into()), &mut inputs).await,
+            crate::harness::TurnEnd::Answered
+        ));
+        lock(&harness.stats).cache_lifetime = Some(Duration::from_secs(61));
+        let cache = crate::remote::Meter::read(harness.gauges.as_ref()).cache;
+        assert!(
+            cache
+                .keep_warm
+                .is_some_and(|kept| !kept.waits && kept.next_at.is_some()),
+            "{cache:?}"
+        );
+        let used = lock(&harness.stats).cache_used().unwrap();
+        harness
+            .keep_warm_tick(used.plus(Duration::from_secs(1)))
+            .await;
+        let sent = bodies.lock().unwrap().clone();
+        assert_eq!(
+            sent.len(),
+            3,
+            "the two turns and a refresh of the new cache"
+        );
+        assert_eq!(sent[2].contains("\"run_code\""), !to_chat);
+        harness.crew.as_ref().unwrap().shutdown().await;
+    }
+
+    #[cfg(feature = "code-mode")]
+    #[tokio::test]
+    async fn keep_warm_waits_while_a_tools_switch_is_pending() {
+        a_pending_switch_waits_for_the_next_prefix(false).await;
+    }
+
+    #[tokio::test]
+    async fn keep_warm_waits_while_a_chat_switch_is_pending() {
+        a_pending_switch_waits_for_the_next_prefix(true).await;
     }
 
     #[test]

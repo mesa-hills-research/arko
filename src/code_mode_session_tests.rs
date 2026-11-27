@@ -289,6 +289,691 @@ async fn a_session_with_code_reaches_the_tools_code_calls_only_from_code() {
     assert!(read.contains("1 | hello from a"), "{read}");
 }
 
+#[tokio::test]
+async fn tools_switch_preserves_the_run_model_history_and_cache_key() {
+    for (before, after, dropped) in [
+        (Tools::Classic, Tools::Code, "read_file"),
+        (Tools::Code, Tools::Both, RUN_CODE),
+        (Tools::Code, Tools::Classic, RUN_CODE),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let bodies: Bodies = Arc::default();
+        let server = ModelServer::start(Arc::new({
+            let bodies = bodies.clone();
+            move |_, body: String| {
+                bodies.lock().unwrap().push(body.clone());
+                Box::pin(async move {
+                    if body.contains("call_old") {
+                        complete("reply", "Done.")
+                    } else {
+                        let args = if dropped == RUN_CODE {
+                            serde_json::json!({"code": "return 'Marble lark';", "purpose": "read the note"})
+                        } else {
+                            serde_json::json!({"path": "note.txt"})
+                        };
+                        tool_call("old", dropped, args)
+                    }
+                })
+            }
+        }))
+        .await;
+        let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
+        let _managers = equip(&mut harness, before, |_| {});
+        std::fs::write(harness.settings.workspace.join("note.txt"), "Marble lark\n").unwrap();
+        run_turn(&mut harness, &mut inputs).await;
+        let run = harness.conversation_result().unwrap().agent_run_id;
+        let task = harness.conversation_task().unwrap();
+        let key = task.conversation.prompt_cache_key.clone();
+        let model = task.agent_config.llm_config.model.id.clone();
+        // A saved conversation may run on another model than the session's
+        // next new conversation.
+        harness.settings.main.model = "gpt-6.1-sol".into();
+        harness.main_config = agents::main_config(&agent_settings_of(&harness)).unwrap();
+        let command = format!("/tools {}", after.name());
+        assert!(harness.live_command(&command, Source::Web));
+        assert!(
+            shown(&harness.feed)
+                .iter()
+                .any(|(_, text, _)| text.contains(
+                    "The next message reads the whole conversation again without the prompt cache."
+                ))
+        );
+        assert_eq!(
+            harness
+                .session
+                .load_settings()
+                .unwrap()
+                .tools_pending
+                .get(&run),
+            Some(&after)
+        );
+        assert_eq!(
+            agents::tools_of(&harness.conversation_task().unwrap().agent_config),
+            before
+        );
+        // The change survives a restart even before the next message.
+        harness.settings = harness.session.load_settings().unwrap();
+        harness.open(true).unwrap();
+        let end = harness
+            .turn(
+                Prompt::User("Continue the same conversation.".into()),
+                &mut inputs,
+            )
+            .await;
+        assert!(matches!(end, TurnEnd::Answered));
+        let input = bodies.lock().unwrap().last().unwrap().clone();
+        assert!(!input.contains("# Session capabilities"), "{input}");
+        let tools = offered(&input);
+        assert_eq!(
+            tools.contains(&RUN_CODE.to_string()),
+            after.offers_code(),
+            "{tools:?}"
+        );
+        assert_eq!(
+            tools.contains(&"read_file".to_string()),
+            !after.calls_only_from_code(),
+            "{tools:?}"
+        );
+        assert_eq!(
+            input.contains("are reachable only from code"),
+            after.calls_only_from_code()
+        );
+        assert!(
+            input.contains("Run the code.")
+                && input.contains("call_old")
+                && input.contains("Marble lark"),
+            "{input}"
+        );
+        let task = harness.conversation_task().unwrap();
+        assert_eq!(task.agent_config.llm_config.model.id, model);
+        assert_eq!(task.conversation.prompt_cache_key, key);
+        assert_eq!(task.id, run);
+        assert!(task.reconfigured);
+        // The reconfigured task and session setting both survive opening again.
+        harness.settings = harness.session.load_settings().unwrap();
+        harness.open(true).unwrap();
+        assert_eq!(harness.settings.tools, after);
+        assert_eq!(
+            agents::tools_of(&harness.conversation_task().unwrap().agent_config),
+            after
+        );
+        let end = harness
+            .turn(Prompt::User("One more reply.".into()), &mut inputs)
+            .await;
+        assert!(matches!(end, TurnEnd::Answered));
+        let task = harness.conversation_task().unwrap();
+        assert_eq!(task.id, run);
+        assert_eq!(task.conversation.prompt_cache_key, key);
+        assert_eq!(agents::tools_of(&task.agent_config), after);
+    }
+}
+
+#[tokio::test]
+async fn tools_switch_before_the_first_message_only_sets_the_mode() {
+    let temp = tempfile::tempdir().unwrap();
+    let bodies: Bodies = Arc::default();
+    let server = ModelServer::start(Arc::new({
+        let bodies = bodies.clone();
+        move |_, body: String| {
+            bodies.lock().unwrap().push(body);
+            Box::pin(async { complete("answer", "Done.") })
+        }
+    }))
+    .await;
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
+    let _managers = equip(&mut harness, Tools::Classic, |_| {});
+    assert!(harness.live_command("/tools code", Source::Terminal));
+    assert!(matches!(harness.conversation, Conversation::New));
+    assert!(bodies.lock().unwrap().is_empty());
+    let saved = harness.session.load_settings().unwrap();
+    assert_eq!(saved.tools, Tools::Code);
+    assert!(saved.tools_pending.is_empty());
+    assert_eq!(agents::tools_of(&harness.main_config), Tools::Code);
+    assert_eq!(agents::tools_of(&harness.worker_config), Tools::Code);
+    assert!(
+        !shown(&harness.feed)
+            .iter()
+            .any(|(_, text, _)| text.contains("prompt cache"))
+    );
+    run_turn(&mut harness, &mut inputs).await;
+    let tools = offered(&bodies.lock().unwrap()[0]);
+    assert!(
+        tools.contains(&RUN_CODE.to_string()) && !tools.contains(&"read_file".to_string()),
+        "{tools:?}"
+    );
+}
+
+#[tokio::test]
+async fn tools_switch_keeps_a_workers_tools_at_handover_and_when_messaged() {
+    let temp = tempfile::tempdir().unwrap();
+    let bodies: Bodies = Arc::default();
+    let hold = Arc::new(tokio::sync::Notify::new());
+    let server = ModelServer::start(Arc::new({
+        let (bodies, hold) = (bodies.clone(), hold.clone());
+        move |_, body: String| {
+            bodies.lock().unwrap().push(body.clone());
+            let hold = hold.clone();
+            Box::pin(async move {
+                if body.contains("You are agent run r1,") {
+                    if body.contains("Check one more thing.") {
+                        complete("again", "Checked.")
+                    } else if body.contains("REPORT: found the note") {
+                        complete("w3", "Read it.")
+                    } else if body.contains("Your conversation is getting long") {
+                        tool_call(
+                            "report",
+                            arko_agents::handover::HANDOVER_REPORT_TOOL_NAME,
+                            serde_json::json!({"report": "REPORT: found the note"}),
+                        )
+                    } else {
+                        let first = !body.contains("call_w1");
+                        if first {
+                            hold.notified().await;
+                        }
+                        let (id, tokens) = if first {
+                            ("w1", 10_000)
+                        } else {
+                            ("w2", 150_000)
+                        };
+                        crate::mock_model::with_input(
+                            tool_call(id, "read_file", serde_json::json!({"path": "note.txt"})),
+                            tokens,
+                        )
+                    }
+                } else if body.contains("You are agent run r2,") {
+                    complete("w4", "Found it.")
+                } else if body.contains("Start the second worker.") {
+                    if body.contains("call_m2") {
+                        complete("two", "Started r2.")
+                    } else {
+                        tool_call(
+                            "m2",
+                            crew::START_AGENT,
+                            serde_json::json!({"agent": WORKER, "task": "Look once more."}),
+                        )
+                    }
+                } else if body.contains("Check before the worker finishes.") {
+                    complete("lead", "Checked now.")
+                } else if body.contains("call_m1") {
+                    complete("one", "Started r1.")
+                } else {
+                    tool_call(
+                        "m1",
+                        crew::START_AGENT,
+                        serde_json::json!({"agent": WORKER, "task": "Read the note."}),
+                    )
+                }
+            })
+        }
+    }))
+    .await;
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
+    let managers = equip(&mut harness, Tools::Classic, |_| {});
+    harness.start_new_workers();
+    harness.set_workers_handover_at(100_000);
+    std::fs::write(harness.settings.workspace.join("note.txt"), "A note\n").unwrap();
+    let end = harness
+        .turn(Prompt::User("Start the first worker.".into()), &mut inputs)
+        .await;
+    assert!(matches!(end, TurnEnd::Answered));
+    until(|| {
+        bodies
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|body| body.contains("You are agent run r1,"))
+    })
+    .await;
+    assert!(harness.live_command("/tools code", Source::Terminal));
+    assert!(
+        shown(&harness.feed)
+            .iter()
+            .any(|(_, text, _)| text.contains("Existing workers keep theirs."))
+    );
+    let workflow = harness.workflow().clone();
+    let end = harness
+        .turn(
+            Prompt::User("Check before the worker finishes.".into()),
+            &mut inputs,
+        )
+        .await;
+    assert!(matches!(end, TurnEnd::Answered));
+    assert_eq!(summary(&harness), "Checked now.");
+    assert!(
+        Arc::ptr_eq(&workflow, harness.workflow()),
+        "a worker still uses the old workflow"
+    );
+    assert_eq!(
+        agents::tools_of(&harness.conversation_task().unwrap().agent_config),
+        Tools::Code
+    );
+    hold.notify_one();
+    let report = |workflow: &Workflow, who: &str, words: &str| {
+        workflow
+            .subagents()
+            .iter()
+            .any(|run| run.handle == who && run.report.as_deref() == Some(words))
+    };
+    until(|| report(&workflow, "r1", "Read it.")).await;
+    let crew = harness.crew.as_ref().unwrap().clone();
+    crew.message("r1", "Check one more thing.", false).unwrap();
+    until(|| report(&workflow, "r1", "Checked.")).await;
+    let end = harness
+        .turn(Prompt::User("Start the second worker.".into()), &mut inputs)
+        .await;
+    assert!(matches!(end, TurnEnd::Answered));
+    assert!(!Arc::ptr_eq(&workflow, harness.workflow()));
+    until(|| report(harness.workflow(), "r2", "Found it.")).await;
+    let requests = bodies.lock().unwrap().clone();
+    let first: Vec<_> = requests
+        .iter()
+        .filter(|body| body.contains("You are agent run r1,"))
+        .collect();
+    assert!(
+        first
+            .iter()
+            .any(|body| body.contains("REPORT: found the note"))
+    );
+    assert!(
+        first
+            .iter()
+            .any(|body| body.contains("Check one more thing."))
+    );
+    for body in first {
+        let tools = offered(body);
+        assert!(
+            tools.contains(&"read_file".to_string()) && !tools.contains(&RUN_CODE.to_string()),
+            "{tools:?}"
+        );
+    }
+    let second = requests
+        .iter()
+        .find(|body| body.contains("You are agent run r2,"))
+        .unwrap();
+    let tools = offered(second);
+    assert!(
+        !tools.contains(&"read_file".to_string()) && tools.contains(&RUN_CODE.to_string()),
+        "{tools:?}"
+    );
+    assert!(second.contains("are reachable only from code"));
+    crew.shutdown().await;
+    managers.shutdown().await;
+}
+
+#[tokio::test]
+async fn tools_switch_resumes_the_same_claude_code_session() {
+    let temp = tempfile::tempdir().unwrap();
+    let fake = temp.path().join("fake");
+    std::fs::create_dir(&fake).unwrap();
+    let script = serde_json::json!([
+        [
+            {"tool": "mcp__arko__read_file", "input": {"path": "note.txt"}},
+            {"tool": "mcp__arko__complete_task", "input": {"summary": "Read the note."}}
+        ],
+        [
+            {"tool": "mcp__arko__complete_task", "input": {"summary": "Carried on."}}
+        ]
+    ]);
+    std::fs::write(fake.join("script.json"), script.to_string()).unwrap();
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+    let cc = ModelSettings {
+        model: "cc:haiku".into(),
+        effort: Effort::Low,
+        fast: false,
+        cache_1h: false,
+        handover_at: None,
+    };
+    let managers = on_models(&mut harness, &cc, &cc, &fake_claude_code(&fake));
+    std::fs::write(harness.settings.workspace.join("note.txt"), "Linen swan\n").unwrap();
+    let turn = |words: &str| Prompt::User(words.to_string());
+    assert!(matches!(
+        harness.turn(turn("Read my note."), &mut inputs).await,
+        TurnEnd::Answered
+    ));
+    assert_eq!(summary(&harness), "Read the note.");
+    let task = harness.conversation_task().unwrap();
+    let session = task
+        .claude_code_session
+        .clone()
+        .expect("Claude Code saved a session");
+    let id = task.id;
+    assert!(harness.live_command("/tools code", Source::Terminal));
+    assert!(matches!(
+        harness.turn(turn("Carry on."), &mut inputs).await,
+        TurnEnd::Answered
+    ));
+    assert_eq!(summary(&harness), "Carried on.");
+    let task = harness.conversation_task().unwrap();
+    assert_eq!(task.id, id);
+    assert_eq!(task.claude_code_session.as_ref(), Some(&session));
+    let (log, _) = fake_log(&fake);
+    let launches: Vec<_> = log
+        .iter()
+        .filter(|entry| entry["event"] == "argv")
+        .collect();
+    assert_eq!(launches.len(), 2);
+    let argv: Vec<String> = serde_json::from_value(launches[1]["argv"].clone()).unwrap();
+    assert!(argv.contains(&format!("--resume={session}")), "{argv:?}");
+    assert_eq!(
+        after(&argv, "--system-prompt-snapshot").as_deref(),
+        Some("off")
+    );
+    assert!(
+        after(&argv, "--system-prompt")
+            .unwrap()
+            .contains("are reachable only from code")
+    );
+    let served: Vec<_> = log
+        .iter()
+        .filter(|entry| entry["event"] == "tools")
+        .collect();
+    let offers = |launch: usize, name: &str| {
+        served[launch]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == name)
+    };
+    assert!(offers(0, "read_file") && !offers(0, RUN_CODE));
+    assert!(!offers(1, "read_file") && offers(1, RUN_CODE));
+    let user = log.iter().rfind(|entry| entry["event"] == "user").unwrap();
+    let history = user["history"].to_string();
+    assert!(
+        history.contains("Read my note.") && history.contains("Linen swan"),
+        "{history}"
+    );
+    harness.crew.as_ref().unwrap().shutdown().await;
+    managers.shutdown().await;
+}
+
+#[tokio::test]
+async fn tools_switch_waits_until_a_running_turn_ends() {
+    let temp = tempfile::tempdir().unwrap();
+    let (started, release) = (
+        Arc::new(tokio::sync::Notify::new()),
+        Arc::new(tokio::sync::Notify::new()),
+    );
+    let server = ModelServer::start(Arc::new({
+        let (started, release) = (started.clone(), release.clone());
+        move |_, body: String| {
+            assert!(offered(&body).contains(&"read_file".to_string()));
+            let (started, release) = (started.clone(), release.clone());
+            Box::pin(async move {
+                started.notify_one();
+                release.notified().await;
+                complete("done", "Done.")
+            })
+        }
+    }))
+    .await;
+    let (mut harness, mut inputs, sender) = harness(temp.path(), server.client(), true);
+    let _managers = equip(&mut harness, Tools::Classic, |_| {});
+    let feed = harness.feed.clone();
+    let typing = tokio::spawn(async move {
+        started.notified().await;
+        sender.send(Input::Line("/tools code".into())).unwrap();
+        until(|| {
+            shown(&feed)
+                .iter()
+                .any(|(_, text, _)| text == "Change tools after the turn ends.")
+        })
+        .await;
+        release.notify_one();
+        sender
+    });
+    run_turn(&mut harness, &mut inputs).await;
+    let _sender = typing.await.unwrap();
+    assert_eq!(harness.settings.tools, Tools::Classic);
+    assert!(harness.settings.tools_pending.is_empty());
+}
+
+#[tokio::test]
+async fn tools_switch_changes_only_the_selected_saved_conversation() {
+    let temp = tempfile::tempdir().unwrap();
+    let server = ModelServer::start(Arc::new(|i, _| {
+        Box::pin(async move { complete(&format!("answer_{i}"), "Done.") })
+    }))
+    .await;
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
+    let _managers = equip(&mut harness, Tools::Classic, |_| {});
+    run_turn(&mut harness, &mut inputs).await;
+    let first = harness.conversation_task().unwrap().id;
+    harness.new_conversation();
+    run_turn(&mut harness, &mut inputs).await;
+    let second = harness.conversation_task().unwrap().id;
+    assert_ne!(first, second);
+    assert!(harness.live_command("/tools code", Source::Terminal));
+    harness.resume_command("1").await;
+    let reading = remote::Meter::read(harness.gauges.as_ref());
+    let shown_tools = reading.settings.tools.as_ref().unwrap();
+    assert_eq!(shown_tools.session, Tools::Code);
+    assert_eq!(shown_tools.chosen(), Tools::Classic);
+    let settings: remote::protocol::SettingsData =
+        serde_json::from_value(serde_json::to_value(&reading.settings).unwrap()).unwrap();
+    let tools_for_page = settings.tools.unwrap();
+    assert_eq!(tools_for_page.chosen(), "classic");
+    assert!(
+        tools_for_page
+            .about
+            .starts_with("Calls tools one at a time.")
+    );
+    assert!(harness.live_command("/tools", Source::Terminal));
+    assert!(shown(&harness.feed).iter().any(|(_, text, _)| text == "Session tools are code. This conversation uses classic. It takes code at its next handover, or with /tools code."));
+    run_turn(&mut harness, &mut inputs).await;
+    let task = harness.conversation_task().unwrap();
+    assert_eq!(task.id, first);
+    assert_eq!(agents::tools_of(&task.agent_config), Tools::Classic);
+    // A different choice here doesn't replace conversation 2's pending one.
+    assert!(harness.live_command("/tools both", Source::Terminal));
+    assert_eq!(
+        harness.settings.tools_pending.get(&first),
+        Some(&Tools::Both)
+    );
+    assert_eq!(
+        harness.settings.tools_pending.get(&second),
+        Some(&Tools::Code)
+    );
+    harness.new_conversation();
+    assert!(harness.live_command("/tools both", Source::Terminal));
+    assert_eq!(harness.settings.tools_pending.len(), 2);
+    assert!(
+        shown(&harness.feed)
+            .iter()
+            .any(|(_, text, _)| text == "Session tools are both.")
+    );
+    harness.resume_command("2").await;
+    let reading = remote::Meter::read(harness.gauges.as_ref());
+    let shown_tools = reading.settings.tools.as_ref().unwrap();
+    assert_eq!(shown_tools.current, Some(Tools::Classic));
+    assert_eq!(shown_tools.pending, Some(Tools::Code));
+    assert_eq!(shown_tools.chosen(), Tools::Code);
+    run_turn(&mut harness, &mut inputs).await;
+    let task = harness.conversation_task().unwrap();
+    assert_eq!(task.id, second);
+    assert_eq!(agents::tools_of(&task.agent_config), Tools::Code);
+    assert_eq!(
+        harness.settings.tools_pending.get(&first),
+        Some(&Tools::Both)
+    );
+    assert!(!harness.settings.tools_pending.contains_key(&second));
+    harness.resume_command("1").await;
+    run_turn(&mut harness, &mut inputs).await;
+    assert_eq!(
+        agents::tools_of(&harness.conversation_task().unwrap().agent_config),
+        Tools::Both
+    );
+}
+
+#[tokio::test]
+async fn tools_switch_waits_for_the_turn_after_a_stopped_turn() {
+    let temp = tempfile::tempdir().unwrap();
+    let asked = Arc::new(tokio::sync::Notify::new());
+    let server = ModelServer::start(Arc::new({
+        let asked = asked.clone();
+        move |i, _: String| {
+            let asked = asked.clone();
+            Box::pin(async move {
+                if i == 0 {
+                    asked.notify_one();
+                    std::future::pending::<String>().await
+                } else {
+                    complete(&format!("reply_{i}"), "Done.")
+                }
+            })
+        }
+    }))
+    .await;
+    let (mut harness, mut inputs, sender) = harness(temp.path(), server.client(), true);
+    let _managers = equip(&mut harness, Tools::Classic, |_| {});
+    let interrupt = tokio::spawn(async move {
+        asked.notified().await;
+        sender.send(Input::Interrupt).unwrap();
+        sender
+    });
+    let end = tokio::time::timeout(
+        Duration::from_secs(30),
+        harness.turn(Prompt::User("Read the note.".into()), &mut inputs),
+    )
+    .await
+    .unwrap();
+    let _sender = interrupt.await.unwrap();
+    assert!(matches!(end, TurnEnd::Stopped));
+    assert!(
+        matches!(&harness.conversation, Conversation::Stopped(run) if run.restart == Restart::Reopen)
+    );
+    assert!(harness.live_command("/tools code", Source::Terminal));
+    assert!(shown(&harness.feed).iter().any(|(_, text, _)| {
+        text.contains("The stopped turn keeps its tools. The switch applies on the turn after it.")
+    }));
+    assert_eq!(harness.settings.tools, Tools::Code);
+    let id = harness.conversation_result().unwrap().agent_run_id;
+    assert_eq!(harness.settings.tools_pending.get(&id), Some(&Tools::Code));
+    run_turn(&mut harness, &mut inputs).await;
+    let task = harness.conversation_task().unwrap();
+    assert_eq!(task.id, id);
+    assert_eq!(agents::tools_of(&task.agent_config), Tools::Classic);
+    run_turn(&mut harness, &mut inputs).await;
+    let task = harness.conversation_task().unwrap();
+    assert_eq!(task.id, id);
+    assert_eq!(agents::tools_of(&task.agent_config), Tools::Code);
+    assert!(harness.settings.tools_pending.is_empty());
+}
+
+/// A saved conversation from before the current Tools introduction still
+/// gets guidance, and removing it leaves the rest of the prompt alone.
+#[test]
+fn tools_switch_updates_older_tools_instructions() {
+    let model = ModelSettings {
+        model: "gpt-6-luna".into(),
+        effort: Effort::Low,
+        fast: false,
+        cache_1h: false,
+        handover_at: None,
+    };
+    let mut config = agents::main_config(&AgentSettings::for_test(&model, &model)).unwrap();
+    let prompt = "# Task\n\nRead the example.\n\n# Tools\n\nUse the shell to build.\n\n# Reporting\n\nGive a short reply.";
+    config.instructions = prompt.into();
+    agents::set_tools(&mut config, Tools::Code);
+    assert!(
+        config.instructions.contains("`read_file`")
+            && config
+                .instructions
+                .contains("are reachable only from code.")
+    );
+    assert!(
+        config
+            .instructions
+            .ends_with("Use the shell to build.\n\n# Reporting\n\nGive a short reply.")
+    );
+    agents::set_tools(&mut config, Tools::Classic);
+    assert_eq!(config.instructions, prompt);
+}
+
+#[tokio::test]
+async fn tools_switch_changes_the_next_handover_with_or_without_a_restart() {
+    for restart in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let bodies: Bodies = Arc::default();
+        let server = ModelServer::start(Arc::new({
+            let bodies = bodies.clone();
+            move |_, body: String| {
+                bodies.lock().unwrap().push(body.clone());
+                Box::pin(async move {
+                    if body.contains("REPORT: so far.") {
+                        complete("h2", "Handed over.")
+                    } else if body.contains("Your conversation is getting long") {
+                        tool_call(
+                            "report",
+                            arko_agents::handover::HANDOVER_REPORT_TOOL_NAME,
+                            serde_json::json!({"report": "REPORT: so far."}),
+                        )
+                    } else if body.contains("Other topic.") {
+                        complete("o1", "Other done.")
+                    } else if body.contains("Back to the first.") && !body.contains("call_b1") {
+                        crate::mock_model::with_input(
+                            tool_call(
+                                "b1",
+                                crate::message::MESSAGE_USER,
+                                serde_json::json!({"message": "Working on it."}),
+                            ),
+                            210_000,
+                        )
+                    } else {
+                        complete("m1", "First done.")
+                    }
+                })
+            }
+        }))
+        .await;
+        let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
+        let _managers = equip(&mut harness, Tools::Classic, |_| {});
+        harness.set_handover_at(100_000);
+        assert!(matches!(
+            harness
+                .turn(Prompt::User("First topic.".into()), &mut inputs)
+                .await,
+            TurnEnd::Answered
+        ));
+        harness.new_conversation();
+        assert!(matches!(
+            harness
+                .turn(Prompt::User("Other topic.".into()), &mut inputs)
+                .await,
+            TurnEnd::Answered
+        ));
+        assert!(harness.live_command("/tools code", Source::Terminal));
+        if restart {
+            harness.settings = harness.session.load_settings().unwrap();
+            harness.open(true).unwrap();
+        }
+        harness.resume_command("1").await;
+        assert!(shown(&harness.feed).iter().any(|(_, text, _)| text == "This conversation uses classic. It takes code at its next handover, or with /tools code."));
+        assert!(matches!(
+            harness
+                .turn(Prompt::User("Back to the first.".into()), &mut inputs)
+                .await,
+            TurnEnd::Answered
+        ));
+        assert_eq!(summary(&harness), "Handed over.");
+        let requests = bodies.lock().unwrap().clone();
+        let old = requests
+            .iter()
+            .find(|body| body.contains("Back to the first.") && !body.contains("REPORT: so far."))
+            .unwrap();
+        assert!(offered(old).iter().any(|name| name == "read_file"));
+        let new = requests
+            .iter()
+            .rfind(|body| body.contains("REPORT: so far."))
+            .unwrap();
+        let tools = offered(new);
+        assert!(
+            tools.iter().any(|name| name == RUN_CODE)
+                && !tools.iter().any(|name| name == "read_file"),
+            "{restart}: {tools:?}"
+        );
+    }
+}
+
 /// A conversation saved under one `--tools` keeps its tools and run_code's
 /// description when the session resumes with another, while a worker it
 /// starts then and a new conversation take the new setting.
