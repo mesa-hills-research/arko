@@ -263,6 +263,58 @@ fn items_from(
     items
 }
 
+/// Marks the calls among `items`, the [`items`] of `messages`, that stood
+/// live as having stood again, where `stood` has each by its line as
+/// written and how many calls of that line came before it in the
+/// conversation. Returns how many calls of each line the conversation has,
+/// which the live ones count on from.
+pub(crate) fn mark_stood(
+    messages: &[Message],
+    items: &mut [Item],
+    stood: &[(String, u32)],
+) -> HashMap<String, u32> {
+    // Every call's line, from the conversation's start, of which `items`
+    // has the last.
+    let mut lines = Vec::new();
+    for message in messages
+        .iter()
+        .filter(|message| message.role == Role::Assistant)
+    {
+        for call in &message.tool_calls {
+            let parameters: HashMap<String, serde_json::Value> = call
+                .arguments
+                .as_object()
+                .map(|object| object.clone().into_iter().collect())
+                .unwrap_or_default();
+            if let Some(item) = render::call(&call.name, &parameters, "main")
+                && item.kind == Kind::Call
+            {
+                lines.push(item.text);
+            }
+        }
+    }
+    let mut calls: Vec<&mut Item> = items
+        .iter_mut()
+        .filter(|item| item.kind == Kind::Call)
+        .collect();
+    let before = lines.len().saturating_sub(calls.len());
+    let mut seen: HashMap<String, u32> = HashMap::new();
+    for line in &lines[..before] {
+        *seen.entry(line.clone()).or_default() += 1;
+    }
+    for call in &mut calls {
+        let nth = seen.entry(call.text.clone()).or_default();
+        if stood
+            .iter()
+            .any(|(line, at)| *line == call.text && at == nth)
+        {
+            call.stood = true;
+        }
+        *nth += 1;
+    }
+    seen
+}
+
 /// Marks each long call of `items` that anything came after while it ran
 /// as having stood ([`Item::stood`]), as the feed did live, where
 /// `ended_at` has the ID the next item had as each call ended, by its

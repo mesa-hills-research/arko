@@ -1038,6 +1038,8 @@ impl Engine {
         });
         // The main agent's questions, kept with the session.
         feed.keep_questions(session.dir.join(crate::questions::FILE));
+        // Which of its long calls stood, for a restored conversation.
+        feed.keep_stood_calls(&session.dir);
         // The workers, and those of a resumed session.
         let (crew, woken) = if settings.max_workers > 0 {
             let (crew, woken) = Crew::new(crew::Setup {

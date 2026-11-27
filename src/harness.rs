@@ -1442,11 +1442,12 @@ impl Harness {
             .and_then(|run| self.workflow().agent_result(run))
             && let Ok(task) = run.task()
         {
-            self.feed.restore(remote::history(
+            self.feed.restore_conversation(
+                run.agent_run_id,
                 &task.conversation.messages,
                 task.agent_config.tool_config.ends_task_with_text(),
                 &self.images,
-            ));
+            );
             self.end_restored_jobs(run.agent_run_id);
         }
         if let Some(tools) = self.tools_notice() {
@@ -5778,6 +5779,7 @@ impl Harness {
         };
         self.output.echo(&self.output.dim(&format!("── {line} ──")));
         self.feed.turn_ended(&parts, stats.plan_usage.as_deref());
+        self.feed.save_stood_calls();
     }
 }
 

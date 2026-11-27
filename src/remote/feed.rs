@@ -11,7 +11,7 @@
 //! [`WorkerSummary`] per worker says how it is doing. The feed doesn't
 //! know about views. Each client makes its views from these.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -1529,6 +1529,8 @@ struct State {
     /// The long calls that run and haven't stood ([`Item::stood`]), by
     /// agent and item, in order.
     holding: Vec<(String, u64)>,
+    /// The main agent's long calls that stood, which the session keeps.
+    stood: StoodCalls,
     /// Where each agent's output stood as its latest model request went
     /// out. What its response streams goes if the response fails.
     requests: HashMap<String, Streamed>,
@@ -1560,6 +1562,28 @@ struct State {
     warned: HashMap<String, String>,
     /// How many updates have gone out ([`Feed::publish`]).
     seq: u64,
+}
+
+/// The file of the session's folder that keeps which of the main agent's
+/// long calls stood ([`Feed::keep_stood_calls`]).
+pub(crate) const STOOD_FILE: &str = "stood-calls.json";
+
+/// The main agent's long calls that stood, by run, each by its line as
+/// written and how many calls of that line came before it in the run. A
+/// restored conversation needs them, since it doesn't keep how long a call
+/// ran ([`history::mark_stood`](super::history::mark_stood)).
+#[derive(Default)]
+struct StoodCalls {
+    /// The file that keeps them.
+    path: Option<std::path::PathBuf>,
+    runs: BTreeMap<String, Vec<(String, u32)>>,
+    /// How many calls of each line each run made so far.
+    seen: HashMap<(Uuid, String), u32>,
+    /// What each call of the main agent's that may still stand goes by, by
+    /// its item.
+    keys: HashMap<u64, (Uuid, String, u32)>,
+    /// Some stood since the file was written.
+    changed: bool,
 }
 
 /// Where the main agent's turn is, as the clients show it.
@@ -2078,11 +2102,81 @@ impl Feed {
         let stood = lane.change(id, |item| {
             item.stood |= item.status == Some(CallStatus::Running);
         });
+        let key = state.stood.keys.remove(&id).filter(|_| agent == MAIN_AGENT);
         if let Some(item) = stood
             && item.stood
         {
+            if let Some((run, line, nth)) = key {
+                let kept = &mut state.stood;
+                kept.runs
+                    .entry(run.to_string())
+                    .or_default()
+                    .push((line, nth));
+                kept.changed = true;
+            }
             self.publish(state, Update::Change(item));
         }
+    }
+
+    /// Keeps which of the main agent's long calls stand in the session's
+    /// folder `dir`, and reads those it kept, for the conversations it
+    /// restores ([`Feed::restore_conversation`]).
+    pub(crate) fn keep_stood_calls(&self, dir: &std::path::Path) {
+        let path = dir.join(STOOD_FILE);
+        let runs = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        let mut state = self.lock();
+        state.stood.runs = runs;
+        state.stood.path = Some(path);
+    }
+
+    /// Writes the main agent's long calls that stood, if some stood since
+    /// it last did.
+    pub(crate) fn save_stood_calls(&self) {
+        let (path, text) = {
+            let mut state = self.lock();
+            let stood = &mut state.stood;
+            let Some(path) = stood.path.clone().filter(|_| stood.changed) else {
+                return;
+            };
+            stood.changed = false;
+            (path, serde_json::to_vec_pretty(&stood.runs))
+        };
+        let written = text
+            .map_err(std::io::Error::other)
+            .and_then(|text| crate::session::write_whole(&path, &text));
+        if let Err(error) = written {
+            log::warn!("could not keep {} ({error})", path.display());
+        }
+    }
+
+    /// Shows the main agent's conversation of run `run` so far, `messages`,
+    /// as [`history`](super::history) makes its items, its long calls that
+    /// stood live standing again, and counts on from its calls.
+    pub fn restore_conversation(
+        &self,
+        run: Uuid,
+        messages: &[arko_ai::Message],
+        text_replies: bool,
+        images: &crate::images::Images,
+    ) {
+        let mut items = super::history(messages, text_replies, images);
+        {
+            let mut state = self.lock();
+            let stood = state
+                .stood
+                .runs
+                .get(&run.to_string())
+                .cloned()
+                .unwrap_or_default();
+            let made = super::history::mark_stood(messages, &mut items, &stood);
+            for (line, count) in made {
+                state.stood.seen.insert((run, line), count);
+            }
+        }
+        self.restore(items);
     }
 
     fn add(&self, item: Item) -> u64 {
@@ -2133,6 +2227,7 @@ impl Feed {
             state
                 .holding
                 .retain(|(agent, held)| !(*agent == call.agent && *held == call.item));
+            state.stood.keys.remove(&call.item);
         }
         let (lane, _) = state.lane(&call.agent);
         if let Some(item) = lane.change(call.item, |item| {
@@ -2570,6 +2665,17 @@ impl Feed {
                 let line = item.text.clone();
                 let to_user = item.is_to_user();
                 let id = self.push(&mut state, item.agent(agent.clone()));
+                if call && main {
+                    let stood = &mut state.stood;
+                    let seen = stood
+                        .seen
+                        .entry((event.agent_run_id, line.clone()))
+                        .or_default();
+                    stood
+                        .keys
+                        .insert(id, (event.agent_run_id, line.clone(), *seen));
+                    *seen += 1;
+                }
                 state
                     .call_items
                     .push_back((*tool_call_id, agent.clone(), id));
@@ -6028,6 +6134,78 @@ mod tests {
         feed.worker("r1", "Count", WorkerChange::Finished { report: "Counted." });
         assert_eq!(stood(&feed, "wc -c b"), Some(true));
         ended(wc);
+    }
+
+    /// A conversation restored in a new session shows its long calls where
+    /// they stood live, also one that stood only by its time, and a call of
+    /// the same line after it goes by its own place among them.
+    #[test]
+    fn a_restored_conversation_keeps_the_calls_that_stood() {
+        use super::super::quiet;
+        use arko_ai::{Content, Message, ToolCall, ToolResult};
+        let dir = tempfile::tempdir().unwrap();
+        let clock = ManualClock::new();
+        let live = Feed::with_clock("main", clock.clone());
+        live.keep_stood_calls(dir.path());
+        live.user("Build", Source::Terminal, Delivery::Turn);
+        live.turn_started();
+        let mut messages = vec![Message::new_user("Build")];
+        // Each call made and ended, with `ran` between, as the conversation
+        // keeps it.
+        let mut call = |id: &str, command: &str, ran: Duration| {
+            let uuid = Uuid::new_v4();
+            live.event(&event("main", shell(uuid, command)), None);
+            clock.advance(ran);
+            let output = "exit code 0, 0.1 s\nok";
+            live.event(&event("main", result(uuid, output)), None);
+            let mut response = Message::new_assistant("");
+            response.tool_calls = vec![
+                serde_json::from_value::<ToolCall>(serde_json::json!({
+                    "id": id,
+                    "name": SHELL_TOOL_NAME,
+                    "arguments": {"command": command},
+                }))
+                .unwrap(),
+            ];
+            messages.push(response);
+            messages.push(Message::new_user_with_contents(vec![Content::ToolResult(
+                ToolResult::new(Some(id.into()), SHELL_TOOL_NAME, output),
+            )]));
+        };
+        call("1", "ls", Duration::ZERO);
+        call("2", "cargo build", quiet::STAND);
+        call("3", "cargo build", Duration::ZERO);
+        live.save_stood_calls();
+        let stood = |feed: &Feed| -> Vec<bool> {
+            items(feed)
+                .iter()
+                .filter(|item| item.kind == Kind::Call)
+                .map(|item| item.stood)
+                .collect()
+        };
+        assert_eq!(stood(&live), [false, true, false]);
+        let restored = Feed::with_clock("main", clock.clone());
+        restored.keep_stood_calls(dir.path());
+        restored.restore_conversation(
+            Uuid::nil(),
+            &messages,
+            false,
+            &crate::images::Images::default(),
+        );
+        assert_eq!(stood(&restored), [false, true, false]);
+        assert_eq!(quiet_words(&items(&restored)), quiet_words(&items(&live)));
+        // The next of that line, live, stands by its own place.
+        let next = Uuid::new_v4();
+        restored.event(&event("main", shell(next, "cargo build")), None);
+        clock.advance(quiet::STAND);
+        restored.save_stood_calls();
+        let kept = std::fs::read_to_string(dir.path().join(STOOD_FILE)).unwrap();
+        let kept: BTreeMap<String, Vec<(String, u32)>> = serde_json::from_str(&kept).unwrap();
+        let nths: Vec<u32> = kept[&Uuid::nil().to_string()]
+            .iter()
+            .map(|(_, nth)| *nth)
+            .collect();
+        assert_eq!(nths, [0, 2]);
     }
 
     /// The Quiet rows of the calls among `items`, by their words.
