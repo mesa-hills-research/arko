@@ -2036,11 +2036,14 @@ impl Feed {
     }
 
     /// The thought of `agent` that goes on, if one does, ends now, and says
-    /// how long it took.
+    /// how long it took. Its agent's next chunk starts a new item.
     fn end_thought(&self, state: &mut State, agent: &str) {
         let Some((id, since)) = state.thinking.remove(agent) else {
             return;
         };
+        if state.open_text.get(agent) == Some(&(Kind::Thinking, id)) {
+            state.open_text.remove(agent);
+        }
         let took = self.inner.clock.now().saturating_duration_since(since);
         let took = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
         let (lane, _) = state.lane(agent);
@@ -2518,12 +2521,10 @@ impl Feed {
     /// when their activity changed. Every move of the turn is here.
     fn turn_event(&self, state: &mut State, event: TurnEvent<'_>) {
         use TurnPhase::{Idle, Opened, Reporting, Running};
-        // (A turn that ends or stops ends the thoughts that go on.)
+        // (A turn that ends or stops ends the main agent's thought. A
+        // worker's goes on with its own run.)
         if matches!(event, TurnEvent::Ended(..) | TurnEvent::Stopped(_)) {
-            let agents: Vec<String> = state.thinking.keys().cloned().collect();
-            for agent in agents {
-                self.end_thought(state, &agent);
-            }
+            self.end_thought(state, MAIN_AGENT);
         }
         let before = state.activity();
         let now = now_ms();
@@ -4411,6 +4412,9 @@ impl Feed {
         if matches!(change, WorkerChange::Queued | WorkerChange::Started) {
             self.place(&mut state, id);
         } else {
+            // (Its run ended, and its thought with it, with a report or
+            // without.)
+            self.end_thought(&mut state, id);
             self.interrupt_calls(&mut state, id);
         }
         if let Some(item) = ended {
@@ -6313,6 +6317,38 @@ mod tests {
         assert_eq!(took(&feed)[2], None);
         feed.turn_stopped("Stopped.");
         assert_eq!(took(&feed)[2], Some(6000));
+        // A worker's thought goes on past its lead's turn, and ends with its
+        // run, with a report or without. What it thinks after that is a
+        // thought of its own.
+        let worker_thinks = |text: &str| {
+            feed.event(
+                &event("worker", AgentEvent::ReasoningChunk(text.into())),
+                Some("r1"),
+            );
+        };
+        let of_r1 = |feed: &Feed| -> Vec<(String, Option<u64>)> {
+            items(feed)
+                .iter()
+                .filter(|item| item.kind == Kind::Thinking && item.agent == "r1")
+                .map(|item| (item.text.clone(), item.took))
+                .collect()
+        };
+        feed.worker("r1", "Count", WorkerChange::Started);
+        feed.user("Once more", Source::Terminal, Delivery::Turn);
+        feed.turn_started();
+        worker_thinks("First");
+        clock.advance(Duration::from_secs(1));
+        feed.turn_ended("1 s", None);
+        worker_thinks(" then second");
+        clock.advance(Duration::from_secs(2));
+        assert_eq!(of_r1(&feed), [("First then second".to_string(), None)]);
+        feed.worker("r1", "Count", WorkerChange::Finished { report: "" });
+        assert_eq!(
+            of_r1(&feed),
+            [("First then second".to_string(), Some(3000))]
+        );
+        worker_thinks("After.");
+        assert_eq!(of_r1(&feed).len(), 2);
     }
 
     /// The Quiet rows of the calls among `items`, by their words.
