@@ -4757,6 +4757,12 @@ impl Harness {
         // its next turn.
         self.settle_answer_notes();
         self.footer(spent_before, started);
+        // (Which calls stood this turn, for when the conversation is
+        // restored. It writes to the disk.)
+        let feed = self.feed.clone();
+        if let Err(error) = tokio::task::spawn_blocking(move || feed.save_stood_calls()).await {
+            log::warn!("could not keep the calls that stood ({error})");
+        }
         self.tell_monitors_of_the_cache();
         // (Its latest request, for when the session opens again.)
         self.save_keep_warm();
@@ -5779,7 +5785,6 @@ impl Harness {
         };
         self.output.echo(&self.output.dim(&format!("── {line} ──")));
         self.feed.turn_ended(&parts, stats.plan_usage.as_deref());
-        self.feed.save_stood_calls();
     }
 }
 

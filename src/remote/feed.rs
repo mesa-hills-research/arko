@@ -1582,8 +1582,10 @@ struct StoodCalls {
     /// What each call of the main agent's that may still stand goes by, by
     /// its item.
     keys: HashMap<u64, (Uuid, String, u32)>,
-    /// Some stood since the file was written.
-    changed: bool,
+    /// How many stood since the session began, and how many of them the
+    /// file has.
+    stood: u64,
+    written: u64,
 }
 
 /// Where the main agent's turn is, as the clients show it.
@@ -2112,7 +2114,7 @@ impl Feed {
                     .entry(run.to_string())
                     .or_default()
                     .push((line, nth));
-                kept.changed = true;
+                kept.stood += 1;
             }
             self.publish(state, Update::Change(item));
         }
@@ -2133,24 +2135,26 @@ impl Feed {
     }
 
     /// Writes the main agent's long calls that stood, if some stood since
-    /// it last did.
+    /// it last did. It writes to the disk, so it runs off the async runtime,
+    /// and one at a time. One that fails leaves them to the next.
     pub(crate) fn save_stood_calls(&self) {
-        let (path, text) = {
-            let mut state = self.lock();
-            let stood = &mut state.stood;
-            let Some(path) = stood.path.clone().filter(|_| stood.changed) else {
+        let (path, runs, stood) = {
+            let state = self.lock();
+            let kept = &state.stood;
+            let Some(path) = kept.path.clone().filter(|_| kept.stood > kept.written) else {
                 return;
             };
-            stood.changed = false;
-            (path, serde_json::to_vec_pretty(&stood.runs))
+            (path, kept.runs.clone(), kept.stood)
         };
-        let written = text
+        let written = serde_json::to_vec_pretty(&runs)
             .map_err(std::io::Error::other)
             .and_then(|text| crate::session::write_whole(&path, &text));
-        if let Err(error) = written {
-            log::warn!("could not keep {} ({error})", path.display());
-            // (So the next turn's end tries again.)
-            self.lock().stood.changed = true;
+        match written {
+            Ok(()) => {
+                let mut state = self.lock();
+                state.stood.written = state.stood.written.max(stood);
+            }
+            Err(error) => log::warn!("could not keep {} ({error})", path.display()),
         }
     }
 
