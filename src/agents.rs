@@ -282,6 +282,9 @@ pub struct AgentSettings<'a> {
     /// Which of Arko's built-in skills the agents get, beside those in the
     /// folders.
     pub builtin_skills: &'a BuiltinSkills,
+    /// Which built-in skills load automatically on which models
+    /// (`builtin-skills.json`).
+    pub skill_load: &'a crate::skill_load::LoadSettings,
     /// The search index tools, offered to both agents.
     pub index_tools: &'a [&'a str],
     /// Which tools both agents are offered, with `run_code` or not.
@@ -344,6 +347,7 @@ impl<'a> AgentSettings<'a> {
             mcp_for_workers: false,
             skill_folders: &[],
             builtin_skills: &settings.builtin_skills,
+            skill_load: &crate::skill_load::NO_CHOICE,
             index_tools: &[],
             tools: settings.tools,
             indexes: &[],
@@ -374,6 +378,7 @@ impl<'a> AgentSettings<'a> {
             mcp_for_workers: false,
             skill_folders: &[],
             builtin_skills: &NO_BUILTIN_SKILLS,
+            skill_load: &crate::skill_load::NO_CHOICE,
             index_tools: &[],
             tools: crate::code_mode::Tools::Classic,
             indexes: &[],
@@ -723,6 +728,7 @@ pub fn main_config(settings: &AgentSettings) -> Result<AgentConfig, String> {
     let skills = skills::agent_config(
         settings.skill_folders,
         settings.builtin_skills,
+        settings.skill_load,
         &settings.main.model,
         false,
     );
@@ -775,16 +781,21 @@ pub fn main_config(settings: &AgentSettings) -> Result<AgentConfig, String> {
 }
 
 /// What a worker run on `worker` starts with that its model decides, meaning the
-/// model with its generation settings, Claude Code's settings, and the
-/// handover size (`handover_at` unless the model's settings give one).
-/// `worker_config` builds the session's worker model the same way.
+/// model with its generation settings, Claude Code's settings, the
+/// handover size (`handover_at` unless the model's settings give one), and
+/// which of the built-in skills `builtin` gives load automatically on it
+/// (`load`). `worker_config` builds the session's worker model the same way.
 pub(crate) fn worker_setup(
     worker: &ModelSettings,
     providers: &providers::Setup,
     thinking_text: bool,
     handover_at: usize,
     cc_compact: bool,
+    (builtin, load): (&BuiltinSkills, &crate::skill_load::LoadSettings),
 ) -> Result<crew::WorkerSetup, String> {
+    let model_names = resolve_model(&worker.model)
+        .map(|model| skills::model_names(&model))
+        .unwrap_or_default();
     Ok(crew::WorkerSetup {
         llm_config: worker.llm_config(thinking_text)?,
         claude_code: worker
@@ -807,11 +818,8 @@ pub(crate) fn worker_setup(
         skills: None,
         mcp: None,
         left_out: None,
-        model_names: Some(
-            resolve_model(&worker.model)
-                .map(|model| skills::model_names(&model))
-                .unwrap_or_default(),
-        ),
+        embedded_auto_load: Some(load.auto_loaded(builtin, &model_names)),
+        model_names: Some(model_names),
     })
 }
 
@@ -854,6 +862,7 @@ pub fn worker_config(settings: &AgentSettings) -> Result<AgentConfig, String> {
     if let Some(skills) = skills::agent_config(
         settings.skill_folders,
         settings.builtin_skills,
+        settings.skill_load,
         &settings.worker.model,
         true,
     ) {
@@ -1246,6 +1255,11 @@ mod tests {
     use arko_agents::builtins::APPLY_DIFF_TOOL_NAME;
     use arko_ai::{AnthropicCacheTtl, OpenAIServiceTier};
 
+    /// No built-in skill choice, for `worker_setup` in tests that don't look
+    /// at skills.
+    const NO_SKILL_CHOICE: (&BuiltinSkills, &crate::skill_load::LoadSettings) =
+        (&NO_BUILTIN_SKILLS, &crate::skill_load::NO_CHOICE);
+
     fn model(name: &str, fast: bool) -> ModelSettings {
         ModelSettings {
             model: providers::model_name(&resolve_model(name).unwrap()),
@@ -1425,7 +1439,8 @@ mod tests {
         );
         let mut prior_api = self::worker_config(&AgentSettings::for_test(&api, &api)).unwrap();
         assert!(prior_api.antigravity.is_none());
-        let setup = worker_setup(&worker, &providers, true, 200_000, false).unwrap();
+        let setup =
+            worker_setup(&worker, &providers, true, 200_000, false, NO_SKILL_CHOICE).unwrap();
         let mut saved = serde_json::to_value(setup).unwrap();
         let read: crew::WorkerSetup = serde_json::from_value(saved.clone()).unwrap();
         read.apply(&mut prior_api);
@@ -1514,11 +1529,13 @@ mod tests {
         let mut rest = worker_env.clone();
         rest.remove(REMINDER);
         assert_eq!(&rest, main_env);
-        let started = worker_setup(&opus, with.providers, true, 200_000, true).unwrap();
+        let started =
+            worker_setup(&opus, with.providers, true, 200_000, true, NO_SKILL_CHOICE).unwrap();
         assert_eq!(started.claude_code.unwrap().env[REMINDER], "0");
         // A model on another provider has no Claude Code settings to add to.
         let api = model("opus", false);
-        let setup = worker_setup(&api, with.providers, true, 200_000, true).unwrap();
+        let setup =
+            worker_setup(&api, with.providers, true, 200_000, true, NO_SKILL_CHOICE).unwrap();
         assert!(setup.claude_code.is_none());
     }
 

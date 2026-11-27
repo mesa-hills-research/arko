@@ -33,6 +33,11 @@ pub struct Available {
     pub skills: Option<SkillsConfig>,
     /// The project, where the skill folders that are relative to it are.
     pub workspace: PathBuf,
+    /// The built-in skills the session gives, and which of them load
+    /// automatically on which models, for the list a worker on its own model
+    /// keeps (`WorkerSetup::embedded_auto_load`).
+    pub builtin_skills: crate::builtin_skills::BuiltinSkills,
+    pub skill_load: crate::skill_load::LoadSettings,
 }
 
 /// A worker's skills and servers, as a start works them out.

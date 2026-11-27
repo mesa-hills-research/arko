@@ -9,6 +9,13 @@
   end its waits. Workers are told the same, without `sleep`, and wait for a job or a monitor with
   `terminal_control wait` rather than `wait_for_agents`.
 
+### Built-in skills
+
+- A built-in skill can load automatically, its whole text in the instructions, for every model or
+  for some, chosen in `builtin-skills.json` in Arko's folder (see `docs/skills.md`). `cc:` in a
+  model pattern tells the Claude plan from the API. Each conversation and worker keeps the choice
+  it started with, also when resumed, and a worker on another model gets that model's choice.
+
 ### Handovers
 
 - `/handover-at MODEL SIZE` sets the handover size for workers on one model, and

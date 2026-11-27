@@ -1161,6 +1161,7 @@ async fn a_saved_profile_keeps_the_skills_and_servers_it_names() {
                 ..Default::default()
             }),
             workspace: fixture._temp.path().into(),
+            ..Default::default()
         },
         ..(*new.basis).clone()
     });

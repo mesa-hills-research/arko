@@ -874,6 +874,16 @@ impl Engine {
         } else {
             skills::folders(&settings.workspace, &root)
         };
+        // How the built-in skills load, per model.
+        let skill_load = if bare {
+            crate::skill_load::LoadSettings::default()
+        } else {
+            let (skill_load, warnings) = crate::skill_load::LoadSettings::read(&root);
+            for warning in warnings {
+                startup.line(&startup.warn(&format!("{warning}.")));
+            }
+            skill_load
+        };
         let indexes = if bare {
             Ok(None)
         } else {
@@ -929,6 +939,7 @@ impl Engine {
             mcp_servers: &mcp_started,
             mcp_for_workers: mcp_servers.any_for_workers(),
             skill_folders: &skill_folders,
+            skill_load: &skill_load,
             index_tools: if indexes.is_some() {
                 index::TOOL_NAMES
             } else {
@@ -1131,6 +1142,7 @@ impl Engine {
             root: root.clone(),
             mcp,
             skill_folders,
+            skill_load,
             indexes,
             unoffered: None,
             output: output.clone(),

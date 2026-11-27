@@ -683,6 +683,10 @@ pub(crate) struct Harness {
     pub(crate) mcp: mcp::Session,
     /// The skill folders that exist.
     pub(crate) skill_folders: Vec<PathBuf>,
+    /// Which built-in skills load automatically on which models, read from
+    /// `builtin-skills.json` when the session started and kept as the
+    /// session changes it.
+    pub(crate) skill_load: crate::skill_load::LoadSettings,
     /// The search indexes, `None` when they couldn't be opened.
     pub(crate) indexes: Option<Arc<index::Indexes>>,
     /// In a resumed session, the tools (and skills) Arko has that the
@@ -7666,6 +7670,7 @@ pub(crate) mod tests {
             root,
             mcp: Default::default(),
             skill_folders: Vec::new(),
+            skill_load: Default::default(),
             indexes: None,
             unoffered: None,
             output,

@@ -106,6 +106,7 @@ pub mod session_names;
 pub mod sessions;
 mod shell;
 mod skill_install;
+mod skill_load;
 mod skills;
 mod skills_command;
 mod start;

@@ -6,8 +6,9 @@
 //! names with [`names`].
 //!
 //! Each is the `SKILL.md` in its folder here, and `BUILTIN` below lists them.
-//! A skill is loaded on demand unless its `pre_loaded` is true, which puts
-//! its whole text in the instructions of every session.
+//! Whether one loads automatically (its whole text in the instructions) or on
+//! demand is the user's choice, per model ([`crate::skill_load`]), and `pre_loaded`
+//! decides where there is none.
 
 use serde::{Deserialize, Serialize};
 
@@ -20,11 +21,13 @@ pub(crate) struct Builtin {
     /// Its name, also the name of its folder here.
     pub name: &'static str,
     /// Its `SKILL.md`, the name and description in front matter, then the
-    /// instructions.
+    /// instructions. It never says `auto_load`, since how the skill loads is
+    /// chosen per agent (`SkillsConfig::embedded_auto_load`).
     pub text: &'static str,
-    /// Its text is always in the agents' instructions, which costs its
-    /// tokens in every session. Else the agents load it with `load_skill`
-    /// when a task calls for it, and see only its description.
+    /// It loads automatically where the user hasn't chosen
+    /// ([`crate::skill_load`]): its text is in the agents' instructions, which
+    /// costs its tokens in every conversation. Else the agents load it with
+    /// `load_skill` when a task calls for it, and see only its description.
     pub pre_loaded: bool,
 }
 
@@ -65,22 +68,6 @@ impl Builtin {
             .map(str::trim)
             .collect();
         folded.join(" ")
-    }
-
-    /// The `SKILL.md` the agents' skill system loads, which is `text` with
-    /// `auto_load: true` in its front matter when the skill is pre-loaded.
-    pub fn skill_md(&self) -> std::borrow::Cow<'static, str> {
-        // The front matter closes at the first line of three dashes after
-        // the one that opens it.
-        match self.text.find("\n---\n") {
-            Some(close) if self.pre_loaded => format!(
-                "{}\nauto_load: true{}",
-                &self.text[..close],
-                &self.text[close..]
-            )
-            .into(),
-            _ => self.text.into(),
-        }
     }
 }
 
@@ -235,6 +222,7 @@ impl Harness {
                 crate::skills::agent_config(
                     &self.skill_folders,
                     &self.settings.builtin_skills,
+                    &self.skill_load,
                     model,
                     worker,
                 )
@@ -379,45 +367,64 @@ mod tests {
         }
     }
 
-    /// All built-in skills load on demand. A skill with `pre_loaded` set has
-    /// its whole text in the instructions, as the skill system does for
-    /// `auto_load: true`.
+    /// A built-in skill loads on demand unless the choice for the agent's
+    /// model loads it automatically, which puts its whole text in the
+    /// instructions. The skill's text is the same either way.
     #[test]
-    fn a_pre_loaded_skill_is_in_the_instructions_and_the_others_load_on_demand() {
-        use arko_agents::{EmbeddedSkill, SkillManager, SkillsConfig};
-        let pre_loaded: Vec<&str> = BUILTIN
-            .iter()
-            .filter(|skill| skill.pre_loaded)
-            .map(|skill| skill.name)
-            .collect();
-        assert!(pre_loaded.is_empty(), "{pre_loaded:?}");
-        let text = "---\nname: x\ndescription: An x.\n---\n\nDo x.\n";
-        let skill = |name: &'static str, pre_loaded| Builtin {
-            name,
-            text: text.trim_end(),
-            pre_loaded,
-        };
-        let (pre, later) = (skill("x", true), skill("x", false));
-        assert_eq!(later.skill_md(), text.trim_end());
-        assert!(
-            pre.skill_md()
-                .starts_with("---\nname: x\ndescription: An x.\nauto_load: true\n---\n")
+    fn the_choice_for_the_agents_model_puts_a_skill_in_the_instructions() {
+        let (load, warnings) = crate::skill_load::LoadSettings::parse(
+            r#"{"prose": {"models": {"opus": "auto"}}, "ui-taste": {"load": "auto", "models": {"cc:*": "on_demand"}}}"#,
         );
-        let load = |skill: &Builtin| {
-            let config = SkillsConfig {
-                embedded: vec![EmbeddedSkill::new(skill.name, skill.skill_md())],
-                ..Default::default()
-            };
-            SkillManager::load(&config, std::path::Path::new(".")).unwrap()
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let loads = |load: &crate::skill_load::LoadSettings, model: &str| {
+            let config =
+                crate::skills::agent_config(&[], &BuiltinSkills::default(), load, model, false)
+                    .unwrap();
+            assert!(
+                config
+                    .embedded
+                    .iter()
+                    .all(|skill| !skill.content.contains("auto_load"))
+            );
+            let manager =
+                arko_agents::SkillManager::load(&config, std::path::Path::new(".")).unwrap();
+            let context = manager.prompt_context();
+            let auto: Vec<String> = context
+                .auto_loaded_skills
+                .iter()
+                .map(|skill| skill.name.clone())
+                .collect();
+            let on_demand: Vec<String> = context
+                .on_demand_skills
+                .iter()
+                .map(|skill| skill.name.clone())
+                .collect();
+            (auto, on_demand)
         };
-        let (pre, later) = (load(&pre), load(&later));
-        let context = pre.prompt_context();
-        assert_eq!(context.auto_loaded_skills.len(), 1);
-        assert!(context.auto_loaded_skills[0].content.contains("Do x."));
-        assert!(context.on_demand_skills.is_empty());
-        let context = later.prompt_context();
-        assert!(context.auto_loaded_skills.is_empty());
-        assert_eq!(context.on_demand_skills[0].description, "An x.");
+        assert_eq!(
+            loads(&load, "opus"),
+            (
+                vec!["prose".to_string(), "ui-taste".to_string()],
+                vec!["worker-choice".to_string()]
+            )
+        );
+        assert_eq!(
+            loads(&load, "cc:opus"),
+            (
+                vec!["prose".to_string()],
+                vec!["ui-taste".to_string(), "worker-choice".to_string()]
+            )
+        );
+        assert_eq!(
+            loads(&load, "gemini-4-neon"),
+            (
+                vec!["ui-taste".to_string()],
+                vec!["prose".to_string(), "worker-choice".to_string()]
+            )
+        );
+        let (auto, on_demand) = loads(&crate::skill_load::NO_CHOICE, "opus");
+        assert!(auto.is_empty());
+        assert_eq!(on_demand, names());
     }
 
     /// `worker-choice` loads on demand and respects the session's worker
