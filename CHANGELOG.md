@@ -33,6 +33,8 @@
   of its rows, and its last line says how many more there are ("… 6 more lines"). Content of 17
   lines shows whole instead of hiding one. A long line used to end the preview with a count of
   characters ("… 1,240 more characters"), in outputs and in messages between agents.
+- At the line prompt, a command's output of five lines shows whole, and so does a skill's diff of
+  201 lines, where a last line said "… 1 more line".
 - A preview's code keeps its colours where the preview ends inside a string or a template that
   closes further on. It showed without colours until opened.
 - A double click on "… N more lines" selects a word and leaves the view where it was. It used to

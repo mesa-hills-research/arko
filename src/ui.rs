@@ -1440,7 +1440,6 @@ impl EventPrinter {
 
     /// A shell command's result, meaning its status and the first lines of output.
     fn shell_result(&self, output: &str) {
-        const SHOWN: usize = 4;
         let mut lines = output.lines();
         let status = lines.next().unwrap_or_default();
         let mut rest: Vec<&str> = lines.collect();
@@ -1450,15 +1449,10 @@ impl EventPrinter {
             rest.remove(0);
         }
         let failed = !status.starts_with("exit code 0,") && !moved;
-        let mut text = Vec::new();
-        if !(rest.len() == 1 && rest[0] == "(no output)") {
-            for line in rest.iter().take(SHOWN) {
-                text.push(format!("  │ {}", cut(line, 160)));
-            }
-            if rest.len() > SHOWN {
-                text.push(format!("  │ {}", more_lines(rest.len() - SHOWN)));
-            }
-        }
+        let text = match rest[..] {
+            ["(no output)"] => Vec::new(),
+            _ => output_lines(&rest),
+        };
         for line in text {
             self.output.echo(&self.output.dim(&line));
         }
@@ -1471,10 +1465,24 @@ impl EventPrinter {
     }
 }
 
-/// The line that counts the lines of an output left out ("… 1 more line",
-/// "… 12 more lines").
-pub fn more_lines(count: usize) -> String {
-    format!("… {}", plural(count, "more line", "more lines"))
+/// The lines of a command's output the line prompt shows, its first four
+/// and a line that counts the rest ("… 12 more lines"), or all of them
+/// where that line would stand for one.
+fn output_lines(output: &[&str]) -> Vec<String> {
+    const SHOWN: usize = 4;
+    let shown = match output.len() {
+        all if all <= SHOWN + 1 => all,
+        _ => SHOWN,
+    };
+    let mut lines: Vec<String> = output[..shown]
+        .iter()
+        .map(|line| format!("  │ {}", cut(line, 160)))
+        .collect();
+    if shown < output.len() {
+        let more = crate::remote::content::more_lines(Some(output.len() - shown));
+        lines.push(format!("  │ {more}"));
+    }
+    lines
 }
 
 /// A command's first line, with a count of the others ("$ cd parse  (1 more
@@ -2340,11 +2348,23 @@ mod tests {
         );
     }
 
+    /// A command's output shows its first four lines and counts the rest,
+    /// and shows whole where the count would stand for one line.
     #[test]
-    fn left_out_lines_are_counted_one_or_many() {
-        assert_eq!(more_lines(0), "… 0 more lines");
-        assert_eq!(more_lines(1), "… 1 more line");
-        assert_eq!(more_lines(2), "… 2 more lines");
+    fn an_output_never_hides_one_line() {
+        let output =
+            |count: usize| -> Vec<String> { (1..=count).map(|n| format!("line {n}")).collect() };
+        let shown = |count: usize| {
+            let lines = output(count);
+            let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+            output_lines(&lines)
+        };
+        assert_eq!(shown(4).len(), 4);
+        assert_eq!(shown(5).len(), 5);
+        assert_eq!(shown(5)[4], "  │ line 5");
+        assert_eq!(shown(6).len(), 5);
+        assert_eq!(shown(6)[4], "  │ … 2 more lines");
+        assert_eq!(shown(1_204)[4], "  │ … 1,200 more lines");
     }
 
     #[test]
