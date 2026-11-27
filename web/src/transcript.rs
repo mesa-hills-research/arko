@@ -228,7 +228,8 @@ fn row_view(row: Row, thinking: Memo<Option<u64>>) -> AnyView {
             let label = Memo::new(move |_| {
                 page.version.track();
                 let worker = page.worker.get();
-                STORE.with(|store| layout::working_label(&store.borrow(), worker.as_deref()))
+                let view = page.view.get();
+                STORE.with(|store| layout::working_label(&store.borrow(), worker.as_deref(), view))
             });
             let spaced = Spaced::of(&key);
             view! {

@@ -118,11 +118,12 @@ pub struct Item {
     /// starts a Quiet row of its own instead of joining the failed one's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended: Option<u64>,
-    /// For a call that ended, the ID the next item had when it first stopped
-    /// running. A long call joins the Quiet row before it only when nothing
-    /// came below it by then.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub settled_at: Option<u64>,
+    /// A long call that ran past [`STAND`](super::quiet::STAND), or that
+    /// anything else of its agent came after while it ran, which stands on
+    /// a Quiet row of its own instead of joining the row before it
+    /// ([`Call::stood`](super::quiet::Call::stood)).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stood: bool,
     /// What a call did, for the Quiet view's rows, which every client words
     /// and merges the same way ([`quiet`](super::quiet)).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -275,7 +276,7 @@ impl Item {
             status: None,
             outcome: None,
             ended: None,
-            settled_at: None,
+            stood: false,
             act: None,
             started: None,
             sets: None,
@@ -363,7 +364,6 @@ impl Item {
         self.id += ids;
         self.call = self.call.map(|call| call + ids);
         self.ended = self.ended.map(|ended| ended + ids);
-        self.settled_at = self.settled_at.map(|settled| settled + ids);
         self.waited_as = self.waited_as.map(|waited| waited + ids);
         self.turn = self.turn.map(|turn| turn + turns);
     }
@@ -381,7 +381,6 @@ impl Item {
     ) {
         self.status = Some(status);
         self.outcome = outcome;
-        self.settled_at.get_or_insert(next);
         if status != CallStatus::Failed {
             self.ended = None;
         } else if self.ended.is_none() {
@@ -1527,6 +1526,9 @@ struct State {
     runs: HashMap<Uuid, String>,
     /// Calls waiting for their results, by call.
     calls: HashMap<Uuid, Call>,
+    /// The long calls that run and haven't stood ([`Item::stood`]), by
+    /// agent and item, in order.
+    holding: Vec<(String, u64)>,
     /// Where each agent's output stood as its latest model request went
     /// out. What its response streams goes if the response fails.
     requests: HashMap<String, Streamed>,
@@ -1954,6 +1956,12 @@ impl Feed {
         item.id = state.next_id;
         item.at = now_ms();
         item.turn = state.turn;
+        // (First, so a call that stands shows on its row as the item comes
+        // after it.)
+        self.stand_before(state, &item);
+        let holds = item.kind == Kind::Call
+            && item.status == Some(CallStatus::Running)
+            && item.act.as_ref().is_some_and(super::quiet::long);
         match item.kind {
             Kind::Text | Kind::Thinking => {
                 state
@@ -1971,8 +1979,89 @@ impl Feed {
         let id = item.id;
         let (lane, budget) = state.lane(&item.agent);
         lane.push(item.clone(), budget);
+        let agent = item.agent.clone();
         self.publish(state, Update::Item(item));
+        if holds {
+            self.wait_to_stand(state, agent, id);
+        }
         id
+    }
+
+    /// The long call `id` of `agent` that runs stands at
+    /// [`STAND`](super::quiet::STAND), unless it ended or stood by then.
+    fn wait_to_stand(&self, state: &mut State, agent: String, id: u64) {
+        let at = self.inner.clock.now() + super::quiet::STAND;
+        let feed: Weak<Inner> = Arc::downgrade(&self.inner);
+        let owned = agent.clone();
+        state.holding.push((agent, id));
+        // (Without a timer, it stands when anything comes after it.)
+        self.inner.clock.at(at, move || {
+            if let Some(inner) = feed.upgrade() {
+                let feed = Feed { inner };
+                let mut state = feed.lock();
+                feed.stand(&mut state, &owned, id);
+            }
+        });
+    }
+
+    /// The long calls of `item`'s agent that run and haven't stood stand,
+    /// now that `item` comes after them, unless it's one of the calls of
+    /// their kind that wait beside them ([`quiet::beside`](super::quiet::beside)),
+    /// or what such a call or theirs returned.
+    fn stand_before(&self, state: &mut State, item: &Item) {
+        if !state.holding.iter().any(|(agent, _)| *agent == item.agent) {
+            return;
+        }
+        let lane = match item.agent == MAIN_AGENT {
+            true => &state.main,
+            false => &state.workers_lane,
+        };
+        let act_of = |id: u64| {
+            let at = lane.index(id)?;
+            lane.items[at].act.as_ref()
+        };
+        let standing: Vec<u64> = state
+            .holding
+            .iter()
+            .filter(|(agent, _)| *agent == item.agent)
+            .map(|(_, held)| *held)
+            .filter(|held| {
+                let Some(first) = act_of(*held) else {
+                    return true;
+                };
+                let beside =
+                    |act: Option<&Act>| act.is_some_and(|act| super::quiet::beside(first, act));
+                let waits = match item.call {
+                    Some(call) => call == *held || beside(act_of(call)),
+                    None => item.kind == Kind::Call && beside(item.act.as_ref()),
+                };
+                !waits
+            })
+            .collect();
+        let agent = item.agent.clone();
+        for held in standing {
+            self.stand(state, &agent, held);
+        }
+    }
+
+    /// The long call `id` of `agent` stands, if it still runs and hasn't.
+    fn stand(&self, state: &mut State, agent: &str, id: u64) {
+        let before = state.holding.len();
+        state
+            .holding
+            .retain(|(of, held)| !(of == agent && *held == id));
+        if state.holding.len() == before {
+            return;
+        }
+        let (lane, _) = state.lane(agent);
+        let stood = lane.change(id, |item| {
+            item.stood |= item.status == Some(CallStatus::Running);
+        });
+        if let Some(item) = stood
+            && item.stood
+        {
+            self.publish(state, Update::Change(item));
+        }
     }
 
     fn add(&self, item: Item) -> u64 {
@@ -2019,6 +2108,12 @@ impl Feed {
             lane.call_output(call.item, output, budget);
         }
         let job = outcome.job;
+        if outcome.status != CallStatus::Running {
+            state
+                .holding
+                .retain(|(agent, held)| !(*agent == call.agent && *held == call.item));
+        }
+        let (lane, _) = state.lane(&call.agent);
         if let Some(item) = lane.change(call.item, |item| {
             item.settle(outcome.status, outcome.text, &outcome.settled, next);
             item.started = outcome.started;
@@ -5839,6 +5934,72 @@ mod tests {
         assert_eq!(rows(true), ["Ran rg x", "Ran cargo build", "Read a.rs"]);
     }
 
+    /// A long call stands once it ran a second, or once anything else of
+    /// its agent came after it while it ran, but not for a call of its kind
+    /// beside it or what such a call returned. It never stands once it
+    /// ended, and what made it stand going again doesn't undo it.
+    #[test]
+    fn a_long_call_stands_by_its_time_or_what_came_after_it() {
+        use super::super::quiet;
+        let clock = ManualClock::new();
+        let feed = Feed::with_clock("main", clock.clone());
+        feed.user("Find it", Source::Terminal, Delivery::Turn);
+        feed.turn_started();
+        let stood = |feed: &Feed, line: &str| {
+            items(feed)
+                .iter()
+                .find(|item| item.kind == Kind::Call && item.text.contains(line))
+                .map(|item| item.stood)
+        };
+        let run = |command: &str| {
+            let call = Uuid::new_v4();
+            feed.event(&event("main", shell(call, command)), None);
+            call
+        };
+        let ended =
+            |call: Uuid| feed.event(&event("main", result(call, "exit code 0, 0.1 s\nx")), None);
+        let ls = run("ls");
+        ended(ls);
+        // Side by side, the later one ending first, within the second.
+        let (sed, wc) = (run("sed -n 1p a"), run("wc -l a"));
+        ended(wc);
+        clock.advance(quiet::STAND / 2);
+        ended(sed);
+        clock.advance(quiet::STAND);
+        assert_eq!(
+            [stood(&feed, "ls"), stood(&feed, "sed"), stood(&feed, "wc")],
+            [Some(false); 3]
+        );
+        // Past the second.
+        let build = run("cargo build");
+        clock.advance(quiet::STAND);
+        assert_eq!(stood(&feed, "cargo build"), Some(true));
+        ended(build);
+        // A notice that comes, and goes again.
+        let rg = run("rg x");
+        feed.notice(Level::Info, "Stopping the turn…");
+        assert_eq!(stood(&feed, "rg x"), Some(true));
+        let notice = items(&feed).last().unwrap().id;
+        feed.lock().main.remove(notice);
+        ended(rg);
+        assert_eq!(stood(&feed, "rg x"), Some(true));
+        // A call of another kind beside it.
+        let grep = run("grep -r y");
+        feed.event(
+            &event(
+                "main",
+                AgentEvent::ToolCallFormatted {
+                    tool_call_id: Uuid::new_v4(),
+                    tool_name: "read_file".into(),
+                    parameters: [("path".to_string(), "a.rs".into())].into(),
+                },
+            ),
+            None,
+        );
+        assert_eq!(stood(&feed, "grep -r y"), Some(true));
+        ended(grep);
+    }
+
     /// The Quiet rows of the calls among `items`, by their words.
     fn quiet_words(items: &[Item]) -> Vec<String> {
         use super::super::quiet;
@@ -5853,7 +6014,7 @@ mod tests {
                     outcome: item.outcome.as_deref(),
                     turn: item.turn,
                     ended: item.ended,
-                    settled_at: item.settled_at,
+                    stood: item.stood,
                     ..Default::default()
                 })
             })
@@ -6168,8 +6329,8 @@ mod tests {
                             turn: item.turn,
                             content: !results.is_empty(),
                             ended: item.ended,
-                            settled_at: item.settled_at,
                             sealed: false,
+                            stood: item.stood,
                         }),
                         _ => quiet::Step::Other(item.id),
                     }
@@ -8771,7 +8932,8 @@ mod tests {
         // waits.
         clock.advance(WORKER_EVERY / 2);
         feed.event(&event("worker", shell(Uuid::new_v4(), "ls")), Some("r1"));
-        assert_eq!(clock.waiting(), 1, "its timer");
+        // (And the call's, by which it stands.)
+        assert_eq!(clock.waiting(), 2, "its timer");
         let (during, mut late) = feed.subscribe();
         let mut rebuilt = FeedMirror::new(&during);
         assert_eq!(during.workers[0].tool_calls, 1, "the snapshot has it");
@@ -8782,6 +8944,9 @@ mod tests {
         clock.advance(WORKER_EVERY / 2 - Duration::from_millis(1));
         assert!(delivered(&mut early).is_empty(), "until its time");
         clock.advance(Duration::from_millis(1));
+        // (The call stands later, which both clients follow too.)
+        assert_eq!(clock.waiting(), 1);
+        clock.advance(super::super::quiet::STAND);
         assert_eq!(clock.waiting(), 0);
         for update in delivered(&mut early) {
             follower.apply(&update, || feed.activity());
