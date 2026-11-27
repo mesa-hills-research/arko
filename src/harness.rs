@@ -3196,7 +3196,7 @@ impl Harness {
             self.mirrored(|harness| harness.output.line(&text));
             return;
         }
-        let tokens = match handover::parse_tokens(size) {
+        let tokens = match handover::parse_group_size(whose, size) {
             Ok(tokens) => tokens,
             Err(error) => {
                 self.mirrored(|harness| harness.output.line(&harness.output.error(&error)));

@@ -223,7 +223,7 @@ pub fn resolve_model(name: &str) -> Result<Model, String> {
         let model = registered(rest).map_err(|_| {
             format!(
                 "`{name}` names no Claude model. Claude Code runs Claude models, such as cc:opus (claude-opus-5-5) or cc:fable (claude-fable-5-2){}",
-                suggestion(rest).map(|close| format!(". Did you mean cc:{close}?")).unwrap_or_default()
+                model_suggestion(rest).map(|close| format!(". Did you mean cc:{close}?")).unwrap_or_default()
             )
         })?;
         if model.provider != Provider::Anthropic {
@@ -281,7 +281,7 @@ fn unknown(name: &str) -> String {
         text.push_str(&format!(
             " Models on OpenRouter take its prefix, as in openrouter:{name}."
         ));
-    } else if let Some(close) = suggestion(name) {
+    } else if let Some(close) = model_suggestion(name) {
         text.push_str(&format!(" Did you mean {close}?"));
     }
     text.push_str(&format!(
@@ -297,7 +297,7 @@ fn unknown(name: &str) -> String {
 
 /// The alias or registry ID closest to `name`, when it is close enough to be
 /// a typo of it.
-fn suggestion(name: &str) -> Option<String> {
+pub(crate) fn model_suggestion(name: &str) -> Option<String> {
     let name = name.to_ascii_lowercase();
     ALIASES
         .iter()

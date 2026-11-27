@@ -896,6 +896,21 @@ async fn scoped_handover_sizes_use_the_model_route_and_require_workers() {
     assert!(output(&mut harness, "/handover-at lots").contains("isn't a number of tokens"));
 }
 
+#[tokio::test]
+async fn a_lone_handover_argument_can_suggest_a_model() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+    let output = |harness: &mut Harness, line: &str| {
+        assert!(harness.live_command(line, Source::Terminal));
+        texts(&harness.feed, "output").last().unwrap().clone()
+    };
+    assert!(output(&mut harness, "/handover-at noen 500k").contains("Did you mean neon?"));
+    assert_eq!(output(&mut harness, "/handover-at noen"), "`noen` isn't a number of tokens or a model. Did you mean neon?");
+    assert_eq!(output(&mut harness, "/handover-at lots"), "`lots` isn't a number of tokens, such as 200000, 200k or 1.2M.");
+    assert!(output(&mut harness, "/handover-at 5k").contains("too small"));
+    assert!(!output(&mut harness, "/handover-at main noen").contains("Did you mean"));
+}
+
 /// A size from the web page is announced at the terminal.
 #[tokio::test]
 async fn a_handover_size_set_from_the_web_page_is_announced() {

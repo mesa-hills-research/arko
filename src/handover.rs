@@ -637,6 +637,21 @@ pub fn whose(argument: &str) -> (Whose<'_>, &str) {
     }
 }
 
+/// Reads a group size. A lone word may be a mistyped model name instead.
+pub(crate) fn parse_group_size(whose: Whose<'_>, size: &str) -> Result<usize, String> {
+    parse_tokens(size).map_err(|error| {
+        if whose == Whose::Both
+            && size.starts_with(|c: char| c.is_ascii_alphabetic())
+            && !size.contains(char::is_whitespace)
+            && let Some(model) = providers::model_suggestion(size)
+        {
+            format!("`{size}` isn't a number of tokens or a model. Did you mean {model}?")
+        } else {
+            error
+        }
+    })
+}
+
 /// Whether `name` has the form of a worker handle.
 pub(crate) fn is_worker_name(name: &str) -> bool {
     name.strip_prefix(['r', 'R']).is_some_and(|number| {
