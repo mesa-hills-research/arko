@@ -768,6 +768,36 @@ async fn default_removes_a_row_the_file_has_under_an_alias() {
     harness.crew.as_ref().unwrap().shutdown().await;
 }
 
+/// A row the clients show can be changed and removed by the pattern they
+/// read, also for a model Arko no longer knows; a new row still needs a
+/// model Arko knows or a pattern.
+#[tokio::test]
+async fn a_row_for_a_model_arko_no_longer_knows_can_be_changed_and_removed() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, _server) = quiet_session(temp.path()).await;
+    let file = harness.root.join(crate::skill_load::FILE);
+    std::fs::write(&file, r#"{"prose":{"models":{"Old-Model-Id":"auto"}}}"#).unwrap();
+    harness.skill_load = crate::skill_load::LoadSettings::read(&harness.root).0;
+    harness.publish_models();
+    let live = remote::Meter::read(harness.gauges.as_ref()).settings;
+    let pattern = live.builtin_skill_list[0].models[0].pattern.clone();
+    assert_eq!(pattern, "old-model-id");
+    assert!(harness.live_command(&format!("/builtin-skills prose on-demand {pattern}"), Source::Terminal));
+    assert_eq!(
+        last_said(&harness.feed),
+        "prose now loads on demand on old-model-id by API key."
+    );
+    assert!(harness.live_command(&format!("/builtin-skills prose default {pattern}"), Source::Terminal));
+    assert_eq!(last_said(&harness.feed), "prose has no row for old-model-id by API key now.");
+    assert!(crate::skill_load::LoadSettings::read(&harness.root).0.skills.is_empty());
+    assert!(harness.live_command("/builtin-skills prose auto old-model-id", Source::Terminal));
+    assert_eq!(
+        last_said(&harness.feed),
+        "old-model-id isn't a model Arko knows. /model lists them, and a pattern with * names several."
+    );
+    harness.crew.as_ref().unwrap().shutdown().await;
+}
+
 /// A command goes by the file as it is, not by the session's older copy:
 /// one that another session undid since is made again, and the session
 /// takes the file's choices.

@@ -275,9 +275,15 @@ impl LoadSettings {
                         Some(models) => {
                             for (pattern, load) in models {
                                 let place = format!("`{name}` on `{pattern}`");
-                                if pattern.trim().is_empty() {
+                                let (_, rest) = route(pattern);
+                                if rest.trim().is_empty() {
                                     warnings.push(format!(
                                         "{FILE} has an empty model pattern for `{name}`, so Arko skips it"
+                                    ));
+                                } else if pattern.trim().contains(char::is_whitespace) {
+                                    // A command couldn't name it to change it.
+                                    warnings.push(format!(
+                                        "{FILE} has the model pattern `{pattern}` for `{name}`, with a space in it, which no model name has, so Arko skips it"
                                     ));
                                 } else if let Some(load) = load_in(load, &place, &mut warnings) {
                                     // Two spellings of one pattern that disagree give
@@ -325,6 +331,14 @@ impl LoadSettings {
                 )],
             ),
         }
+    }
+
+    /// Whether the file has a row for `pattern` (in any spelling) for
+    /// `skill`.
+    pub fn has_row(&self, skill: &str, pattern: &str) -> bool {
+        self.skills
+            .get(skill)
+            .is_some_and(|choice| choice.models.contains_key(&canonical(pattern)))
     }
 
     /// Sets how `skill` loads, for every model (`pattern` none) or for the

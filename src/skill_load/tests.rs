@@ -183,7 +183,7 @@ fn the_auto_loaded_list_leaves_out_the_skills_turned_off() {
 fn a_mistake_in_the_file_is_skipped_with_a_warning() {
     let (settings, warnings) = LoadSettings::parse(
         r#"{
-            "prose": {"load": "always", "models": {"opus": "auto", "sol": 3, " ": "auto"}},
+            "prose": {"load": "always", "models": {"opus": "auto", "sol": 3, " ": "auto", "cc:": "auto", "my model": "auto"}},
             "ui-taste": {"load": "On-Demand", "colour": "red"},
             "poetry": {"load": "auto"},
             "worker-choice": "auto"
@@ -215,13 +215,14 @@ fn a_mistake_in_the_file_is_skipped_with_a_warning() {
         "builtin-skills.json gives `prose` the load \"always\", which isn't auto or on_demand, so Arko skips it",
         "builtin-skills.json gives `prose` on `sol` the load 3,",
         "an empty model pattern for `prose`",
+        "the model pattern `my model` for `prose`, with a space in it, which no model name has, so Arko skips it",
         "gives `ui-taste` a `colour`, which Arko doesn't know (it takes load and models)",
         "names `poetry`, which isn't a built-in skill (they are prose, ui-taste, and worker-choice), so Arko skips it",
         "gives `worker-choice` \"auto\", where an object with load and models goes",
     ] {
         assert!(text.contains(expected), "{expected}\n{text}");
     }
-    assert_eq!(warnings.len(), 6, "{text}");
+    assert_eq!(warnings.len(), 8, "{text}");
 
     for bad in ["{", "[]"] {
         let (settings, warnings) = LoadSettings::parse(bad);

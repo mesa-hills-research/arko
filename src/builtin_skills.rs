@@ -277,20 +277,37 @@ impl Harness {
             "default" => None,
             word => Some(crate::skill_load::Load::from_word(word).ok_or_else(usage)?),
         };
-        let pattern = model.map(crate::skill_load::pattern_for).transpose()?;
+        // A model Arko knows, or a pattern; a row the file has already is
+        // taken as it is, also for a model Arko no longer knows.
+        let known = model.map(crate::skill_load::pattern_for);
+        let pattern = match &known {
+            Some(Ok(pattern)) => Some(pattern.clone()),
+            Some(Err(_)) => model.map(crate::skill_load::canonical),
+            None => None,
+        };
         let skill = find(name).expect("the caller checked the name");
         let place = pattern.as_deref().map(crate::skill_load::describe_pattern);
         // Whether the file had the choice already, decided on the file as it
         // is, under its lock, since another session may have changed it.
         let mut had = false;
+        let mut refused = None;
         let root = self.root.clone();
         let written = crate::blocking(|| {
             crate::skill_load::LoadSettings::update(&root, |settings| {
+                if let Some(Err(why)) = &known
+                    && !settings.has_row(name, pattern.as_deref().unwrap_or_default())
+                {
+                    refused = Some(why.clone());
+                    return;
+                }
                 let before = settings.clone();
                 settings.set(name, pattern.as_deref(), load);
                 had = *settings == before;
             })
         })?;
+        if let Some(why) = refused {
+            return Err(why);
+        }
         // The session's copy may be older than the file, so it takes the
         // file's even when this change was there already.
         let changed = written != self.skill_load;
