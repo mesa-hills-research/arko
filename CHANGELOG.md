@@ -16,6 +16,9 @@
   pattern names one way of reaching a model, so `cc:opus` is the Claude plan and `opus` the API.
   Each conversation and worker keeps the choice it started with, also when resumed, and a worker on
   another model gets that model's choice.
+- `/builtin-skills NAME auto|on-demand [MODEL]` and `/builtin-skills NAME default [MODEL]` change it,
+  and `/builtin-skills` says each skill's choice. `/skills` marks a built-in skill always loaded
+  when the conversation going on has it in its instructions.
 
 ### Handovers
 

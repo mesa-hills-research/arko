@@ -982,7 +982,11 @@ impl App {
                 .chain(crate::builtin_skills::names())
                 .map(String::from)
                 .collect(),
-            ("/builtin-skills", [_]) => vec!["on".into(), "off".into()],
+            ("/builtin-skills", [_]) => ["on", "off"]
+                .iter()
+                .chain(commands::LOAD_WORDS)
+                .map(|word| word.to_string())
+                .collect(),
             (name, words) => commands::choices(name, words)
                 .iter()
                 .map(|word| word.to_string())

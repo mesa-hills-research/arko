@@ -533,7 +533,7 @@ async fn builtin_skills_sets_what_the_agents_get_before_the_conversation_starts(
     assert!(harness.live_command("/builtin-skills", Source::Terminal));
     assert_eq!(
         last_said(&harness.feed),
-        "Built-in skills are off, so the agents get none of them. /builtin-skills on or off changes all of them, and /builtin-skills NAME on or off one."
+        "Built-in skills are off, so the agents get none of them. /builtin-skills on or off changes all of them, /builtin-skills NAME on or off one, and /builtin-skills NAME auto or on-demand [MODEL] how one loads."
     );
     assert!(harness.live_command("/builtin-skills on", Source::Terminal));
     assert_eq!(last_said(&harness.feed), "Built-in skills are now on.");
@@ -548,7 +548,7 @@ async fn builtin_skills_sets_what_the_agents_get_before_the_conversation_starts(
     assert!(harness.live_command("/builtin-skills", Source::Terminal));
     assert!(
         last_said(&harness.feed).starts_with(
-            "Built-in skills are on, so the agents get ui-taste and worker-choice. prose is left out. /builtin-skills"
+            "Built-in skills are on, so the agents get ui-taste and worker-choice. prose is left out. They load on demand on every model. /builtin-skills"
         ),
         "{}",
         last_said(&harness.feed)
@@ -613,11 +613,118 @@ async fn builtin_skills_sets_what_the_agents_get_before_the_conversation_starts(
         ),
         (
             "maybe",
-            "/builtin-skills takes on or off, or a built-in skill's name and on or off, such as /builtin-skills prose off.",
+            "/builtin-skills takes on or off, a built-in skill's name and on or off, such as /builtin-skills prose off, or a name and auto, on-demand or default with a model or none, such as /builtin-skills prose auto cc:opus.",
         ),
     ] {
         assert!(harness.live_command(&format!("/builtin-skills {bad}"), Source::Terminal));
         assert_eq!(last_said(&harness.feed), said, "{bad}");
+    }
+    harness.crew.as_ref().unwrap().shutdown().await;
+}
+
+/// The built-in skills `config`'s agent has in its instructions from the
+/// start.
+fn auto_loaded(config: &arko_agents::AgentConfig) -> Vec<String> {
+    config
+        .skills_config
+        .as_ref()
+        .map(|skills| skills.embedded_auto_load.clone())
+        .unwrap_or_default()
+}
+
+/// `/builtin-skills NAME auto|on-demand [MODEL]` and `NAME default [MODEL]`
+/// set how a built-in skill loads, on every model or on one way of reaching
+/// a model, in builtin-skills.json in Arko's folder. Before the
+/// conversation starts the agents are built again, and `/builtin-skills`
+/// says each skill's choice.
+#[tokio::test]
+async fn builtin_skills_sets_how_a_skill_loads_per_model() {
+    let temp = tempfile::tempdir().unwrap();
+    let server =
+        ModelServer::start(Arc::new(|_, _| Box::pin(async { complete("k1", "Done.") }))).await;
+    let (mut harness, _inputs, _sender) = harness(temp.path(), server.client(), true);
+    assert!(harness.live_command("/builtin-skills on", Source::Terminal));
+    let main = providers::model_name(&providers::resolve_model(&harness.settings.main.model).unwrap());
+    let file = harness.root.join(crate::skill_load::FILE);
+    let say = |harness: &mut Harness, command: &str| {
+        assert!(harness.live_command(command, Source::Terminal));
+        last_said(&harness.feed)
+    };
+    assert_eq!(
+        say(&mut harness, "/builtin-skills prose auto"),
+        "prose now loads automatically on every model without a row of its own."
+    );
+    assert_eq!(auto_loaded(&harness.main_config), ["prose"]);
+    assert_eq!(auto_loaded(&harness.worker_config), ["prose"]);
+    assert_eq!(
+        say(&mut harness, "/builtin-skills prose auto"),
+        "prose loads automatically on every model without a row of its own already."
+    );
+    assert_eq!(
+        say(&mut harness, "/builtin-skills prose on-demand cc:opus"),
+        "prose now loads on demand on claude-opus-5-5 on the Claude plan."
+    );
+    assert_eq!(
+        say(&mut harness, "/builtin-skills ui-taste auto opus"),
+        "ui-taste now loads automatically on claude-opus-5-5 by API key."
+    );
+    assert_eq!(
+        say(&mut harness, &format!("/builtin-skills worker-choice auto {main}")),
+        format!(
+            "worker-choice now loads automatically on {}.",
+            crate::skill_load::describe_pattern(&main)
+        )
+    );
+    assert!(auto_loaded(&harness.main_config).contains(&"worker-choice".to_string()));
+    let written: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(written["prose"]["load"], "auto");
+    assert_eq!(written["prose"]["models"]["cc:claude-opus-5-5"], "on_demand");
+    assert_eq!(written["ui-taste"]["models"]["claude-opus-5-5"], "auto");
+    let listing = say(&mut harness, "/builtin-skills");
+    assert!(
+        listing.contains(
+            "prose loads automatically, and on demand on claude-opus-5-5 on the Claude plan."
+        ),
+        "{listing}"
+    );
+    assert!(
+        listing.contains(
+            "ui-taste loads on demand, and automatically on claude-opus-5-5 by API key."
+        ),
+        "{listing}"
+    );
+    assert_eq!(
+        say(&mut harness, "/builtin-skills prose default cc:opus"),
+        "prose on claude-opus-5-5 on the Claude plan now loads as on every model, automatically."
+    );
+    assert_eq!(
+        say(&mut harness, "/builtin-skills prose default cc:opus"),
+        "prose has no choice for claude-opus-5-5 on the Claude plan."
+    );
+    assert_eq!(
+        say(&mut harness, "/builtin-skills prose default"),
+        "prose now loads as Arko does by default, on demand, on every model without a row of its own."
+    );
+    assert_eq!(
+        say(&mut harness, "/builtin-skills prose auto claude-*"),
+        "prose now loads automatically on claude-* by API key."
+    );
+    for (bad, said) in [
+        (
+            "prose auto nosuchmodel",
+            "nosuchmodel isn't a model Arko knows. /model lists them, and a pattern with * names several.",
+        ),
+        (
+            "poetry auto",
+            "poetry isn't a built-in skill. They are prose, ui-taste, and worker-choice.",
+        ),
+        (
+            "prose always",
+            "/builtin-skills takes on or off, a built-in skill's name and on or off, such as /builtin-skills prose off, or a name and auto, on-demand or default with a model or none, such as /builtin-skills prose auto cc:opus.",
+        ),
+    ] {
+        assert_eq!(say(&mut harness, &format!("/builtin-skills {bad}")), said, "{bad}");
     }
     harness.crew.as_ref().unwrap().shutdown().await;
 }

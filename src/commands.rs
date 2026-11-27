@@ -338,8 +338,8 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "/builtin-skills",
-        args: "on|off | NAME on|off",
-        about: "whether the agents get Arko's built-in skills, all or one by name. It changes the agents before the conversation starts, and after it a resumed session gets the change",
+        args: "on|off | NAME on|off | NAME auto|on-demand|default [MODEL]",
+        about: "whether the agents get Arko's built-in skills, all or one by name, and whether one loads automatically or on demand, on every model or on one (cc:opus is Opus on the Claude plan, opus by API key), for every session. It changes the agents before the conversation starts, and after it new workers and conversations get the change",
         aliases: &[],
         runs: Runs::Session,
     },
@@ -504,6 +504,8 @@ pub fn matching(prefix: &str, screen: bool) -> Vec<&'static Command> {
 }
 
 const ON_OFF: &[&str] = &["on", "off"];
+/// How `/builtin-skills NAME` sets a built-in skill's loading.
+pub(crate) const LOAD_WORDS: &[&str] = &["auto", "on-demand", "default"];
 
 /// The words an argument may be, where they are fixed, meaning the command, the
 /// words before the argument, and its words. The full-screen view
@@ -690,7 +692,11 @@ pub fn dynamic_choices_typed(
             .chain(crate::builtin_skills::names())
             .map(String::from)
             .collect(),
-        ("/builtin-skills", [_]) => ON_OFF.iter().map(|word| word.to_string()).collect(),
+        ("/builtin-skills", [_]) => ON_OFF
+            .iter()
+            .chain(LOAD_WORDS.iter())
+            .map(|word| word.to_string())
+            .collect(),
         (name, words) => choices(name, words)
             .iter()
             .map(|word| word.to_string())
@@ -873,7 +879,7 @@ mod tests {
         );
         assert_eq!(
             dynamic_choices(&reading, "/builtin-skills", &["prose"]),
-            ["on", "off"]
+            ["on", "off", "auto", "on-demand", "default"]
         );
     }
 

@@ -361,6 +361,126 @@ impl LoadSettings {
     }
 }
 
+/// The pattern `/builtin-skills` keeps for `word`, a model as the user
+/// types it: a model Arko knows (`opus`, `cc:opus`) as Arko names it on its
+/// way of reaching it (`claude-opus-5-5`, `cc:claude-opus-5-5`), or a pattern
+/// with `*` or `?` as written.
+pub fn pattern_for(word: &str) -> Result<String, String> {
+    let (_, rest) = route(word);
+    if rest.contains(['*', '?']) {
+        return Ok(canonical(word));
+    }
+    crate::providers::resolve_model(word)
+        .map(|model| canonical(&crate::providers::model_name(&model)))
+        .map_err(|_| {
+            format!(
+                "{word} isn't a model Arko knows. /model lists them, and a pattern with * names several."
+            )
+        })
+}
+
+/// A pattern as a reply says it: the model, then the way of reaching it
+/// (`claude-opus-5-5 on the Claude plan`).
+pub fn describe_pattern(pattern: &str) -> String {
+    let (route, rest) = route(pattern);
+    let way = match route {
+        "cc:" => "on the Claude plan",
+        "agy:" => "in Antigravity",
+        "openrouter:" => "on OpenRouter",
+        _ => "by API key",
+    };
+    format!("{rest} {way}")
+}
+
+/// How a reply says a load: it loads `automatically` or `on demand`.
+pub fn load_words(load: Load) -> &'static str {
+    match load {
+        Load::Auto => "automatically",
+        Load::OnDemand => "on demand",
+    }
+}
+
+impl LoadSettings {
+    /// How the file has `skill` load on the models `pattern` names, or with
+    /// none on every model without a row of its own (the table's default
+    /// where it says nothing).
+    pub fn load_on(&self, skill: &Builtin, pattern: Option<&str>) -> Load {
+        let choice = self.skills.get(skill.name);
+        let every = choice
+            .and_then(|choice| choice.load)
+            .unwrap_or(if skill.pre_loaded {
+                Load::Auto
+            } else {
+                Load::OnDemand
+            });
+        match pattern {
+            None => every,
+            Some(pattern) => choice
+                .and_then(|choice| choice.models.get(&canonical(pattern)).copied())
+                .unwrap_or(every),
+        }
+    }
+
+    /// How the built-in skills `builtin` gives load, as `/builtin-skills`
+    /// says it: those loaded one way on every model together, then each that
+    /// loads the other way on some models.
+    pub fn describe(&self, builtin: &BuiltinSkills) -> String {
+        let mut simple: Vec<(Load, Vec<&str>)> = Vec::new();
+        let mut mixed: Vec<String> = Vec::new();
+        for skill in builtin.given() {
+            let every = self.load_on(skill, None);
+            let other: Vec<String> = self
+                .skills
+                .get(skill.name)
+                .map(|choice| {
+                    choice
+                        .models
+                        .iter()
+                        .filter(|(_, load)| **load != every)
+                        .map(|(pattern, _)| describe_pattern(pattern))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if other.is_empty() {
+                match simple.iter_mut().find(|(load, _)| *load == every) {
+                    Some((_, names)) => names.push(skill.name),
+                    None => simple.push((every, vec![skill.name])),
+                }
+            } else {
+                let otherwise = match every {
+                    Load::Auto => Load::OnDemand,
+                    Load::OnDemand => Load::Auto,
+                };
+                mixed.push(format!(
+                    "{} loads {}, and {} on {}.",
+                    skill.name,
+                    load_words(every),
+                    load_words(otherwise),
+                    crate::and_list(&other)
+                ));
+            }
+        }
+        let all = builtin.given().count();
+        let mut sentences: Vec<String> = simple
+            .into_iter()
+            .map(|(load, names)| {
+                if names.len() == all && all > 1 {
+                    format!("They load {} on every model.", load_words(load))
+                } else {
+                    format!(
+                        "{} {} {}.",
+                        crate::and_list(&names),
+                        if names.len() == 1 { "loads" } else { "load" },
+                        load_words(load)
+                    )
+                }
+            })
+            .collect();
+        sentences.extend(mixed);
+        sentences.join(" ")
+    }
+}
+
 /// The lock on `builtin-skills.json.lock` in `folder`, held until the file
 /// it returns is dropped, as `extension_prefs` locks its file.
 fn lock(folder: &Path) -> Result<std::fs::File, String> {

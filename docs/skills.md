@@ -114,6 +114,12 @@ the plan, and a choice for both takes both. When several patterns match, the mos
 name beats a pattern with wildcards, and a longer pattern beats a shorter one. Two as specific that
 disagree give on demand. Changes from two sessions at once both stay.
 
+`/builtin-skills prose auto` and `/builtin-skills prose on-demand` set the choice for every model,
+`/builtin-skills prose auto cc:opus` one for a model (a model Arko knows is kept under its ID, so
+`cc:opus` as `cc:claude-opus-5-5`, and a pattern with `*` as written), and `/builtin-skills prose
+default cc:opus` takes that one away. `/builtin-skills` says each skill's choice. A change reaches
+new workers and conversations at once, here and in sessions that start later.
+
 A session reads the file when it starts, and says what in it it skips. Each conversation and each
 worker keeps the choice it started with, also when it's resumed, so its instructions, and its
 prompt cache, stay as they were. A worker on another model than the session's gets the choice for
