@@ -278,7 +278,7 @@ fn a_change_is_made_to_the_file_as_it_is_now() {
 }
 
 /// Two sessions that change the file at once both keep their change: the
-/// second waits for the first's write, then reads it (r10's probe).
+/// second waits for the first's write, then reads it.
 #[test]
 fn sessions_changing_the_file_at_once_keep_both_changes() {
     use std::sync::mpsc::channel;
@@ -320,7 +320,7 @@ fn sessions_changing_the_file_at_once_keep_both_changes() {
 
 /// Two spellings of one pattern (`claude-code:` and `cc:`, or another case)
 /// are one entry, and when they disagree on demand wins, as it does between
-/// two patterns as specific (r10's probe). A change spells the pattern as the
+/// two patterns as specific. A change spells the pattern as the
 /// file keeps it.
 #[test]
 fn two_spellings_of_a_pattern_are_one() {
@@ -348,8 +348,7 @@ fn two_spellings_of_a_pattern_are_one() {
 }
 
 /// A pattern of characters longer than a byte, where a route's prefix would
-/// end inside one, is an ordinary pattern, not a crash at startup (r10's
-/// probe).
+/// end inside one, is an ordinary pattern, not a crash at startup.
 #[test]
 fn a_pattern_of_any_characters_is_read() {
     let (settings, warnings) = LoadSettings::parse(

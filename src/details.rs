@@ -266,6 +266,9 @@ pub struct Details {
     /// The session's facts and settings, as the session last published
     /// them.
     session: Mutex<Option<(SessionFacts, Settings)>>,
+    /// Which built-in skills load automatically on which models, as the
+    /// session holds the choice.
+    skill_load: Mutex<crate::skill_load::LoadSettings>,
 }
 
 /// What `/cost` says.
@@ -471,7 +474,9 @@ pub struct SkillFacts {
     /// What it is for.
     pub description: String,
     /// It is always in the agents' instructions (else they load it when
-    /// they need it).
+    /// they need it). For a built-in skill, it is in the main agent's, on the
+    /// session's model, as `builtin-skills.json` chose when the session
+    /// started; workers on other models may load it the other way.
     pub always: bool,
     /// It is one of Arko's built-in skills, held in the program and not in
     /// a folder.
@@ -527,7 +532,14 @@ impl Details {
             mcp: (mcp, mcp_notes),
             unoffered: Mutex::new(None),
             session: Mutex::new(None),
+            skill_load: Mutex::default(),
         }
+    }
+
+    /// The session's choice of which built-in skills load automatically,
+    /// which `skills` goes by from now on.
+    pub(crate) fn set_skill_load(&self, load: crate::skill_load::LoadSettings) {
+        *lock(&self.skill_load) = load;
     }
 
     /// The session's facts change (a command, a model, a setting), which is what
@@ -656,12 +668,21 @@ impl Details {
         let workspace = self.session().workspace;
         let builtin = self.builtin_skills();
         let scanned = skills::scan(&self.skill_folders, &builtin, &workspace);
+        // The built-in skills the main agent's model loads automatically.
+        let main_auto = lock(&self.session)
+            .as_ref()
+            .and_then(|(_, settings)| providers::resolve_model(&settings.main.model).ok())
+            .map(|model| lock(&self.skill_load).auto_loaded(&builtin, &skills::model_names(&model)))
+            .unwrap_or_default();
+        let always = |skill: &arko_agents::skill::SkillScan| {
+            skill.auto_load || (skill.embedded && main_auto.contains(&skill.name))
+        };
         let loaded = || scanned.iter().filter(|skill| skill.skipped.is_none());
         let added = crate::agent_added::skills(&self.root);
         let facts = |skill: &arko_agents::skill::SkillScan| SkillFacts {
             name: skill.name.clone(),
             description: skill.description.clone(),
-            always: skill.auto_load,
+            always: always(skill),
             builtin: skill.embedded,
             // The built-in skill of its name is among the skills scanned,
             // and has left the loaded ones.
@@ -677,11 +698,9 @@ impl Details {
                 .then(|| crate::agent_added::added_skill(&added, &skill.path).cloned())
                 .flatten(),
         };
-        let mut skills: Vec<SkillFacts> = loaded()
-            .filter(|skill| !skill.auto_load)
-            .map(facts)
-            .collect();
-        skills.extend(loaded().filter(|skill| skill.auto_load).map(facts));
+        let mut skills: Vec<SkillFacts> =
+            loaded().filter(|skill| !always(skill)).map(facts).collect();
+        skills.extend(loaded().filter(|skill| always(skill)).map(facts));
         Ok(SkillsFacts {
             skills,
             folders: self.skill_folders.clone(),

@@ -1094,6 +1094,7 @@ impl Engine {
             mcp_servers.clone(),
             mcp_notes,
         ));
+        details.set_skill_load(skill_load.clone());
         // The main agent adds and removes servers, except in a chat.
         let mcp_notices = mcp::changes::Notices::new(output.clone(), Some(feed.clone()));
         let mcp = mcp::Session {
