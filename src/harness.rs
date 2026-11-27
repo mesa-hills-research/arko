@@ -557,6 +557,12 @@ pub(crate) enum Conversation {
     Stopped(StoppedRun),
 }
 
+/// A change the next message makes to the conversation's prompt prefix.
+enum Reconfiguration {
+    Tools(crate::code_mode::Tools),
+    Mode,
+}
+
 pub(crate) enum TurnEnd {
     Answered,
     Stopped,
@@ -1274,6 +1280,7 @@ impl Harness {
         self.update_earlier();
         self.details.set_unoffered(self.unoffered.clone());
         self.publish_tools();
+        self.publish_cache_route();
         self.publish_details();
         Ok(())
     }
@@ -2434,16 +2441,16 @@ impl Harness {
         self.feed.questions_counted(last);
     }
 
-    /// A switch between Chat and Agent uses the session's configuration and
-    /// folder. `/tools` changes just the current conversation's tools.
-    fn continue_options(&self, conversation: &Conversation) -> ContinueOptions {
-        let options = ContinueOptions::new();
+    fn next_reconfiguration<'a>(
+        &self,
+        conversation: &'a Conversation,
+    ) -> Option<(&'a AgentResult, Reconfiguration)> {
         let result = match conversation {
-            Conversation::New => return options,
+            Conversation::New => return None,
             Conversation::Answered(result) => result,
             // A run recovered takes no message, and one reopened keeps its
             // configuration. The message after it changes it.
-            Conversation::Stopped(run) if run.restart != Restart::Continue => return options,
+            Conversation::Stopped(run) if run.restart != Restart::Continue => return None,
             Conversation::Stopped(run) => &run.result,
         };
         let config = &result.info().agent_config;
@@ -2453,12 +2460,28 @@ impl Harness {
             && let Some(&target) = self.settings.tools_pending.get(&result.agent_run_id)
             && agents::tools_of(config) != target
         {
-            let mut config = config.clone();
+            return Some((result, Reconfiguration::Tools(target)));
+        }
+        (self.keeps_run_configs() && chat != (self.settings.mode == Mode::Chat))
+            .then_some((result, Reconfiguration::Mode))
+    }
+
+    /// Whether the next message keeps the current prompt and tools.
+    pub(crate) fn next_message_reuses_cache(&self) -> bool {
+        self.next_reconfiguration(&self.conversation).is_none()
+    }
+
+    /// A switch between Chat and Agent uses the session's configuration and
+    /// folder. `/tools` changes just the current conversation's tools.
+    fn continue_options(&self, conversation: &Conversation) -> ContinueOptions {
+        let options = ContinueOptions::new();
+        let Some((result, change)) = self.next_reconfiguration(conversation) else {
+            return options;
+        };
+        if let Reconfiguration::Tools(target) = change {
+            let mut config = result.info().agent_config.clone();
             agents::set_tools(&mut config, target);
             return options.reconfigure(config);
-        }
-        if !self.keeps_run_configs() || chat == (self.settings.mode == Mode::Chat) {
-            return options;
         }
         let options = options.reconfigure(self.main_config.clone());
         if self.settings.mode == Mode::Agent
@@ -2721,6 +2744,9 @@ impl Harness {
         &mut self,
         own: bool,
     ) -> Result<Option<arko_ai::UsageInfo>, String> {
+        if !self.next_message_reuses_cache() {
+            return Err("Your next message makes a new prompt cache.".into());
+        }
         let result = match &self.conversation {
             Conversation::New => {
                 return Err("There is no conversation to keep warm yet.".into());
@@ -2983,6 +3009,7 @@ impl Harness {
             .save_settings(&settings)
             .map_err(|error| format!("could not save the session ({error})"))?;
         self.settings = settings;
+        self.publish_cache_route();
         self.say(
             Level::Info,
             &match to {
@@ -4499,6 +4526,7 @@ impl Harness {
             }
         };
         self.settle_tools();
+        self.publish_cache_route();
         // (Before the footer ends the turn in the feed, so a client that
         // sees it ended can edit the message.)
         if let Some(item) = user_item {

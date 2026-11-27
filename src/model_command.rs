@@ -701,7 +701,7 @@ impl Harness {
             self.settings.project_instructions,
             self.settings.worker_project_instructions,
         );
-        *lock(&self.gauges.keep_warm_route) = self.refresh_route();
+        self.publish_cache_route();
         let conversation = self.conversation_settings();
         *lock(&self.gauges.models) = remote::Models {
             main: self.settings.main.model.clone(),

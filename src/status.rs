@@ -506,7 +506,7 @@ fn main_plan(
 /// The main agent's prompt cache, from what its latest request said, priced
 /// for its model, with keep-warm while it is on (under the keep-warm
 /// `setting`) and a refresh of the conversation (`route`) goes out of band.
-/// A `turn` running sends no refresh.
+/// A running turn or a switch to a different prompt prefix sends no refresh.
 pub(crate) fn cache_status(
     stats: &crate::ui::Stats,
     models: &remote::Models,
@@ -514,21 +514,26 @@ pub(crate) fn cache_status(
     setting: Option<crate::keep_warm::Limits>,
     turn: bool,
 ) -> remote::CacheStatus {
+    let reuses_cache = route.is_none_or(|route| route.reuses_cache);
     let route = route.filter(|route| crate::keep_warm::refreshes_out_of_band(&route.model));
     let keep_warm = stats
         .keep_warm
         .limits(setting)
         .zip(route)
         .map(|(limits, route)| {
-            let cache = crate::keep_warm::Cache {
-                used: stats.cache_used(),
-                lifetime: stats.cache_lifetime,
-                quote: refresh_quote(stats, route),
+            let cache = if reuses_cache {
+                crate::keep_warm::Cache {
+                    used: stats.cache_used(),
+                    lifetime: stats.cache_lifetime,
+                    quote: refresh_quote(stats, route),
+                }
+            } else {
+                crate::keep_warm::Cache::default()
             };
             stats.keep_warm.status(
                 &limits,
                 cache,
-                stats.cache_refreshed_at.is_some(),
+                !reuses_cache || stats.cache_refreshed_at.is_some(),
                 turn,
                 crate::keep_warm::Moment::now(),
             )
@@ -550,13 +555,13 @@ pub(crate) fn cache_status(
         _ => (None, None),
     };
     remote::CacheStatus {
-        lifetime: stats.cache_lifetime,
-        refreshed_at: stats.cache_refreshed_at,
+        lifetime: stats.cache_lifetime.filter(|_| reuses_cache),
+        refreshed_at: stats.cache_refreshed_at.filter(|_| reuses_cache),
         tokens,
         read: stats.cache_use.map(|(read, _)| read),
         written: stats.cache_use.map(|(_, written)| written),
         miss_cost,
-        refresh_cost,
+        refresh_cost: refresh_cost.filter(|_| reuses_cache),
         on_plan,
         keep_warm,
     }
@@ -770,6 +775,7 @@ mod tests {
             model: opus.clone(),
             fast: false,
             plan: false,
+            reuses_cache: true,
         };
         let quote = refresh_quote(&stats, &key).unwrap();
         assert!(close(quote, price(&opus, false, 1_024)), "{quote}");
@@ -782,6 +788,7 @@ mod tests {
             model: sol.clone(),
             fast: true,
             plan: false,
+            reuses_cache: true,
         };
         let quote = refresh_quote(&stats, &fast).unwrap();
         assert!(close(quote, price(&sol, true, 1_024)), "{quote}");
@@ -858,6 +865,7 @@ mod tests {
             model: providers::resolve_model(name).unwrap(),
             fast: false,
             plan: name.starts_with("cc:"),
+            reuses_cache: true,
         };
         let cc = route("cc:opus");
         assert_eq!(

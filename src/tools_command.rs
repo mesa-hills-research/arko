@@ -187,6 +187,7 @@ impl Harness {
             self.start_new_workers();
         }
         self.publish_tools();
+        self.publish_cache_route();
         let mut line = if default_changed || cost {
             format!("Tools are set to {}.", tools.name())
         } else {
