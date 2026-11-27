@@ -1485,6 +1485,9 @@ struct Streamed {
     open: Option<(u64, usize)>,
     /// The agent's text then ([`State::open_text`]).
     open_text: Option<(Kind, u64)>,
+    /// The agent's thought that went on then, and when it began
+    /// ([`State::thinking`]).
+    thinking: Option<(u64, Instant)>,
 }
 
 struct Worker {
@@ -2488,6 +2491,22 @@ impl Feed {
             Some(open) => state.open_text.insert(agent.to_string(), open),
             None => state.open_text.remove(agent),
         };
+        // The thought that went on goes on again, so it no longer says how
+        // long it took.
+        match streamed.thinking {
+            Some((id, since)) => {
+                state.thinking.insert(agent.to_string(), (id, since));
+                let (lane, _) = state.lane(agent);
+                if lane.find(id).is_some_and(|item| item.took.is_some())
+                    && let Some(item) = lane.change(id, |item| item.took = None)
+                {
+                    self.publish(state, Update::Change(item));
+                }
+            }
+            None => {
+                state.thinking.remove(agent);
+            }
+        }
     }
 
     /// `agent`'s calls still waiting for their results end without them
@@ -2879,6 +2898,7 @@ impl Feed {
                     first: state.next_id + 1,
                     open,
                     open_text: state.open_text.get(&agent).copied(),
+                    thinking: state.thinking.get(&agent).copied(),
                 };
                 state.requests.insert(agent.clone(), streamed);
             }
@@ -6349,6 +6369,61 @@ mod tests {
         );
         worker_thinks("After.");
         assert_eq!(of_r1(&feed).len(), 2);
+    }
+
+    /// A thought that a failed response ended goes on as the response is
+    /// taken back, and says how long it took in all once it ends.
+    #[test]
+    fn a_thought_a_failed_response_ended_goes_on() {
+        let clock = ManualClock::new();
+        let feed = Feed::with_clock("main", clock.clone());
+        feed.user("Fix it", Source::Terminal, Delivery::Turn);
+        feed.turn_started();
+        let think = |text: &str| {
+            feed.event(
+                &event("main", AgentEvent::ReasoningChunk(text.into())),
+                None,
+            );
+        };
+        think("Before. ");
+        feed.event(
+            &event(
+                "main",
+                AgentEvent::ModelRequestStarted {
+                    model: "gpt-6-luna".into(),
+                    subagent: None,
+                    sizes: None,
+                    bytes_per_token: 3.0,
+                    sent_at: None,
+                },
+            ),
+            None,
+        );
+        clock.advance(Duration::from_secs(1));
+        feed.event(
+            &event("main", AgentEvent::AssistantResponseChunk("Broken".into())),
+            None,
+        );
+        let discarded = AgentEvent::StreamedOutputDiscarded {
+            text_bytes: 6,
+            reasoning_bytes: 0,
+        };
+        feed.event(&event("main", discarded), None);
+        let thoughts = |feed: &Feed| -> Vec<(String, Option<u64>)> {
+            items(feed)
+                .iter()
+                .filter(|item| item.kind == Kind::Thinking)
+                .map(|item| (item.text.clone(), item.took))
+                .collect()
+        };
+        assert_eq!(thoughts(&feed), [("Before. ".to_string(), None)]);
+        clock.advance(Duration::from_secs(2));
+        think("After.");
+        feed.turn_ended("3 s", None);
+        assert_eq!(
+            thoughts(&feed),
+            [("Before. After.".to_string(), Some(3000))]
+        );
     }
 
     /// The Quiet rows of the calls among `items`, by their words.
