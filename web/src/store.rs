@@ -305,6 +305,7 @@ pub mod tests {
             language: None,
             ended: None,
             stood: false,
+            took: None,
             status: None,
             outcome: None,
             act: None,

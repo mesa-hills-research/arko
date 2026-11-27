@@ -124,6 +124,11 @@ pub struct Item {
     /// ([`Call::stood`](super::quiet::Call::stood)).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stood: bool,
+    /// How long a thought took, in milliseconds, from its first words until
+    /// its agent's next item, or its turn's end. None while it streams, and
+    /// for one whose end the feed didn't see.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub took: Option<u64>,
     /// What a call did, for the Quiet view's rows, which every client words
     /// and merges the same way ([`quiet`](super::quiet)).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -277,6 +282,7 @@ impl Item {
             outcome: None,
             ended: None,
             stood: false,
+            took: None,
             act: None,
             started: None,
             sets: None,
@@ -1531,6 +1537,10 @@ struct State {
     holding: Vec<(String, u64)>,
     /// The main agent's long calls that stood, which the session keeps.
     stood: StoodCalls,
+    /// The thought of each agent that goes on, by its item, and when it
+    /// began, until its agent's next item or the turn's end
+    /// ([`Item::took`]).
+    thinking: HashMap<String, (u64, Instant)>,
     /// Where each agent's output stood as its latest model request went
     /// out. What its response streams goes if the response fails.
     requests: HashMap<String, Streamed>,
@@ -1977,7 +1987,13 @@ impl Feed {
         let _ = self.inner.updates.send(update);
     }
 
-    fn push(&self, state: &mut State, mut item: Item) -> u64 {
+    fn push(&self, state: &mut State, item: Item) -> u64 {
+        self.push_with(state, item, true)
+    }
+
+    /// [`Feed::push`], which ends its agent's text or thought where `ends`
+    /// and the item does, so the next chunk starts a new item.
+    fn push_with(&self, state: &mut State, mut item: Item, ends: bool) -> u64 {
         state.next_id += 1;
         item.id = state.next_id;
         item.at = now_ms();
@@ -1990,15 +2006,21 @@ impl Feed {
             && item.act.as_ref().is_some_and(super::quiet::long);
         match item.kind {
             Kind::Text | Kind::Thinking => {
+                self.end_thought(state, &item.agent);
                 state
                     .open_text
                     .insert(item.agent.clone(), (item.kind, item.id));
+                if item.kind == Kind::Thinking {
+                    let now = self.inner.clock.now();
+                    state.thinking.insert(item.agent.clone(), (item.id, now));
+                }
             }
             // A worker's placeholder doesn't break the main agent's text,
             // nor does what goes beside it, so the next chunks still join it.
             Kind::WorkerLine => {}
-            _ if item.is_aside() => {}
+            _ if item.is_aside() || !ends => {}
             _ => {
+                self.end_thought(state, &item.agent);
                 state.open_text.remove(&item.agent);
             }
         }
@@ -2011,6 +2033,20 @@ impl Feed {
             self.wait_to_stand(state, agent, id);
         }
         id
+    }
+
+    /// The thought of `agent` that goes on, if one does, ends now, and says
+    /// how long it took.
+    fn end_thought(&self, state: &mut State, agent: &str) {
+        let Some((id, since)) = state.thinking.remove(agent) else {
+            return;
+        };
+        let took = self.inner.clock.now().saturating_duration_since(since);
+        let took = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
+        let (lane, _) = state.lane(agent);
+        if let Some(item) = lane.change(id, |item| item.took = Some(took)) {
+            self.publish(state, Update::Change(item));
+        }
     }
 
     /// The long call `id` of `agent` that runs stands at
@@ -2482,6 +2518,13 @@ impl Feed {
     /// when their activity changed. Every move of the turn is here.
     fn turn_event(&self, state: &mut State, event: TurnEvent<'_>) {
         use TurnPhase::{Idle, Opened, Reporting, Running};
+        // (A turn that ends or stops ends the thoughts that go on.)
+        if matches!(event, TurnEvent::Ended(..) | TurnEvent::Stopped(_)) {
+            let agents: Vec<String> = state.thinking.keys().cloned().collect();
+            for agent in agents {
+                self.end_thought(state, &agent);
+            }
+        }
         let before = state.activity();
         let now = now_ms();
         let next_turn =
@@ -2641,6 +2684,7 @@ impl Feed {
                     // A call the feed doesn't draw (`ask_user`,
                     // `complete_task`) still ends the agent's text, so the
                     // next response's text doesn't run on into it.
+                    self.end_thought(&mut state, &agent);
                     state.open_text.remove(&agent);
                     return;
                 };
@@ -3657,6 +3701,7 @@ impl Feed {
         lane.bytes = lane.items.iter().map(Item::size).sum();
         lane.wholes = lane.items.iter().map(Item::kept_size).sum();
         state.open_text.remove(MAIN_AGENT);
+        state.thinking.remove(MAIN_AGENT);
         state.unread_notes.retain(|(_, id)| *id < from);
         self.publish(&mut state, Update::Truncate { from });
     }
@@ -3783,13 +3828,7 @@ impl Feed {
     /// the model may still add to as the turn ends.
     fn push_stopping(&self, state: &mut State, text: &str) -> u64 {
         let item = Item::new(Kind::Notice, text).level(Level::Warn);
-        let open = state.open_text.get(&item.agent).copied();
-        let agent = item.agent.clone();
-        let id = self.push(state, item);
-        if let Some(open) = open {
-            state.open_text.insert(agent, open);
-        }
-        id
+        self.push_with(state, item, false)
     }
 
     /// The warning `stopping` says the turn stopped (`text`) in its place,
@@ -6224,6 +6263,56 @@ mod tests {
         std::fs::remove_dir(&file).unwrap();
         restored.save_stood_calls();
         assert!(file.is_file());
+    }
+
+    /// A thought says how long it took once its agent's next item comes,
+    /// or its turn ends or stops, by the feed's clock. The warning that the
+    /// turn is stopping doesn't end it.
+    #[test]
+    fn a_thought_says_how_long_it_took() {
+        let clock = ManualClock::new();
+        let feed = Feed::with_clock("main", clock.clone());
+        feed.user("Fix it", Source::Terminal, Delivery::Turn);
+        feed.turn_started();
+        let think = |text: &str| {
+            feed.event(
+                &event("main", AgentEvent::ReasoningChunk(text.into())),
+                None,
+            );
+        };
+        let took = |feed: &Feed| -> Vec<Option<u64>> {
+            items(feed)
+                .iter()
+                .filter(|item| item.kind == Kind::Thinking)
+                .map(|item| item.took)
+                .collect()
+        };
+        think("Where");
+        clock.advance(Duration::from_millis(1500));
+        think(" to start?");
+        clock.advance(Duration::from_millis(1500));
+        assert_eq!(took(&feed), [None]);
+        feed.event(&event("main", shell(Uuid::new_v4(), "ls")), None);
+        assert_eq!(took(&feed), [Some(3000)]);
+        // Then text ends the next one.
+        think("Now the fix.");
+        clock.advance(Duration::from_secs(2));
+        feed.event(
+            &event("main", AgentEvent::AssistantResponseChunk("Fixed.".into())),
+            None,
+        );
+        assert_eq!(took(&feed), [Some(3000), Some(2000)]);
+        // A stop's warning doesn't end the last, and the stop does.
+        feed.turn_ended("1 s", None);
+        feed.user("Again", Source::Terminal, Delivery::Turn);
+        feed.turn_started();
+        think("Hmm.");
+        clock.advance(Duration::from_secs(5));
+        feed.turn_stopping("Stopping the turn…");
+        clock.advance(Duration::from_secs(1));
+        assert_eq!(took(&feed)[2], None);
+        feed.turn_stopped("Stopped.");
+        assert_eq!(took(&feed)[2], Some(6000));
     }
 
     /// The Quiet rows of the calls among `items`, by their words.

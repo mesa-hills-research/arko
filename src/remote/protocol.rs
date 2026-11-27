@@ -607,6 +607,9 @@ pub struct ItemData {
     /// A long call that stands on a Quiet row of its own.
     #[serde(default)]
     pub stood: bool,
+    /// How long a thought took, in milliseconds, once it ended.
+    #[serde(default)]
+    pub took: Option<u64>,
     /// What a call did, for the Quiet view's rows.
     #[serde(default)]
     pub act: Option<Act>,
