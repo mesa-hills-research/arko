@@ -546,6 +546,32 @@ fn code_run_screens() {
 }
 
 #[test]
+fn worker_handover_settings_show_the_group_size_and_explain_overrides() {
+    let _symbols = choose_symbols(Symbols::Full);
+    let _frozen = Frozen::new();
+    for cc in [false, true] {
+        let mut app = fresh(Look::Dark);
+        app.reading.models.has_workers = true;
+        app.reading.settings.workers_handover_at = 150_000;
+        app.reading.settings.cc_compact = cc;
+        if cc {
+            app.reading.models.workers = "cc:opus".to_string();
+        }
+        settings(&mut app, SettingsRow::WorkersHandover);
+        for width in [60, 120] {
+            let text = rows(&mut app, (width, 24)).join("\n");
+            assert!(
+                text.lines()
+                    .any(|line| line.contains("Workers") && line.contains("150k")),
+                "{text}"
+            );
+            assert!(text.contains("A size set for a model or worker"), "{text}");
+            assert_eq!(text.contains("Claude Code compacts"), cc, "{text}");
+        }
+    }
+}
+
+#[test]
 fn every_screen_matches_its_golden() {
     let _symbols = choose_symbols(Symbols::Full);
     let update = std::env::var_os("UPDATE_GOLDENS").is_some();

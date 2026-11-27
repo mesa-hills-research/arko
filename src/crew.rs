@@ -233,6 +233,12 @@ pub struct WorkerFacts {
     pub task: String,
     /// The model it started on, when Arko recorded it.
     pub model: Option<String>,
+    /// The effective handover or compaction size in tokens of input.
+    pub handover_at: Option<usize>,
+    /// Whether a size was set for the worker or its model.
+    pub handover_scoped: bool,
+    /// Whether Claude Code compacts the conversation at that size.
+    pub compacts: bool,
     /// The reasoning effort it started at, when it reasons and Arko recorded
     /// it.
     pub effort: Option<String>,
@@ -1217,6 +1223,19 @@ fn describe_lines(worker: &WorkerFacts) -> String {
             runs_words(model, worker.effort.as_deref(), worker.profile.as_deref())
         ));
     }
+    if worker.handover_scoped
+        && let Some(size) = worker.handover_at
+    {
+        let how = if worker.compacts {
+            "Claude Code compacts at"
+        } else {
+            "hands over at"
+        };
+        line.push_str(&format!(
+            "\n  {how} {} tokens of input",
+            crate::handover::shown(size)
+        ));
+    }
     // The skills and servers it was narrowed to.
     for phrase in narrowing_phrases(worker.skills.as_deref(), worker.mcp.as_deref()) {
         line.push_str(&format!("\n  {phrase}"));
@@ -2043,8 +2062,8 @@ impl Crew {
             workflow.pending_news(lead).iter().any(|item| item.resent)
         })
     }
-    pub fn describe(&self) -> String {
-        self.facts()
+    pub fn describe(&self, handover: &crate::handover::Handover) -> String {
+        self.facts(handover)
             .iter()
             .map(describe_worker)
             .collect::<Vec<_>>()
@@ -2052,7 +2071,7 @@ impl Crew {
     }
 
     /// The session's workers, as [`describe`](Self::describe) tells them.
-    pub fn facts(&self) -> Vec<WorkerFacts> {
+    pub fn facts(&self, handover: &crate::handover::Handover) -> Vec<WorkerFacts> {
         let Some(workflow) = self.workflow() else {
             return Vec::new();
         };
@@ -2113,7 +2132,21 @@ impl Crew {
                     .feed
                     .as_ref()
                     .and_then(|feed| feed.worker_summary(&run.handle));
+                let (handover_at, handover_scoped) =
+                    started.as_ref().map_or((None, false), |setup| {
+                        handover.worker_size(
+                            &setup.llm_config.model,
+                            setup
+                                .handover
+                                .as_ref()
+                                .and_then(|size| size.at_input_tokens),
+                            Some(run.run_id),
+                        )
+                    });
                 WorkerFacts {
+                    handover_at,
+                    handover_scoped,
+                    compacts: started.as_ref().is_some_and(WorkerSetup::compacts),
                     state: format!("{:?}", run.state).to_lowercase(),
                     task: run.task.clone(),
                     model: started
@@ -3083,6 +3116,9 @@ mod tests {
             state: "running".into(),
             task: "Judge the render".into(),
             model: Some("gpt-6.1-sol".into()),
+            handover_at: None,
+            handover_scoped: false,
+            compacts: false,
             effort: Some("high".into()),
             profile: Some("3d-judge".into()),
             skills: None,
@@ -3274,6 +3310,9 @@ mod tests {
             state: "running".into(),
             task: "Judge the render".into(),
             model: Some("gpt-6.1-sol".into()),
+            handover_at: None,
+            handover_scoped: false,
+            compacts: false,
             effort: Some("high".into()),
             profile: Some("3d-judge".into()),
             skills: None,
@@ -3419,6 +3458,9 @@ mod tests {
             state: "running".into(),
             task: String::new(),
             model: None,
+            handover_at: None,
+            handover_scoped: false,
+            compacts: false,
             effort: None,
             profile: None,
             skills: None,

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `/handover-at MODEL SIZE` sets the handover size for workers on one model, and
+  `/handover-at r3 SIZE` sets it for one worker. Changes reach running workers at their
+  next step and stay with the session. Use `default` to clear either size.
+
 ## 0.24.1 (2026-11-25)
 
 ### Code mode

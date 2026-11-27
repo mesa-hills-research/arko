@@ -416,6 +416,7 @@ fn fixture(choice: ModelChoice, can_ask: bool) -> Fixture {
         Arc::default(),
         None,
         None,
+        Default::default(),
         Arc::new(Output::new(None, true)),
         feed.clone(),
     ));

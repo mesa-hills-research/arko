@@ -1497,16 +1497,20 @@ impl Harness {
 
     /// When the main agent and new workers hand over (or compact).
     pub(crate) fn handover_facts(&self) -> details::HandoverFacts {
+        let workers_at = self.new_workers_handover_at();
+        let workers_model_size = (workers_at != self.workers_group_handover_at())
+            .then(|| handover::worker_model_label(&self.worker_config.llm_config.model));
         details::HandoverFacts {
             main_at: self.handover.at(),
             main_compacts: self.handover.compacts(),
-            workers_at: self.new_workers_handover_at().unwrap_or(
+            workers_at: workers_at.unwrap_or(
                 self.settings
                     .worker
                     .handover_at
                     .unwrap_or(self.settings.handover_at),
             ),
             workers_compact: agents::compacts(&self.worker_config),
+            workers_model_size,
         }
     }
 
@@ -3164,18 +3168,27 @@ impl Harness {
         self.mirrored(|harness| harness.output.line(handover_text(asked, compacts)));
     }
 
-    /// `/handover-at` says the size the main agent and the workers hand over
-    /// at, and with a size, sets both. `/handover-at main` and
-    /// `/handover-at workers` say or set one of them.
+    /// Shows or changes the main, workers', model or worker handover size.
     pub(crate) fn handover_at_command(&mut self, argument: &str, source: Source) {
+        use handover::Whose;
+
         let (whose, size) = handover::whose(argument);
         let workers = self.has_workers();
-        if whose == handover::Whose::Workers && !workers {
+        if matches!(whose, Whose::Workers | Whose::Named(_)) && !workers {
             self.mirrored(|harness| {
                 harness.output.line(&harness.output.error(
                     "This session has no workers (it started with --workers 0, or with the old worker tools).",
                 ))
             });
+            return;
+        }
+        if let Whose::Named(name) = whose {
+            match self.named_handover_at(name, size, source) {
+                Ok(text) => self.mirrored(|harness| harness.output.line(&text)),
+                Err(error) => {
+                    self.mirrored(|harness| harness.output.line(&harness.output.error(&error)))
+                }
+            }
             return;
         }
         if size.is_empty() {
@@ -3205,18 +3218,12 @@ impl Harness {
                 handover::Whose::Both => "The handover size",
                 handover::Whose::Main => "The main agent's handover size",
                 handover::Whose::Workers => {
-                    // As new workers go by it, on their model.
-                    set = self.new_workers_handover_at().unwrap_or(tokens);
+                    set = self.workers_group_handover_at().unwrap_or(tokens);
                     "The workers' handover size"
                 }
+                handover::Whose::Named(_) => unreachable!("named size handled above"),
             };
-            self.say(
-                Level::Info,
-                &format!(
-                    "{whose} was set to {} from the web page.",
-                    handover::shown(set)
-                ),
-            );
+            self.announce_web_handover_size(whose, Some(set));
         }
         self.mirrored(|harness| {
             for line in &lines {
@@ -3226,7 +3233,7 @@ impl Harness {
     }
 
     /// What `/handover-at` says of `whose` sizes, with how to change them.
-    pub(crate) fn handover_at_text(&self, whose: handover::Whose) -> String {
+    fn handover_at_text(&self, whose: handover::Whose<'_>) -> String {
         let compacts = self.handover.compacts();
         let mut parts = Vec::new();
         if whose != handover::Whose::Workers {
@@ -3254,7 +3261,7 @@ impl Harness {
             parts.push(self.workers_handover_text(None));
         }
         let sizes = if workers {
-            "/handover-at [main|workers] 200k sets another size"
+            "/handover-at [main|workers|MODEL|WORKER] 200k sets another size"
         } else {
             "/handover-at 200k sets another size"
         };
@@ -3264,14 +3271,31 @@ impl Harness {
             "/handover hands over now"
         };
         parts.push(format!("{sizes}, and {now}."));
-        parts.join(" ")
+        parts.join(
+            if self.settings.worker_sizes.models.is_empty()
+                && self.settings.worker_sizes.runs.is_empty()
+            {
+                " "
+            } else {
+                "\n"
+            },
+        )
     }
 
-    /// The size new workers hand over at, on their model, meaning the workers'
-    /// size the user set, else their model's own, up to what the model
-    /// leaves room for.
-    pub(crate) fn new_workers_handover_at(&self) -> Option<usize> {
-        self.handover.worker_at(
+    /// The size new workers on the session's worker model go by.
+    fn new_workers_handover_at(&self) -> Option<usize> {
+        self.handover.new_worker_at(
+            &self.worker_config.llm_config.model,
+            self.worker_config
+                .handover
+                .as_ref()
+                .and_then(|size| size.at_input_tokens),
+        )
+    }
+
+    /// The group's size for the settings control, capped on the session's worker model.
+    fn workers_group_handover_at(&self) -> Option<usize> {
+        self.handover.worker_group_at(
             &self.worker_config.llm_config.model,
             self.worker_config
                 .handover
@@ -3280,10 +3304,185 @@ impl Harness {
         )
     }
 
+    /// Shows a model or worker's size after applying any change.
+    fn named_handover_at(
+        &mut self,
+        name: &str,
+        size: &str,
+        source: Source,
+    ) -> Result<String, String> {
+        if handover::is_worker_name(name) {
+            let run = self
+                .workflow
+                .as_ref()
+                .into_iter()
+                .flat_map(|workflow| workflow.subagents())
+                .find(|run| run.handle.eq_ignore_ascii_case(name))
+                .ok_or_else(|| format!("There is no worker {name}. /workers lists them."))?;
+            if !size.is_empty() {
+                handover::set_size(&mut self.settings.worker_sizes.runs, run.run_id, size)?;
+                self.save_scoped_handover_sizes();
+            }
+            let (text, at) = self.worker_size_text(&run.handle, run.run_id);
+            if source == Source::Web && !size.is_empty() {
+                self.announce_web_handover_size(
+                    &format!("{}'s handover size", run.handle),
+                    at.filter(|_| !size.eq_ignore_ascii_case("default")),
+                );
+            }
+            Ok(text)
+        } else {
+            let model = providers::resolve_model(name)
+                .map_err(|error| providers::briefly(&error).to_string())?;
+            let key = handover::worker_model_key(&model);
+            let model = if key != providers::model_name(&model) {
+                providers::resolve_model(&key)?
+            } else {
+                model
+            };
+            if !size.is_empty() {
+                handover::set_size(&mut self.settings.worker_sizes.models, key, size)?;
+                self.save_scoped_handover_sizes();
+            }
+            let (text, at) = self.model_size_text(&model);
+            if source == Source::Web && !size.is_empty() {
+                let name = handover::worker_model_label(&model);
+                self.announce_web_handover_size(
+                    &format!("The handover size for workers on {name}"),
+                    at.filter(|_| !size.eq_ignore_ascii_case("default")),
+                );
+            }
+            Ok(text)
+        }
+    }
+
+    fn announce_web_handover_size(&self, whose: &str, size: Option<usize>) {
+        let change = match size {
+            Some(size) => format!("set to {}", handover::shown(size)),
+            None => "cleared".to_string(),
+        };
+        self.say(
+            Level::Info,
+            &format!("{whose} was {change} from the web page."),
+        );
+    }
+
+    fn save_scoped_handover_sizes(&self) {
+        self.handover.set_worker_sizes(&self.settings.worker_sizes);
+        if let Err(error) = self.session.save_settings(&self.settings) {
+            self.say(
+                Level::Error,
+                &format!("Couldn't save the session's settings ({error})."),
+            );
+        }
+    }
+
+    fn model_size_text(&self, model: &arko_ai::Model) -> (String, Option<usize>) {
+        let key = handover::worker_model_key(model);
+        let name = handover::worker_model_label(model);
+        let (configured, compacts) =
+            if key == handover::worker_model_key(&self.worker_config.llm_config.model) {
+                (
+                    self.worker_config
+                        .handover
+                        .as_ref()
+                        .and_then(|size| size.at_input_tokens),
+                    agents::compacts(&self.worker_config),
+                )
+            } else {
+                (
+                    Some(agents::default_handover(
+                        model,
+                        self.providers.openai_auth.get(),
+                    )),
+                    model.provider == arko_ai::Provider::ClaudeCode && !self.settings.cc_handover,
+                )
+            };
+        let asked = self.settings.worker_sizes.models.get(&key).copied();
+        let cap_choice = asked.or(self.handover.workers_at());
+        let effective = self.handover.new_worker_at(model, configured);
+        let subject = if compacts {
+            format!("Claude Code compacts conversations on {name}")
+        } else {
+            format!("Workers on {name} hand over")
+        };
+        let inherited = cap_choice.is_none().then_some("their model's default");
+        let text = effective.map_or_else(
+            || format!("Workers on {name} have no handover size set."),
+            |size| handover::size_text(&subject, size, cap_choice, "their", inherited),
+        );
+        (text, effective)
+    }
+
+    fn worker_size_text(&self, handle: &str, id: uuid::Uuid) -> (String, Option<usize>) {
+        let setup = self.crew.as_ref().and_then(|crew| crew.run_model(id));
+        let (model, config, compacts) = match &setup {
+            Some(setup) => (
+                &setup.llm_config.model,
+                setup.handover.as_ref(),
+                setup.compacts(),
+            ),
+            None => (
+                &self.worker_config.llm_config.model,
+                self.worker_config.handover.as_ref(),
+                agents::compacts(&self.worker_config),
+            ),
+        };
+        let configured = config.and_then(|size| size.at_input_tokens);
+        let asked = self.settings.worker_sizes.runs.get(&id).copied();
+        let model_size = self
+            .settings
+            .worker_sizes
+            .models
+            .get(&handover::worker_model_key(model))
+            .copied();
+        let cap_choice = asked.or(model_size).or(self.handover.workers_at());
+        let effective = self.handover.worker_at(model, configured, Some(id));
+        let subject = if compacts {
+            format!("Claude Code compacts {handle}'s conversation")
+        } else {
+            format!("{handle} hands over")
+        };
+        let inherited = match (asked, model_size, cap_choice) {
+            (None, Some(_), _) => Some(format!("{}'s size", handover::worker_model_label(model))),
+            (_, _, None) => Some("its model's default".to_string()),
+            _ => None,
+        };
+        let text = effective.map_or_else(
+            || format!("{handle} has no handover size set."),
+            |size| handover::size_text(&subject, size, cap_choice, "its", inherited.as_deref()),
+        );
+        (text, effective)
+    }
+
+    fn worker_size_lines(&self) -> Vec<String> {
+        let sizes = &self.settings.worker_sizes;
+        let models = sizes.models.keys().filter_map(|name| {
+            let model = providers::resolve_model(name).ok()?;
+            Some(self.model_size_text(&model).0)
+        });
+        let workers = self
+            .workflow
+            .as_ref()
+            .into_iter()
+            .flat_map(|workflow| workflow.subagents())
+            .filter(|run| sizes.runs.contains_key(&run.run_id))
+            .map(|run| self.worker_size_text(&run.handle, run.run_id).0);
+        models.chain(workers).collect()
+    }
+
     /// What the user is told of the workers' size, meaning `set` just now, or (with
     /// `None`) as it is. The models of the workers that go by less (theirs
     /// leave less room) are named.
     pub(crate) fn workers_handover_text(&self, set: Option<usize>) -> String {
+        let all = self.workers_group_size_text(set);
+        std::iter::once(all)
+            .chain(self.worker_size_lines())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn workers_group_size_text(&self, set: Option<usize>) -> String {
         let compacts = agents::compacts(&self.worker_config);
         let verb = |size: usize| {
             let now = if set.is_some() { "now " } else { "" };
@@ -3301,10 +3500,17 @@ impl Harness {
         };
         let Some(asked) = set.or(self.handover.workers_at()) else {
             // As each worker's model says, by default.
-            let size = self
-                .new_workers_handover_at()
+            let configured = self
+                .worker_config
+                .handover
+                .as_ref()
+                .and_then(|size| size.at_input_tokens)
                 .unwrap_or(self.settings.handover_at);
-            return format!("{}, their model's own size.", verb(size));
+            let size = self
+                .handover
+                .worker_most(&self.worker_config.llm_config.model)
+                .map_or(configured, |most| configured.min(most));
+            return format!("{}, their model's default.", verb(size));
         };
         // New workers' model first, then those of the workers started.
         let mut models = vec![self.worker_config.llm_config.model.clone()];
@@ -3317,6 +3523,20 @@ impl Harness {
                     models.push(model);
                 }
             }
+        }
+        models.retain(|model| {
+            !self
+                .settings
+                .worker_sizes
+                .models
+                .contains_key(&handover::worker_model_key(model))
+        });
+        if models.is_empty() {
+            let now = if set.is_some() { "now " } else { "" };
+            return format!(
+                "Other workers {now}hand over at {} tokens of input.",
+                handover::shown(asked)
+            );
         }
         let capped: Vec<(String, usize)> = models
             .iter()
@@ -3747,7 +3967,7 @@ impl Harness {
             }
             "/workers" => match &self.crew {
                 Some(crew) if !crew.is_empty() => {
-                    for line in crew.describe().lines() {
+                    for line in crew.describe(&self.handover).lines() {
                         out.line(line);
                     }
                 }
@@ -7364,6 +7584,7 @@ pub(crate) mod tests {
             Arc::default(),
             None,
             None,
+            Default::default(),
             output.clone(),
             feed.clone(),
         ));

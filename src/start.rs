@@ -290,6 +290,7 @@ pub(crate) fn new_settings(
         handover_at: session_handover,
         main_handover_at: None,
         workers_handover_at: options.workers_handover_at,
+        worker_sizes: Default::default(),
         allow_outside_workspace: options.allow_outside_workspace,
         show_thinking: options.show_thinking,
         hide_thinking: options.hide_thinking,

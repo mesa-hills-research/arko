@@ -345,7 +345,7 @@ async fn a_worker_keeps_the_model_it_started_on_and_new_ones_start_on_the_new_on
             .crew
             .as_ref()
             .unwrap()
-            .describe()
+            .describe(&harness.handover)
             .contains("runs gpt-6-luna")
     );
     // The others say what they run, with the effort they started at.
@@ -354,7 +354,7 @@ async fn a_worker_keeps_the_model_it_started_on_and_new_ones_start_on_the_new_on
             .crew
             .as_ref()
             .unwrap()
-            .describe()
+            .describe(&harness.handover)
             .contains("runs gpt-6.2-sol at high effort\n")
     );
     // `/model worker main` makes new workers follow the main agent again.

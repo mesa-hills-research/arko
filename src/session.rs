@@ -61,13 +61,14 @@ pub struct Settings {
     /// place of the size their saved configuration holds (see `handover`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub main_handover_at: Option<usize>,
-    /// The input size, in tokens, at which the workers hand over, as
-    /// `/handover-at` (or `--handover-at` when resuming) last set it, and `None` means
-    /// each as its model settings say. Every worker run, also one started
-    /// before it was set, hands over at it in place of the size its
-    /// configuration holds, up to what its own model leaves room for.
+    /// The session's group handover size in tokens of input. A worker's own
+    /// size and its model's size come first. Without any of these, it goes
+    /// by its model's default. The model's room caps all sizes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workers_handover_at: Option<usize>,
+    /// Handover sizes set for individual workers and models.
+    #[serde(flatten)]
+    pub worker_sizes: crate::handover::WorkerSizes,
     /// Outside access, as the session last had it (`/outside`).
     pub allow_outside_workspace: bool,
     /// Show the agents' thinking whole as they work. The line prompt
@@ -247,6 +248,7 @@ impl Settings {
             handover_at: 200_000,
             main_handover_at: None,
             workers_handover_at: None,
+            worker_sizes: Default::default(),
             allow_outside_workspace: false,
             show_thinking: false,
             hide_thinking: false,
@@ -1300,6 +1302,10 @@ mod tests {
         session.save_settings(&settings).unwrap();
         let text = std::fs::read_to_string(session.dir.join(SETTINGS_FILE)).unwrap();
         assert!(!text.contains("workers_handover_at"), "{text}");
+        assert!(!text.contains("model_handover_at"), "{text}");
+        assert!(!text.contains("worker_handover_at"), "{text}");
+        let old = session.load_settings().unwrap();
+        assert!(old.worker_sizes.models.is_empty() && old.worker_sizes.runs.is_empty());
         assert_eq!(session.load_settings().unwrap().workers_handover_at, None);
         settings.main_handover_at = Some(950_000);
         settings.workers_handover_at = Some(950_000);

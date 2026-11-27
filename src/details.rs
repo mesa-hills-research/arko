@@ -31,7 +31,9 @@ pub fn handover_text(facts: &HandoverFacts, workers: bool) -> String {
         what(facts.workers_compact),
         crate::handover::shown(facts.workers_at)
     );
-    if !workers || main == worker {
+    if workers && let Some(model) = &facts.workers_model_size {
+        format!("{main} of input (main), {worker} (new workers on {model})")
+    } else if !workers || main == worker {
         format!("{main} of input")
     } else {
         format!("{main} of input (main), {worker} (workers)")
@@ -317,9 +319,11 @@ pub struct WorkersFacts {
 pub struct HandoverFacts {
     pub main_at: usize,
     pub main_compacts: bool,
-    /// New workers', on their model.
+    /// The effective size for new workers on the session's worker model.
     pub workers_at: usize,
     pub workers_compact: bool,
+    /// The model's name when its size differs from the workers' group size.
+    pub workers_model_size: Option<String>,
 }
 
 /// What `/session` says.
@@ -605,6 +609,7 @@ impl Details {
                     main_compacts: false,
                     workers_at: 0,
                     workers_compact: false,
+                    workers_model_size: None,
                 },
                 text_replies: false,
                 cc_compact: false,
@@ -707,7 +712,8 @@ impl Details {
     /// The session's workers.
     pub fn workers(&self) -> Vec<WorkerFacts> {
         let crew = lock(&self.gauges.crew).clone();
-        crew.map(|crew| crew.facts()).unwrap_or_default()
+        crew.map(|crew| crew.facts(&self.gauges.handover))
+            .unwrap_or_default()
     }
 
     /// The prompt cache of worker `id` once it ended, and what continuing it

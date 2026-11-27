@@ -167,7 +167,7 @@ impl Tool for WorkerOptions {
                 &plans,
                 &|model, configured| {
                     handover
-                        .worker_at(model, Some(configured))
+                        .new_worker_at(model, Some(configured))
                         .unwrap_or(configured)
                 },
             )

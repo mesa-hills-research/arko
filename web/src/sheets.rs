@@ -749,7 +749,7 @@ fn SettingsBody() -> impl IntoView {
                 <div class="setting">
                     <div class="setting-text">
                         <span class="setting-name">"Workers"</span>
-                        <span class="setting-about">"The running ones go by it from their next step. A worker on a model with less room goes by the most its model allows."</span>
+                        <span class="setting-about">"A size set for a model or worker comes first. Workers follow changes from their next step, up to what their model allows."</span>
                     </div>
                     <span class="setting-value">{move || { let at = s().workers_handover_at; if at > 0 { format!("{} tokens", words::tokens(at)) } else { "Not set".into() } }}</span>
                 </div>

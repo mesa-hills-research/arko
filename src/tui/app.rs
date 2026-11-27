@@ -974,6 +974,9 @@ impl App {
                 names
             }
             ("/model", words) => self.model_choices(words, typed),
+            ("/handover-at", words) => {
+                commands::dynamic_choices_typed(&self.reading, name, words, typed)
+            }
             ("/builtin-skills", []) => ["on", "off"]
                 .into_iter()
                 .chain(crate::builtin_skills::names())
@@ -2632,7 +2635,7 @@ impl App {
         }
     }
 
-    /// The size new workers hand over at now.
+    /// The workers' group size shown and changed in settings.
     pub fn workers_handover_at(&self) -> usize {
         self.reading.settings.workers_handover_at
     }
@@ -5331,7 +5334,10 @@ pub(super) mod tests {
         app.editor.clear();
         // Free text, the hint until a letter, then nothing.
         type_text(&mut app, "/handover-at ");
-        assert_eq!(app.ghost().as_deref(), Some("[main|workers] SIZE"));
+        assert_eq!(
+            app.ghost().as_deref(),
+            Some("[main|workers|MODEL|WORKER] [SIZE|default]")
+        );
         type_text(&mut app, "2");
         assert_eq!(app.ghost(), None);
         press(&mut app, KeyCode::Tab, KeyModifiers::NONE);

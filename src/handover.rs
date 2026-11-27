@@ -10,10 +10,10 @@
 //! agent_handover_threshold`). The runtime hands over at it in place of the
 //! configured size, larger or smaller, from its next check on, meaning a worker
 //! running too, and one started, continued or resumed later. Each worker
-//! goes by it up to what its own model leaves room for, since workers can
-//! be on different models (`HandoverThreshold::with_most`). The session
-//! keeps the sizes in its settings (`main_handover_at`,
-//! `workers_handover_at`), and a resumed session sets them again. At the size,
+//! goes by its own size, its model's, the workers' or its configured size,
+//! in that order. `with_each` supplies the worker and model sizes and
+//! `with_most` caps the result at the model's room. The session saves the
+//! sizes and applies them again on resume. At the size,
 //! the agent writes its report and goes on from it in a fresh
 //! conversation. An agent in Claude Code compacts instead (see
 //! `agents::compacts`). Claude Code's `/compact` summarises the
@@ -23,7 +23,7 @@
 //! which it reaches through the tools the run is bound to
 //! (`Tool::bind_runtime`). The shell tool keeps them in [`Runs`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -31,11 +31,11 @@ use arko_agents::runtime::event::AgentEvent;
 use arko_agents::task::TaskState;
 use arko_agents::{HandoverThreshold, UserCommand};
 use arko_workflows::prelude::*;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
 use crate::agents::{self, MAIN};
-use crate::providers::{OpenAiAuth, OpenAiWay};
+use crate::providers::{self, OpenAiAuth, OpenAiWay};
 use crate::remote::{self, Level};
 use crate::ui::Output;
 
@@ -134,6 +134,51 @@ pub enum Asked {
     Already,
 }
 
+/// Handover sizes for worker models and individual runs.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct WorkerSizes {
+    /// By canonical model name, including the provider prefix.
+    #[serde(
+        default,
+        rename = "model_handover_at",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub models: BTreeMap<String, usize>,
+    /// By task ID, which stays the same across handovers.
+    #[serde(
+        default,
+        rename = "worker_handover_at",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub runs: BTreeMap<Uuid, usize>,
+}
+
+impl WorkerSizes {
+    fn at(&self, model: &arko_ai::Model, run: Option<Uuid>) -> Option<usize> {
+        run.and_then(|id| self.runs.get(&id).copied())
+            .or_else(|| self.models.get(&worker_model_key(model)).copied())
+    }
+}
+
+/// The model name used to look up worker sizes. OpenRouter model slugs are
+/// case-insensitive. Private preset names keep their spelling.
+pub(crate) fn worker_model_key(model: &arko_ai::Model) -> String {
+    let mut name = providers::model_name(model);
+    if model.provider == arko_ai::Provider::OpenRouter && !model.id.starts_with('@') {
+        name.make_ascii_lowercase();
+    }
+    name
+}
+
+pub(crate) fn worker_model_label(model: &arko_ai::Model) -> String {
+    let key = worker_model_key(model);
+    if model.provider == arko_ai::Provider::OpenRouter {
+        key
+    } else {
+        providers::short_model_name(&key)
+    }
+}
+
 /// The main agent's handover size and the workers', and the watch that
 /// asks for the main agent's handovers.
 pub struct Handover {
@@ -141,11 +186,11 @@ pub struct Handover {
     /// The size the user set, which the main agent's runs hand over at in
     /// place of the configured one. Unset, the configured one applies.
     threshold: HandoverThreshold,
-    /// The size the user set for the workers, which every worker run hands
-    /// over at in place of its configured one, each up to what its own
-    /// model leaves room for (see `agents::max_handover`), the configured
-    /// size too. Unset, each goes by its configured size.
+    /// The workers' group size. A size set for a model or a worker comes first.
+    /// When none is set, the worker goes by its model's default. The model's
+    /// room caps all sizes.
     workers: HandoverThreshold,
+    worker_sizes: watch::Sender<Arc<WorkerSizes>>,
     /// How the session reaches OpenAI models, which decides what their
     /// models leave room for (on the ChatGPT login, less).
     openai_auth: Arc<Mutex<OpenAiWay>>,
@@ -209,12 +254,12 @@ impl Drop for Handover {
 }
 
 impl Handover {
-    /// With `at` and `workers_at`, the sizes the user set for the main
-    /// agent and for the workers (kept with the session), if any.
+    /// Uses the sizes the user set for the session, if any.
     pub fn new(
         runs: Arc<Runs>,
         at: Option<usize>,
         workers_at: Option<usize>,
+        worker_sizes: WorkerSizes,
         output: Arc<Output>,
         feed: remote::Feed,
     ) -> Self {
@@ -227,10 +272,16 @@ impl Handover {
                 run_most(config, way.get())
             })
         };
+        let (worker_sizes, sizes) = watch::channel(Arc::new(worker_sizes));
+        let workers = most(HandoverThreshold::new(workers_at)).with_each(move |config, id| {
+            let snapshot = Arc::clone(&sizes.borrow());
+            snapshot.at(&config.llm_config.model, Some(id))
+        });
         Self {
             runs,
             threshold: most(HandoverThreshold::new(at)),
-            workers: most(HandoverThreshold::new(workers_at)),
+            workers,
+            worker_sizes,
             openai_auth,
             configured: AtomicUsize::new(usize::MAX),
             most: AtomicUsize::new(usize::MAX),
@@ -295,12 +346,58 @@ impl Handover {
         agents::max_handover(model, way.get())
     }
 
-    /// The size a worker on `model` whose configuration hands over at
-    /// `configured` goes by, meaning the workers' size the user set, else its
-    /// configured one, up to what its model leaves room for.
-    pub fn worker_at(&self, model: &arko_ai::Model, configured: Option<usize>) -> Option<usize> {
-        let at = self.workers.get().or(configured)?;
-        Some(self.worker_most(model).map_or(at, |most| at.min(most)))
+    /// Publishes the session's per-model and per-worker sizes to the running workers.
+    pub fn set_worker_sizes(&self, sizes: &WorkerSizes) {
+        self.worker_sizes.send_replace(Arc::new(sizes.clone()));
+    }
+
+    /// The size a worker on `model` inherits if neither it nor its model has a size set.
+    pub fn worker_group_at(
+        &self,
+        model: &arko_ai::Model,
+        configured: Option<usize>,
+    ) -> Option<usize> {
+        Some(self.cap_worker_at(model, configured, self.workers.get().or(configured)?))
+    }
+
+    fn cap_worker_at(&self, model: &arko_ai::Model, configured: Option<usize>, at: usize) -> usize {
+        self.worker_most(model)
+            .or(configured)
+            .map_or(at, |most| at.min(most))
+    }
+
+    /// The effective size a new worker on this model goes by.
+    pub fn new_worker_at(
+        &self,
+        model: &arko_ai::Model,
+        configured: Option<usize>,
+    ) -> Option<usize> {
+        self.worker_at(model, configured, None)
+    }
+
+    /// The size a worker goes by, including its own size when `run` is given.
+    pub fn worker_at(
+        &self,
+        model: &arko_ai::Model,
+        configured: Option<usize>,
+        run: Option<Uuid>,
+    ) -> Option<usize> {
+        self.worker_size(model, configured, run).0
+    }
+
+    /// The size a worker goes by and whether it was set for the model or run.
+    pub fn worker_size(
+        &self,
+        model: &arko_ai::Model,
+        configured: Option<usize>,
+        run: Option<Uuid>,
+    ) -> (Option<usize>, bool) {
+        let snapshot = Arc::clone(&self.worker_sizes.borrow());
+        if let Some(at) = snapshot.at(model, run) {
+            (Some(self.cap_worker_at(model, configured, at)), true)
+        } else {
+            (self.worker_group_at(model, configured), false)
+        }
     }
 
     /// Whether the main agent compacts in Claude Code at the size, instead
@@ -508,18 +605,19 @@ impl Handover {
 
 /// Whose handover size `/handover-at` says or sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Whose {
+pub enum Whose<'a> {
     /// The main agent's and the workers' (`/handover-at 950k`).
     Both,
     /// The main agent's (`/handover-at main 950k`).
     Main,
     /// The workers' (`/handover-at workers 950k`).
     Workers,
+    /// A worker or model name.
+    Named(&'a str),
 }
 
-/// Reads `/handover-at`'s argument, meaning whose size (`main`, `workers`, else
-/// both), and the rest (the size, if any).
-pub fn whose(argument: &str) -> (Whose, &str) {
+/// Reads the target and size. A size by itself applies to both groups.
+pub fn whose(argument: &str) -> (Whose<'_>, &str) {
     let argument = argument.trim();
     let (first, rest) = argument
         .split_once(char::is_whitespace)
@@ -527,8 +625,55 @@ pub fn whose(argument: &str) -> (Whose, &str) {
     match first.to_ascii_lowercase().as_str() {
         "main" => (Whose::Main, rest),
         "workers" | "worker" => (Whose::Workers, rest),
-        _ => (Whose::Both, argument),
+        _ if first.is_empty()
+            || parse_tokens(first).is_ok()
+            || (rest.is_empty()
+                && !is_worker_name(first)
+                && providers::resolve_model(first).is_err()) =>
+        {
+            (Whose::Both, argument)
+        }
+        _ => (Whose::Named(first), rest),
     }
+}
+
+/// Whether `name` has the form of a worker handle.
+pub(crate) fn is_worker_name(name: &str) -> bool {
+    name.strip_prefix(['r', 'R']).is_some_and(|number| {
+        !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
+/// Sets the size for a named target, or removes it with `default`.
+pub(crate) fn set_size<K: Ord>(
+    sizes: &mut BTreeMap<K, usize>,
+    key: K,
+    size: &str,
+) -> Result<(), String> {
+    if size.eq_ignore_ascii_case("default") {
+        sizes.remove(&key);
+    } else {
+        sizes.insert(key, parse_tokens(size)?);
+    }
+    Ok(())
+}
+
+/// A model or worker's size on its own line.
+pub(crate) fn size_text(
+    subject: &str,
+    size: usize,
+    asked: Option<usize>,
+    whose: &str,
+    inherited: Option<&str>,
+) -> String {
+    let reason = if asked.is_some_and(|asked| size < asked) {
+        format!(", the largest size Arko allows for {whose} model")
+    } else {
+        inherited
+            .map(|source| format!(", {source}"))
+            .unwrap_or_default()
+    };
+    format!("{subject} at {} tokens of input{reason}.", shown(size))
 }
 
 /// Reads a handover size, a number of tokens, as `/handover-at` takes it,
@@ -666,6 +811,93 @@ mod tests {
         assert_eq!(whose("workers 950,000"), (Whose::Workers, "950,000"));
         assert_eq!(whose("Worker"), (Whose::Workers, ""));
         assert_eq!(whose(""), (Whose::Both, ""));
+        assert_eq!(whose("agy:neon 500k"), (Whose::Named("agy:neon"), "500k"));
+        assert_eq!(whose("r3 default"), (Whose::Named("r3"), "default"));
+        assert_eq!(whose("cc:opus"), (Whose::Named("cc:opus"), ""));
+        assert_eq!(whose("lots"), (Whose::Both, "lots"));
+        assert_eq!(whose("5k"), (Whose::Both, "5k"));
+        assert_eq!(whose("lots 250k"), (Whose::Named("lots"), "250k"));
+    }
+
+    #[test]
+    fn models_do_not_use_reserved_handover_targets() {
+        for name in ["main", "workers", "worker"] {
+            assert!(providers::resolve_model(name).is_err(), "{name}");
+        }
+        let known = arko_ai::Model::all()
+            .iter()
+            .map(providers::model_name)
+            .collect::<Vec<_>>();
+        let aliases = providers::ALIASES.iter().map(|(alias, _)| *alias);
+        let agy_names = providers::AGY_MODELS
+            .iter()
+            .flat_map(|(full, short)| [*full, *short]);
+        for name in known
+            .iter()
+            .map(String::as_str)
+            .chain(aliases)
+            .chain(agy_names)
+        {
+            assert_eq!(whose(name), (Whose::Named(name), ""), "{name}");
+            assert!(!is_worker_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn model_sizes_are_published_while_workers_read_them() {
+        let (handover, _) = handover_at(&Arc::default(), None);
+        let handover = Arc::new(handover);
+        let neon = providers::resolve_model("neon").unwrap();
+        let agy = providers::resolve_model("agy:neon").unwrap();
+        let (neon_name, agy_name) = (providers::model_name(&neon), providers::model_name(&agy));
+        let sizes = move |api, plan| WorkerSizes {
+            models: [(neon_name.clone(), api), (agy_name.clone(), plan)].into(),
+            ..WorkerSizes::default()
+        };
+        handover.set_worker_sizes(&sizes(50_000, 90_000));
+        let (sent, done) = std::sync::mpsc::channel();
+        let begin = Arc::new(std::sync::Barrier::new(5));
+        let readers: Vec<_> = (0..4)
+            .map(|_| {
+                let (handover, neon, agy, sent, begin) = (
+                    handover.clone(),
+                    neon.clone(),
+                    agy.clone(),
+                    sent.clone(),
+                    begin.clone(),
+                );
+                std::thread::spawn(move || {
+                    begin.wait();
+                    for _ in 0..2_000 {
+                        assert!(matches!(
+                            handover.worker_at(&neon, Some(200_000), None),
+                            Some(50_000 | 60_000)
+                        ));
+                        assert!(matches!(
+                            handover.worker_at(&agy, Some(200_000), None),
+                            Some(90_000 | 100_000)
+                        ));
+                    }
+                    sent.send(()).unwrap();
+                })
+            })
+            .collect();
+        let writer = std::thread::spawn(move || {
+            begin.wait();
+            for i in 0..2_000 {
+                let at = 50_000 + 10_000 * (i % 2);
+                handover.set_worker_sizes(&sizes(at, at + 40_000));
+            }
+            sent.send(()).unwrap();
+        });
+        for _ in 0..5 {
+            done.recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+        }
+        writer.join().unwrap();
+        for reader in readers {
+            reader.join().unwrap();
+        }
     }
 
     /// Unset, a worker goes by its configured size. Set, every worker goes
@@ -676,16 +908,25 @@ mod tests {
         let (handover, _) = handover_at(&runs, None);
         let opus = agents::resolve_model("cc:opus").unwrap();
         let luna = agents::resolve_model("luna").unwrap();
-        assert_eq!(handover.worker_at(&opus, Some(500_000)), Some(500_000));
+        assert_eq!(
+            handover.worker_at(&opus, Some(500_000), None),
+            Some(500_000)
+        );
         assert_eq!(handover.workers_threshold().get(), None);
         handover.set_workers_at(2_000_000);
         assert_eq!(handover.workers_at(), Some(2_000_000));
-        assert_eq!(handover.worker_at(&opus, Some(500_000)), Some(950_000));
+        assert_eq!(
+            handover.worker_at(&opus, Some(500_000), None),
+            Some(950_000)
+        );
         let most = agents::max_handover(&luna, None).unwrap();
         assert!(most < 950_000);
-        assert_eq!(handover.worker_at(&luna, Some(200_000)), Some(most));
+        assert_eq!(handover.worker_at(&luna, Some(200_000), None), Some(most));
         handover.set_workers_at(300_000);
-        assert_eq!(handover.worker_at(&opus, Some(500_000)), Some(300_000));
+        assert_eq!(
+            handover.worker_at(&opus, Some(500_000), None),
+            Some(300_000)
+        );
         assert_eq!(handover.workers_threshold().get(), Some(300_000));
     }
 
@@ -715,6 +956,7 @@ mod tests {
             runs.clone(),
             at,
             None,
+            WorkerSizes::default(),
             Arc::new(Output::new(None, true)),
             feed.clone(),
         );

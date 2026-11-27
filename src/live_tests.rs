@@ -872,6 +872,30 @@ async fn handover_sizes_are_checked_kept_and_acted_on() {
     assert_eq!(handovers(&harness), 1);
 }
 
+#[tokio::test]
+async fn scoped_handover_sizes_use_the_model_route_and_require_workers() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+    let output = |harness: &mut Harness, command: &str| {
+        assert!(harness.live_command(command, Source::Terminal));
+        texts(&harness.feed, "output").last().unwrap().clone()
+    };
+    assert_eq!(
+        output(&mut harness, "/handover-at neon"),
+        "Workers on neon hand over at 200k tokens of input, their model's default."
+    );
+    output(&mut harness, "/handover-at neon 500k");
+    output(&mut harness, "/handover-at agy:neon 350k");
+    assert_eq!(output(&mut harness, "/handover-at gemini-4-neon"), "Workers on neon hand over at 500k tokens of input.");
+    assert_eq!(output(&mut harness, "/handover-at agy:neon"), "Workers on agy:neon hand over at 350k tokens of input.");
+    assert_eq!(harness.session.load_settings().unwrap().worker_sizes.models.len(), 2);
+    output(&mut harness, "/handover-at luna 90k");
+    assert!(output(&mut harness, "/handover-at 300k").contains("Other workers now hand over at 300k tokens of input."));
+    harness.settings.max_workers = 0;
+    assert!(output(&mut harness, "/handover-at r1 300k").starts_with("This session has no workers"));
+    assert!(output(&mut harness, "/handover-at lots").contains("isn't a number of tokens"));
+}
+
 /// A size from the web page is announced at the terminal.
 #[tokio::test]
 async fn a_handover_size_set_from_the_web_page_is_announced() {
@@ -884,6 +908,37 @@ async fn a_handover_size_set_from_the_web_page_is_announced() {
         "The handover size was set to 150k from the web page."
     ));
     assert_eq!(harness.handover.at(), 150_000);
+}
+
+#[tokio::test]
+async fn an_openrouter_workers_handover_size_ignores_slug_case() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+    harness.live_command("/handover-at openrouter:Anthropic/Claude-Opus-5.5 80k", Source::Terminal);
+    harness.live_command("/handover-at openrouter:anthropic/claude-opus-5.5", Source::Terminal);
+    assert_eq!(texts(&harness.feed, "output").last().unwrap(), "Workers on openrouter:anthropic/claude-opus-5.5 hand over at 80k tokens of input.");
+    let model = resolve_model("openrouter:ANTHROPIC/CLAUDE-OPUS-5.5").unwrap();
+    assert_eq!(harness.handover.new_worker_at(&model, Some(100_000)), Some(80_000));
+}
+
+#[tokio::test]
+async fn scoped_handover_sizes_set_from_the_web_page_are_announced() {
+    let temp = tempfile::tempdir().unwrap();
+    let server = worker_counting_server(10).await;
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), false);
+    harness.live_command("/handover-at neon 500k", Source::Web);
+    assert!(says(
+        &harness.feed,
+        "notice",
+        "The handover size for workers on neon was set to 500k from the web page."
+    ));
+    let end = harness.turn(Prompt::User("How many files?".into()), &mut inputs).await;
+    assert!(matches!(end, TurnEnd::Answered));
+    harness.live_command("/handover-at r1 60k", Source::Web);
+    assert!(says(&harness.feed, "notice", "r1's handover size was set to 60k from the web page."));
+    harness.live_command("/handover-at r1 default", Source::Web);
+    assert!(says(&harness.feed, "notice", "r1's handover size was cleared from the web page."));
+    harness.crew.as_ref().unwrap().shutdown().await;
 }
 
 /// A session on the ChatGPT login hands over by itself at 222,800 on its
@@ -2517,7 +2572,7 @@ async fn the_workers_size_reaches_a_running_worker() {
     assert_eq!(harness.handover.workers_at(), None);
     assert!(
         output(&mut harness, "/handover-at workers").starts_with(
-            "Workers hand over at 200k tokens of input, their model's own size. /handover-at [main|workers] 200k sets another size"
+            "Workers hand over at 200k tokens of input, their model's default. /handover-at [main|workers|MODEL|WORKER] 200k sets another size"
         )
     );
     // While r1 waits for its first answer.

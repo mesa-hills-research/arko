@@ -405,7 +405,7 @@ async fn a_worker_started_to_nest_starts_a_worker_whose_report_reaches_it() {
         ]
     );
     // /workers lists r2 after r1 and says who started it.
-    let described = harness.crew.as_ref().unwrap().describe();
+    let described = harness.crew.as_ref().unwrap().describe(&harness.handover);
     assert!(
         described.contains("\n  r2  finished  Count the files in src.\n    started by r1\n"),
         "{described}"
@@ -938,7 +938,7 @@ async fn a_worker_whose_lead_failed_is_stopped_when_the_session_resumes() {
 
     harness.open(true).unwrap();
     harness.start_new_workers();
-    let facts = harness.crew.as_ref().unwrap().facts();
+    let facts = harness.crew.as_ref().unwrap().facts(&harness.handover);
     let state = |id: &str| {
         facts
             .iter()
@@ -1136,7 +1136,7 @@ async fn a_nested_workers_cost_counts_once() {
         "{r2:?}"
     );
     // `/workers` gives r1's cost with its workers, and r2's own only.
-    let described = harness.crew.as_ref().unwrap().describe();
+    let described = harness.crew.as_ref().unwrap().describe(&harness.handover);
     let (r1_lines, r2_lines) = described.split_once("\n  r2 ").unwrap();
     assert!(r1_lines.contains(" with its workers"), "{described}");
     assert!(!r2_lines.contains("with its workers"), "{described}");

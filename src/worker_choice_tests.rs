@@ -539,7 +539,7 @@ async fn a_worker_resumes_with_its_setup_after_its_profile_is_deleted() {
     }
     let _ = tokio::time::timeout(Duration::from_secs(20), harness.finish_workers(&mut inputs)).await;
     // `/workers` still says what it runs.
-    assert!(harness.crew.as_ref().unwrap().describe().contains("r1"));
+    assert!(harness.crew.as_ref().unwrap().describe(&harness.handover).contains("r1"));
     harness.crew.as_ref().unwrap().shutdown().await;
 }
 

@@ -84,8 +84,9 @@ profile, then the session's worker model, which `/model worker` and `--worker-mo
 - Fast mode is on when the worker runs the session's worker model and the session has fast mode
   on, whether it has a profile or not. A worker on another model is fast only when its profile says
   `fast: true`.
-- Each worker hands over at the size of its own model, and `/handover-at workers SIZE` still
-  applies to all of them, each up to what its model leaves room for.
+- A worker uses its own handover size (`/handover-at r3 SIZE`), then a size set for its model
+  (`/handover-at MODEL SIZE`), then the group's size (`/handover-at workers SIZE`). Otherwise
+  it uses its model's default. All sizes are capped at 95% of what the model accepts.
 - A profile's instructions open the worker's first message, after the project's instructions.
 - A model the session can't reach is refused with what it needs. A Claude model needs
   `ANTHROPIC_API_KEY`, a `cc:` model needs Claude Code signed in, and so on.

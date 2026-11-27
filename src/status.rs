@@ -305,23 +305,29 @@ impl remote::Meter for Gauges {
         // What new workers hand over at, on their model (as the workflow
         // has them until the crew is told).
         reading("reading the workers' sizes");
-        let worker_at = |model: &arko_ai::Model, handover: Option<&arko_agents::HandoverConfig>| {
-            self.handover.worker_at(
-                model,
-                handover.and_then(|handover| handover.at_input_tokens),
-            )
+        let worker_at =
+            |model: &arko_ai::Model, handover: Option<&arko_agents::HandoverConfig>, run| {
+                self.handover.worker_at(
+                    model,
+                    handover.and_then(|handover| handover.at_input_tokens),
+                    run,
+                )
+            };
+        let group_at = |model: &arko_ai::Model, handover: Option<&arko_agents::HandoverConfig>| {
+            self.handover
+                .worker_group_at(model, handover.and_then(|size| size.at_input_tokens))
         };
         let workers_handover_at = crew
             .as_ref()
             .and_then(|crew| match crew.new_workers() {
-                Some(new) => worker_at(&new.model.llm_config.model, new.model.handover.as_ref()),
+                Some(new) => group_at(&new.model.llm_config.model, new.model.handover.as_ref()),
                 None => workflow
                     .as_ref()?
                     .context()
                     .agent_configs
                     .get(WORKER)
                     .and_then(|config| {
-                        worker_at(&config.llm_config.model, config.handover.as_ref())
+                        group_at(&config.llm_config.model, config.handover.as_ref())
                     }),
             })
             .unwrap_or(0);
@@ -337,7 +343,11 @@ impl remote::Meter for Gauges {
                         context_tokens: context.map(|(tokens, _)| tokens),
                         context_window: context.and_then(|(_, window)| window),
                         handover_at: model.as_ref().and_then(|model| {
-                            worker_at(&model.llm_config.model, model.handover.as_ref())
+                            worker_at(
+                                &model.llm_config.model,
+                                model.handover.as_ref(),
+                                Some(run.run_id),
+                            )
                         }),
                         compacts: model.as_ref().is_some_and(crew::WorkerSetup::compacts),
                         id: run.handle,
@@ -383,7 +393,7 @@ impl remote::Meter for Gauges {
             .unwrap_or_default();
         let workers = crew
             .filter(|crew| !crew.is_empty())
-            .map(|crew| crew.describe());
+            .map(|crew| crew.describe(&self.handover));
         reading("reading the background jobs");
         let commands = self.commands_running();
         let jobs = self.background.manager();
@@ -623,6 +633,7 @@ mod tests {
                 Arc::default(),
                 None,
                 None,
+                Default::default(),
                 output,
                 feed.clone(),
             )),

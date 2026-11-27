@@ -342,8 +342,8 @@ pub const COMMANDS: &[Command] = &[
     ),
     Command {
         name: "/handover-at",
-        args: "[main|workers] SIZE",
-        about: "the input size the main agent and the workers hand over at (or Claude Code compacts at, on cc: models), each up to 95% of what its model accepts. main or workers sets one of them, and running workers go by it from their next step",
+        args: "[main|workers|MODEL|WORKER] [SIZE|default]",
+        about: "the input size for a handover or Claude Code compaction, up to 95% of what the model accepts. A worker uses its own size, then its model's, then the workers' size. Use default to clear a model or worker size",
         aliases: &[],
         runs: Runs::Session,
     },
@@ -599,6 +599,36 @@ pub fn dynamic_choices_typed(
     match (name, before) {
         ("/watch", []) => workers().into_iter().chain(["main".to_string()]).collect(),
         ("/message", []) => workers(),
+        ("/handover-at", []) if reading.models.has_workers => {
+            let mut names: Vec<_> = choices(name, before)
+                .iter()
+                .map(|word| word.to_string())
+                .chain(workers())
+                .chain(crate::models::names(&reading.models, |_| None))
+                .collect();
+            if let Some(root) = &reading.models.root {
+                for name in crate::openrouter::completions(root, typed) {
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
+                }
+            }
+            names
+        }
+        ("/handover-at", []) => vec!["main".into()],
+        ("/handover-at", [target]) if reading.models.has_workers => {
+            let (whose, _) = crate::handover::whose(target);
+            if matches!(whose, crate::handover::Whose::Named(_))
+                && (!crate::handover::is_worker_name(target)
+                    || workers()
+                        .iter()
+                        .any(|name| name.eq_ignore_ascii_case(target)))
+            {
+                vec!["default".into()]
+            } else {
+                Vec::new()
+            }
+        }
         ("/stop-workers", []) => reading
             .workers_running
             .iter()
@@ -753,6 +783,22 @@ mod tests {
             ["r1", "r2", "main"]
         );
         assert_eq!(dynamic_choices(&reading, "/message", &[]), ["r1", "r2"]);
+        let scopes = dynamic_choices(&reading, "/handover-at", &[]);
+        for scope in ["main", "workers", "r1", "luna", "neon"] {
+            assert!(
+                scopes.iter().any(|word| word == scope),
+                "{scope}: {scopes:?}"
+            );
+        }
+        assert_eq!(
+            dynamic_choices(&reading, "/handover-at", &["r1"]),
+            ["default"]
+        );
+        assert_eq!(
+            dynamic_choices(&reading, "/handover-at", &["agy:neon"]),
+            ["default"]
+        );
+        assert!(dynamic_choices(&reading, "/handover-at", &["workers"]).is_empty());
         assert_eq!(dynamic_choices(&reading, "/stop-workers", &[]), ["r2"]);
         assert_eq!(dynamic_choices(&reading, "/remote", &["qr"]), ["eth0"]);
         assert!(dynamic_choices(&reading, "/keys", &["add"]).contains(&"anthropic".to_string()));

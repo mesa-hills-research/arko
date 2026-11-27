@@ -757,9 +757,9 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                     Span::styled(format!(" {}", glyphs::render("→")), theme.dim()),
                 ],
                 if app.cc_compact() {
-                    "The input size the workers hand over at, the running ones from their next step, or Claude Code compacts their conversation on cc: models. A worker on a model with less room goes by the most its model allows."
+                    "A size set for a model or worker comes first. Workers follow changes from their next step, up to what their model allows. On cc: models, Claude Code compacts the conversation instead."
                 } else {
-                    "The input size the workers hand over at, the running ones from their next step. A worker on a model with less room goes by the most its model allows."
+                    "A size set for a model or worker comes first. Workers follow changes from their next step, up to what their model allows."
                 }
                 .to_string(),
             ),

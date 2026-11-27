@@ -998,6 +998,7 @@ impl Engine {
             runs,
             settings.main_handover_at,
             settings.workers_handover_at,
+            settings.worker_sizes.clone(),
             output.clone(),
             feed.clone(),
         ));
@@ -2005,6 +2006,313 @@ mod tests {
         let settings = Session::open(&root, &id).unwrap().load_settings().unwrap();
         assert_eq!(settings.workers_handover_at, Some(250_000));
         assert_eq!(seam.meter.read().settings.workers_handover_at, 250_000);
+        quit(seam, ended).await;
+    }
+
+    #[tokio::test]
+    async fn scoped_handover_sizes_reach_running_workers_and_survive_resume() {
+        use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+        use tokio::sync::Semaphore;
+
+        let started = Arc::new(AtomicUsize::new(0));
+        let release = Arc::new(Semaphore::new(0));
+        let reports = Arc::new([const { AtomicUsize::new(0) }; 3]);
+        let room = crate::providers::resolve_model("luna")
+            .unwrap()
+            .max_input_tokens
+            / 20
+            * 19;
+        let server = ModelServer::start(Arc::new({
+            let (started, release, reports) = (started.clone(), release.clone(), reports.clone());
+            move |index, body: String| {
+                let (started, release, reports) = (started.clone(), release.clone(), reports.clone());
+                Box::pin(async move {
+                    let id = format!("a{index}");
+                    let worker = (1..=3).find(|n| body.contains(&format!("You are agent run r{n},")));
+                    let needs_report = body.contains("Your conversation is getting long");
+                    let report = || tool_call(
+                        &id,
+                        arko_agents::handover::HANDOVER_REPORT_TOOL_NAME,
+                        serde_json::json!({"report": "Checked the files so far."}),
+                    );
+                    if let Some(n) = worker {
+                        let reports = &reports[n - 1];
+                        let outputs = body.matches("\"type\":\"function_call_output\"").count();
+                        let handed_over = reports.load(Relaxed);
+                        let resumed = n == 2 && handed_over == 2 && body.contains("Check the full window.");
+                        if needs_report {
+                            if resumed {
+                                assert_eq!(outputs, 2, "handed over before reaching the cap");
+                            }
+                            reports.fetch_add(1, Relaxed);
+                            return report();
+                        }
+                        let passes = match n {
+                            1 => 1,
+                            2 => 2,
+                            _ => 0,
+                        };
+                        if resumed && outputs < 2 {
+                            let input = if outputs == 0 { room - 10_000 } else { room + 1_000 };
+                            return with_input(
+                                tool_call(&id, "list_files", serde_json::json!({"directory": "."})),
+                                input,
+                            );
+                        }
+                        if outputs == 0 && handed_over == 0 {
+                            started.fetch_add(1, Relaxed);
+                            release.acquire().await.unwrap().forget();
+                        }
+                        if outputs >= 2 || (handed_over > 0 && handed_over >= passes) {
+                            return complete(&id, "Done checking the files.");
+                        }
+                        let input = match (outputs, n) {
+                            (0, _) => 30_000,
+                            (_, 2) => 70_000,
+                            _ => 100_000,
+                        };
+                        return with_input(
+                            tool_call(&id, "list_files", serde_json::json!({"directory": "."})),
+                            input,
+                        );
+                    }
+                    if needs_report {
+                        return report();
+                    }
+                    if body.contains("Started r3") || body.contains("Check the lead.") {
+                        return with_input(reply(&id, "All set."), 100_000);
+                    }
+                    let model = if body.contains("Started r2") { "sol" } else { "luna" };
+                    with_input(
+                        tool_call(&id, crew::START_AGENT, serde_json::json!({
+                            "agent": crate::agents::WORKER, "task": "Check the files.", "model": model,
+                        })),
+                        30_000,
+                    )
+                })
+            }
+        }))
+        .await;
+        let temp = tempfile::tempdir().unwrap();
+        let (root, project) = (temp.path().join("arko"), temp.path().join("project"));
+        let (seam, ended) = open_app(&root, &project, &server, SessionChoice::New).await;
+        let command = async |seam: &Seam, line: &str, expected: &str| {
+            let after = seam
+                .feed
+                .subscribe()
+                .0
+                .items
+                .last()
+                .map_or(0, |item| item.id);
+            seam.input.send(Input::Line(line.into())).unwrap();
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let items = seam.feed.subscribe().0.items;
+                    if let Some(item) = items
+                        .into_iter()
+                        .find(|item| item.id > after && item.text.contains(expected))
+                    {
+                        break item.text;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap_or_else(|_| {
+                panic!(
+                    "{line}: {expected:?} not in {:?}",
+                    seam.feed.subscribe().0.items
+                )
+            })
+        };
+        let sizes = |seam: &Seam| {
+            seam.meter
+                .read()
+                .agents
+                .into_iter()
+                .map(|agent| (agent.id, agent.handover_at.unwrap()))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        command(
+            &seam,
+            "/handover-at workers 150k",
+            "Workers now hand over at 150k",
+        )
+        .await;
+        seam.input
+            .send(Input::Message(app_message("Start three workers.")))
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while started.load(Relaxed) < 3 || seam.feed.activity().working {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("three workers waiting on their first request");
+
+        command(
+            &seam,
+            "/handover-at no-such-model 90k",
+            "isn't a model Arko knows",
+        )
+        .await;
+        command(&seam, "/handover-at r9 90k", "There is no worker r9").await;
+        command(&seam, "/handover-at r2 5k", "too small").await;
+        command(
+            &seam,
+            "/handover-at luna 2m",
+            "the largest size Arko allows for their model",
+        )
+        .await;
+        assert_eq!(sizes(&seam)["r1"], room);
+        assert_eq!(seam.meter.read().settings.workers_handover_at, 150_000);
+        command(
+            &seam,
+            "/handover-at luna 90k",
+            "Workers on luna hand over at 90k tokens of input.",
+        )
+        .await;
+        command(
+            &seam,
+            "/handover-at r2 60k",
+            "r2 hands over at 60k tokens of input.",
+        )
+        .await;
+        let list = command(
+            &seam,
+            "/handover-at",
+            "Workers on luna hand over at 90k tokens of input.",
+        )
+        .await;
+        assert!(
+            list.contains("r2 hands over at 60k tokens of input."),
+            "{list}"
+        );
+        let expected = sizes(&seam);
+        assert_eq!(
+            (expected["r1"], expected["r2"], expected["r3"]),
+            (90_000, 60_000, 150_000)
+        );
+        assert_eq!(seam.meter.read().settings.handover_at, 200_000);
+        assert_eq!(seam.details.session().handover.workers_at, 90_000);
+        command(
+            &seam,
+            "/session",
+            "handover at 90k tokens (new workers on luna)",
+        )
+        .await;
+        assert_eq!(
+            seam.details
+                .workers()
+                .iter()
+                .find(|worker| worker.id == "r2")
+                .unwrap()
+                .handover_at,
+            Some(60_000)
+        );
+        command(&seam, "/workers", "hands over at 60k tokens of input").await;
+        seam.input
+            .send(Input::Message(app_message("Check the lead.")))
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !exchanged(&seam)
+                .iter()
+                .any(|text| text == "Check the lead.")
+                || seam.feed.activity().working
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(
+            !seam
+                .feed
+                .subscribe()
+                .0
+                .items
+                .iter()
+                .any(|item| item.text.contains("writing a handover report"))
+        );
+        release.add_permits(3);
+        tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let workers = seam.feed.worker_summaries();
+                if workers.len() == 3
+                    && workers
+                        .iter()
+                        .all(|worker| worker.state == remote::WorkerState::Finished)
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("all three workers finished");
+        assert_eq!(
+            reports.each_ref().map(|count| count.load(Relaxed)),
+            [1, 2, 0]
+        );
+        assert_eq!(sizes(&seam), expected);
+        command(
+            &seam,
+            "/handover-at r2 2m",
+            "the largest size Arko allows for its model",
+        )
+        .await;
+        let saved_sizes = sizes(&seam);
+        assert_eq!(saved_sizes["r2"], room);
+        let id = seam.session.id.clone();
+        quit(seam, ended).await;
+
+        let (seam, ended) = open_app(&root, &project, &server, SessionChoice::Resume(id)).await;
+        assert_eq!(sizes(&seam), saved_sizes);
+        seam.input
+            .send(Input::Line("/message r2 Check the full window.".into()))
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                if reports[1].load(Relaxed) >= 3
+                    && seam.feed.worker_summaries().iter().any(|worker| {
+                        worker.id == "r2" && worker.state == remote::WorkerState::Finished
+                    })
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the continued worker hands over at the cap");
+        assert_eq!(
+            reports.each_ref().map(|count| count.load(Relaxed)),
+            [1, 3, 0]
+        );
+        command(
+            &seam,
+            "/handover-at gpt-6-luna",
+            "Workers on luna hand over at 90k",
+        )
+        .await;
+        command(
+            &seam,
+            "/handover-at R2 default",
+            "r2 hands over at 90k tokens of input, luna's size.",
+        )
+        .await;
+        command(
+            &seam,
+            "/handover-at luna default",
+            "Workers on luna hand over at 150k",
+        )
+        .await;
+        assert_eq!(sizes(&seam).into_values().collect::<Vec<_>>(), [150_000; 3]);
+        let saved = Session::open(&root, &seam.session.id)
+            .unwrap()
+            .load_settings()
+            .unwrap();
+        assert!(saved.worker_sizes.models.is_empty() && saved.worker_sizes.runs.is_empty());
         quit(seam, ended).await;
     }
 
