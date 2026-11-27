@@ -77,17 +77,22 @@ fn code_html(html: &mut String, code: &str) {
     escape(html, &code[at..]);
 }
 
-/// `code`'s lines as HTML, escaped, in the spans Arko highlighted it with,
-/// a span over a line break split at it. `None` when Arko sent no spans for
-/// it. Spans in `given` for its code come first, such as a result's
-/// preview's, which are of its whole and so differ for previews of the
-/// same text.
-pub fn code_lines_html(code: &str, given: &[CodeSpans]) -> Option<Vec<String>> {
+/// The spans Arko highlighted `code` with, those in `given` for it first,
+/// such as a result's preview's, which are of its whole and so differ for
+/// previews of the same text.
+pub fn spans_of(code: &str, given: &[CodeSpans]) -> Option<Rc<Vec<[u32; 3]>>> {
     let hash = code_hash(code);
-    let spans = match given.iter().find(|block| block.hash == hash) {
-        Some(block) => Rc::new(block.spans.clone()),
-        None => CODE.with(|kept| kept.borrow().get(&hash).cloned())?,
-    };
+    match given.iter().find(|block| block.hash == hash) {
+        Some(block) => Some(Rc::new(block.spans.clone())),
+        None => CODE.with(|kept| kept.borrow().get(&hash).cloned()),
+    }
+}
+
+/// `code`'s lines as HTML, escaped, in the spans Arko highlighted it with
+/// ([`spans_of`]), a span over a line break split at it. `None` when Arko
+/// sent no spans for it.
+pub fn code_lines_html(code: &str, given: &[CodeSpans]) -> Option<Vec<String>> {
+    let spans = spans_of(code, given)?;
     let mut lines = vec![String::new()];
     let mut push = |text: &str, class: Option<&str>| {
         for (n, part) in text.split('\n').enumerate() {

@@ -91,17 +91,21 @@ impl Wholes {
 
 thread_local! {
     static WHOLES: RefCell<Wholes> = RefCell::new(Wholes::default());
+    /// How each content shows closed, by its result's ID, as last measured.
+    static MEASURED: RefCell<HashMap<u64, Rc<Measured>>> = RefCell::new(HashMap::new());
 }
 
 /// Forgets the whole contents, for another feed.
 pub fn forget() {
     WHOLES.with(|wholes| *wholes.borrow_mut() = Wholes::default());
+    MEASURED.with(|measured| measured.borrow_mut().clear());
 }
 
 /// Lets go of the whole content of the item `id`, which the page no longer
 /// keeps.
 pub fn let_go(id: u64) {
     WHOLES.with(|wholes| wholes.borrow_mut().let_go(id));
+    MEASURED.with(|measured| measured.borrow_mut().remove(&id));
 }
 
 /// The whole content of the result `id`, once Arko gave it.
@@ -132,36 +136,207 @@ fn fetched(answer: Option<(u16, String)>) -> Fetched {
     }
 }
 
-/// How a content shows while closed, by its rows.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Closed {
-    /// Whole, with no door.
-    Whole,
-    /// Its rows aren't counted yet, so it holds the room it may show whole.
-    Counting,
-    /// Its first rows, and the door that counts the rest once they're
-    /// counted.
-    Cut(Option<usize>),
+/// How a content shows closed, measured at one width.
+#[derive(Debug, Clone, PartialEq)]
+struct Measured {
+    /// The width of its lines, in CSS pixels.
+    width: f64,
+    /// The text it measured, by its length, and whether that was its whole.
+    len: usize,
+    whole: bool,
+    /// The rows of its whole, where it measured that.
+    rows: Option<usize>,
+    /// The start of the text it measured that shows closed, the whole where
+    /// it has a door's worth of rows or fewer, else its first 16 rows.
+    shown: Rc<String>,
 }
 
-/// How a content shows closed, whose preview leaves some out (`partial`)
-/// or not, and whose whole lays out in `rows` rows where they're counted.
-fn closed(partial: bool, rows: Option<usize>) -> Closed {
-    match (partial, rows) {
-        (false, None) => Closed::Counting,
-        (false, Some(rows)) if content::shows_whole(rows) => Closed::Whole,
-        (_, rows) => Closed::Cut(rows.map(|rows| rows.saturating_sub(SHOWN_ROWS))),
+/// How the content of the result `id` shows closed, as last measured.
+fn measured(id: u64) -> Option<Rc<Measured>> {
+    MEASURED.with(|measured| measured.borrow().get(&id).cloned())
+}
+
+/// The door of a closed content whose preview leaves some out (`partial`)
+/// or not, and whose whole takes `rows` rows where it's measured. `None`
+/// where it shows whole, else the lines it opens where they're counted.
+fn door_of(partial: bool, rows: Option<usize>) -> Option<Option<usize>> {
+    match rows {
+        Some(rows) if content::shows_whole(rows) => None,
+        Some(rows) => Some(Some(rows - SHOWN_ROWS)),
+        None => partial.then_some(None),
     }
 }
 
-/// The rows the lines of the content in `holder` take, as laid out, or
-/// `None` while it isn't (inside a closed row).
-fn rows_in(holder: &web_sys::Element) -> Option<usize> {
-    let held = holder.first_element_child()?;
+/// The rows the lines of a content (`held`) take, as laid out, or `None`
+/// while they aren't.
+fn rows_of(held: &web_sys::Element) -> Option<usize> {
     let first = held.first_element_child()?.get_bounding_client_rect();
     let last = held.last_element_child()?.get_bounding_client_rect();
     let height = last.bottom() - first.top();
     (height > 0.0).then(|| (height / ROW_PX).round() as usize)
+}
+
+/// The text nodes under `node`, in order, with their lengths in UTF-16
+/// units, as a range counts them.
+fn texts(node: &web_sys::Node, out: &mut Vec<(web_sys::Node, u32)>) {
+    let children = node.child_nodes();
+    for at in 0..children.length() {
+        let Some(child) = children.item(at) else {
+            continue;
+        };
+        if child.node_type() == web_sys::Node::TEXT_NODE {
+            let units = child
+                .text_content()
+                .unwrap_or_default()
+                .encode_utf16()
+                .count() as u32;
+            if units > 0 {
+                out.push((child, units));
+            }
+        } else {
+            texts(&child, out);
+        }
+    }
+}
+
+/// Where in `element`'s text, in UTF-16 units, the first character laid out
+/// at or below `limit` (a client y) is.
+fn first_below(element: &web_sys::Element, limit: f64) -> Option<usize> {
+    let mut nodes = Vec::new();
+    texts(element, &mut nodes);
+    let total: u32 = nodes.iter().map(|(_, units)| units).sum();
+    let range = document().create_range().ok()?;
+    let top = |at: u32| -> Option<f64> {
+        let mut before = 0;
+        for (node, units) in &nodes {
+            if at < before + units {
+                range.set_start(node, at - before).ok()?;
+                range.set_end(node, at - before + 1).ok()?;
+                return Some(range.get_bounding_client_rect().top());
+            }
+            before += units;
+        }
+        None
+    };
+    let (mut low, mut high) = (0, total);
+    while low < high {
+        let middle = (low + high) / 2;
+        if top(middle)? >= limit {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    Some(low as usize)
+}
+
+/// The bytes of `text` in its first `units` UTF-16 units, at the start of
+/// a character.
+fn bytes_in(text: &str, units: usize) -> usize {
+    let mut counted = 0;
+    for (at, character) in text.char_indices() {
+        counted += character.len_utf16();
+        if counted > units {
+            return at;
+        }
+    }
+    text.len()
+}
+
+/// The start of a content's `text` of `kind`, laid out as `held`'s lines,
+/// that its first `rows` rows show, cut where a line goes on below them.
+fn cut_at(held: &web_sys::Element, kind: ContentKind, text: &str, rows: usize) -> Option<usize> {
+    let lines = held.children();
+    let limit =
+        lines.item(0)?.get_bounding_client_rect().top() + rows as f64 * ROW_PX - ROW_PX / 2.0;
+    let mut start = 0;
+    let mut kept = 0;
+    for (at, source) in text.split('\n').enumerate() {
+        let line = lines.item(at as u32)?;
+        let rect = line.get_bounding_client_rect();
+        if rect.top() >= limit {
+            break;
+        }
+        if rect.bottom() <= limit + ROW_PX / 2.0 {
+            kept = start + source.len();
+            start += source.len() + 1;
+            continue;
+        }
+        // (Its words, without the number or mark before them.)
+        let words = match kind {
+            ContentKind::Lines | ContentKind::Diff => match content::line(kind, source) {
+                Line::Numbered { text, .. } | Line::Plain(text) => text,
+            },
+            _ => source,
+        };
+        let element = line.query_selector(".text").ok().flatten().unwrap_or(line);
+        let lead = words.as_ptr() as usize - source.as_ptr() as usize;
+        let units = first_below(&element, limit)?;
+        kept = start + lead + bytes_in(words, units);
+        break;
+    }
+    Some(kept)
+}
+
+/// Lays out a content's `text` of `kind` out of sight in `holds` (its
+/// box), as wide as its lines show, and measures how it shows closed,
+/// `whole` where the text is its whole.
+fn measure(
+    holds: &web_sys::Element,
+    kind: ContentKind,
+    text: &str,
+    numbers: Option<usize>,
+    code: &[CodeSpans],
+    whole: bool,
+    width: f64,
+) -> Option<Measured> {
+    let shelf: web_sys::HtmlElement = document().create_element("div").ok()?.dyn_into().ok()?;
+    shelf.set_class_name("measure");
+    holds.append_child(&shelf).ok()?;
+    let (laid, code) = (text.to_string(), code.to_vec());
+    let mounted = leptos::mount::mount_to(shelf.clone(), move || {
+        lines_view(kind, &laid, numbers, &code)
+    });
+    let made = shelf.first_element_child().and_then(|held| {
+        let rows = rows_of(&held)?;
+        let shown = match whole && content::shows_whole(rows) {
+            true => text.len(),
+            false => cut_at(&held, kind, text, SHOWN_ROWS)?,
+        };
+        Some(Measured {
+            width,
+            len: text.len(),
+            whole,
+            rows: whole.then_some(rows),
+            shown: Rc::new(text[..shown].to_string()),
+        })
+    });
+    drop(mounted);
+    shelf.remove();
+    made
+}
+
+/// The highlighting of `shown`, the start of a content's `text` of
+/// `kind`, from the spans of `text`'s code (in `code` or kept by its
+/// hash), cut to it.
+fn shown_code(kind: ContentKind, shown: &str, text: &str, code: &[CodeSpans]) -> Vec<CodeSpans> {
+    let (Some(cut), Some(of_text)) = (content::code(kind, shown), content::code(kind, text)) else {
+        return Vec::new();
+    };
+    let Some(spans) = markdown::spans_of(&of_text, code).filter(|_| of_text.starts_with(&cut))
+    else {
+        return Vec::new();
+    };
+    let end = cut.len() as u32;
+    let spans = spans
+        .iter()
+        .filter(|[start, ..]| *start < end)
+        .map(|&[start, stop, name]| [start, stop.min(end), name])
+        .collect();
+    vec![CodeSpans {
+        hash: crate::protocol::code_hash(&cut),
+        spans,
+    }]
 }
 
 /// The content of the result `data` (a `result` item), with its door.
@@ -173,17 +348,13 @@ pub fn content_view(data: RwSignal<ItemData>) -> impl IntoView {
     let state = RwSignal::new(None::<Fetched>);
     // The reader clicked the door while its whole was on its way.
     let wanted = StoredValue::new(false);
-    // The rows its whole takes, at the width they were counted at.
-    let rows = RwSignal::new(None::<usize>);
-    let counted = StoredValue::new(None::<f64>);
-    // Its whole, laid out out of sight to count its rows.
-    let measuring = RwSignal::new(false);
-    // Each whole that came, since the page's store of them isn't reactive.
+    // Each whole that came and each measure, since the page's stores of
+    // them aren't reactive.
     let came = RwSignal::new(0u32);
+    let remeasured = RwSignal::new(0u32);
     // Whether the door is near the view.
     let near = StoredValue::new(false);
     let shown = NodeRef::<leptos::html::Div>::new();
-    let measure = NodeRef::<leptos::html::Div>::new();
     let door = NodeRef::<leptos::html::Button>::new();
     // Whether its preview leaves some out, so its whole comes from Arko.
     let partial = move || data.with(|item| item.more.is_some());
@@ -191,18 +362,32 @@ pub fn content_view(data: RwSignal<ItemData>) -> impl IntoView {
         came.track();
         whole(id)
     };
+    let closed = move || {
+        remeasured.track();
+        measured(id)
+    };
     let open = move || page.doors_open.contains(id) && (!partial() || kept().is_some());
     let gone = move || state.with(|state| matches!(state, Some(Fetched::Gone)));
-    let shape = Memo::new(move |_| closed(partial(), rows.get()));
-    let has_door =
-        Memo::new(move |_| shape.get() != Closed::Whole && shape.get() != Closed::Counting);
+    let door_says = Memo::new(move |_| door_of(partial(), closed().and_then(|closed| closed.rows)));
+    let has_door = Memo::new(move |_| door_says.get().is_some());
     let lines = move || {
-        let whole = open().then(kept).flatten();
+        let open = open();
+        let closed = closed();
+        let whole = open.then(kept).flatten();
         data.with(|item| {
             let kind = item.content.unwrap_or(ContentKind::Muted);
-            match &whole {
-                Some(whole) => lines_view(kind, whole, item.number_width, &[]),
-                None => lines_view(kind, &item.text, item.number_width, &item.code),
+            match (&whole, &closed) {
+                (Some(whole), _) => lines_view(kind, whole, item.number_width, &[]),
+                // (Measured, the rows it shows and no more.)
+                (None, Some(closed)) if !open => {
+                    let text = match closed.whole && partial() {
+                        true => kept().unwrap_or_default(),
+                        false => Rc::new(item.text.clone()),
+                    };
+                    let code = shown_code(kind, &closed.shown, &text, &item.code);
+                    lines_view(kind, &closed.shown, item.number_width, &code)
+                }
+                _ => lines_view(kind, &item.text, item.number_width, &item.code),
             }
         })
     };
@@ -241,16 +426,14 @@ pub fn content_view(data: RwSignal<ItemData>) -> impl IntoView {
                 Fetched::Whole(result) => {
                     markdown::remember(&result.code);
                     WHOLES.with(|wholes| wholes.borrow_mut().keep(id, result.text));
-                    came.update(|came| *came += 1);
                     state.set(None);
                     if wants {
                         // (Where the lines are now, which the reader may
                         // have scrolled meanwhile.)
                         keep(false);
                         page.doors_open.set(id, true);
-                    } else {
-                        measuring.set(true);
                     }
+                    came.update(|came| *came += 1);
                 }
                 // (A door the reader didn't click goes on saying there's
                 // more, and a click asks again.)
@@ -259,54 +442,55 @@ pub fn content_view(data: RwSignal<ItemData>) -> impl IntoView {
             }
         });
     };
-    // Counts its rows once they're laid out, and again at another width.
+    // Measures how it shows closed where it isn't measured at its width, or
+    // was from its preview and its whole came since.
     let settle = move || {
         let Some(holder) = shown.get_untracked() else {
             return;
         };
         let width = holder.get_bounding_client_rect().width();
-        if !holder.is_connected() || width <= 0.0 {
+        let Some(holds) = holder.parent_element() else {
+            return;
+        };
+        if !holder.is_connected() || width <= 0.0 || page.doors_open.contains_untracked(id) {
             return;
         }
-        let set = move |count: usize| {
-            counted.set_value(Some(width));
-            if rows.get_untracked() != Some(count) {
-                rows.set(Some(count));
+        let (partial, kind, numbers) = data.with_untracked(|item| {
+            let kind = item.content.unwrap_or(ContentKind::Muted);
+            (item.more.is_some(), kind, item.number_width)
+        });
+        let whole = whole(id);
+        let text = match (&whole, partial) {
+            (Some(whole), true) => whole.clone(),
+            _ => Rc::new(data.with_untracked(|item| item.text.clone())),
+        };
+        let is_whole = !partial || whole.is_some();
+        let done = measured(id).is_some_and(|closed| {
+            closed.width == width && closed.len == text.len() && closed.whole == is_whole
+        });
+        if !done {
+            let code = match is_whole && partial {
+                true => Vec::new(),
+                false => data.with_untracked(|item| item.code.clone()),
+            };
+            if let Some(closed) = measure(&holds, kind, &text, numbers, &code, is_whole, width) {
+                MEASURED.with(|measured| measured.borrow_mut().insert(id, Rc::new(closed)));
+                remeasured.update(|count| *count += 1);
                 crate::scroll::changed();
             }
-        };
-        if measuring.get_untracked() {
-            match measure.get_untracked() {
-                Some(holder) => {
-                    if let Some(count) = rows_in(&holder) {
-                        set(count);
-                        measuring.set(false);
-                    }
-                }
-                // (Its whole went before it was laid out.)
-                None => measuring.set(false),
-            }
-            return;
         }
-        let partial = data.with_untracked(|item| item.more.is_some());
-        let open = page.doors_open.contains_untracked(id) && whole(id).is_some();
-        if !partial || open {
-            if let Some(count) = rows_in(&holder) {
-                set(count);
-            }
-            return;
-        }
-        // A preview's count is its whole's, which another width counts again.
-        if counted.get_value().is_some_and(|at| at != width) {
-            counted.set_value(None);
-            rows.set(None);
-            match whole(id) {
-                Some(_) => measuring.set(true),
-                None if near.get_value() && !gone() => fetch(false),
-                None => {}
-            }
+        // (Its count is of the whole, which it asks for where it lost it.)
+        if !is_whole && near.get_value() && state.with_untracked(Option::is_none) {
+            fetch(false);
         }
     };
+    // A whole that came is measured at once.
+    Effect::new(move |before: Option<()>| {
+        came.track();
+        if before.is_some() {
+            settle();
+        }
+    });
     let resize = StoredValue::new_local(None::<(web_sys::ResizeObserver, Closure<dyn FnMut()>)>);
     let nearing = StoredValue::new_local(
         None::<(
@@ -329,20 +513,6 @@ pub fn content_view(data: RwSignal<ItemData>) -> impl IntoView {
         resize.with_value(|resize| {
             if let Some((observer, _)) = resize {
                 observer.observe(&holder);
-            }
-        });
-    });
-    // (Its lines, which a box of no height holds.)
-    Effect::new(move |_| {
-        let Some(held) = measure
-            .get()
-            .and_then(|holder| holder.first_element_child())
-        else {
-            return;
-        };
-        resize.with_value(|resize| {
-            if let Some((observer, _)) = resize {
-                observer.observe(&held);
             }
         });
     });
@@ -370,7 +540,6 @@ pub fn content_view(data: RwSignal<ItemData>) -> impl IntoView {
             near.set_value(entry.is_intersecting());
             if entry.is_intersecting()
                 && whole(id).is_none()
-                && rows.get_untracked().is_none()
                 && state.with_untracked(Option::is_none)
             {
                 fetch(false);
@@ -422,10 +591,7 @@ pub fn content_view(data: RwSignal<ItemData>) -> impl IntoView {
         } else if state.with(|state| matches!(state, Some(Fetched::Failed))) {
             FAILED.to_string()
         } else {
-            match shape.get() {
-                Closed::Cut(count) => content::more_lines(count),
-                _ => String::new(),
-            }
+            door_says.get().map(content::more_lines).unwrap_or_default()
         }
     };
     let door_view = move || {
@@ -437,25 +603,14 @@ pub fn content_view(data: RwSignal<ItemData>) -> impl IntoView {
             }
         })
     };
-    let cut = move || has_door.get() && !open();
-    let counting = move || shape.get() == Closed::Counting;
-    // Its whole, out of sight, while its rows are counted.
-    let measured = move || {
-        measuring.get().then(|| whole(id)).flatten().map(|whole| {
-            data.with_untracked(|item| {
-                let kind = item.content.unwrap_or(ContentKind::Muted);
-                view! {
-                    <div class="measure" aria-hidden="true" node_ref=measure>
-                        {lines_view(kind, &whole, item.number_width, &[])}
-                    </div>
-                }
-            })
-        })
-    };
+    // (Until it's measured, the rows it may show, which it is before it's
+    // drawn.)
+    let unmeasured = move || !open() && closed().is_none();
+    let cut = move || unmeasured() && partial();
+    let counting = move || unmeasured() && !partial();
     view! {
         <div class="content" class:cut=cut class:counting=counting node_ref=shown>{lines}</div>
         {door_view}
-        {measured}
     }
 }
 
@@ -606,18 +761,32 @@ mod tests {
     }
 
     /// A content of 17 rows shows whole, a longer one 16 and a door that
-    /// counts the rest, and one whose preview leaves some out shows 16 and
-    /// a door that counts once its whole is laid out.
+    /// counts the rest, and one whose preview leaves some out a door that
+    /// counts once its whole is measured, or none where that's short.
     #[test]
     fn a_door_never_stands_for_one_row() {
-        assert_eq!(closed(false, None), Closed::Counting);
-        assert_eq!(closed(false, Some(1)), Closed::Whole);
-        assert_eq!(closed(false, Some(17)), Closed::Whole);
-        assert_eq!(closed(false, Some(18)), Closed::Cut(Some(2)));
-        assert_eq!(closed(true, None), Closed::Cut(None));
-        assert_eq!(closed(true, Some(40)), Closed::Cut(Some(24)));
+        assert_eq!(door_of(false, None), None);
+        assert_eq!(door_of(false, Some(1)), None);
+        assert_eq!(door_of(false, Some(17)), None);
+        assert_eq!(door_of(false, Some(18)), Some(Some(2)));
+        assert_eq!(door_of(true, None), Some(None));
+        assert_eq!(door_of(true, Some(40)), Some(Some(24)));
+        // (A preview cut for characters that take no room.)
+        assert_eq!(door_of(true, Some(1)), None);
         assert_eq!(content::more_lines(Some(24)), "… 24 more lines");
         assert_eq!(content::more_lines(None), "… more lines");
+    }
+
+    /// A cut in a line's UTF-16 units falls at the start of a character.
+    #[test]
+    fn a_cut_falls_between_characters() {
+        assert_eq!(bytes_in("abc", 0), 0);
+        assert_eq!(bytes_in("abc", 2), 2);
+        assert_eq!(bytes_in("abc", 9), 3);
+        // "é" is 2 bytes and 1 unit, "😀" 4 bytes and 2 units.
+        assert_eq!(bytes_in("é😀x", 1), 2);
+        assert_eq!(bytes_in("é😀x", 2), 2, "inside the pair");
+        assert_eq!(bytes_in("é😀x", 3), 6);
     }
 
     /// The page keeps the latest wholes within its budget, and lets go of

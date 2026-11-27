@@ -701,8 +701,8 @@ details.call > .holds, .row.result > .holds {
   cursor: pointer;
 }
 .holds .door:disabled { cursor: default; }
-/* A content closed at its door shows its first 16 rows, and one whose
-   rows aren't counted yet the 17 it may show whole. */
+/* Until it's measured, before it's drawn, a closed content holds the rows
+   it may show, 16 where its preview leaves some out, else 17. */
 .holds .content.cut > .held,
 .holds .content.counting > .held { overflow: hidden; box-sizing: content-box; }
 .holds .content.cut > .held { max-height: calc(16 * 18px); }
