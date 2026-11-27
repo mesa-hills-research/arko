@@ -68,6 +68,8 @@ pub struct Wrapped {
     pub tail: usize,
     /// It has no text at all (a box's border), so a copy leaves it out.
     pub bare: bool,
+    /// It draws a surface's edge, a half row of its colour ([`Self::edge`]).
+    pub edge: bool,
     /// What a copy of the whole line takes, where the screen shows it
     /// shortened (a long path).
     pub whole: Option<String>,
@@ -82,8 +84,20 @@ impl Wrapped {
             skip: 0,
             tail: 0,
             bare: false,
+            edge: false,
             whole: None,
         }
+    }
+
+    /// A surface's edge drawn with `span`, with no text at all, so a copy, a
+    /// double click and a selection's highlight leave it out.
+    pub fn edge(span: Span<'static>) -> Self {
+        Self {
+            bare: true,
+            edge: true,
+            ..Self::line(Vec::new())
+        }
+        .decorated(span)
     }
 
     /// This line with `span` before it, as decoration (not copied).
@@ -193,6 +207,7 @@ pub fn wrap_lines(spans: &[Span<'_>], width: usize, hang: usize) -> Vec<Wrapped>
                 skip: 0,
                 tail: 0,
                 bare: false,
+                edge: false,
                 whole: None,
             };
             if n > 0 && hang > 0 {

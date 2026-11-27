@@ -154,7 +154,11 @@ of single lines under it.
 - Each surface sizes the steps. On the page stack is 4 px, apart 12 px and turn 24 px, between
   line boxes and the edges of what is drawn, one margin above each row and none that collapse. In
   the terminal stack is no blank row, and apart and turn are one each, since the user's bar sets an
-  exchange apart.
+  exchange apart. A row is the terminal's smallest step, so a code run's code has a half row of the
+  editor surface above it (▄) and below it (▀), which hold it half a row inside the surface and the
+  surface half a row from the lines around it, at the top as at the bottom. Where the surface shows
+  in the background's colour (the `terminal` theme, and some themes in 256 colours) and with ASCII
+  symbols there are none.
 - The header and the message box stand where a row of their neighbour's kind would. Under the last
   row there's the gap one more row of its kind would have, and above the first the gap a row of
   its kind would have above it, em box to em box on the page (a line's half-leading added, none

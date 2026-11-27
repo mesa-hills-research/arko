@@ -1685,15 +1685,15 @@ struct Content {
 impl Content {
     /// `text` as a content of `kind`, and `None` when it says nothing. A
     /// file's lines and a diff stay as they are, their blank lines and
-    /// spaces too, and code as well but for the line breaks it ends with.
-    /// Text loses the blank lines it starts and ends with.
+    /// spaces too, and code as its block shows it
+    /// ([`crate::code_mode::shown`]). Text loses the blank lines it starts
+    /// and ends with.
     fn new(kind: ContentKind, text: impl Into<String>, language: Option<String>) -> Option<Self> {
         let text = text.into();
         let text = match kind {
             ContentKind::Lines | ContentKind::Diff => text,
             _ if text.trim().is_empty() => String::new(),
-            // Code as written, but for the line breaks it ends with.
-            ContentKind::Code => text.trim_end_matches(['\n', '\r']).to_string(),
+            ContentKind::Code => crate::code_mode::shown(&text).text.into_owned(),
             _ => {
                 let end = text.trim_end_matches(['\n', '\r']);
                 let start = end.len() - end.trim_start().len();

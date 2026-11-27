@@ -502,6 +502,16 @@ fn lines(rows: &[String]) -> HashMap<String, usize> {
     out
 }
 
+/// A row of block characters is a line like any other. (The rows a
+/// surface's edges take are left out by what the transcript drew there.)
+#[test]
+fn a_row_of_block_characters_is_a_line() {
+    let rows = ["│  \u{2593}".to_string(), "│ ▄▄▄▄▄▄▄▄".to_string()];
+    let found = lines(&rows);
+    assert_eq!(found.get("t:\u{2593}"), Some(&0), "{found:?}");
+    assert_eq!(found.get("t:▄▄▄▄▄▄▄▄"), Some(&1), "{found:?}");
+}
+
 /// The column each line of `rows` that [`lines`] finds by a word has that
 /// word in.
 fn columns(rows: &[String]) -> HashMap<String, usize> {
@@ -735,6 +745,9 @@ fn moves(
 /// stood.
 struct Shot {
     rows: Vec<String>,
+    /// The rows as [`lines`] tells lines apart by, a surface's edges blank.
+    /// (An edge moves as its surface grows, and one looks like another.)
+    lines: Vec<String>,
     following: bool,
     /// The blank rows below the end.
     gap: u32,
@@ -976,8 +989,17 @@ impl<'m> Run<'m> {
         self.terminal.draw(|frame| draw(frame, app)).unwrap();
         let area = self.app.transcript.drawn.area;
         let screen = self.terminal.screen().rows();
+        let rows = screen[area.y as usize..area.bottom() as usize].to_vec();
+        let (filter, theme) = (self.app.filter(), self.app.theme.clone());
+        let edges = self.app.transcript.edge_rows(&filter, &theme);
+        let lines = rows
+            .iter()
+            .zip(edges.iter().chain(std::iter::repeat(&false)))
+            .map(|(row, edge)| if *edge { String::new() } else { row.clone() })
+            .collect();
         Shot {
-            rows: screen[area.y as usize..area.bottom() as usize].to_vec(),
+            rows,
+            lines,
             following: self.app.transcript.following(),
             gap: self.app.transcript.gap(),
             bottom: self.app.transcript.bottom_shows(),
@@ -1016,8 +1038,8 @@ impl<'m> Run<'m> {
             // it, but not in the frame of a toggle.)
             let rises = following && below.is_none();
             let mut moved = moves(
-                &last.rows,
-                &shot.rows,
+                &last.lines,
+                &shot.lines,
                 rises,
                 below,
                 (last.end, shot.end),
@@ -1052,7 +1074,7 @@ impl<'m> Run<'m> {
                     start: shot.start,
                 };
                 if moved.rows > 0
-                    && let Some(down) = closed_down(step, &last.rows, &shot.rows, row, stood)
+                    && let Some(down) = closed_down(step, &last.lines, &shot.lines, row, stood)
                 {
                     self.meter
                         .allowed
@@ -1064,7 +1086,7 @@ impl<'m> Run<'m> {
                 }
             }
             if let Some(row) = below {
-                for (id, from, to) in moved_aside(&last.rows, &shot.rows, row) {
+                for (id, from, to) in moved_aside(&last.lines, &shot.lines, row) {
                     let rows: Vec<String> = last
                         .rows
                         .iter()

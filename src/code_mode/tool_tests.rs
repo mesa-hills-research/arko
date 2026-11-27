@@ -206,7 +206,13 @@ async fn code_too_large_or_missing_is_refused_before_a_child_starts() {
 mod words_of_a_run {
     use super::super::super::child::{Changes, Outcome, Run};
     use super::super::super::protocol::{Done, Ended};
-    use super::super::words::{changed, cut, result};
+    use super::super::words::{changed, cut};
+
+    /// What `run` of three lines of code, the first not blank, ends with.
+    fn result(run: &Run, timeout: u64) -> Result<String, String> {
+        let shown = crate::code_mode::shown("let a = 1;\na += 1;\nthrow a;");
+        super::super::words::result(run, timeout, &shown)
+    }
 
     fn done(ended: Ended, log: &[&str]) -> Run {
         Run {
@@ -308,6 +314,41 @@ mod words_of_a_run {
         assert_eq!(
             result(&run, 45).unwrap_err(),
             "The run took longer than timeout_seconds (45 s) and was stopped."
+        );
+    }
+
+    /// The code runs as written, and an error names its line as the code's
+    /// block numbers it, from its first line shown, or says it's at the end.
+    #[test]
+    fn a_failure_names_its_line_as_the_block_shows_it() {
+        let shown = crate::code_mode::shown("\n \n  const a = 1;\n\n  throw a;\n");
+        let threw = |line, compiling| {
+            done(
+                Ended::Threw {
+                    message: "boom".into(),
+                    line: Some(line),
+                    compiling,
+                    refused: false,
+                    tool: None,
+                },
+                &[],
+            )
+        };
+        let ends = |run: &Run| super::super::words::result(run, 300, &shown).unwrap_err();
+        assert_eq!(ends(&threw(5, false)), "The code threw on line 3: boom");
+        assert_eq!(
+            ends(&threw(3, true)),
+            "The code has a syntax error on line 1 (boom). It runs as JavaScript."
+        );
+        assert_eq!(
+            ends(&done(Ended::OutOfMemory { line: Some(4) }, &[])),
+            "The code ran out of memory on line 2. A run may hold 64 MB."
+        );
+        // After the block's last line, as an unfinished statement's error
+        // is, it names no line the block hasn't.
+        assert_eq!(
+            ends(&threw(7, true)),
+            "The code has a syntax error at its end (boom). It runs as JavaScript."
         );
     }
 

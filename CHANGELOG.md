@@ -2,9 +2,31 @@
 
 ## Unreleased
 
+### Handovers
+
 - `/handover-at MODEL SIZE` sets the handover size for workers on one model, and
   `/handover-at r3 SIZE` sets it for one worker. Changes reach running workers at their
   next step and stay with the session. Use `default` to clear either size.
+
+### Code mode
+
+- A code run's block shows its code without the blank lines it starts with and the white space it
+  ends with, and an error names its line as the block numbers it ("The code threw on line 3"), or
+  says it's at the end of the code. Code that started with a blank line used to show a blank row at
+  the top of its block, in the terminal and on the web page, and its errors counted that line. The
+  code still runs as it was written.
+
+### The transcript
+
+- A drag over a code run's code, or over a diff's added and removed lines, highlights and copies
+  each line whole. It took only the start of a long line and nothing of a short one, since those
+  rows are drawn to the screen's edge.
+- In the terminal, a code run's code stands half a row inside its surface, at the top as at the
+  bottom, and the surface half a row from the lines around it, with a half row of the surface's
+  colour above and below the code. The line after the block ("Wrote 1 file and ran 1 command") used
+  to sit right against the surface. Where the surface shows in the background's colour, as in the
+  `terminal` theme and in some themes on a terminal of 256 colours, and with ASCII symbols, there
+  are none.
 
 ## 0.24.1 (2026-11-25)
 
