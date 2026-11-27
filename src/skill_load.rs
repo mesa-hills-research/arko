@@ -113,7 +113,11 @@ const ROUTES: [&str; 4] = ["cc:", "claude-code:", "agy:", "openrouter:"];
 fn route(text: &str) -> (&'static str, &str) {
     let text = text.trim();
     for prefix in ROUTES {
-        if text.len() >= prefix.len() && text[..prefix.len()].eq_ignore_ascii_case(prefix) {
+        // (`get` is None where the prefix's length falls inside a character.)
+        if text
+            .get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+        {
             let route = if prefix == "claude-code:" {
                 "cc:"
             } else {

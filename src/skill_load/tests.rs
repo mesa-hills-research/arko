@@ -347,6 +347,21 @@ fn two_spellings_of_a_pattern_are_one() {
     assert_eq!(canonical("claude-code:Claude-Opus-*"), "cc:claude-opus-*");
 }
 
+/// A pattern of characters longer than a byte, where a route's prefix would
+/// end inside one, is an ordinary pattern, not a crash at startup (r10's
+/// probe).
+#[test]
+fn a_pattern_of_any_characters_is_read() {
+    let (settings, warnings) = LoadSettings::parse(
+        r#"{"prose": {"models": {"éé": "auto", "ccé:x": "auto", "çç:é": "auto"}}}"#,
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(settings.skills["prose"].models.len(), 3);
+    assert_eq!(settings.load_of(prose(), &names_of("opus")), Load::OnDemand);
+    assert_eq!(canonical("ÉÉ"), "éé");
+    assert_eq!(route("éé:x"), ("", "éé:x"));
+}
+
 #[test]
 fn a_load_is_named_as_the_file_spells_it_and_read_as_typed() {
     for (word, load) in [
