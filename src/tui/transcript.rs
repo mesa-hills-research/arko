@@ -227,7 +227,8 @@ struct QuietCached {
 /// closed moves none of the lines above it. A fold closed that would leave
 /// blank rows below the end with rows hidden above brings the end down to
 /// the last row instead, every line with it, as it was before the fold
-/// opened.
+/// opened. A fold a follower opened grows as output does, so the end stays
+/// on the last row ([`Transcript::opened_at_end`]).
 #[derive(Debug, Clone, Copy)]
 struct Pin {
     /// The block it's in, and its line there.
@@ -237,6 +238,8 @@ struct Pin {
     row: i64,
     /// The fold closed.
     closes: bool,
+    /// The view followed the end when the reader toggled the fold.
+    follows: bool,
 }
 
 impl Pin {
@@ -256,6 +259,7 @@ impl Pin {
             line,
             row,
             closes,
+            follows: false,
         };
         let Some(was) = was.filter(|was| was.block == now.block && was.line != now.line) else {
             return at(now.line, row);
@@ -1336,8 +1340,16 @@ impl Transcript {
                 line: at.line,
                 row: row as i64,
                 closes: !self.counts_open.contains(&(key & !COUNT_KEY)),
+                follows: self.at_end(),
             });
         }
+    }
+
+    /// Whether the view followed the end when the reader toggled a fold, by
+    /// a key on the last frame drawn, or by a click on the frame of its
+    /// press, which held the view from there.
+    fn at_end(&self) -> bool {
+        self.following() || (self.acted.released.is_some() && self.held_following)
     }
 
     /// Opens (`Some(true)`), closes (`Some(false)`) or toggles (`None`) the
@@ -2519,11 +2531,14 @@ impl Transcript {
         self.lay(filter, &blocks, theme_key(theme) ^ u64::from(own));
         // What the reader did, applied to their place. (A scroll down is
         // toward the end, a scroll up or Home away from it.)
-        let acted = std::mem::take(&mut self.acted);
+        let mut acted = std::mem::take(&mut self.acted);
         let before = match acted.scroll {
             Scroll::None => Vec::new(),
             _ => self.view.placement().items.clone(),
         };
+        acted.pin = acted
+            .pin
+            .map(|pin| self.opened_at_end(pin, &blocks, &at, theme, width, own, area.height));
         let feed = self.view.feed_mut();
         let mut toward_end = match acted.scroll {
             Scroll::None => None,
@@ -2602,11 +2617,8 @@ impl Transcript {
             let height = drawn.height;
             let shown = view.layout(drawn, &mut rows).clone();
             let feed = view.feed_mut();
-            // (The end down to its blank row, where a following view stands.
-            // A follower whose fold opened to the last row, with only the
-            // blank row below, waits there, so the line they clicked keeps
-            // its row, and the marker, which goes by the last line, stays
-            // away.)
+            // (The end down to its blank row, where a following view
+            // stands.)
             let ends = shows_end(feed, &shown, height);
             // A scroll up or Home that moved a line chose to read, and a
             // scroll down that reached the end chose to follow.
@@ -2770,6 +2782,45 @@ impl Transcript {
                 buffer.set_line(rect.x, rect.y, &Line::styled(text, style), w);
                 self.drawn.marker = Some(rect);
             }
+        }
+    }
+
+    /// Where a fold that a follower opened holds its line, on a screen
+    /// `height` rows tall. What it opened grows as output does. It fills the
+    /// blank rows below the end, and then every line above it goes up, so the
+    /// end stays on the last row, but the line clicked goes no higher than the
+    /// top row, so what is taller than the screen shows from its start.
+    #[expect(clippy::too_many_arguments, reason = "a frame's blocks and look")]
+    fn opened_at_end(
+        &mut self,
+        pin: Pin,
+        blocks: &[Block],
+        at: &HashMap<u64, usize>,
+        theme: &Theme,
+        width: usize,
+        own: bool,
+        height: u16,
+    ) -> Pin {
+        let Some(&index) = at.get(&pin.key).filter(|_| pin.follows && !pin.closes) else {
+            return pin;
+        };
+        let height = i64::from(height);
+        // (The rows from the held line to the end, as far as the screen
+        // goes.)
+        let rows = |t: &mut Self, block: &Block| {
+            i64::try_from(t.height(block, theme, width, own)).unwrap_or(i64::MAX)
+        };
+        let line = i64::try_from(pin.line).unwrap_or(i64::MAX);
+        let mut below = rows(self, &blocks[index]).saturating_sub(line);
+        for block in &blocks[index + 1..] {
+            if below >= height {
+                break;
+            }
+            below = below.saturating_add(rows(self, block));
+        }
+        Pin {
+            row: height.saturating_sub(below).clamp(0, pin.row.max(0)),
+            ..pin
         }
     }
 
@@ -3469,7 +3520,10 @@ impl Transcript {
         };
         let fold = self.fold(item, inner, filter, theme)?;
         let row = shown_at.unwrap_or(y.saturating_sub(self.drawn.area.y) as usize);
-        self.acted.pin = Some(Pin::held(was, fold, row as i64, closes));
+        self.acted.pin = Some(Pin {
+            follows: self.at_end(),
+            ..Pin::held(was, fold, row as i64, closes)
+        });
         Some(fold)
     }
 
@@ -3532,6 +3586,7 @@ impl Transcript {
             line: hit.line,
             row: hit.row,
             closes,
+            follows: self.at_end(),
         });
     }
 
@@ -3682,16 +3737,20 @@ impl Transcript {
             && let Some(row) = held
         {
             self.acted.reveal = false;
+            let follows = self.at_end();
             self.acted.pin = if is_count(item) {
                 self.drawn.rows.get(row).copied().flatten().map(|at| Pin {
                     key: at.key,
                     line: at.line,
                     row: row as i64,
                     closes: !opened,
+                    follows,
                 })
             } else {
-                self.fold(item, inner, filter, theme)
-                    .map(|fold| Pin::held(was, fold, row as i64, !opened))
+                self.fold(item, inner, filter, theme).map(|fold| Pin {
+                    follows,
+                    ..Pin::held(was, fold, row as i64, !opened)
+                })
             };
         }
     }
@@ -9195,17 +9254,18 @@ mod tests {
         );
         t.toggle(3, 3, &quiet, &theme);
         assert_eq!(rows(&mut t, &quiet, 40, 6), closed);
-        // So does the row.
+        // So does the row, on a screen it fits.
         t.toggle(4, 4, &quiet, &theme);
         assert_eq!(
-            rows(&mut t, &quiet, 40, 6),
+            rows(&mut t, &quiet, 40, 7),
             [
                 "▎ Go",
                 "",
                 "· Ran make",
                 "  First this. …",
                 "▾ Ran make test",
-                "│ ok"
+                "│ ok",
+                ""
             ]
         );
     }

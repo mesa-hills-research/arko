@@ -10,7 +10,7 @@ use termelon::testing::TestTerminal;
 
 use super::scroll_tests::{Session, frame, unique, wheel};
 use crate::glyphs::{Symbols, tests::choose_symbols};
-use crate::remote::{Activity, Item, Kind, Update};
+use crate::remote::{Act, ActKind, Activity, CallStatus, ContentKind, Item, Kind, Update};
 use crate::tui::app::App;
 use crate::tui::transcript::View;
 
@@ -689,6 +689,51 @@ impl Run {
         self.rows.iter().position(|row| row.contains(words))
     }
 
+    /// A read of `lines` lines at the end, ended, before the next frame.
+    /// Returns its file's name, which its line shows in every view.
+    fn read(&mut self, lines: usize) -> String {
+        let name = format!("{}.rs", self.s.words(1));
+        let path = format!("src/{name}");
+        let mut call = self.s.item(Kind::Call, &format!("read {path}"));
+        call.status = Some(CallStatus::Running);
+        call.act = Some(Act {
+            kind: ActKind::Read,
+            target: path,
+            ..Act::default()
+        });
+        let id = self.s.add(call.clone());
+        let text: Vec<String> = (0..lines).map(|_| self.s.words(3)).collect();
+        let mut result = self.s.item(Kind::Result, &text.join("\n"));
+        result.call = Some(id);
+        result.content = Some(ContentKind::Lines);
+        self.s.add(result);
+        call.status = Some(CallStatus::Ok);
+        call.outcome = Some(format!("{lines} lines"));
+        self.app().update(Update::Change(call), Activity::default);
+        name
+    }
+
+    /// Toggles the fold on row `y` the way `how` says, and draws.
+    fn toggle(&mut self, how: Toggle, y: usize) -> Vec<String> {
+        match how {
+            Toggle::Click => self.click(y),
+            Toggle::HeldClick => {
+                self.mouse(MouseEventKind::Down(MouseButton::Left), y);
+                self.draw();
+                self.mouse(MouseEventKind::Up(MouseButton::Left), y);
+            }
+            Toggle::Keys => {
+                // (Ctrl+G again would end the keyboard's turn.)
+                if self.s.app.transcript.focus.is_none() {
+                    self.key(KeyCode::Char('g'), KeyModifiers::CONTROL);
+                    self.draw();
+                }
+                self.key(KeyCode::Enter, KeyModifiers::NONE);
+            }
+        }
+        self.draw()
+    }
+
     /// A run with no turns, only what `build` adds, drawn.
     fn bare(build: impl FnOnce(&mut Run)) -> Run {
         let _full = choose_symbols(Symbols::Full);
@@ -702,6 +747,153 @@ impl Run {
         build(&mut run);
         run.draw();
         run
+    }
+}
+
+/// How a test toggles a fold.
+#[derive(Debug, Clone, Copy)]
+enum Toggle {
+    /// A press and its release in one frame.
+    Click,
+    /// A press drawn, which holds the view, then its release.
+    HeldClick,
+    /// Ctrl+G, which starts on the last row on the screen that opens, then
+    /// Enter.
+    Keys,
+}
+
+/// A follower opens the last row, and what it opened grows as output does:
+/// every line goes up by its rows, the end stays on the last row and the
+/// view follows on. Closed again, every line comes back to the row it had
+/// before the open, by a click on the line that moved or by the keys.
+#[test]
+fn a_follower_who_opens_the_last_row_follows_the_end() {
+    for view in [View::Quiet, View::Full] {
+        for how in [Toggle::Click, Toggle::HeldClick, Toggle::Keys] {
+            let what = format!("{view:?}, {how:?}");
+            let mut run = Run::new(view);
+            let name = run.read(6);
+            let before = run.draw();
+            run.check(&what);
+            assert!(run.following() && run.gap() == 0, "{what}");
+            let y = run.row_of(&name).expect("the read shows");
+            assert_eq!(
+                y,
+                before.len() - 1,
+                "{what}: the last row\n{}",
+                before.join("\n")
+            );
+            let open = run.toggle(how, y);
+            run.check(&what);
+            let at = run.row_of(&name).expect("the read shows");
+            let up = (y - at) as i64;
+            assert!(up > 0, "{what}: what it opened shows\n{}", open.join("\n"));
+            check_moves(Moves::Up(up), &before, &open, None, &what);
+            assert!(
+                run.following() && run.gap() == 0 && run.marker().is_none(),
+                "{what}: the end on the last row\n{}",
+                open.join("\n")
+            );
+            assert!(run.s.app.transcript.bottom_shows(), "{what}");
+            let idle = run.draw();
+            assert_eq!(idle, open, "{what}: the next frame moves nothing");
+            run.output(3);
+            let more = run.draw();
+            run.check(&what);
+            check_moves(
+                Moves::NotLower,
+                &open,
+                &more,
+                None,
+                &format!("{what}, output"),
+            );
+            assert!(run.following(), "{what}: output follows");
+            // (Closed now, with the output below, every line above comes
+            // down by what it closed.)
+            let at = run.row_of(&name).expect("the read shows");
+            let closed = run.toggle(how, at);
+            run.check(&what);
+            let down = run.row_of(&name).expect("the read shows") as i64 - at as i64;
+            assert!(down > 0, "{what}\n{}", closed.join("\n"));
+            check_moves(Moves::Closed(down), &more, &closed, Some(at), &what);
+            assert!(
+                run.following() && run.gap() == 0,
+                "{what}\n{}",
+                closed.join("\n")
+            );
+        }
+    }
+}
+
+/// A follower opens a row above the last, and its line and every line above
+/// go up by what it opened, so the end and the lines below keep their rows
+/// and the view follows. Closed, the lines come back down.
+#[test]
+fn a_follower_who_opens_a_row_above_the_last_follows_the_end() {
+    for view in [View::Quiet, View::Full] {
+        let what = format!("{view:?}");
+        let mut run = Run::new(view);
+        let name = run.read(6);
+        run.reply(1);
+        run.read(2);
+        let before = run.draw();
+        run.check(&what);
+        assert!(run.following(), "{what}");
+        let y = run.row_of(&name).expect("the read shows");
+        assert!(y < before.len() - 2, "{what}\n{}", before.join("\n"));
+        let open = run.toggle(Toggle::Click, y);
+        run.check(&what);
+        let at = run.row_of(&name).expect("the read shows");
+        let up = (y - at) as i64;
+        assert!(up > 0, "{what}\n{}", open.join("\n"));
+        check_moves(Moves::Up(up), &before[..=y], &open, None, &what);
+        check_moves(Moves::Same, &before[y + 1..], &open[y + 1..], None, &what);
+        assert!(
+            run.following() && run.gap() == 0,
+            "{what}\n{}",
+            open.join("\n")
+        );
+        let closed = run.toggle(Toggle::Click, at);
+        run.check(&what);
+        assert_eq!(closed, before, "{what}: closed, as before the open");
+        assert!(run.following(), "{what}");
+    }
+}
+
+/// A follower opens a row whose content is taller than the screen. The line
+/// clicked goes up to the top row and no further, so what it opened shows
+/// from its start, and the marker shows the end is below. The view waits
+/// there, as output comes, without reading. Closed from the top row, the
+/// end comes down to the last row and the view follows.
+#[test]
+fn a_follower_who_opens_a_row_taller_than_the_screen_sees_its_start() {
+    for how in [Toggle::Click, Toggle::HeldClick, Toggle::Keys] {
+        let what = format!("{how:?}");
+        let mut run = Run::new(View::Full);
+        let name = run.read(40);
+        let before = run.draw();
+        let y = run.row_of(&name).expect("the read shows");
+        let open = run.toggle(how, y);
+        run.check(&what);
+        assert!(
+            open[0].contains(&name),
+            "{what}: on the top row\n{}",
+            open.join("\n")
+        );
+        check_moves(Moves::Up(y as i64), &before, &open, None, &what);
+        assert!(!run.following() && !run.reading(), "{what}");
+        assert_eq!(run.new_lines(), Some(0), "{what}: \"↓ end\"");
+        run.output(5);
+        let more = run.draw();
+        run.check(&what);
+        check_moves(Moves::Same, &open, &more, None, &what);
+        let closed = run.toggle(how, 0);
+        run.check(&what);
+        assert!(
+            run.following() && run.gap() == 0,
+            "{what}\n{}",
+            closed.join("\n")
+        );
     }
 }
 
@@ -742,10 +934,10 @@ fn a_fold_toggled_while_reading_keeps_the_reader_reading() {
     assert!(run.marker().is_some());
 }
 
-/// A follower opens a tall thought near the end, which takes the end off
-/// the screen, and the view waits with the marker. Closed again, it
-/// follows from there. Where output came meanwhile and the end still
-/// doesn't show, it waits on, and a scroll down to the end follows.
+/// A follower opens a tall thought near the end, which goes up to the top
+/// row and takes the end off the screen, and the view waits with the
+/// marker. Closed again, the end comes down to the last row and the view
+/// follows, as before the open where no output came meanwhile.
 #[test]
 fn a_follower_who_opens_and_closes_a_tall_fold_follows_on() {
     for output in [0, 5] {
@@ -753,7 +945,7 @@ fn a_follower_who_opens_and_closes_a_tall_fold_follows_on() {
         let mut run = Run::new(View::Full);
         let first = run.thought(30);
         run.reply(1);
-        run.draw();
+        let before = run.draw();
         assert!(run.following());
         let y = run.row_of(&first).expect("the thought shows");
         run.click(y);
@@ -764,7 +956,7 @@ fn a_follower_who_opens_and_closes_a_tall_fold_follows_on() {
             "{what}\n{}",
             open.join("\n")
         );
-        assert!(open[y].contains(&first));
+        assert!(open[0].contains(&first), "{what}\n{}", open.join("\n"));
         assert_eq!(
             run.new_lines(),
             Some(0),
@@ -776,18 +968,17 @@ fn a_follower_who_opens_and_closes_a_tall_fold_follows_on() {
             run.check(&what);
             check_moves(Moves::Same, &open, &more, None, &what);
         }
-        run.click(y);
+        run.click(0);
         let closed = run.draw();
         run.check(&what);
-        assert!(closed[y].contains(&first), "{what}");
         assert!(!run.reading(), "{what}");
+        assert!(
+            run.following() && run.gap() == 0,
+            "{what}\n{}",
+            closed.join("\n")
+        );
         if output == 0 {
-            assert!(run.following(), "{what}\n{}", closed.join("\n"));
-        } else {
-            assert!(run.marker().is_some(), "{what}\n{}", closed.join("\n"));
-            run.steps(MouseEventKind::ScrollDown, 40);
-            run.draw();
-            assert!(run.following(), "{what}");
+            assert_eq!(closed, before, "{what}");
         }
     }
 }
@@ -808,15 +999,12 @@ fn a_double_click_on_a_tall_fold_leaves_a_follower_following() {
     assert!(run.following(), "{}", after.join("\n"));
 }
 
-/// A follower opens the last fold, and its last line comes to the screen's
-/// last row, with only the end's blank row below. The end's last line
-/// shows, so no marker does, but the view waits rather than follow, as it
-/// would for a line of the fold below the screen, so the line clicked
-/// stays where it is, also in the next frame. A scroll down shows the blank
-/// row and follows. Output instead comes below with a marker of its new
-/// lines, and a scroll down to the end follows.
+/// A follower opens the last fold, whose last line would come to the
+/// screen's last row with the line clicked kept on its row. The end's blank
+/// row comes up onto the screen too, every line going up a row with it, and
+/// the view follows on.
 #[test]
-fn a_fold_opened_to_the_last_row_keeps_its_line_and_shows_no_marker() {
+fn a_fold_opened_to_the_last_row_brings_up_the_end_and_follows() {
     for output in [0, 5] {
         let what = format!("{output} lines after the open");
         let mut thought = None;
@@ -845,40 +1033,26 @@ fn a_fold_opened_to_the_last_row_keeps_its_line_and_shows_no_marker() {
         run.click(y);
         let open = run.draw();
         run.check(&what);
-        assert!(open[y].contains(first), "{what}: the line clicked stays");
         assert!(
-            open[height - 1].contains(&last),
-            "{what}: its last line on the last row\n{}",
+            open[y - 1].contains(first),
+            "{what}: the line clicked, a row up"
+        );
+        assert!(
+            open[height - 2].contains(&last),
+            "{what}: its last line above the end's blank row\n{}",
             open.join("\n")
         );
-        let t = &run.s.app.transcript;
-        assert!(t.end_shows() && !t.bottom_shows(), "{what}");
-        assert!(!run.reading() && !run.held() && !run.following(), "{what}");
-        assert_eq!(run.marker(), None, "{what}: only the blank row is below");
+        assert_eq!(open[height - 1], "", "{what}: the end's blank row shows");
+        assert!(run.following() && run.marker().is_none(), "{what}");
         let idle = run.draw();
         run.check(&what);
         assert_eq!(idle, open, "{what}: the next frame moves nothing");
-        assert!(!run.following() && run.marker().is_none(), "{what}");
         if output > 0 {
             run.output(output);
             let more = run.draw();
             run.check(&what);
-            check_moves(Moves::Same, &open, &more, None, &what);
-            assert_eq!(
-                run.new_lines(),
-                Some(output + 1),
-                "{what}: the output and the blank row above it\n{}",
-                more.join("\n")
-            );
-            assert!(!run.following(), "{what}");
-        }
-        run.steps(MouseEventKind::ScrollDown, 40);
-        let end = run.draw();
-        run.check(&what);
-        assert!(run.following(), "{what}\n{}", end.join("\n"));
-        assert_eq!(end[height - 1], "", "{what}: the end's blank row shows");
-        if output == 0 {
-            assert!(end[height - 2].contains(&last), "{what}: one row up");
+            assert!(run.following() && run.gap() == 0, "{what}");
+            check_moves(Moves::NotLower, &open, &more, None, &what);
         }
     }
 }
@@ -1416,9 +1590,13 @@ fn a_panel_that_opens_and_closes_gives_every_line_back_its_row() {
                         }
                     }
                     "a fold" => {
+                        // (A follower's open takes the line up by what it
+                        // opened.)
                         if let Some(y) = run.fold_row() {
                             run.click_in(5, y);
                             run.draw();
+                        }
+                        if let Some(y) = run.fold_row() {
                             run.click_in(6, y);
                             run.draw();
                         }

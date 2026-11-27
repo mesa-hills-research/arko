@@ -2964,10 +2964,10 @@ mod tests {
         assert_eq!(screen(&mut app, 70, 24), rows);
     }
 
-    /// Opening a tall Quiet row at the bottom keeps its line under the
-    /// pointer, so the same click closes it again.
+    /// A follower opens a tall Quiet row at the bottom, and its line goes up
+    /// to the top row, where a click closes it again.
     #[test]
-    fn opening_a_tall_quiet_row_keeps_its_line_in_place() {
+    fn opening_a_tall_quiet_row_at_the_end_shows_it_from_its_line() {
         use crate::remote::{Act, ActKind, CallStatus, Item, Kind, Update};
         use termelon::event::{MouseButton, MouseEventKind};
         let mut app = app();
@@ -2995,9 +2995,12 @@ mod tests {
         mouse(&mut app, MouseEventKind::Down(left), 4, y as u16);
         mouse(&mut app, MouseEventKind::Up(left), 4, y as u16);
         let open = screen(&mut app, 60, 14);
-        assert!(open[y].contains("▾ Made 18 edits to a.rs"), "{open:#?}");
-        mouse(&mut app, MouseEventKind::Down(left), 4, y as u16);
-        mouse(&mut app, MouseEventKind::Up(left), 4, y as u16);
+        assert!(
+            y > 0 && open[0].contains("▾ Made 18 edits to a.rs"),
+            "{open:#?}"
+        );
+        mouse(&mut app, MouseEventKind::Down(left), 4, 0);
+        mouse(&mut app, MouseEventKind::Up(left), 4, 0);
         let closed = screen(&mut app, 60, 14);
         assert!(
             closed
@@ -4161,12 +4164,15 @@ mod tests {
         );
         app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         let after = screen(&mut app, 60, 30);
-        assert_eq!(after[..door], before[..door], "{after:#?}");
-        assert!(after[door].contains(" 96  let x96"), "{after:#?}");
-        assert!(after[door - 1].contains(" 95  let x95"), "{after:#?}");
-        // (Its last line, the keyboard's, is below the screen now.)
+        // (Following, every line above goes up alike by what it opened, so
+        // the end, its last line and the keyboard's, stays on the last row.)
+        let up = door - at(&after, " 96  let x96");
+        assert!(up > 0, "{after:#?}");
+        assert_eq!(after[..door - up], before[up..door], "{after:#?}");
+        assert!(after[door - up - 1].contains(" 95  let x95"), "{after:#?}");
+        let last = at(&after, "first lines only");
         assert!(
-            !after.iter().any(|row| row.contains("first lines only")),
+            after[last + 1].is_empty() && after[last + 2].starts_with('─'),
             "{after:#?}"
         );
         // Closed, and once its whole goes, its lines keep their columns.
