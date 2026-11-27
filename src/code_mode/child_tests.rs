@@ -275,6 +275,11 @@ fn returned(run: &Run) -> String {
     }
 }
 
+/// What the model reads of `run`, a run of `code`.
+fn read(run: &Run, code: &str) -> Result<String, String> {
+    crate::code_mode::tool::words::result(run, 300, &crate::code_mode::shown(code))
+}
+
 fn ended(run: &Run) -> &Ended {
     match &run.outcome {
         Outcome::Done(done) => &done.ended,
@@ -442,13 +447,11 @@ async fn what_changed_counts_a_call_that_was_still_running() {
 /// failed run says so.
 #[tokio::test]
 async fn a_failed_edit_counts_as_a_change_it_may_have_made() {
-    let ran = run(
-        "try { await tools.edit_file({ path: 'a', old_string: 'b', new_string: 'c' }); } catch {}\n\
-         throw new Error('after the edit');",
-    )
-    .await;
+    let code = "try { await tools.edit_file({ path: 'a', old_string: 'b', new_string: 'c' }); } catch {}\n\
+                throw new Error('after the edit');";
+    let ran = run(code).await;
     assert_eq!(ran.changes.files_maybe_changed, 1);
-    let shown = crate::code_mode::tool::words::result(&ran, 300).unwrap_err();
+    let shown = read(&ran, code).unwrap_err();
     assert_eq!(
         shown,
         "The code threw on line 2: Error: after the edit\nA write or edit that failed or was stopped may have changed its file."
@@ -805,7 +808,7 @@ async fn a_forged_done_with_the_largest_counts_reads_cleanly() {
         &StopSignal::never(),
     )
     .await;
-    let shown = crate::code_mode::tool::words::result(&ran, 300).unwrap();
+    let shown = read(&ran, "").unwrap();
     assert!(shown.starts_with("a line\n["), "{}", &shown[..40]);
     assert!(
         shown.ends_with(" more characters left out]"),
@@ -945,7 +948,8 @@ async fn a_fan_out_behind_a_blocked_call_is_held_back_and_isnt_computing() {
 /// runner, which says how much it left out.
 #[tokio::test]
 async fn a_long_value_is_cut_in_the_runner() {
-    let ran = run("return 'é'.repeat(10 * 1024 * 1024);").await;
+    let code = "return 'é'.repeat(10 * 1024 * 1024);";
+    let ran = run(code).await;
     let Outcome::Done(done) = &ran.outcome else {
         panic!("{:?}", ran.outcome);
     };
@@ -957,7 +961,7 @@ async fn a_long_value_is_cut_in_the_runner() {
         done.value_left_out,
         (10 * 1024 * 1024 - crate::code_mode::MAX_RESULT_CHARS) as u64
     );
-    let shown = crate::code_mode::tool::words::result(&ran, 300).unwrap();
+    let shown = read(&ran, code).unwrap();
     assert!(
         shown.ends_with("\n[10,455,760 more characters left out]"),
         "{}",

@@ -517,14 +517,14 @@ mod tests {
                 "2 lines".into()
             )
         );
-        // Leading blank lines and indents stay, so the code's line numbers
-        // are its own.
+        // The blank lines at its ends go, and its first line keeps its
+        // indent. (An error names its line as the block numbers it.)
         let indented = Run {
-            code: "\n  return 1;\n\n".into(),
+            code: "\n \n  return 1;\n\n  // done\n\n".into(),
             ..Run::of(Stage::Done)
         };
         let block = crate::remote::render::code_block(RUN_CODE, &indented.parameters()).unwrap();
-        assert_eq!(block.text, "\n  return 1;");
+        assert_eq!(block.text, "  return 1;\n\n  // done");
     }
 
     /// A run of more calls than a run may make keeps a line for each it may

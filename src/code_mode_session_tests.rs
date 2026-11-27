@@ -157,6 +157,60 @@ async fn a_session_with_both_runs_code_that_reads_and_filters() {
     assert_eq!(run_result(&bodies), "2 a.txt | 1 c.txt | missing rejects");
 }
 
+/// What the model read of a run of `code`, and the blocks that showed the
+/// code.
+async fn run_and_show(code: &str) -> (String, Vec<String>) {
+    let temp = tempfile::tempdir().unwrap();
+    let bodies: Bodies = Arc::default();
+    let server = model_running(code, &bodies).await;
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
+    let _managers = equip(&mut harness, Tools::Both, |_| {});
+    run_turn(&mut harness, &mut inputs).await;
+    harness.flush_printer().await;
+    let (snapshot, _updates) = harness.feed.subscribe();
+    let shown = snapshot
+        .items
+        .iter()
+        .filter(|item| item.content == Some(crate::remote::ContentKind::Code))
+        .map(|item| item.text.clone())
+        .collect();
+    (run_result(&bodies), shown)
+}
+
+/// Code runs as it was written, and its block shows it without the blank
+/// lines it starts and ends with, as JavaScript's white space and line
+/// breaks make them. A thrown error names its line as the block numbers
+/// it, or says it's at the end. A legacy comment that only the start of a
+/// line allows still runs, a line separator in a string stays, and the
+/// limit on the code's size counts the blank lines too.
+#[tokio::test]
+async fn code_runs_as_written_and_its_errors_count_lines_as_its_block_shows_them() {
+    let (result, shown) = run_and_show("\n  \n  const a = 1;\n\n  throw new Error('boom');\n\n").await;
+    assert!(result.contains("The code threw on line 3: Error: boom"), "{result}");
+    assert_eq!(shown, ["  const a = 1;\n\n  throw new Error('boom');"]);
+    let (result, shown) = run_and_show("\n  --> a comment\nreturn 42;\n").await;
+    assert_eq!(result, "42");
+    assert_eq!(shown, ["  --> a comment\nreturn 42;"]);
+    let (result, shown) = run_and_show("\u{a0}\nreturn 42;\n\u{a0}\n").await;
+    assert_eq!(result, "42");
+    assert_eq!(shown, ["return 42;"]);
+    let (result, shown) =
+        run_and_show("\r\n \t\r\n  return JSON.stringify(`a  \r\n\r\n b`);\r\n \t\r\n").await;
+    assert_eq!(result, r#""a  \n\n b""#);
+    assert_eq!(shown, ["  return JSON.stringify(`a  \n\n b`);"]);
+    // An unfinished statement's error comes after the last line shown.
+    let (result, shown) = run_and_show("\n\nconst a =\n  \n\n\n\n").await;
+    assert!(result.contains("The code has a syntax error at its end ("), "{result}");
+    assert_eq!(shown, ["const a ="]);
+    // A line separator in a string stays, so the block runs as the code.
+    let code = "return `a\u{2028}b`.charCodeAt(1);";
+    let (result, shown) = run_and_show(code).await;
+    assert_eq!((result.as_str(), &shown[..]), ("8232", &[code.to_string()][..]));
+    let code = format!("{}\nreturn 42;", " ".repeat(crate::code_mode::MAX_CODE_BYTES));
+    let (result, _) = run_and_show(&code).await;
+    assert!(result.contains("over the 100 KB"), "{result}");
+}
+
 /// Under `classic`, the default, the model isn't offered `run_code`.
 #[tokio::test]
 async fn a_classic_session_offers_no_run_code() {

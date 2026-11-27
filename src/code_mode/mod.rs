@@ -30,6 +30,9 @@ mod tool;
 #[cfg(all(test, feature = "code-mode"))]
 mod engine_tests;
 
+use std::borrow::Cow;
+use std::ops::Range;
+
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "code-mode")]
@@ -144,6 +147,109 @@ pub const MAX_UNREAD: usize = 20;
 /// What the runner keeps of the code's `console` lines.
 pub const MAX_LOG_BYTES: usize = 64 * 1024;
 
+/// A run's code as its block shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown<'a> {
+    /// The code without the blank lines it starts with and the white space
+    /// it ends with, each `\r\n` and `\r` a `\n`. (The line separators
+    /// U+2028 and U+2029 stay, since a string holds them as they are, so a
+    /// copy of the block runs as the code did.)
+    pub text: Cow<'a, str>,
+    /// The code as it was written, and the bytes of it the block shows.
+    code: &'a str,
+    range: Range<usize>,
+}
+
+/// Where in a run's block a line of its code is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// The block's line that holds the line's start, from 1.
+    Line(u32),
+    /// After the block's last line.
+    End,
+}
+
+impl Shown<'_> {
+    /// Where the block shows the code's line `line`, as the engine counts
+    /// them from 1. The engine's lines end at every line break JavaScript
+    /// has and the block's only where its text has a `\n`, so the line
+    /// after a line separator is on the block's line that holds it.
+    pub fn place(&self, line: u32) -> Place {
+        let mut seen = 1;
+        let mut start = Some(0);
+        let mut chars = self.code.char_indices().peekable();
+        while seen < line {
+            let Some((at, c)) = chars.next() else {
+                start = None;
+                break;
+            };
+            if line_break(c) && !(c == '\r' && chars.peek().is_some_and(|(_, c)| *c == '\n')) {
+                seen += 1;
+                start = Some(at + c.len_utf8());
+            }
+        }
+        match start {
+            Some(at) if at < self.range.end => {
+                let before = &self.code[self.range.start..at.max(self.range.start)];
+                // (`\r\n` is one line break.)
+                let breaks = before.matches('\n').count() + before.matches('\r').count()
+                    - before.matches("\r\n").count();
+                Place::Line(u32::try_from(breaks).unwrap_or(u32::MAX).saturating_add(1))
+            }
+            _ => Place::End,
+        }
+    }
+}
+
+/// `code` as its block shows it, with white space and line breaks as
+/// JavaScript has them. Its first line keeps its indent. The code runs as
+/// it was written, and an error says where it is as the block shows it
+/// ([`Shown::place`]).
+pub fn shown(code: &str) -> Shown<'_> {
+    let end = code.trim_end_matches(js_space).len();
+    let first = end - code[..end].trim_start_matches(js_space).len();
+    // (From the start of the line its first character is on.)
+    let start = code[..first]
+        .char_indices()
+        .rev()
+        .find(|(_, c)| line_break(*c))
+        .map_or(0, |(at, c)| at + c.len_utf8());
+    let kept = &code[start..end];
+    let text = if kept.contains('\r') {
+        Cow::Owned(kept.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        Cow::Borrowed(kept)
+    };
+    Shown {
+        text,
+        code,
+        range: start..end,
+    }
+}
+
+/// Whether `c` is white space or a line break to JavaScript.
+fn js_space(c: char) -> bool {
+    matches!(
+        c,
+        '\t'..='\r'
+            | ' '
+            | '\u{a0}'
+            | '\u{1680}'
+            | '\u{2000}'..='\u{200a}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{202f}'
+            | '\u{205f}'
+            | '\u{3000}'
+            | '\u{feff}'
+    )
+}
+
+/// Whether `c` ends a line to JavaScript.
+fn line_break(c: char) -> bool {
+    matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
+}
+
 /// Which tools a session's agents are offered (`--tools`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tui", derive(clap::ValueEnum))]
@@ -216,6 +322,63 @@ mod tests {
                 "apply_diff"
             ]
         );
+    }
+
+    /// Code shows without the blank lines it starts and ends with, as
+    /// JavaScript's white space and line breaks make them, each `\r\n` and
+    /// `\r` a `\n`, its line separators as they are, and its first line
+    /// keeps its indent. An engine's line is on the block's line that holds
+    /// its start, and after the block's last line at its end.
+    #[test]
+    fn code_shows_without_the_blank_lines_at_its_ends() {
+        use Place::{End, Line};
+        // (The code, its block's text, and where its lines are there.)
+        type Case = (&'static str, &'static str, &'static [(u32, Place)]);
+        let cases: [Case; 8] = [
+            (
+                "\n  \n\t\n  const a = 1;\n\n  return a;\n \n\n",
+                "  const a = 1;\n\n  return a;",
+                &[(4, Line(1)), (6, Line(3)), (7, End), (9, End)],
+            ),
+            (
+                "\r\n \t\r\n  return `a\r\nb`;\r\n\r\n",
+                "  return `a\nb`;",
+                &[(3, Line(1)), (4, Line(2)), (5, End)],
+            ),
+            (
+                "\r\r\u{2028}\u{a0}\u{3000}\u{2029}x\ry",
+                "x\ny",
+                &[(5, Line(1)), (6, Line(2)), (7, End)],
+            ),
+            (
+                "return `a\u{2028}b\u{2029}`;\nthrow 1;",
+                "return `a\u{2028}b\u{2029}`;\nthrow 1;",
+                &[(1, Line(1)), (3, Line(1)), (4, Line(2))],
+            ),
+            (
+                "\u{a0}\nreturn 42;\n\u{a0}\n",
+                "return 42;",
+                &[(2, Line(1)), (3, End)],
+            ),
+            (
+                "\n\nconst a =\n  \n\n\n\n",
+                "const a =",
+                &[(3, Line(1)), (4, End), (8, End)],
+            ),
+            (
+                "\u{feff}  return 1;",
+                "\u{feff}  return 1;",
+                &[(1, Line(1))],
+            ),
+            ("\n \n", "", &[(1, End)]),
+        ];
+        for (code, text, places) in cases {
+            let shown = shown(code);
+            assert_eq!(shown.text, text, "{code:?}");
+            for &(line, place) in places {
+                assert_eq!(shown.place(line), place, "{code:?} line {line}");
+            }
+        }
     }
 
     #[test]

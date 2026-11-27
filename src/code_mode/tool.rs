@@ -335,7 +335,7 @@ async fn run(
         run.took,
         run.most_held
     );
-    words::result(&run, timeout).map_err(failed)
+    words::result(&run, timeout, &super::shown(code)).map_err(failed)
 }
 
 /// How a run's end reads to the model.
@@ -343,11 +343,14 @@ async fn run(
 pub(super) mod words {
     use super::super::child::{Changes, Outcome, Run};
     use super::super::protocol::{Done, Ended};
-    use super::super::{COMPUTE_SECONDS, HEAP_BYTES, MAX_CALLS, MAX_REFUSALS, MAX_RESULT_CHARS};
+    use super::super::{
+        COMPUTE_SECONDS, HEAP_BYTES, MAX_CALLS, MAX_REFUSALS, MAX_RESULT_CHARS, Place, Shown,
+    };
     use super::thousands;
 
-    /// The result of `run`, or with `Err` the error result.
-    pub fn result(run: &Run, timeout: u64) -> Result<String, String> {
+    /// The result of `run` of the code that shows as `shown`, or with `Err`
+    /// the error result, which names a line as the code's block numbers it.
+    pub fn result(run: &Run, timeout: u64, shown: &Shown) -> Result<String, String> {
         let done = match &run.outcome {
             Outcome::Done(done) => done,
             other => return Err(failure(other, &run.changes, timeout)),
@@ -373,7 +376,7 @@ pub(super) mod words {
                 Ok(cut(&lines.join("\n"), done.value_left_out))
             }
             ended => {
-                let mut text = ended_words(ended);
+                let mut text = ended_words(ended, shown);
                 if let Some(changed) = changed(&run.changes) {
                     text.push('\n');
                     text.push_str(&changed);
@@ -400,7 +403,12 @@ pub(super) mod words {
         lines
     }
 
-    fn ended_words(ended: &Ended) -> String {
+    fn ended_words(ended: &Ended, shown: &Shown) -> String {
+        let on_line = |line: &Option<u32>| match line.map(|line| shown.place(line)) {
+            Some(Place::Line(line)) => format!(" on line {line}"),
+            Some(Place::End) => " at its end".to_string(),
+            None => String::new(),
+        };
         match ended {
             Ended::Returned { .. } => String::new(),
             Ended::Threw {
@@ -410,7 +418,7 @@ pub(super) mod words {
                 ..
             } => format!(
                 "The code has a syntax error{} ({message}). It runs as JavaScript.",
-                on_line(*line)
+                on_line(line)
             ),
             Ended::Threw {
                 message,
@@ -424,11 +432,11 @@ pub(super) mod words {
                     (Some(tool), false) => format!(", at a call of {tool} that failed"),
                     (None, _) => String::new(),
                 };
-                format!("The code threw{}{call}: {message}", on_line(*line))
+                format!("The code threw{}{call}: {message}", on_line(line))
             }
             Ended::OutOfMemory { line } => format!(
                 "The code ran out of memory{}. A run may hold {} MB.",
-                on_line(*line),
+                on_line(line),
                 HEAP_BYTES / (1024 * 1024)
             ),
             Ended::ComputeLimit => format!(
@@ -442,11 +450,6 @@ pub(super) mod words {
             }
             Ended::Failed { message } => format!("The code runner failed. {message}"),
         }
-    }
-
-    fn on_line(line: Option<u32>) -> String {
-        line.map(|line| format!(" on line {line}"))
-            .unwrap_or_default()
     }
 
     fn failure(outcome: &Outcome, changes: &Changes, timeout: u64) -> String {
