@@ -58,6 +58,9 @@ struct ScriptFile {
     bytes: u64,
 }
 
+/// How long each chunk of a scripted thought takes.
+const THOUGHT: std::time::Duration = std::time::Duration::from_millis(1500);
+
 fn event(event: AgentEvent) -> WorkflowEvent {
     agent_event("main", event)
 }
@@ -80,7 +83,11 @@ pub(crate) fn play(path: &str) -> Feed {
 /// Plays each step before drawing it, so a rendering can show streams in progress.
 pub(crate) fn play_each(path: &str, mut draw: impl FnMut(usize, &str, &Feed)) -> Feed {
     let script: Script = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let feed = Feed::new("main");
+    // (Each chunk of a thought takes a while, so a thought says how long it
+    // took as it would live. Nothing else moves the clock, so no call runs
+    // past its second.)
+    let clock = super::ManualClock::new();
+    let feed = Feed::with_clock("main", clock.clone());
     // The calls made with a name, by it, for the `result` steps.
     let mut named: HashMap<String, Uuid> = HashMap::new();
     for (index, step) in script.steps.into_iter().enumerate() {
@@ -119,6 +126,7 @@ pub(crate) fn play_each(path: &str, mut draw: impl FnMut(usize, &str, &Feed)) ->
             "thinking" => {
                 let chunk = AgentEvent::ReasoningChunk(step.text.clone());
                 feed.event(&event(chunk), None);
+                clock.advance(THOUGHT);
             }
             // A message the user sends while the agent works, which waits
             // for the agent to read it.
@@ -132,6 +140,7 @@ pub(crate) fn play_each(path: &str, mut draw: impl FnMut(usize, &str, &Feed)) ->
             "worker_thinking" => {
                 let chunk = AgentEvent::ReasoningChunk(step.text.clone());
                 feed.event(&agent_event("worker", chunk), Some(&step.worker));
+                clock.advance(THOUGHT);
             }
             "job_end" => feed.job_ended(step.job.unwrap(), super::JobState::Finished, None),
             "worker_start" => feed.worker(&step.worker, &step.text, WorkerChange::Started),
