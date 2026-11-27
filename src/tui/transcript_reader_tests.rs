@@ -495,13 +495,11 @@ fn the_marker_shows_once_output_passes_the_bottom_row() {
     }
     t.apply(Update::Item(item(21, Kind::Output, "a\nb\nc\nd")));
     screen(&mut t, &filter, 40, 10);
-    // The last output gets three lines shorter, and three blank rows stand
-    // below it.
-    t.apply(Update::Change(item(21, Kind::Output, "a")));
-    let rows = screen(&mut t, &filter, 40, 10);
-    assert!(t.following());
-    assert_eq!(t.gap(), 3, "{rows:?}");
+    // A row up, and the last output gets three lines shorter, and two blank
+    // rows stand below it.
     t.scroll(-1);
+    screen(&mut t, &filter, 40, 10);
+    t.apply(Update::Change(item(21, Kind::Output, "a")));
     let rows = screen(&mut t, &filter, 40, 10);
     assert!(!t.following());
     assert_eq!(t.gap(), 2, "{rows:?}");
@@ -1016,14 +1014,19 @@ fn check_still(before: &Frame, after: &Frame) -> Vec<String> {
         }
     }
     if before.following && after.following {
-        // The first row doesn't move down, as blank rows stand below the
-        // end however many there are.
-        if let Some(now) = find(&top)
-            && now > was
-        {
+        // The end stays on the last row, as every line comes down with an
+        // end that gets shorter, unless the whole transcript shows from its
+        // start.
+        let at_start = after
+            .refs
+            .first()
+            .copied()
+            .flatten()
+            .is_some_and(|at| after.keys.first() == Some(&at.key) && at.line == 0);
+        if after.gap > 0 && !at_start {
             wrong.push(format!(
-                "following, row {was} (block {} line {}) moved down to {now}, gap {} then {}",
-                top.key, top.line, before.gap, after.gap
+                "following, {} blank rows below the end, {} before",
+                after.gap, before.gap
             ));
         }
     }
@@ -1035,8 +1038,8 @@ fn check_still(before: &Frame, after: &Frame) -> Vec<String> {
 /// over sessions at random, a frame after every step. Each frame places
 /// every block at the height it has now and shows on each row the line its
 /// row table names, a reader who follows has the end in sight, the top row
-/// of a reader who scrolled up and did nothing stays, a row of one who
-/// follows doesn't move down, and a fold toggled
+/// of a reader who scrolled up and did nothing stays, one who follows has
+/// the end on the last row, and a fold toggled
 /// under the pointer keeps its line on its row. A block whose lines are
 /// made from something its sig leaves out fails here.
 ///

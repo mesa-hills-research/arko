@@ -10,7 +10,7 @@ use termelon::testing::TestTerminal;
 
 use super::scroll_tests::{Session, frame, unique, wheel};
 use crate::glyphs::{Symbols, tests::choose_symbols};
-use crate::remote::{Activity, Kind, Update};
+use crate::remote::{Activity, Item, Kind, Update};
 use crate::tui::app::App;
 use crate::tui::transcript::View;
 
@@ -90,12 +90,23 @@ impl Run {
 
     /// The end gets `rows` rows shorter, drawn.
     fn shorten_end(&mut self, rows: usize) {
+        let item = self.grow_end(rows);
+        self.shrink_end(item);
+    }
+
+    /// Output of `rows` + 1 lines at the end, drawn, which
+    /// [`Run::shrink_end`] takes back to its first line.
+    fn grow_end(&mut self, rows: usize) -> Item {
         let text: Vec<String> = (0..=rows).map(|_| self.s.words(3)).collect();
         let mut item = self.s.item(Kind::Output, &text.join("\n"));
-        let id = self.s.add(item.clone());
+        item.id = self.s.add(item.clone());
         self.draw();
         item.text = text[0].clone();
-        item.id = id;
+        item
+    }
+
+    /// The output of [`Run::grow_end`] goes back to its first line, drawn.
+    fn shrink_end(&mut self, item: Item) {
         self.app().update(Update::Change(item), Activity::default);
         self.draw();
     }
@@ -193,9 +204,11 @@ impl Run {
     }
 
     /// The checks of every frame. The view follows exactly when the reader
-    /// chose to, nothing holds it and the end shows down to its blank row.
-    /// The marker shows exactly when it doesn't follow and the end's last
-    /// line is off the screen. Text shows while there is any.
+    /// chose to, nothing holds it and the end shows down to its blank row,
+    /// and then the end is on the last row, unless the transcript's start
+    /// is on the top row. The marker shows exactly when it doesn't follow
+    /// and the end's last line is off the screen. Text shows while there is
+    /// any.
     fn check(&self, what: &str) {
         let t = &self.s.app.transcript;
         let (shows, bottom) = (t.end_shows(), t.bottom_shows());
@@ -205,6 +218,12 @@ impl Run {
             "{what}: following, reading {}, held {}, bottom shows {bottom}\n{}",
             self.reading(),
             self.held(),
+            self.rows.join("\n")
+        );
+        assert!(
+            !self.following() || self.gap() == 0 || t.shows_start(),
+            "{what}: {} blank rows below the end, following\n{}",
+            self.gap(),
             self.rows.join("\n")
         );
         assert_eq!(
@@ -304,9 +323,8 @@ fn check_moves(moves: Moves, before: &[String], after: &[String], y: Option<usiz
 enum State {
     /// Following, the end on the last row.
     F0,
-    /// Following, 4 blank rows below the end.
-    F4,
-    /// Reading after a step up, the end in sight above 6 blank rows.
+    /// Reading after a step up, the end in sight above 6 blank rows, as it
+    /// got shorter.
     Rv,
     /// Reading 12 rows up, the end off the screen.
     Rh,
@@ -317,29 +335,19 @@ enum State {
 }
 
 impl State {
-    const ALL: [State; 6] = [
-        State::F0,
-        State::F4,
-        State::Rv,
-        State::Rh,
-        State::HF,
-        State::HR,
-    ];
+    const ALL: [State; 5] = [State::F0, State::Rv, State::Rh, State::HF, State::HR];
 
     fn make(self, view: View) -> Run {
         let mut run = Run::new(view);
         assert!(run.following(), "{self:?}");
         assert_eq!(run.gap(), 0, "{self:?}\n{}", run.rows.join("\n"));
         match self {
-            State::F0 => {}
-            State::F4 => {
-                run.shorten_end(4);
-                assert_eq!(run.gap(), 4, "{self:?}");
-            }
+            State::F0 | State::HF => {}
             State::Rv => {
-                run.shorten_end(9);
+                let item = run.grow_end(9);
                 run.steps(MouseEventKind::ScrollUp, 1);
                 run.draw();
+                run.shrink_end(item);
                 assert!(run.reading() && run.gap() == 6, "{self:?}");
             }
             State::Rh | State::HR => {
@@ -349,7 +357,6 @@ impl State {
                 }
                 assert!(run.reading() && run.marker().is_some(), "{self:?}");
             }
-            State::HF => {}
         }
         if matches!(self, State::HF | State::HR) {
             let y = run.plain_row().expect("plain output on the screen");
@@ -538,16 +545,16 @@ impl Input {
             (_, Up(n)) => (true, held, Moves::Down(3 * n as i64), false),
             (_, ShiftUp) => (true, held, Moves::Down(3), false),
             (_, PageUp) => (true, held, Moves::Down(page), false),
-            (Rv, Down(_) | ShiftDown | PageDown) => (false, false, Moves::Same, false),
-            (F0 | F4 | HF, Down(_) | ShiftDown | PageDown) => (false, held, Moves::Same, false),
+            // (Following, the end comes down onto the last row.)
+            (Rv, Down(_) | ShiftDown | PageDown) => (false, false, Moves::Down(6), true),
+            (F0 | HF, Down(_) | ShiftDown | PageDown) => (false, held, Moves::Same, false),
             (Rh | HR, Down(1) | ShiftDown) => (true, held, Moves::Up(3), false),
             (Rh | HR, Down(_) | PageDown) => (false, held, Moves::Up(12), !held),
             (_, Home) => (true, held, Moves::Any, false),
             (F0 | HF, End) => (false, false, Moves::Same, true),
-            (F4, End) => (false, false, Moves::Down(4), true),
-            (Rv, End) => (false, false, Moves::Down(6), true),
+            (Rv, End | Esc) => (false, false, Moves::Down(6), true),
             (Rh | HR, End | Esc) => (false, false, Moves::Up(12), true),
-            (F0 | F4 | Rv | HF, Esc) => (false, false, Moves::Same, false),
+            (F0 | HF, Esc) => (false, false, Moves::Same, false),
             (Rh, Marker) => (false, false, Moves::Up(12), true),
             (_, Marker) => return None,
             (HF | HR, CtrlG | ClickText | ClickFold | KeyFold | Press) => return None,
@@ -561,7 +568,6 @@ impl Input {
             // where that leaves blank rows below the end the lines come down
             // by them.)
             (F0, ClickFold | KeyFold) => (false, false, Moves::Closed(3), true),
-            (F4, ClickFold | KeyFold) => (false, false, Moves::Closed(7), true),
             (Rv, ClickFold | KeyFold) => (true, false, Moves::Closed(9), false),
             (_, ClickFold | KeyFold) => (reading, false, Moves::Kept, false),
             (_, Press) => (reading, true, Moves::Same, false),
@@ -571,15 +577,15 @@ impl Input {
             (_, FocusLost) => (reading, false, Moves::Same, false),
             (F0, Shorter) => (false, false, Moves::Up(4), false),
             (_, Shorter) => (reading, held, Moves::Same, false),
-            (F0 | F4 | HF, Width) if !held => (false, false, Moves::Any, true),
+            (F0 | HF, Width) if !held => (false, false, Moves::Any, true),
             (_, Width) => (reading, held, Moves::TopKept, false),
             (HF | HR, ViewsRound) => return None,
-            (F0 | F4, ViewsRound) => (false, false, Moves::Any, true),
+            (F0, ViewsRound) => (false, false, Moves::Any, true),
             // (Back in Full, the end comes down rather than stand over
             // blank rows with lines hidden above.)
             (Rv, ViewsRound) => (true, false, Moves::Any, false),
             (_, ViewsRound) => (true, false, Moves::Same, false),
-            (F0 | F4, Output) => (false, false, Moves::NotLower, false),
+            (F0, Output) => (false, false, Moves::NotLower, false),
             (_, Output) => (reading, held, Moves::Same, false),
         })
     }
@@ -709,9 +715,11 @@ fn a_fold_toggled_while_reading_keeps_the_reader_reading() {
     let fold = run.command(3);
     run.output(4);
     run.draw();
-    run.shorten_end(6);
+    let item = run.grow_end(6);
     run.steps(MouseEventKind::ScrollUp, 1);
-    let before = run.draw();
+    run.draw();
+    run.shrink_end(item);
+    let before = run.rows.clone();
     assert!(run.reading() && run.s.app.transcript.end_shows());
     let blank = i64::from(run.gap()) + 3;
     let y = run.row_of(&fold).expect("the command shows");
@@ -934,9 +942,9 @@ fn a_held_view_at_the_end_stays_held() {
     check_moves(Moves::Same, &at_end, &after, None, "held at the end");
 }
 
-/// A short transcript whose end got shorter, with rows held above the
-/// screen. A scroll up that brings them down moves lines, so it reads, the
-/// same in one frame or several.
+/// A transcript whose end got shorter, which brought it down to the last
+/// row. A scroll up moves lines, so it reads, the same in one frame or
+/// several.
 #[test]
 fn a_scroll_up_that_moves_a_line_reads_however_its_steps_fall() {
     let make = || {
@@ -953,7 +961,7 @@ fn a_scroll_up_that_moves_a_line_reads_however_its_steps_fall() {
         item.id = id;
         run.app().update(Update::Change(item), Activity::default);
         run.draw();
-        assert!(run.following() && run.gap() > 0);
+        assert!(run.following() && run.gap() == 0);
         run
     };
     let mut one = make();
@@ -1292,10 +1300,10 @@ fn a_reader_at_random_through_the_app() {
     }
 }
 
-/// Reading with blank rows below the end in sight, a scroll down moves
-/// nothing and follows.
+/// Reading with blank rows below the end in sight, a scroll down follows,
+/// and the end comes down onto the last row, every line with it.
 #[test]
-fn a_scroll_down_from_reading_with_the_end_in_sight_moves_nothing() {
+fn a_scroll_down_from_reading_with_the_end_in_sight_brings_the_end_down() {
     for input in [
         Input::Down(1),
         Input::Down(40),
@@ -1308,15 +1316,15 @@ fn a_scroll_down_from_reading_with_the_end_in_sight_moves_nothing() {
         let after = run.draw();
         run.check(&format!("{input:?}"));
         assert!(run.following() && !run.reading(), "{input:?}");
-        check_moves(Moves::Same, &before, &after, None, &format!("{input:?}"));
+        assert_eq!(run.gap(), 0, "{input:?}");
+        check_moves(Moves::Down(6), &before, &after, None, &format!("{input:?}"));
     }
 }
 
 /// A panel below the transcript opens and closes, and every line is back
-/// on its row, with 0 to 6 blank rows below the end, and with a click or a
-/// fold opened and closed between. A taller window adds blank rows. A fold
-/// closed leaves no blank rows below the end, so where the panel left some,
-/// the lines come down by them.
+/// on its row, after the end got 0 to 6 rows shorter, and with a click or a
+/// fold opened and closed between. A taller window brings every line down
+/// with its bottom, so the end stays on the last row.
 #[test]
 fn a_panel_that_opens_and_closes_gives_every_line_back_its_row() {
     use crate::approvals::{Approval, ApprovalRequest, SkillApproval};
@@ -1380,7 +1388,6 @@ fn a_panel_that_opens_and_closes_gives_every_line_back_its_row() {
             run.app().update(Update::Worker(worker), Activity::default);
         }),
     ];
-    let mut came_down = false;
     for (name, toggle) in panels {
         for blank in [0, 1, 2, 3, 6] {
             for between in ["nothing", "a click", "a fold"] {
@@ -1398,11 +1405,9 @@ fn a_panel_that_opens_and_closes_gives_every_line_back_its_row() {
                     run.shorten_end(blank);
                 }
                 let before = run.rows.clone();
-                let gap = run.gap();
                 toggle(&mut run, true);
                 run.draw();
                 run.check(&format!("{what}, open"));
-                let mut down = 0;
                 match between {
                     "a click" => {
                         if let Some(y) = run.plain_row() {
@@ -1412,7 +1417,6 @@ fn a_panel_that_opens_and_closes_gives_every_line_back_its_row() {
                     }
                     "a fold" => {
                         if let Some(y) = run.fold_row() {
-                            down = run.gap();
                             run.click_in(5, y);
                             run.draw();
                             run.click_in(6, y);
@@ -1425,25 +1429,23 @@ fn a_panel_that_opens_and_closes_gives_every_line_back_its_row() {
                 let after = run.draw();
                 run.check(&format!("{what}, closed"));
                 assert!(run.following(), "{what}");
-                let moves = match down {
-                    0 => Moves::Same,
-                    down => Moves::Down(i64::from(down)),
-                };
-                check_moves(moves, &before, &after, None, &what);
-                assert_eq!(run.gap(), gap - down, "{what}: blank rows");
-                came_down |= down > 0;
+                check_moves(Moves::Same, &before, &after, None, &what);
+                assert_eq!(run.gap(), 0, "{what}: blank rows");
             }
         }
     }
-    assert!(came_down, "no fold closed over blank rows the panel left");
     let mut run = State::F0.make(View::Full);
     let before = run.rows.clone();
     let size = run.term.size();
     run.term.resize(size.width, size.height + 5);
     let after = run.draw();
     assert!(run.following());
-    check_moves(Moves::Same, &before, &after, None, "a taller window");
-    assert_eq!(run.gap(), 5, "a taller window's rows are blank");
+    check_moves(Moves::Down(5), &before, &after, None, "a taller window");
+    assert_eq!(
+        run.gap(),
+        0,
+        "the lines come down with a taller window's bottom"
+    );
 }
 
 /// A follower whose tall fold took the end off the screen keeps their

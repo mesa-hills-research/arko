@@ -5276,11 +5276,12 @@ pub(super) mod tests {
                 .collect()
         };
         rows(&mut app);
-        // The end gets two lines shorter, and a row up leaves it in sight.
+        // A row up, and the end gets two lines shorter, which leaves it in
+        // sight.
+        app.transcript.scroll(-1);
+        rows(&mut app);
         app.transcript
             .apply(crate::remote::Update::Change(line(11, "a")));
-        rows(&mut app);
-        app.transcript.scroll(-1);
         let up = rows(&mut app);
         assert!(!app.transcript.following());
         app.focus_changed(false);

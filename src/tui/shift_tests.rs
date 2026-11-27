@@ -248,6 +248,9 @@ enum Allowed {
     /// top row, so the rows are the blank the close would have left below
     /// the end.
     Closed,
+    /// The end got shorter while the reader followed, and every line went
+    /// down by the same rows, after which the end is on the last row.
+    Shorter,
 }
 
 /// What the sessions measured.
@@ -273,6 +276,9 @@ struct Meter {
     /// The folds closed that left blank rows below the end with rows hidden
     /// above, with the rows before and after.
     blank: Vec<String>,
+    /// The frames drawn following with blank rows below the end and rows
+    /// hidden above, with the rows before and after.
+    gaps: Vec<String>,
     /// The frames that toggled a fold by the keyboard, by step.
     keyed: BTreeMap<Step, u32>,
 }
@@ -410,6 +416,7 @@ impl Meter {
                 Allowed::Room => "the end makes room",
                 Allowed::Arrived => "an open call's content comes above later rows",
                 Allowed::Closed => "a fold closed brings the end to the last row",
+                Allowed::Shorter => "a follower's end gets shorter",
             };
             let _ = writeln!(out, "| {kind} | {} | {} |", step.name(), cells.join(" | "));
         }
@@ -1084,6 +1091,41 @@ impl<'m> Run<'m> {
                     moved.rows = 0;
                     moved.line = None;
                 }
+            }
+            if moved.rows > 0
+                && following
+                && below.is_none()
+                && shot.bottom
+                && shot.gap == 0
+                && let Some(down) = down_alike(&last.lines, &shot.lines, usize::MAX)
+            {
+                // Following, the end got shorter, and every line came down
+                // with it, so the end stays on the last row
+                // ([`Allowed::Shorter`]).
+                self.meter
+                    .allowed
+                    .entry((Allowed::Shorter, step, self.view))
+                    .or_default()
+                    .add(down as u32);
+                moved.rows = 0;
+                moved.line = None;
+            }
+            if shot.following && shot.gap > 0 && !shot.start {
+                let rows: Vec<String> = last
+                    .rows
+                    .iter()
+                    .zip(&shot.rows)
+                    .map(|(a, b)| format!("{a:<width$} │ {b}", width = self.size.0 as usize))
+                    .collect();
+                self.meter.gaps.push(format!(
+                    "{}×{} {:?}, {}: {} blank rows below the end, following\n{}",
+                    self.size.0,
+                    self.size.1,
+                    View::ALL[self.view],
+                    step.name(),
+                    shot.gap,
+                    rows.join("\n")
+                ));
             }
             if let Some(row) = below {
                 for (id, from, to) in moved_aside(&last.lines, &shot.lines, row) {
@@ -2189,7 +2231,7 @@ fn no_line_moves_down_as_an_agent_works() {
         meter.cause_table()
     );
     let table = format!(
-        "{table}\nThe moves the test allows. A fold closed brings every line down by the blank rows it would leave below the end, so the end is on the last row. \"Working…\" and a note waiting at the end go down as what comes above them takes their rows, into the blank rows below the end, and while the reader reads on past the bottom row, and up as what stood above them goes. Rows that came after an open call go down by the rows its content grows by above them as it comes, a command's output in Full and a code run's calls and its result in any view where the run is open. Each cell is frames · the most rows / all rows.\n\n{}",
+        "{table}\nThe moves the test allows. A fold closed brings every line down by the blank rows it would leave below the end, so the end is on the last row. A follower's end that gets shorter brings every line down with it, so the end stays on the last row. \"Working…\" and a note waiting at the end go down as what comes above them takes their rows, into the blank rows below the end, and while the reader reads on past the bottom row, and up as what stood above them goes. Rows that came after an open call go down by the rows its content grows by above them as it comes, a command's output in Full and a code run's calls and its result in any view where the run is open. Each cell is frames · the most rows / all rows.\n\n{}",
         meter.allowed_table()
     );
     if let Ok(path) = std::env::var("SHIFT_METER_OUT") {
@@ -2204,6 +2246,13 @@ fn no_line_moves_down_as_an_agent_works() {
     assert_eq!(meter.shifted(), 0, "\n{table}\n{}", meter.examples());
     assert!(meter.aside.is_empty(), "{}", meter.aside.join("\n\n"));
     assert!(meter.blank.is_empty(), "{}", meter.blank.join("\n\n"));
+    // Following, the end is on the last row in every frame.
+    assert!(meter.gaps.is_empty(), "{}", meter.gaps.join("\n\n"));
+    // A follower's end got shorter, and the lines came down with it.
+    assert!(
+        meter.allowed.keys().any(|key| key.0 == Allowed::Shorter),
+        "{table}"
+    );
     // Folds closed after a scroll down came down to the end.
     assert!(
         meter
@@ -2609,9 +2658,9 @@ fn a_call_grows_by_its_own_rows_and_the_gap_it_opens_with() {
 }
 
 /// A message the agent reads in the frame its call's result comes, in Full
-/// with blank rows below the end, goes down by the result's lines as it did
-/// while it waited, which is the end making room, following and scrolled
-/// up.
+/// with room below the end, goes down by the result's lines as it did while
+/// it waited, which is the end making room: scrolled up over blank rows
+/// below the end, and following in a transcript that shows from its start.
 #[test]
 fn a_message_read_as_its_calls_result_comes_moves_with_the_end() {
     let _full = choose_symbols(Symbols::Full);
@@ -2630,7 +2679,8 @@ fn a_message_read_as_its_calls_result_comes_moves_with_the_end() {
             run.add(said);
         }
         // A tall text that goes again, after the reader scrolls up, so
-        // blank rows stand below the end.
+        // blank rows stand below the end. (A follower's lines come down
+        // with it.)
         let text = run.words(200);
         let tall = run.item(Kind::Text, &text);
         let tall = run.add(tall);
@@ -2679,8 +2729,11 @@ fn a_message_read_as_its_calls_result_comes_moves_with_the_end() {
             run.app.transcript.gap(),
             run.app.transcript.following(),
         );
+        // (A follower's lines came down as the tall text went, so the
+        // transcript shows from its start, with room below the end.)
+        let start = run.app.transcript.shows_start();
         assert!(
-            state.0 && state.1 > 0,
+            state.0 && if scrolled { state.1 > 0 } else { start },
             "scrolled {scrolled}: {state:?}\n{shown}"
         );
         assert_eq!(state.2, !scrolled, "{shown}");

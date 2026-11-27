@@ -15,9 +15,9 @@
 //! The reading position is the reader's. The blocks of the view are the
 //! items of a [`FeedView`], which keeps the reader's place as a block and a
 //! row of it, and measures only the blocks it shows. While the reader
-//! follows the end the transcript follows what comes, and when the end gets
-//! shorter the rows above stay where they are, with blank rows below it
-//! ([`GAP_LIMIT`]) until more comes. Once they scroll up the screen stays
+//! follows the end the transcript follows what comes, and the end stays on
+//! the last row: when it gets shorter every line comes down with it
+//! ([`GAP_LIMIT`]). Once they scroll up the screen stays
 //! where it is, however much comes, goes or grows elsewhere, and a marker
 //! counts what is new below. Only their own scroll moves the view, but for a
 //! fold they close that would leave blank rows below the end with rows
@@ -499,11 +499,12 @@ struct WorkerFace {
     facts: Vec<(String, Tone)>,
 }
 
-/// Blank rows the end may leave below it while the reader follows, so that
-/// nothing above moves down when the end gets shorter ("Working…" going, a
-/// closing mark re-wrapping a line, a fold closing). There's no cap, so they
-/// stand until more comes or the reader goes to the end.
-const GAP_LIMIT: u32 = u32::MAX;
+/// Blank rows the end may leave below it while the reader follows. None, so
+/// the end stays on the last row: when it gets shorter ("Working…" going, a
+/// closing mark re-wrapping a line, a taller window), every line comes down
+/// by the rows it lost. A transcript shorter than the screen shows from its
+/// start.
+const GAP_LIMIT: u32 = 0;
 
 /// The blocks the feed holds, as they were when it last took them.
 #[derive(Default)]
@@ -1227,9 +1228,10 @@ impl Transcript {
     }
 
     /// Esc. A reader follows again, from where they are where the end shows
-    /// and at the end where it doesn't, so blank rows below the end stay. A
-    /// hold ends, and a scroll asked for before it in this frame goes. False
-    /// when the view already followed, so Esc had nothing to do here.
+    /// and at the end where it doesn't, and blank rows below the end with
+    /// rows hidden above close. A hold ends, and a scroll asked for before
+    /// it in this frame goes. False when the view already followed, so Esc
+    /// had nothing to do here.
     pub fn escape(&mut self) -> bool {
         if !self.hold
             && self.choice == Choice::Follow
@@ -2641,16 +2643,15 @@ impl Transcript {
                 }
                 // A follower follows from where the end shows, and catches
                 // up to it after a click, which is too short to hold the
-                // view.
+                // view. Where blank rows stand below the end with lines
+                // hidden above, the end comes down to the last row.
                 None if rows.t.choice == Choice::Follow => {
                     let caught = acted.released == Some(Release::Click)
                         && rows.t.held_following
                         && pinned.is_none();
-                    let settles = switched && ends && shown.gap > 0 && hidden_above(feed, &shown);
+                    let settles = ends && shown.gap > 0 && hidden_above(feed, &shown);
                     if !shown.following {
                         if settles {
-                            // In another view, at the end rather than over
-                            // blank rows with lines hidden above.
                             feed.follow();
                         } else if ends || caught {
                             feed.follow_in_place();
@@ -3938,7 +3939,7 @@ impl Transcript {
     }
 }
 
-/// A view with the feed's settings, blank rows below the end ([`GAP_LIMIT`]).
+/// A view with the feed's settings, the end on the last row ([`GAP_LIMIT`]).
 fn new_view() -> FeedView<u64> {
     let mut view = FeedView::new();
     view.feed_mut().set_gap_limit(GAP_LIMIT);
