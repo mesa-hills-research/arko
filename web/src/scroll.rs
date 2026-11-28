@@ -1406,10 +1406,16 @@ impl State {
         };
         let (line, door) = if shows(&line) {
             (line, door)
-        } else if closes && let Some(control) = door.filter(|control| shows(control)) {
-            // The preview is above the view. The door that closed it is
-            // the line the reader can still see.
-            (control.clone(), None)
+        } else if let Some(control) = door.filter(|control| shows(control)) {
+            // The preview is above the view. Closing holds the door in
+            // place. Opening puts the new lines where the door was.
+            if closes {
+                (control.clone(), None)
+            } else if line.is_connected() {
+                (line, Some(control))
+            } else {
+                return;
+            }
         } else {
             return;
         };

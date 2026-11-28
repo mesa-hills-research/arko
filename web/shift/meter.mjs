@@ -2357,6 +2357,48 @@ async function pixelCases(cdp, agent) {
     if (requests !== 1) return `held ${requests} requests, not 1`;
     return follows(fetching) && excessBlank(fetching) === 0 ? null : `fetching left ${fetching.end - fetching.bottom} px below the view`;
   });
+  await play(1, 'a visible door opens at the top when its preview is above the view', async (run) => {
+    await run.metrics(1000, 700);
+    await run.fill(24);
+    const { call } = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: 'src/example.rs' } });
+    const output = Array.from({ length: 120 }, (_, i) => `${i + 1}\tLine ${i + 1} ${run.words(4)}`).join('\n');
+    await run.feed({ do: 'result', call, tool: 'read_file', output });
+    await run.settle(null);
+    await run.evaluate(`[...document.querySelectorAll('#rows summary')].find(s => s.textContent.includes('example.rs')).click(); true`);
+    await run.settle(null);
+    await run.press('End', 'End', 0, 35);
+    const door = `(() => {
+      const log = document.getElementById('log').getBoundingClientRect();
+      const control = document.querySelector('#rows button.door');
+      const preview = control.previousElementSibling.getBoundingClientRect();
+      const rect = control.getBoundingClientRect();
+      return { preview: preview.bottom - log.top, bottom: rect.bottom - log.top,
+        x: rect.left + 20, y: Math.max(log.top + 4, rect.top + rect.height / 2), text: control.textContent.trim() };
+    })()`;
+    for (let at = 0; at < 40 && (await run.evaluate(door)).preview > 24; at++) {
+      await run.feed({ do: 'notice', text: `Notice ${at + 1}` });
+      await run.settle(null);
+    }
+    let visible = null;
+    for (let height = 670; height <= 730; height += 2) {
+      await run.metrics(1000, height);
+      await run.settle(null);
+      const at = await run.evaluate(door);
+      if (at.preview <= 0 && at.bottom >= 14) {
+        visible = at;
+        break;
+      }
+    }
+    const before = await run.look();
+    if (!visible || !follows(before)) return 'the door did not start in view with the preview above it';
+    await run.click(visible.x, visible.y);
+    for (let at = 0; at < 100 && !(await run.evaluate(door)).text.startsWith('↑'); at++) await run.settle(null);
+    await run.settle(null);
+    const after = await run.look();
+    if (!(await run.evaluate(door)).text.startsWith('↑')) return 'the door did not open';
+    return !follows(after) && after.scrollTop === before.scrollTop && after.marker === 'end'
+      ? null : `opening scrolled ${after.scrollTop - before.scrollTop} px, marker ${after.marker}`;
+  });
   for (const view of ['messages', 'quiet']) {
     await play(1, `closing a child within a capped fold keeps its place (${view})`, async (run) => {
       await run.metrics(800, 255);
