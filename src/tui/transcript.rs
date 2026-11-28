@@ -231,6 +231,7 @@ struct QuietCached {
 /// on the last row ([`Transcript::opened_at_end`]).
 #[derive(Debug, Clone, Copy)]
 struct Pin {
+    fold: FoldId,
     /// The block it's in, and its line there.
     key: u64,
     line: usize,
@@ -240,6 +241,13 @@ struct Pin {
     closes: bool,
     /// The view followed the end when the reader toggled the fold.
     follows: bool,
+}
+
+/// The control itself, apart from the line it uses to hold its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FoldId {
+    Row(Target),
+    Question { item: u64, index: usize },
 }
 
 impl Pin {
@@ -253,8 +261,9 @@ impl Pin {
     /// clicked, so no line that stays on the screen moves, unless the close
     /// would leave blank rows below the end ([`Pin`]). `closes` says the
     /// fold closed.
-    fn held(was: Option<Fold>, now: Fold, row: i64, closes: bool) -> Self {
+    fn held(fold: FoldId, was: Option<Fold>, now: Fold, row: i64, closes: bool) -> Self {
         let at = |line: usize, row: i64| Self {
+            fold,
             key: now.block,
             line,
             row,
@@ -373,6 +382,7 @@ pub struct QuestionHit {
     pub open: bool,
     /// Its line is cut, or would be but shows whole.
     pub cut: bool,
+    index: usize,
     /// Its first line in its card's block, and the area's row it's on.
     line: usize,
     row: i64,
@@ -652,6 +662,8 @@ pub struct Transcript {
     baseline: Option<Baseline>,
     /// Whether the reader chose to follow the end or to read.
     choice: Choice,
+    /// The fold that stopped a follower from keeping the end in sight.
+    capped: Option<FoldId>,
     /// The frame followed when the press that holds the view began.
     held_following: bool,
     /// The block the reader was on when they last went to another view,
@@ -730,6 +742,7 @@ impl Transcript {
             laid: Laid::default(),
             baseline: None,
             choice: Choice::Follow,
+            capped: None,
             held_following: false,
             left: None,
             switched: false,
@@ -1253,6 +1266,7 @@ impl Transcript {
     /// frame dropped and any hold ended.
     fn chose_to_follow(&mut self) {
         self.choice = Choice::Follow;
+        self.capped = None;
         self.left = None;
         self.acted = Acted {
             reveal: self.acted.reveal,
@@ -1336,6 +1350,7 @@ impl Transcript {
             && at.key == key
         {
             self.acted.pin = Some(Pin {
+                fold: FoldId::Row(Target::Block(key)),
                 key,
                 line: at.line,
                 row: row as i64,
@@ -2543,6 +2558,11 @@ impl Transcript {
         acted.pin = acted
             .pin
             .map(|pin| self.opened_at_end(pin, &blocks, &at, theme, width, own, area.height));
+        let follow_close = acted
+            .pin
+            .is_some_and(|pin| pin.closes && self.capped == Some(pin.fold))
+            && self.choice == Choice::Follow
+            && !self.hold;
         let feed = self.view.feed_mut();
         let mut toward_end = match acted.scroll {
             Scroll::None => None,
@@ -2565,7 +2585,9 @@ impl Transcript {
             && let Some((item, _)) = self.laid.slots.get(&pin.key).copied()
         {
             let line = u32::try_from(pin.line).unwrap_or(u32::MAX);
-            if pin.closes {
+            if follow_close {
+                feed.follow();
+            } else if pin.closes {
                 feed.place_settled(item, line, pin.row);
             } else {
                 feed.place(item, line, pin.row);
@@ -2769,6 +2791,9 @@ impl Transcript {
                 .collect(),
             moving,
         };
+        if self.following() || self.choice == Choice::Read || follow_close {
+            self.capped = None;
+        }
         if !self.following() && area.height > 0 && !self.end_in_sight() {
             let text = if new > 0 {
                 format!(
@@ -2817,10 +2842,13 @@ impl Transcript {
         let line = i64::try_from(pin.line).unwrap_or(i64::MAX);
         let mut below = rows(self, &blocks[index]).saturating_sub(line);
         for block in &blocks[index + 1..] {
-            if below >= height {
+            if below > height {
                 break;
             }
             below = below.saturating_add(rows(self, block));
+        }
+        if height > 0 && below > height {
+            self.capped = Some(pin.fold);
         }
         Pin {
             row: height.saturating_sub(below).clamp(0, pin.row.max(0)),
@@ -2887,6 +2915,7 @@ impl Transcript {
     /// the next that does.
     fn lay(&mut self, filter: &Filter, blocks: &[Block], style: u64) {
         if self.laid.filter.as_ref() != Some(filter) {
+            self.capped = None;
             let place = self.away_place();
             self.left = place;
             self.view = new_view();
@@ -3524,9 +3553,17 @@ impl Transcript {
         };
         let fold = self.fold(item, inner, filter, theme)?;
         let row = shown_at.unwrap_or(y.saturating_sub(self.drawn.area.y) as usize);
+        let target = if inner || fold.block != item {
+            Target::Inner {
+                row: fold.block,
+                item,
+            }
+        } else {
+            Target::Block(item)
+        };
         self.acted.pin = Some(Pin {
             follows: self.at_end(),
-            ..Pin::held(was, fold, row as i64, closes)
+            ..Pin::held(FoldId::Row(target), was, fold, row as i64, closes)
         });
         Some(fold)
     }
@@ -3563,6 +3600,7 @@ impl Transcript {
             id: question.id.clone(),
             open: question.state.is_open(),
             cut: card.cuts[at],
+            index: at,
             row: i64::from(y) - i64::from(self.drawn.area.y) - (row.line - first) as i64,
             line: first,
         })
@@ -3586,6 +3624,10 @@ impl Transcript {
         };
         entry.touch();
         self.acted.pin = Some(Pin {
+            fold: FoldId::Question {
+                item: hit.item,
+                index: hit.index,
+            },
             key: hit.item,
             line: hit.line,
             row: hit.row,
@@ -3744,6 +3786,7 @@ impl Transcript {
             let follows = self.at_end();
             self.acted.pin = if is_count(item) {
                 self.drawn.rows.get(row).copied().flatten().map(|at| Pin {
+                    fold: FoldId::Row(focus),
                     key: at.key,
                     line: at.line,
                     row: row as i64,
@@ -3753,7 +3796,7 @@ impl Transcript {
             } else {
                 self.fold(item, inner, filter, theme).map(|fold| Pin {
                     follows,
-                    ..Pin::held(was, fold, row as i64, !opened)
+                    ..Pin::held(FoldId::Row(focus), was, fold, row as i64, !opened)
                 })
             };
         }

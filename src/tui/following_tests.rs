@@ -1009,7 +1009,7 @@ fn a_fold_toggled_while_reading_keeps_the_reader_reading() {
 /// follows, as before the open where no output came meanwhile.
 #[test]
 fn a_follower_who_opens_and_closes_a_tall_fold_follows_on() {
-    for output in [0, 5] {
+    for output in [0, 5, 25] {
         let what = format!("{output} lines while open");
         let mut run = Run::new(View::Full);
         let first = run.thought(30);
@@ -1050,6 +1050,36 @@ fn a_follower_who_opens_and_closes_a_tall_fold_follows_on() {
             assert_eq!(closed, before, "{what}");
         }
     }
+}
+
+/// Only the fold that capped the view brings the end back when closed.
+#[test]
+fn closing_a_child_of_a_capped_row_keeps_reading_in_place() {
+    let mut run = Run::new(View::Quiet);
+    let child = run.read(3);
+    for _ in 1..24 {
+        run.read(3);
+    }
+    run.draw();
+    let group = "Read 24 files";
+    run.click(run.row_of(group).expect("the read group shows"));
+    run.draw();
+    assert!(!run.following());
+    let top = run.row_of(group).expect("the group kept its control");
+    let at = run.row_of(&child).expect("the first read shows");
+    run.click_in(4, at);
+    run.draw();
+    assert_eq!(run.row_of(&child), Some(at));
+    run.output(25);
+    run.draw();
+    run.click_in(5, at);
+    run.draw();
+    assert!(!run.following());
+    assert_eq!(run.row_of(&child), Some(at));
+    run.click(top);
+    run.draw();
+    assert!(run.following());
+    assert_eq!(run.gap(), 0);
 }
 
 /// A double click on a tall thought's line opens and closes it and selects
