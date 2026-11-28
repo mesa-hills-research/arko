@@ -373,8 +373,9 @@ fn click(t: &mut Transcript, x: u16, y: u16, filter: &Filter) {
     }
 }
 
-/// A reader who follows, opens a fold near the end and closes it again
-/// still follows, since the end is in sight as it was.
+/// A reader who follows opens a fold near the end, taller than the screen,
+/// and its line goes up to the top row. Closed again, the screen is as it
+/// was and the reader still follows.
 #[test]
 fn a_fold_opened_and_closed_at_the_end_follows_on() {
     let mut t = Transcript::new();
@@ -393,9 +394,9 @@ fn a_fold_opened_and_closed_at_the_end_follows_on() {
         .unwrap() as u16;
     click(&mut t, 4, row, &filter);
     let open = screen(&mut t, &filter, 40, 12);
-    assert!(open[row as usize].contains("Thought line 1."), "{open:?}");
+    assert!(open[0].contains("Thought line 1."), "{open:?}");
     assert!(!t.following(), "it opened past the end of the screen");
-    click(&mut t, 4, row, &filter);
+    click(&mut t, 4, 0, &filter);
     let closed = screen(&mut t, &filter, 40, 12);
     assert_eq!(closed, before);
     // What comes next shows.
@@ -447,7 +448,7 @@ fn a_fold_opened_by_the_keyboard_stays_in_sight() {
 
 /// A reader who follows, opens a fold near the end with the keyboard and
 /// closes it again sees the screen as it was and still follows, as with
-/// the mouse. The fold's line stays on its row both times.
+/// the mouse. Open, the fold's line is on the top row.
 #[test]
 fn a_fold_opened_and_closed_by_the_keyboard_follows_on() {
     let mut t = Transcript::new();
@@ -461,14 +462,10 @@ fn a_fold_opened_and_closed_by_the_keyboard_follows_on() {
     t.apply(Update::Item(item(22, Kind::Text, "Done.")));
     let before = screen(&mut t, &filter, 40, 12);
     assert!(t.following());
-    let row = before
-        .iter()
-        .position(|row| row.contains("Thought line 1."))
-        .unwrap();
     t.focus = Some(Target::Block(21));
     t.open_focus(Some(true), &filter, &theme);
     let open = screen(&mut t, &filter, 40, 12);
-    assert!(open[row].contains("Thought line 1."), "{open:?}");
+    assert!(open[0].contains("Thought line 1."), "{open:?}");
     assert!(!t.following(), "it opened past the end of the screen");
     t.open_focus(Some(false), &filter, &theme);
     let closed = screen(&mut t, &filter, 40, 12);
@@ -495,13 +492,11 @@ fn the_marker_shows_once_output_passes_the_bottom_row() {
     }
     t.apply(Update::Item(item(21, Kind::Output, "a\nb\nc\nd")));
     screen(&mut t, &filter, 40, 10);
-    // The last output gets three lines shorter, and three blank rows stand
-    // below it.
-    t.apply(Update::Change(item(21, Kind::Output, "a")));
-    let rows = screen(&mut t, &filter, 40, 10);
-    assert!(t.following());
-    assert_eq!(t.gap(), 3, "{rows:?}");
+    // A row up, and the last output gets three lines shorter, and two blank
+    // rows stand below it.
     t.scroll(-1);
+    screen(&mut t, &filter, 40, 10);
+    t.apply(Update::Change(item(21, Kind::Output, "a")));
     let rows = screen(&mut t, &filter, 40, 10);
     assert!(!t.following());
     assert_eq!(t.gap(), 2, "{rows:?}");
@@ -1016,14 +1011,19 @@ fn check_still(before: &Frame, after: &Frame) -> Vec<String> {
         }
     }
     if before.following && after.following {
-        // The first row doesn't move down, as blank rows stand below the
-        // end however many there are.
-        if let Some(now) = find(&top)
-            && now > was
-        {
+        // The end stays on the last row, as every line comes down with an
+        // end that gets shorter, unless the whole transcript shows from its
+        // start.
+        let at_start = after
+            .refs
+            .first()
+            .copied()
+            .flatten()
+            .is_some_and(|at| after.keys.first() == Some(&at.key) && at.line == 0);
+        if after.gap > 0 && !at_start {
             wrong.push(format!(
-                "following, row {was} (block {} line {}) moved down to {now}, gap {} then {}",
-                top.key, top.line, before.gap, after.gap
+                "following, {} blank rows below the end, {} before",
+                after.gap, before.gap
             ));
         }
     }
@@ -1035,8 +1035,8 @@ fn check_still(before: &Frame, after: &Frame) -> Vec<String> {
 /// over sessions at random, a frame after every step. Each frame places
 /// every block at the height it has now and shows on each row the line its
 /// row table names, a reader who follows has the end in sight, the top row
-/// of a reader who scrolled up and did nothing stays, a row of one who
-/// follows doesn't move down, and a fold toggled
+/// of a reader who scrolled up and did nothing stays, one who follows has
+/// the end on the last row, and a fold toggled
 /// under the pointer keeps its line on its row. A block whose lines are
 /// made from something its sig leaves out fails here.
 ///
@@ -1243,7 +1243,20 @@ fn a_reader_at_random_sees_every_block_as_it_is() {
                     let short =
                         at_start && (shown.following || row.is_some_and(|row| row < pin_row));
                     let at = shown.refs.get(pin_row).copied().flatten();
-                    if !short && at.map(|at| (at.key, at.line)) != Some((pin.key, pin.line)) {
+                    if pin.follows && !pin.closes {
+                        // A follower's fold grows as output does. Its line
+                        // goes up, so the end stays on the last row, but no
+                        // higher than the top row.
+                        let up =
+                            row.is_some_and(|row| row <= pin_row && (shown.following || row == 0));
+                        if !up {
+                            wrong.push(format!(
+                                "a follower's fold (block {} line {}) from row {pin_row} is on row {row:?}, following {}",
+                                pin.key, pin.line, shown.following
+                            ));
+                        }
+                    } else if !short && at.map(|at| (at.key, at.line)) != Some((pin.key, pin.line))
+                    {
                         wrong.push(format!(
                             "the fold's line (block {} line {}) isn't on row {pin_row}, which shows {at:?}",
                             pin.key, pin.line

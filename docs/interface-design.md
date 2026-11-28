@@ -159,7 +159,7 @@ of single lines under it.
   fold leaves the gaps above it as they were, in all three interfaces. The item and what follows it
   grow downward, as a file tree does, and so does what opens by itself (a command's output in the
   Full view, a thought shown whole as it streams).
-  A rail never starts or ends with a gap. The line the reader opened stays where it is on screen.
+  A rail never starts or ends with a gap. The scroll rules below keep the opened line in view.
   A command that ends with nothing to show, or a thought that ends on its one line, stacks again,
   and the gap below it goes.
 - Each surface sizes the steps. On the page stack is 4 px, apart 12 px and turn 24 px, between
@@ -190,23 +190,29 @@ of single lines under it.
   "↓ N new lines" marker and sending a message choose to follow. A press holds the view while the
   button is down, and a click, a fold, another view or losing the focus leaves the choice as it was.
   The view follows when the reader chose to, nothing holds it and the end shows. In the terminal
-  that is the end down to its blank row, and the marker goes by the end's last line, so a fold
-  opened at the end whose last line reaches the last row waits with no marker and the clicked line
-  on its row. Following, nothing above moves down as the agent works. The one exception is an open
-  call's content as it comes. A command's output in Full, and a code run's calls and its result
+  that is the end down to its blank row, and the marker goes by the end's last line. On both
+  surfaces, opening any row while following pushes the lines up to keep the end in view. If the
+  opened content would push its control above the top, the view stops with the control at the top
+  and "↓ end" below. The marker counts new output, not the content the reader opened. Closing the
+  row returns to the end, including output that arrived while it was open. While following, the end
+  stays at the bottom unless the whole transcript fits. When Working… goes, a line wraps shorter
+  or a turn ends, the lines come down by the space the transcript lost. When the view gets taller,
+  the lines come down with its bottom edge. Otherwise nothing above moves down as the agent works,
+  but for an open call's
+  content as it comes. A command's output in Full, and a code run's calls and its result
   wherever the run is open, go in under the call, and rows that came after it go down by as many
   rows. A fold closed, by a follower or a reader, leaves no blank below the end while rows are
   hidden above. Every line comes down by the blank it would leave, so the end is on the last row,
-  as before the fold opened, and that is the one time the clicked line moves. When the end gets
-  shorter otherwise (Working… giving way to a shorter row, a closing mark re-wrapping a line),
-  blank rows stand below it until more comes, and only End, the marker, sending, another width or
-  another view close them. A scroll down stops where the end reaches the last row, so at the end it
-  moves nothing. A panel below the transcript that opens and closes again puts every line back on
-  its row, unless a fold closed meanwhile over blank rows the panel left, and a taller window adds
-  blank rows. Reading, the row at the top keeps its text through streaming, folds elsewhere,
+  as before the fold opened. A door closed from the end of long output keeps the control in place
+  when the output's first lines are above the view. Reading with the end in sight, an end that gets
+  shorter leaves blank rows below it, so the lines the reader went back to stay. A scroll down,
+  End, Esc, the marker or sending follows and brings the end down to the last row, and another
+  view brings it down while the reader reads on. A scroll down otherwise stops where the end
+  reaches the last row. A panel below the transcript that opens and closes again puts every line back on its
+  row. Reading, the row at the top keeps its text through streaming, folds elsewhere,
   another width and another view, and output fills the blank rows. Once it passes the bottom row,
-  the marker counts the new rows below the last row. A fold opened or closed, with a click or a
-  key, otherwise keeps its line on its row, and a follower follows from there where the end shows.
+  the marker counts the new rows below the last row. A reader's fold opened or closed, with a
+  click or a key, otherwise keeps its line on its row.
   A plain click while output takes a follower's end off the screen catches up to it.
   The page reads these rules in device pixels. It applies the wheel, a touchpad and the keys that
   scroll the transcript itself, in the frame they come, with no glide and no bounce at either end,

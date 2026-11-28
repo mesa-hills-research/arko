@@ -1,9 +1,8 @@
 //! The transcript holds still on termelon's emulator through a scripted
 //! agent session. Scrolled up, the text at the top stays where it is as
 //! replies stream, results and thinking open elsewhere, "Working…" comes and
-//! goes and the width changes. Following, no row moves down when the end
-//! gets shorter, by any number of rows, and a scroll down at the end moves
-//! no row either. The screens are the emulator's, so they are what a
+//! goes and the width changes. Following, the end stays on the last row,
+//! and when it gets shorter every row comes down with it. The screens are the emulator's, so they are what a
 //! terminal shows after the bytes Arko wrote, scrolled regions and all.
 
 use termelon::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -260,11 +259,12 @@ pub(super) fn first_word(row: &str) -> Option<&str> {
     row.split_whitespace().find(|word| word.starts_with('w'))
 }
 
-/// Following a session, in each view, no row of the screen moves down from
-/// one frame to the next, and blank rows below the end never fill the
-/// screen.
+/// Following a session, in each view, the end is on the last row in every
+/// frame, unless the whole transcript shows from its start, and a row moves
+/// down from one frame to the next only as every row does, by the rows the
+/// end lost.
 #[test]
-fn following_a_session_never_moves_a_row_down() {
+fn following_a_session_keeps_the_end_on_the_last_row() {
     let _full = choose_symbols(Symbols::Full);
     for (seed, view) in [
         (1, View::Full),
@@ -282,20 +282,23 @@ fn following_a_session_never_moves_a_row_down() {
             assert!(app.transcript.following(), "{view:?} {what}: following");
             if !before.is_empty() {
                 let now = unique(&rows);
-                for (text, was) in unique(&before) {
-                    if let Some((_, y)) = now.iter().find(|(row, _)| *row == text) {
-                        assert!(
-                            *y <= was,
-                            "{view:?}, {what}: {text:?} went from row {was} to {y}\n{}\n----\n{}",
-                            before.join("\n"),
-                            rows.join("\n")
-                        );
-                    }
-                }
+                let moves: Vec<i64> = unique(&before)
+                    .into_iter()
+                    .filter_map(|(text, was)| {
+                        let (_, y) = now.iter().find(|(row, _)| *row == text)?;
+                        Some(*y as i64 - was as i64)
+                    })
+                    .collect();
+                assert!(
+                    moves.iter().all(|by| *by <= 0) || moves.windows(2).all(|two| two[0] == two[1]),
+                    "{view:?}, {what}: {moves:?}\n{}\n----\n{}",
+                    before.join("\n"),
+                    rows.join("\n")
+                );
             }
-            let gap = app.transcript.gap() as usize;
+            let gap = app.transcript.gap();
             assert!(
-                gap < rows.len(),
+                gap == 0 || app.transcript.shows_start(),
                 "{view:?}, {what}: {gap} blank rows below the end\n{}",
                 rows.join("\n")
             );

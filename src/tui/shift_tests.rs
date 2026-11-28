@@ -248,6 +248,14 @@ enum Allowed {
     /// top row, so the rows are the blank the close would have left below
     /// the end.
     Closed,
+    /// The transcript got shorter while the reader followed, and every line
+    /// went down by as many rows, after which the end is on the last row.
+    Shorter,
+    /// A follower opened a fold, and every line on its row and above went up
+    /// by the rows the transcript grew past the blank rows below the end,
+    /// after which the end is on the last row, or by fewer and no further
+    /// than the top row, what it opened going on below the screen.
+    Opened,
 }
 
 /// What the sessions measured.
@@ -273,6 +281,9 @@ struct Meter {
     /// The folds closed that left blank rows below the end with rows hidden
     /// above, with the rows before and after.
     blank: Vec<String>,
+    /// The frames drawn following with blank rows below the end and rows
+    /// hidden above, with the rows before and after.
+    gaps: Vec<String>,
     /// The frames that toggled a fold by the keyboard, by step.
     keyed: BTreeMap<Step, u32>,
 }
@@ -410,6 +421,8 @@ impl Meter {
                 Allowed::Room => "the end makes room",
                 Allowed::Arrived => "an open call's content comes above later rows",
                 Allowed::Closed => "a fold closed brings the end to the last row",
+                Allowed::Shorter => "a follower's end gets shorter",
+                Allowed::Opened => "a follower's fold opens",
             };
             let _ = writeln!(out, "| {kind} | {} | {} |", step.name(), cells.join(" | "));
         }
@@ -572,6 +585,31 @@ fn closed_down(
         return None;
     }
     down_alike(before, after, below)
+}
+
+/// The rows every line on the row `below` and above it that `before` and
+/// `after` both show went up, where they all went up by the same rows. The
+/// lines told apart by a word decide where there are any, as a text such as
+/// "… 11 more lines" can be another line's in the next frame.
+fn up_alike(before: &[String], after: &[String], below: usize) -> Option<usize> {
+    let now = lines(after);
+    let both: Vec<(String, usize, usize)> = lines(before)
+        .into_iter()
+        .filter(|(_, from)| *from <= below)
+        .filter_map(|(id, from)| Some((id.clone(), from, *now.get(&id)?)))
+        .collect();
+    let words = both.iter().any(|(id, ..)| id.starts_with("w:"));
+    let mut up = None;
+    for (_, from, to) in both
+        .iter()
+        .filter(|(id, ..)| !words || id.starts_with("w:"))
+    {
+        if to >= from || up.is_some_and(|up| up != from - to) {
+            return None;
+        }
+        up = Some(from - to);
+    }
+    up
 }
 
 /// The lines on the row `below` and above it that `before` and `after` both show,
@@ -755,6 +793,8 @@ struct Shot {
     bottom: bool,
     /// The transcript's start is on the top row.
     start: bool,
+    /// The rows of the whole transcript.
+    measured: usize,
     /// The first row of "Working…", the notes waiting to be read and the
     /// blank rows below the end.
     end: usize,
@@ -1002,6 +1042,7 @@ impl<'m> Run<'m> {
             lines,
             following: self.app.transcript.following(),
             gap: self.app.transcript.gap(),
+            measured: self.app.transcript.rows_measured(&filter, &theme),
             bottom: self.app.transcript.bottom_shows(),
             start: self.app.transcript.shows_start(),
             end: self.app.transcript.end_starts(),
@@ -1084,6 +1125,64 @@ impl<'m> Run<'m> {
                     moved.rows = 0;
                     moved.line = None;
                 }
+            }
+            // A follower's fold opened grows as output does. Every line on
+            // its row and above goes up by what it grew, so the end stays on
+            // the last row, or by less where what it opened is taller than
+            // the screen ([`Allowed::Opened`]).
+            if matches!(step, Step::FoldOpens | Step::DoorOpens)
+                && let Some(row) = below
+                && moved.rows > 0
+                && last.following
+                && let Some(up) = up_alike(&last.lines, &shot.lines, row)
+                && let Some(grew) = shot.measured.checked_sub(last.measured)
+                && let Some(past) = grew.checked_sub(last.gap as usize)
+                && ((up == past && shot.following && shot.gap == 0)
+                    || (up < past && up <= row && !shot.bottom))
+            {
+                self.meter
+                    .allowed
+                    .entry((Allowed::Opened, step, self.view))
+                    .or_default()
+                    .add(up as u32);
+                moved.rows = 0;
+                moved.line = None;
+            }
+            if moved.rows > 0
+                && following
+                && below.is_none()
+                && shot.bottom
+                && shot.gap == 0
+                && let Some(down) = down_alike(&last.lines, &shot.lines, usize::MAX)
+                && last.measured.checked_sub(shot.measured) == Some(down)
+            {
+                // Following, the transcript got shorter, and every line came
+                // down by as many rows, so the end stays on the last row
+                // ([`Allowed::Shorter`]).
+                self.meter
+                    .allowed
+                    .entry((Allowed::Shorter, step, self.view))
+                    .or_default()
+                    .add(down as u32);
+                moved.rows = 0;
+                moved.line = None;
+            }
+            if shot.following && shot.gap > 0 && !shot.start {
+                let rows: Vec<String> = last
+                    .rows
+                    .iter()
+                    .zip(&shot.rows)
+                    .map(|(a, b)| format!("{a:<width$} │ {b}", width = self.size.0 as usize))
+                    .collect();
+                self.meter.gaps.push(format!(
+                    "{}×{} {:?}, {}: {} blank rows below the end, following\n{}",
+                    self.size.0,
+                    self.size.1,
+                    View::ALL[self.view],
+                    step.name(),
+                    shot.gap,
+                    rows.join("\n")
+                ));
             }
             if let Some(row) = below {
                 for (id, from, to) in moved_aside(&last.lines, &shot.lines, row) {
@@ -2189,7 +2288,7 @@ fn no_line_moves_down_as_an_agent_works() {
         meter.cause_table()
     );
     let table = format!(
-        "{table}\nThe moves the test allows. A fold closed brings every line down by the blank rows it would leave below the end, so the end is on the last row. \"Working…\" and a note waiting at the end go down as what comes above them takes their rows, into the blank rows below the end, and while the reader reads on past the bottom row, and up as what stood above them goes. Rows that came after an open call go down by the rows its content grows by above them as it comes, a command's output in Full and a code run's calls and its result in any view where the run is open. Each cell is frames · the most rows / all rows.\n\n{}",
+        "{table}\nThe moves the test allows. A fold closed brings every line down by the blank rows it would leave below the end, so the end is on the last row. A follower's end that gets shorter brings every line down with it, so the end stays on the last row. \"Working…\" and a note waiting at the end go down as what comes above them takes their rows, into the blank rows below the end, and while the reader reads on past the bottom row, and up as what stood above them goes. Rows that came after an open call go down by the rows its content grows by above them as it comes, a command's output in Full and a code run's calls and its result in any view where the run is open. Each cell is frames · the most rows / all rows.\n\n{}",
         meter.allowed_table()
     );
     if let Ok(path) = std::env::var("SHIFT_METER_OUT") {
@@ -2204,6 +2303,13 @@ fn no_line_moves_down_as_an_agent_works() {
     assert_eq!(meter.shifted(), 0, "\n{table}\n{}", meter.examples());
     assert!(meter.aside.is_empty(), "{}", meter.aside.join("\n\n"));
     assert!(meter.blank.is_empty(), "{}", meter.blank.join("\n\n"));
+    // Following, the end is on the last row in every frame.
+    assert!(meter.gaps.is_empty(), "{}", meter.gaps.join("\n\n"));
+    // A follower's end got shorter, and the lines came down with it.
+    assert!(
+        meter.allowed.keys().any(|key| key.0 == Allowed::Shorter),
+        "{table}"
+    );
     // Folds closed after a scroll down came down to the end.
     assert!(
         meter
@@ -2609,9 +2715,9 @@ fn a_call_grows_by_its_own_rows_and_the_gap_it_opens_with() {
 }
 
 /// A message the agent reads in the frame its call's result comes, in Full
-/// with blank rows below the end, goes down by the result's lines as it did
-/// while it waited, which is the end making room, following and scrolled
-/// up.
+/// with room below the end, goes down by the result's lines as it did while
+/// it waited, which is the end making room: scrolled up over blank rows
+/// below the end, and following in a transcript that shows from its start.
 #[test]
 fn a_message_read_as_its_calls_result_comes_moves_with_the_end() {
     let _full = choose_symbols(Symbols::Full);
@@ -2630,7 +2736,8 @@ fn a_message_read_as_its_calls_result_comes_moves_with_the_end() {
             run.add(said);
         }
         // A tall text that goes again, after the reader scrolls up, so
-        // blank rows stand below the end.
+        // blank rows stand below the end. (A follower's lines come down
+        // with it.)
         let text = run.words(200);
         let tall = run.item(Kind::Text, &text);
         let tall = run.add(tall);
@@ -2679,8 +2786,11 @@ fn a_message_read_as_its_calls_result_comes_moves_with_the_end() {
             run.app.transcript.gap(),
             run.app.transcript.following(),
         );
+        // (A follower's lines came down as the tall text went, so the
+        // transcript shows from its start, with room below the end.)
+        let start = run.app.transcript.shows_start();
         assert!(
-            state.0 && state.1 > 0,
+            state.0 && if scrolled { state.1 > 0 } else { start },
             "scrolled {scrolled}: {state:?}\n{shown}"
         );
         assert_eq!(state.2, !scrolled, "{shown}");
@@ -2699,6 +2809,117 @@ fn a_message_read_as_its_calls_result_comes_moves_with_the_end() {
             .map(|(_, tally)| tally.max)
             .sum();
         assert!(room > 0, "scrolled {scrolled}\n{}", meter.allowed_table());
+    }
+}
+
+/// A follower's lines that all come down count as the end getting shorter
+/// only where the whole transcript got shorter by as many rows. A frame
+/// whose lines came down a row with the transcript as tall is a shift.
+#[test]
+fn only_a_shorter_transcript_lets_a_followers_lines_come_down() {
+    let _full = choose_symbols(Symbols::Full);
+    let full = View::ALL
+        .iter()
+        .position(|view| *view == View::Full)
+        .unwrap();
+    let start = |run: &mut Run| {
+        for _ in 0..30 {
+            let words = run.words(3);
+            let item = run.item(Kind::Output, &words);
+            run.add(item);
+        }
+        run.moved();
+    };
+    // As tall, every line a row down.
+    let mut meter = Meter::default();
+    let mut run = Run::new(1, full, (70, 24), false, &mut meter);
+    start(&mut run);
+    let mut before = run.shot();
+    assert!(before.following && before.gap == 0 && before.bottom && !before.start);
+    before.lines.rotate_left(1);
+    *before.lines.last_mut().unwrap() = "a line no frame shows".into();
+    before.rows = before.lines.clone();
+    run.last = Some(before);
+    run.frame(Step::Notice);
+    drop(run);
+    assert!(meter.shifted() > 0, "{}", meter.table());
+    assert!(!meter.allowed.keys().any(|key| key.0 == Allowed::Shorter));
+    // The end three rows shorter.
+    let mut meter = Meter::default();
+    let mut run = Run::new(1, full, (70, 24), false, &mut meter);
+    start(&mut run);
+    let lines: Vec<String> = (0..4).map(|_| run.words(3)).collect();
+    let mut item = run.item(Kind::Output, &lines.join("\n"));
+    run.add(item.clone());
+    run.frame(Step::Notice);
+    item.text = lines[0].clone();
+    run.update(Update::Change(item));
+    run.frame(Step::Notice);
+    drop(run);
+    assert_eq!(
+        meter.shifted(),
+        0,
+        "{}\n{}",
+        meter.table(),
+        meter.examples()
+    );
+    assert!(
+        meter.allowed.keys().any(|key| key.0 == Allowed::Shorter),
+        "{}",
+        meter.allowed_table()
+    );
+}
+
+/// A follower's lines that go up as a fold opens count as the fold growing
+/// only where they go up by the rows the transcript grew. A frame whose
+/// lines went a row further is a shift.
+#[test]
+fn only_what_a_fold_grew_lets_a_followers_lines_go_up() {
+    let _full = choose_symbols(Symbols::Full);
+    let full = View::ALL
+        .iter()
+        .position(|view| *view == View::Full)
+        .unwrap();
+    for further in [false, true] {
+        let mut meter = Meter::default();
+        let mut run = Run::new(1, full, (70, 24), false, &mut meter);
+        for _ in 0..30 {
+            let words = run.words(3);
+            let item = run.item(Kind::Output, &words);
+            run.add(item);
+        }
+        let target = format!("src/{}.rs", run.words(1));
+        let mut call = run.item(Kind::Call, &format!("read {target}"));
+        call.status = Some(CallStatus::Ok);
+        call.act = Some(Act {
+            kind: ActKind::Read,
+            target,
+            ..Act::default()
+        });
+        let id = run.add(call);
+        let lines: Vec<String> = (0..6).map(|_| run.words(3)).collect();
+        let mut result = run.item(Kind::Result, &lines.join("\n"));
+        result.call = Some(id);
+        result.content = Some(ContentKind::Lines);
+        run.add(result);
+        run.moved();
+        let shot = run.last.as_ref().unwrap();
+        assert!(shot.following && shot.gap == 0, "{}", shot.rows.join("\n"));
+        let y = shot
+            .rows
+            .iter()
+            .rposition(|row| row.starts_with('▸'))
+            .unwrap();
+        if further {
+            let last = run.last.as_mut().unwrap();
+            last.lines.rotate_right(1);
+            last.lines[0] = "a line no frame shows".into();
+        }
+        run.press(y, Step::FoldOpens);
+        drop(run);
+        let opened = meter.allowed.keys().any(|key| key.0 == Allowed::Opened);
+        assert_eq!(meter.shifted() > 0, further, "{}", meter.examples());
+        assert_eq!(opened, !further, "{}", meter.allowed_table());
     }
 }
 

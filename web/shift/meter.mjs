@@ -4,8 +4,12 @@
 // word the session makes is a word no other has (w1, w2, …), so each line is
 // found again in the next frame by its first word that no other line has.
 //
-// Following, a line may move up as what comes at the end pushes it, and
-// never down. Scrolled up, no line moves. A fold the reader opens or closes
+// Following, the end is on the bottom edge, unless the whole transcript
+// shows from its start. A line may move up as what comes at the end pushes
+// it, and down only as every line does, by as much as the transcript got
+// shorter. Scrolled up, no line moves. A fold a follower opens grows as
+// output does: every line on its row and above goes up by what it grew, or
+// by less where what it opened goes on below the edge. A reader's fold
 // moves no line above it, up or down, but a fold closed leaves no blank
 // below the end where lines are hidden above: there every line goes down by
 // that blank, and the end comes to the bottom edge (or the start to the top
@@ -13,10 +17,11 @@
 // opened and closes it there. The moves the rules allow are the
 // reader's own (a scroll, End, the marker, sending, another view or width),
 // "Working…" and a note waiting at the end going down into the blank below
-// the end as what comes above them takes it, and a taller view giving back
-// what a shorter one took while following, or hid while the reader read
-// before going to the end (a phone's keyboard). A panel opened and closed with
-// nothing between puts every line back on its pixel.
+// the end as what comes above them takes it, and a taller view bringing a
+// follower's lines down with its bottom edge, or giving back what a shorter
+// one hid while the reader read before going to the end (a phone's
+// keyboard). A panel opened and closed with nothing between puts every line
+// back on its pixel.
 //
 // Then it plays the pixel cases, each in a session of its own at ratios 1,
 // 1.25, 1.5 and 2, with the inputs' times set.
@@ -215,7 +220,6 @@ const TABLE = `(() => {
 // Counts the stream's events, holds the page's one-second clock and its time,
 // and measures the transcript's lines.
 const INSTRUMENT = `(() => {
-  const table = ${TABLE};
   const meter = { events: 0, ahead: 0, ticks: [] };
   window.__meter = meter;
   const now = Date.now.bind(Date);
@@ -234,10 +238,21 @@ const INSTRUMENT = `(() => {
     meter.holdStatus = false;
     for (const deliver of meter.heldStatus.splice(0)) deliver();
   };
+  meter.holdItems = false;
+  meter.heldItems = [];
+  meter.releaseItems = () => {
+    meter.holdItems = false;
+    for (const deliver of meter.heldItems.splice(0)) deliver();
+  };
   const Source = window.EventSource;
   window.EventSource = class extends Source {
     addEventListener(type, listen, options) {
       const counted = function (event) {
+        if (['item', 'append', 'change'].includes(type) && meter.holdItems) {
+          meter.heldItems.push(() => listen.call(this, event));
+          meter.events++;
+          return;
+        }
         if (type === 'status' && meter.holdStatus) {
           meter.heldStatus.push(() => counted.call(this, event));
           return undefined;
@@ -283,11 +298,25 @@ const INSTRUMENT = `(() => {
     }
     return [font, known];
   };
+  // A stream update can land between the painted frame and the measure
+  // call. Its new height has not been through the page's resize observer.
+  let observed = null;
+  let observedRows = null;
+  const observePaint = new ResizeObserver(() => {
+    observed = observedRows.getBoundingClientRect().height;
+  });
   meter.measure = () => {
     const log = document.getElementById('log');
     const rows = document.getElementById('rows');
     if (!log || !rows) return null;
+    if (observedRows !== rows) {
+      if (observedRows) observePaint.unobserve(observedRows);
+      observedRows = rows;
+      observed = null;
+      observePaint.observe(rows);
+    }
     const dpr = devicePixelRatio;
+    const content = rows.getBoundingClientRect().height;
     const box = log.getBoundingClientRect();
     const top = box.top;
     const bottom = box.top + log.clientHeight;
@@ -338,27 +367,6 @@ const INSTRUMENT = `(() => {
       }
       lines.push(...mine);
     }
-    // The last rows' boxes (key, top, bottom, device px), which say what
-    // changed at the end, and the spacing under the last one, as it is and
-    // as the table gives it (device px, unrounded).
-    let tailEnd = null;
-    for (let at = children.length - 1; at >= 0; at--) {
-      const row = children[at];
-      const rect = row.getBoundingClientRect();
-      if (rect.height <= 0) continue;
-      // (Anything else at the end, such as a case's spacer, has none.)
-      const rule = row.classList.contains('row') ? table.endOf(row) : 0;
-      const actual = rows.getBoundingClientRect().bottom - rect.bottom;
-      tailEnd = { actual: actual * dpr, rule: rule * dpr };
-      break;
-    }
-    const tail = [];
-    for (let at = children.length - 1; at >= 0 && tail.length < 6; at--) {
-      const rect = children[at].getBoundingClientRect();
-      if (rect.height <= 0) continue;
-      const key = children[at].getAttribute('data-row') || (children[at].classList.contains('working') ? 'working' : children[at].className);
-      tail.unshift([key, Math.round(rect.top * dpr), Math.round(rect.bottom * dpr)]);
-    }
     const jump = document.querySelector('.jump');
     const marker = jump && jump.classList.contains('shown') ? jump.textContent.trim() : '';
     const following = log.classList.contains('pinned') || log.classList.contains('following');
@@ -375,9 +383,8 @@ const INSTRUMENT = `(() => {
       bottom: Math.round(bottom * dpr),
       end: last ? Math.round((last.bottom + parseFloat(getComputedStyle(rows).paddingBottom || '0')) * dpr) : null,
       endRaw: last ? (last.bottom + parseFloat(getComputedStyle(rows).paddingBottom || '0')) * dpr : null,
-      tail,
-      tailEnd,
-      bottomRaw: bottom * dpr,
+      content: content * dpr,
+      measuredBetweenPaints: observed !== null && content !== observed,
       // (The view's own bottom edge, where the page puts the end, which a
       // view of a fractional height has between the whole pixels its
       // client height rounds to.)
@@ -624,33 +631,37 @@ const ORDER = [
   'turn ends',
 ];
 
-// Where blank may come below the end while following, as the end gets
-// shorter (rule 1, and rows 23 and 25 of the table in DESIGN.md section 9).
-// Blank in any other step fails ([`Run.compare`]), so the agent's calls
-// coming and ending, a job ending, notices and the live line coming and
-// going leave none.
-// (Row 23's shrink, a Full command that ends with nothing to show, doesn't
-// come up, as every command here shows output.)
-function blankAllowed(step) {
-  return BLANK_STEPS.has(step);
+/// The device pixels the shared lines moved down together. A waiting
+/// note or Working… may stay on its line at the end.
+function downAlike(before, after) {
+  let down = null;
+  for (const [id, was] of before.ids) {
+    const now = after.ids.get(id);
+    if (!now || now.text !== was.text) continue;
+    const by = shift(was, now);
+    if (by === 0 && before.endZone !== null && was.y >= before.endZone && after.endZone !== null && now.y >= after.endZone) continue;
+    if (by <= 0 || (down !== null && by !== down)) return null;
+    down = by;
+  }
+  return down;
 }
-const BLANK_STEPS = new Set([
-  // "Working…" or the thought that was the live line goes into the last row.
-  'call joins a row of one file',
-  'call joins a row of its kind',
-  'thought → call',
-  // A reply wraps again shorter, or the line before it folds.
-  'reply streams',
-  'result → reply',
-  'thought → reply',
-  'Working… → reply goes on',
-  // The last item shrinks or goes (row 25): a note read, a worker's row as
-  // the worker starts and ends, "Working…" as the turn ends.
-  'waiting message read',
-  'worker starts',
-  'worker ends',
-  'turn ends',
-]);
+
+/// The device pixels every line on the device pixel row `below` and above
+/// it went up by from `before` to `after`, where they all went up alike.
+function upAlike(before, after, below) {
+  let up = null;
+  for (const [id, was] of before.ids) {
+    const now = after.ids.get(id);
+    if (was.y > below || !now || now.text !== was.text) continue;
+    const by = -shift(was, now);
+    if (by <= 0 || (up !== null && by !== up)) return null;
+    up = by;
+  }
+  return up;
+}
+
+/// The blank below the end (device px, unrounded).
+const blankBelow = (shot) => Math.max(0, shot.edgeRaw - shot.endRaw);
 
 /// The device pixels a fold closed on the device pixel row `below` brought
 /// every line on it and above it down by, from `before` to `after`, where
@@ -674,35 +685,12 @@ function closedDown(before, after, below) {
 }
 
 const CLOSES = 'fold closes near the end';
+const OPENS = 'fold opens near the end';
 
-/// Whether blank that came below the end from `before` to `after` in
-/// `step` may stand, as no line is hidden above to bring down. That's a
-/// transcript whose start shows in both frames, as when the first message
-/// takes the place of an empty view's note, or one a fold closed shows from
-/// its start.
-function blankStands(step, before, after) {
-  return (before.start && after.start) || (step === CLOSES && after.start);
-}
-
-/// Whether the one change at the end between two frames is that "Working…"
-/// went: the last rows of `before` are those of `after` and "Working…" after
-/// them, each other row in the same place and of the same size, to the
-/// device pixel, and the row now last has the spacing under it the end rule
-/// gives it. The blank that comes is then the line "Working…" took (rule 1),
-/// in whatever step it goes, as when the agent waits on the reader's answer,
-/// and any other change at the end in that frame (a row or the end's
-/// spacing a pixel shorter) still fails.
-function onlyWorkingWent(before, after) {
-  const was = before.tail ?? [];
-  const now = after.tail ?? [];
-  if (!was.length || was[was.length - 1][0] !== 'working' || now.some(([key]) => key === 'working')) return false;
-  const kept = was.slice(0, -1);
-  const tail = now.slice(-kept.length);
-  if (!kept.length || tail.length !== kept.length) return false;
-  if (!kept.every(([key, top, bottom], at) => tail[at][0] === key && tail[at][1] === top && tail[at][2] === bottom)) return false;
-  // (And the row now last has the end's spacing the rule gives it, so
-  // the blank is the line "Working…" took and nothing besides.)
-  return !!after.tailEnd && Math.round(after.tailEnd.actual - after.tailEnd.rule) === 0;
+/// Extra blank is only a problem when there is content above the view to
+/// bring down with the end.
+function excessBlank(shot) {
+  return shot.endRaw === null || shot.start ? 0 : Math.round(blankBelow(shot));
 }
 
 // ----- sizes -----
@@ -901,7 +889,7 @@ class Run {
   async frame() {
     await this.beginFrame();
     const shot = await this.shot();
-    if (!shot) return false;
+    if (!shot || shot.measuredBetweenPaints) return false;
     if (TRACE && String(this.step).startsWith(TRACE) && this.last && this.traced !== this.last) {
       console.log(`-- before, top ${this.last.scrollTop} end ${this.last.end} bottom ${this.last.bottom}`);
       for (const [y, words, x, key] of [...this.last.lines].sort((a, b) => a[0] - b[0])) console.log(`   ${y} ${x} ${key} ${words.map(([word]) => word).join(' ').slice(0, 60)}`);
@@ -965,9 +953,10 @@ class Run {
   /// moves). `below` is the device pixel row of a fold the reader toggled,
   /// below which lines aren't counted and above which a line counts that
   /// moves at all, and `viewport` says the transcript's height changes.
-  begin(step, { below = null, viewport = false } = {}) {
+  begin(step, { below = null, foldTop = null, viewport = false } = {}) {
     this.step = step;
     this.below = below;
+    this.foldTop = foldTop;
     this.viewport = viewport;
   }
 
@@ -1063,20 +1052,10 @@ class Run {
       }
     }
     if (step === null || step === undefined) return 0;
-    // Blank left below the end while following, by step. It comes where the
-    // end gets shorter (rule 1), and only in the steps [`blankAllowed`]
-    // names, so blank in any other step fails.
-    if (following && after.clientHeight === before.clientHeight && before.endRaw !== null && after.endRaw !== null) {
-      // (Rounded as a line's move is, by how far the end itself moved.)
-      const blankOf = (shot) => Math.max(0, shot.bottomRaw - shot.endRaw);
-      const grew = Math.round(blankOf(after) - blankOf(before));
-      if (grew > 0) {
-        this.meter.tally(this.meter.blanks, `${step}|${this.view}`).add(grew);
-        if (!blankAllowed(step) && !onlyWorkingWent(before, after) && !blankStands(step, before, after)) {
-          const tail = (shot) => (shot.tail ?? []).map(([key, top, bottom]) => `${key} ${top}-${bottom}`).join(', ');
-          this.failures.push(`${grew} device px of blank came below the end at "${step}" (${this.view}); the last rows were ${tail(before)}, then ${tail(after)}`);
-        }
-      }
+    const blankLeft = after.following ? excessBlank(after) : 0;
+    if (blankLeft > 0) {
+      this.meter.tally(this.meter.blanks, `${step}|${this.view}`).add(blankLeft);
+      this.failures.push(`${blankLeft} device px of blank below the end at "${step}" (${this.view})`);
     }
     const key = (kind) => `${kind}|${step}|${this.view}`;
     // A fold closed brings every line down by the blank it would leave.
@@ -1084,6 +1063,33 @@ class Run {
       this.meter.tally(this.meter.allowed, key('a fold closed brings the end to the bottom')).add(rows);
       rows = 0;
       line = null;
+    }
+    // A fold a follower opens grows as output does. Every line on its row and
+    // above goes up alike by what the transcript grew past the blank below
+    // the end, so the end stays on the bottom edge, or by less where what it
+    // opened goes on below the edge.
+    const wasAtEnd = before.choice === 'follow' && !before.marker && before.endRaw < Math.ceil(before.edgeRaw) + 1;
+    if (rows > 0 && below !== null && step === OPENS && wasAtEnd && after.endRaw !== null) {
+      const up = upAlike(before, after, below);
+      const past = after.content - before.content - blankBelow(before);
+      const ends = after.following && Math.round(blankBelow(after)) === 0;
+      const capped = this.foldTop !== null && after.end > after.bottom
+        && Math.abs(this.foldTop - up - after.top) <= 1;
+      if (up !== null && ((Math.abs(up - past) <= 1 && ends) || (up < past && capped))) {
+        this.meter.tally(this.meter.allowed, key("a follower's fold opens")).add(rows);
+        rows = 0;
+        line = null;
+      }
+    }
+    // A follower's end that gets shorter brings every line down alike by as
+    // much as the transcript got shorter, so the end stays on the bottom edge.
+    if (rows > 0 && below === null && following && !viewport && after.endRaw !== null) {
+      const down = downAlike(before, after);
+      if (down !== null && Math.abs(down - (before.content - after.content)) <= 1 && Math.round(blankBelow(after)) === 0) {
+        this.meter.tally(this.meter.allowed, key("a follower's end gets shorter")).add(rows);
+        rows = 0;
+        line = null;
+      }
     }
     if (room > 0) this.meter.tally(this.meter.allowed, key('the end makes room')).add(room);
     if (pushed > 0) this.meter.tally(this.meter.allowed, key('below a change on the screen')).add(pushed);
@@ -1104,7 +1110,19 @@ class Run {
       // lost.)
       const scrolled = Math.max(0, Math.min(-taller, after.scrollTop - before.scrollTop));
       if (taller < 0) this.owed += Math.max(up, Math.round(scrolled * after.dpr));
-      if (rows > 0 && rows <= this.owed + 1) {
+      // (A taller view brings a follower's lines down with its bottom edge,
+      // the end on it.)
+      const pinned = after.endRaw !== null && Math.round(blankBelow(after)) === 0;
+      const down = rows > 0 ? downAlike(before, after) : null;
+      const growth = Math.round(after.edgeRaw - before.edgeRaw);
+      const onEdge = pinned && Math.abs(down - growth) <= 1;
+      const atStart = after.start && down <= growth + 1;
+      if (down !== null && growth > 0 && (onEdge || atStart)) {
+        this.meter.tally(this.meter.allowed, key('a taller view brings the end down')).add(rows);
+        this.owed = Math.max(0, this.owed - rows);
+        rows = 0;
+      }
+      if (!pinned && taller > 0 && down !== null && down <= this.owed + 1) {
         this.meter.tally(this.meter.allowed, key('a taller view gives back')).add(rows);
         this.owed = Math.max(0, this.owed - rows);
         rows = 0;
@@ -1288,10 +1306,10 @@ class Run {
     })()`);
     if (!fold) return;
     if (!opened) this.opened = fold.row;
-    const step = fold.open ? CLOSES : 'fold opens near the end';
+    const step = fold.open ? CLOSES : OPENS;
     // (The clicked line is the summary's first line, its words above its
     // bottom.)
-    this.begin(step, { below: fold.bottom - 1 });
+    this.begin(step, { below: fold.bottom - 1, foldTop: fold.top });
     await this.click(fold.x, fold.y);
     await this.settle();
     if (step === CLOSES) this.closedClean();
@@ -1330,7 +1348,7 @@ class Run {
       return { open: line.getAttribute('aria-expanded') === 'true', bottom: Math.round(rect.bottom * devicePixelRatio) };
     })()`);
     if (!line) return;
-    this.begin(line.open ? CLOSES : 'fold opens near the end', { below: line.bottom - 1 });
+    this.begin(line.open ? CLOSES : OPENS, { below: line.bottom - 1 });
     await this.key(key, key === ' ' ? 'Space' : key);
     await this.settle();
     if (line.open) this.closedClean();
@@ -2150,14 +2168,15 @@ class Case extends Run {
     return this.look();
   }
 
-  /// Blank of `device` pixels below the end, made by an end that gets
-  /// that much shorter while following.
-  async blank(device) {
+  /// Shortens the end by `device` pixels. A reader can scroll up by
+  /// `read` pixels first to leave blank below the end.
+  async blank(device, read = 0) {
     // (The spacer isn't an item, so the last item keeps its gap, as a
     // closed call's content does.)
     await this.evaluate(`(() => { const rows = document.getElementById('rows'); const spacer = document.createElement('div'); spacer.id = 'case-spacer'; spacer.className = 'closed'; spacer.style.height = '${device / this.size.dpr}px'; rows.appendChild(spacer); })()`);
     await this.settle(null);
     this.grown = await this.look();
+    if (read) await this.roll(-read, 0);
     await this.evaluate(`document.getElementById('case-spacer').remove()`);
     await this.settle(null);
     return this.look();
@@ -2197,31 +2216,10 @@ async function pixelCases(cdp, agent) {
     for (const failure of run.failures) failures.push(`@${ratio} ${name}: ${failure}`);
     await run.close();
   };
-  // The blank guard's own case, on two frames made up: "Working…" goes from
-  // under a row, and that row has the end's spacing the rule gives it, which
-  // passes; or a device pixel less, which must fail; or the row moved.
   count++;
-  {
-    const before = { tail: [['i1', 0, 300], ['working', 312, 372]], tailEnd: { actual: 22.5, rule: 22.5 } };
-    const right = { tail: [['i1', 0, 300]], tailEnd: { actual: 22.5, rule: 22.5 } };
-    const short = { tail: [['i1', 0, 300]], tailEnd: { actual: 21.5, rule: 22.5 } };
-    const moved = { tail: [['i1', 0, 299]], tailEnd: { actual: 22.5, rule: 22.5 } };
-    if (!onlyWorkingWent(before, right)) failures.push('pixel case the blank guard: the line "Working…" took failed');
-    if (onlyWorkingWent(before, short)) failures.push('pixel case the blank guard: a device pixel more blank passed');
-    if (onlyWorkingWent(before, moved)) failures.push('pixel case the blank guard: a row that moved passed');
-  }
-  // The blank under a short transcript, on frames made up: it may stand
-  // where the start shows in both frames, or after a close where it shows
-  // then, and not where it shows in one frame only in another step.
-  count++;
-  for (const [name, step, was, now, want] of [
-    ['the start in both frames', 'call → its result', true, true, true],
-    ['the start before only', 'call → its result', true, false, false],
-    ['the start after only', 'call → its result', false, true, false],
-    ['the start in neither', 'call → its result', false, false, false],
-    ['a close with the start after only', CLOSES, false, true, true],
-  ]) {
-    if (blankStands(step, { start: was }, { start: now }) !== want) failures.push(`pixel case the blank under a short transcript: ${name} gave ${!want}`);
+  for (const [start, endRaw, want] of [[true, 660, 0], [false, 660, 40], [false, 699.99, 0]]) {
+    const got = excessBlank({ edgeRaw: 700, start, endRaw });
+    if (got !== want) failures.push(`pixel case blank below the end: measured ${got}, not ${want}`);
   }
   // The close rule's own case, on frames made up: every line on the
   // clicked row and above it 30 device px lower and the end on the bottom
@@ -2251,10 +2249,236 @@ async function pixelCases(cdp, agent) {
       if (got !== want) failures.push(`pixel case the close rule: ${name} gave ${got}, not ${want}`);
     }
   }
+  // A cap must stop at the control, and a taller view brings the lines
+  // down together. A move that misses either rule must still count.
+  count++;
+  {
+    const frame = (ys, content, edge, end = edge) => ({
+      ids: new Map(ys.map((y, i) => [i, { y, raw: y, base: y, font: 'f', text: String(i), x: 0 }])),
+      lines: [], scrollHeight: content,
+      top: 0, bottom: edge, end, endRaw: end, edgeRaw: edge, content, clientHeight: edge,
+      choice: 'follow', following: end === edge, marker: end === edge ? '' : 'end',
+      endZone: null, scrollTop: content - end, start: false, dpr: 1,
+    });
+    const compare = (step, before, after, options) => {
+      const run = new Run({ cdp, agent, meter: new Meter(), size: { name: 'cases', dpr: 1 }, view: 'full', scrolled: false, seed: 7 });
+      run.begin(step, options);
+      return run.compare(before, after);
+    };
+    const before = frame([100, 150, 200], 1000, 700);
+    const fold = { below: 200, foldTop: 200 };
+    const cases = [
+      ['capped at the top', OPENS, frame([-100, -50, 0], 1400, 700, 900), fold, 0],
+      ['stopped below the top', OPENS, frame([90, 140, 190], 1400, 700, 1090), fold, 10],
+      ['went above the top', OPENS, frame([-150, -100, -50], 1400, 700, 850), fold, 250],
+      ['taller view', 'the window gets taller', frame([160, 210, 260], 1000, 760), { viewport: true }, 0],
+      ['taller view with unequal moves', 'the window gets taller', frame([150, 160, 180], 1000, 760), { viewport: true }, 50],
+    ];
+    for (const [name, step, after, options, want] of cases) {
+      const got = compare(step, before, after, options);
+      if (got !== want) failures.push(`pixel case ${name}: measured ${got}, not ${want}`);
+    }
+    const short = { ...frame([100, 150, 200], 2500, 1711.5), dpr: 3, clientHeight: 522 };
+    const tall = { ...frame([744, 794, 844], 2500, 2355), dpr: 3, clientHeight: 736 };
+    const got = compare('the window gets taller', short, tall, { viewport: true });
+    if (got !== 0) failures.push(`pixel case taller by a fractional CSS pixel: measured ${got}`);
+  }
   const follows = (shot) => shot.choice === 'follow' && shot.following;
   const blankOf = (shot) => shot.bottom - shot.end;
-  // (Unrounded, so a change is rounded once, as a line's move is.)
-  const rawBlank = (shot) => Math.max(0, shot.bottomRaw - shot.endRaw);
+  for (const view of ['quiet', 'full']) {
+    for (const [when, working] of [['same frame', false], ['next frame', false], ['same frame', true], ['next frame', true]]) {
+      await play(1, `a capped fold counts new lines delivered in the ${when} (${view}${working ? ', while working' : ''})`, async (run) => {
+        await run.metrics(800, 255);
+        await run.fill(32);
+        if (working) await run.feed({ do: 'user', text: 'Read the last file' });
+        const { call } = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: 'src/last.rs' } });
+        await run.feed({ do: 'result', call, tool: 'read_file', output: Array.from({ length: 15 }, (_, i) => `${i + 1}\t${run.words(3)}`).join('\n') });
+        await run.settle(null);
+        await run.press('End', 'End', 0, 35);
+        if (!follows(await run.look())) return 'did not start at the end';
+        if (working && !await run.evaluate(`!!document.querySelector('#rows > .working')`)) return 'the live line did not show';
+        const line = `[...document.querySelectorAll('#rows summary')].find(s => s.textContent.includes('last.rs'))`;
+        await run.evaluate('window.__meter.holdItems = true');
+        await run.feed({ do: 'notice', text: 'One new notice' });
+        await run.feed({ do: 'notice', text: 'Another new notice' });
+        const held = await run.evaluate('window.__meter.heldItems.length');
+        if (held !== 2) return `held ${held} notices, not 2`;
+        await run.evaluate(`(${line}).click(); ${when === 'same frame' ? 'window.__meter.releaseItems();' : ''} true`);
+        if (when === 'next frame') {
+          await run.settle(null);
+          const opened = await run.look();
+          if (opened.marker !== 'end') return `opening alone gave ${opened.marker}`;
+          await run.evaluate('window.__meter.releaseItems(); true');
+        }
+        await run.settle(null);
+        const shot = await run.look();
+        if (shot.marker !== '2 new lines') return `the marker read ${shot.marker}, not 2 new lines`;
+        const offset = await run.evaluate(`(${line}).getBoundingClientRect().top - document.getElementById('log').getBoundingClientRect().top`);
+        if (Math.abs(offset) >= 0.5) return `the control stopped ${offset} pixels from the top`;
+        await run.evaluate(`(${line}).click()`);
+        await run.settle(null);
+        const closed = await run.look();
+        return follows(closed) && Math.round(blankBelow(closed)) === 0 ? null : `the close left ${closed.choice}, marker ${closed.marker}`;
+      }, view);
+    }
+  }
+  await play(1, 'clicking a reply that streams keeps following', async (run) => {
+    await run.metrics(800, 255);
+    await run.fill(20);
+    await run.feed({ do: 'user', text: 'Write an answer' });
+    await run.feed({ do: 'text', text: 'The reply starts here.\n\n' });
+    await run.settle(null);
+    await run.evaluate('window.__meter.holdItems = true');
+    await run.feed({ do: 'text', text: Array.from({ length: 18 }, () => run.words(5)).join('\n\n') });
+    if (await run.evaluate('window.__meter.heldItems.length') !== 1) return 'the append was not held';
+    await run.evaluate(`Array.from(document.querySelectorAll('#rows > .row p')).pop().click(); window.__meter.releaseItems(); true`);
+    await run.settle(null);
+    const shot = await run.look();
+    return follows(shot) && excessBlank(shot) === 0 ? null : `the click left ${shot.end - shot.bottom} px below the view and marker ${shot.marker}`;
+  }, 'quiet');
+  await play(1, 'a door waiting for its output leaves the end following', async (run) => {
+    await run.metrics(800, 255);
+    await run.fill(24);
+    const { call } = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: 'src/example.rs' } });
+    await run.feed({ do: 'result', call, tool: 'read_file', output: Array.from({ length: 120 }, (_, i) => `${i + 1}\t${run.words(4)}`).join('\n') });
+    await run.settle(null);
+    await run.evaluate(`[...document.querySelectorAll('#rows summary')].find(s => s.textContent.includes('example.rs')).click(); true`);
+    await run.settle(null);
+    await run.press('End', 'End', 0, 35);
+    if (!follows(await run.look())) return 'did not start at the end';
+    await run.holdWholes();
+    await run.evaluate('window.__meter.holdItems = true');
+    await run.feed({ do: 'text', text: Array.from({ length: 12 }, () => run.words(5)).join('\n\n') });
+    if (!await run.evaluate('window.__meter.heldItems.length')) return 'the new reply was not held';
+    await run.evaluate(`document.querySelector('#rows button.door').click(); window.__meter.releaseItems(); true`);
+    await run.settle(null);
+    const fetching = await run.look();
+    const requests = await run.letGo();
+    if (requests !== 1) return `held ${requests} requests, not 1`;
+    return follows(fetching) && excessBlank(fetching) === 0 ? null : `fetching left ${fetching.end - fetching.bottom} px below the view`;
+  });
+  await play(1, 'a visible door opens at the top when its preview is above the view', async (run) => {
+    await run.metrics(1000, 700);
+    await run.fill(24);
+    const { call } = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: 'src/example.rs' } });
+    const output = Array.from({ length: 120 }, (_, i) => `${i + 1}\tLine ${i + 1} ${run.words(4)}`).join('\n');
+    await run.feed({ do: 'result', call, tool: 'read_file', output });
+    await run.settle(null);
+    await run.evaluate(`[...document.querySelectorAll('#rows summary')].find(s => s.textContent.includes('example.rs')).click(); true`);
+    await run.settle(null);
+    await run.press('End', 'End', 0, 35);
+    const door = `(() => {
+      const log = document.getElementById('log').getBoundingClientRect();
+      const control = document.querySelector('#rows button.door');
+      const preview = control.previousElementSibling.getBoundingClientRect();
+      const rect = control.getBoundingClientRect();
+      return { preview: preview.bottom - log.top, bottom: rect.bottom - log.top,
+        x: rect.left + 20, y: Math.max(log.top + 4, rect.top + rect.height / 2), text: control.textContent.trim() };
+    })()`;
+    for (let at = 0; at < 40 && (await run.evaluate(door)).preview > 24; at++) {
+      await run.feed({ do: 'notice', text: `Notice ${at + 1}` });
+      await run.settle(null);
+    }
+    let visible = null;
+    for (let height = 670; height <= 730; height += 2) {
+      await run.metrics(1000, height);
+      await run.settle(null);
+      const at = await run.evaluate(door);
+      if (at.preview <= 0 && at.bottom >= 14) {
+        visible = at;
+        break;
+      }
+    }
+    const before = await run.look();
+    if (!visible || !follows(before)) return 'the door did not start in view with the preview above it';
+    await run.click(visible.x, visible.y);
+    for (let at = 0; at < 100 && !(await run.evaluate(door)).text.startsWith('↑'); at++) await run.settle(null);
+    await run.settle(null);
+    const after = await run.look();
+    if (!(await run.evaluate(door)).text.startsWith('↑')) return 'the door did not open';
+    return !follows(after) && after.scrollTop === before.scrollTop && after.marker === 'end'
+      ? null : `opening scrolled ${after.scrollTop - before.scrollTop} px, marker ${after.marker}`;
+  });
+  for (const view of ['messages', 'quiet']) {
+    await play(1, `closing a child within a capped fold keeps its place (${view})`, async (run) => {
+      await run.metrics(800, 255);
+      await run.fill(12);
+      await run.feed({ do: 'user', text: 'Run a series of commands' });
+      for (let at = 0; at < 12; at++) {
+        if (view === 'messages' && at % 2 === 0) {
+          const read = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: `src/example-${at}.rs` } });
+          await run.feed({ do: 'result', call: read.call, tool: 'read_file', output: '1\tfn a() {}\n2\tfn b() {}' });
+        } else {
+          const cmd = await run.feed({ do: 'call', tool: 'shell', parameters: { command: `echo example_${at}` } });
+          await run.feed({ do: 'result', call: cmd.call, tool: 'shell', output: 'exit code 0, 1.0 s\nFirst line\nSecond line' });
+        }
+      }
+      await run.feed({ do: 'end' });
+      await run.settle(null);
+      const outer = view === 'messages'
+        ? `document.querySelector('#rows .count .call-line')`
+        : `[...document.querySelectorAll('#rows summary')].find(s => s.textContent.includes('Ran 12'))`;
+      const child = view === 'messages'
+        ? `[...document.querySelectorAll('#rows summary')].find(s => s.textContent.includes('example-0.rs'))`
+        : `[...document.querySelectorAll('#rows .member-line')].find(s => s.textContent.includes('example_0'))`;
+      const toggle = async (line) => {
+        await run.evaluate(`(${line}).click(); true`);
+        await run.settle(null);
+      };
+      await toggle(outer);
+      if (follows(await run.look())) return 'the outer fold did not cap';
+      await toggle(child);
+      const top = `(${child}).getBoundingClientRect().top`;
+      const opened = await run.evaluate(top);
+      await toggle(child);
+      const closed = await run.look();
+      if (follows(closed) || Math.abs((await run.evaluate(top)) - opened) >= 0.5) return 'closing the child moved the view';
+      await toggle(outer);
+      return follows(await run.look()) ? null : 'closing the capped fold did not return to the end';
+    }, view);
+  }
+  for (const notices of [0, 2]) {
+    await play(1, `a capped Messages count reveals known calls and counts ${notices} new lines`, async (run) => {
+      await run.metrics(800, 255);
+      await run.fill(12);
+      for (let at = 0; at < 6; at++) {
+        const read = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: `src/example-${at}.rs` } });
+        await run.feed({ do: 'result', call: read.call, tool: 'read_file', output: '1\tfn main() {}' });
+        const check = await run.feed({ do: 'call', tool: 'shell', parameters: { command: `cargo test -p example${at}` } });
+        await run.feed({ do: 'result', call: check.call, tool: 'shell', output: 'exit code 0, 1.0 s\nAll tests passed.' });
+      }
+      await run.settle(null);
+      await run.press('End', 'End', 0, 35);
+      if (!follows(await run.look())) return 'did not start at the end';
+      await run.evaluate('window.__meter.holdItems = true');
+      for (let at = 0; at < notices; at++) await run.feed({ do: 'notice', text: `Notice ${at + 1}` });
+      if (await run.evaluate('window.__meter.heldItems.length') !== notices) return `did not hold ${notices} notices`;
+      await run.evaluate(`document.querySelector('#rows .count .call-line').click(); window.__meter.releaseItems(); true`);
+      await run.settle(null);
+      const opened = await run.look();
+      const want = notices ? '2 new lines' : 'end';
+      if (opened.following || opened.end <= opened.bottom) return 'the opening did not cap';
+      return opened.marker === want ? null : `the marker read ${opened.marker}, not ${want}`;
+    }, 'messages');
+  }
+  await play(1, 'a capped fold closes to the end after more output comes', async (run) => {
+    await run.metrics(800, 255);
+    await run.fill(12);
+    const { call } = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: 'src/last.rs' } });
+    await run.feed({ do: 'result', call, tool: 'read_file', output: Array.from({ length: 15 }, (_, i) => `${i + 1}\t${run.words(3)}`).join('\n') });
+    await run.settle(null);
+    await run.press('End', 'End', 0, 35);
+    const line = `[...document.querySelectorAll('#rows summary')].find(s => s.textContent.includes('last.rs'))`;
+    await run.evaluate(`(${line}).click()`);
+    await run.settle(null);
+    if ((await run.look()).marker !== 'end') return 'the fold did not cap';
+    for (let at = 0; at < 12; at++) await run.feed({ do: 'notice', text: `Notice ${at + 1}` });
+    await run.settle(null);
+    await run.evaluate(`(${line}).click()`);
+    await run.settle(null);
+    const closed = await run.look();
+    return follows(closed) && excessBlank(closed) === 0 ? null : `closing left the marker at ${closed.marker}`;
+  }, 'quiet');
   // A page opened on an earlier page's address, as a case's is when the
   // system gives its session that page's port again, starts with nothing
   // the earlier page stored, and in the view it asks for.
@@ -2350,23 +2574,21 @@ async function pixelCases(cdp, agent) {
       const shot = await run.roll(5000, 400);
       return follows(shot) && !shot.marker ? null : `${shot.choice}, marker "${shot.marker}"`;
     });
-    await play(ratio, 'with 40 of blank, up 10 reads with 30, and down 0.5 follows with 30', async (run) => {
+    await play(ratio, 'up 10 reads, an end 40 shorter leaves 30 of blank, and down 0.5 follows with none', async (run) => {
       await run.fill();
-      const a = await run.blank(40);
-      if (blankOf(a) !== 40 || !follows(a)) return `blank ${blankOf(a)}, ${a.choice}`;
-      const b = await run.roll(-10, 0);
-      if (b.choice !== 'read' || blankOf(b) !== 30) return `after up 10: ${b.choice}, blank ${blankOf(b)}`;
+      const b = await run.blank(40, 10);
+      if (b.choice !== 'read' || blankOf(b) !== 30) return `the end 40 shorter: ${b.choice}, blank ${blankOf(b)}`;
       const c = await run.roll(0.5, 300);
-      if (!follows(c) || blankOf(c) !== 30) return `after down 0.5: ${c.choice}, blank ${blankOf(c)}`;
-      return null;
+      if (!follows(c) || Math.round(blankBelow(c)) !== 0) return `after down 0.5: ${c.choice}, blank ${blankBelow(c)}`;
+      return Case.moved(b, c) === 30 ? null : `the lines moved ${Case.moved(b, c)}`;
     });
-    await play(ratio, 'the end gets 25 shorter while following', async (run) => {
+    await play(ratio, 'the end gets 25 shorter while following, and every line comes down with it', async (run) => {
       await run.fill();
       const b = await run.blank(25);
       const a = run.grown;
-      if (Case.moved(a, b) !== 0) return `the lines moved ${Case.moved(a, b)}`;
-      if (b.scrollHeight !== a.scrollHeight) return `the range went ${a.scrollHeight} → ${b.scrollHeight}`;
-      return null;
+      if (Case.moved(a, b) !== 25) return `the lines moved ${Case.moved(a, b)}`;
+      if (!follows(b) || Math.round(blankBelow(b)) !== 0) return `${b.choice}, blank ${blankBelow(b)}`;
+      return b.scrollTop + b.clientHeight >= b.scrollHeight - 1 ? null : `the range kept the blank (${b.scrollTop} + ${b.clientHeight} of ${b.scrollHeight})`;
     });
     await play(ratio, 'a flick up, the marker during its coast, and 30 more coast events', async (run) => {
       await run.fill();
@@ -2460,8 +2682,11 @@ async function pixelCases(cdp, agent) {
       const b = await run.look();
       return Case.moved(a, b) === 0 ? null : `the lines moved ${Case.moved(a, b)}`;
     });
-    for (const where of ['following', 'following with blank', 'reading']) {
-      await play(ratio, `a fold clicked ${where} keeps the clicked line's row`, async (run) => {
+    for (const where of ['following', 'reading']) {
+      const name = where === 'reading'
+        ? 'a fold clicked reading keeps the clicked line\'s row'
+        : 'a fold clicked following grows as output does, the end on the bottom edge';
+      await play(ratio, name, async (run) => {
         await run.feed({ do: 'user', text: `Please ${run.words(6)}` });
         for (let at = 0; at < 12; at++) await run.feed({ do: 'text', text: `${run.some(12, 8)}\n\n` });
         // (Reads, closed in Full, so the click opens one under closed ones.)
@@ -2471,7 +2696,6 @@ async function pixelCases(cdp, agent) {
         }
         await run.feed({ do: 'end' });
         await run.settle(null);
-        if (where === 'following with blank') await run.blank(30);
         if (where === 'reading') await run.roll(-20, 0);
         const fold = await run.evaluate(`(() => {
           const log = document.getElementById('log').getBoundingClientRect();
@@ -2486,6 +2710,14 @@ async function pixelCases(cdp, agent) {
         await run.click(fold.x, fold.y);
         await run.settle(null);
         const after = await run.look();
+        if (where === 'following') {
+          // (Every line on its row and above goes up alike, and the end is on
+          // the bottom edge.)
+          const up = upAlike(before, after, fold.top);
+          if (up === null) return 'the lines above it didn\'t go up alike';
+          if (!follows(after) || Math.round(blankBelow(after)) !== 0) return `opened: ${after.choice}, following ${after.following}, blank ${Math.round(blankBelow(after))}`;
+          return Math.abs(up - (after.content - before.content)) <= 1 ? null : `the lines went up ${up}, the transcript grew ${Math.round(after.content - before.content)}`;
+        }
         const top = await run.evaluate(`(() => {
           const s = document.elementFromPoint(${fold.x}, ${fold.y})?.closest('summary');
           return s ? s.getBoundingClientRect().top * devicePixelRatio : null;
@@ -2498,18 +2730,16 @@ async function pixelCases(cdp, agent) {
         return after.choice === before.choice ? null : `the choice went ${before.choice} → ${after.choice}`;
       });
     }
-    // A command's output at the end, its first lines and the door to the
-    // rest, whose whole the page asks Arko for as the door comes near the
-    // view, held back here as a slow connection would. Its whole comes after
-    // the click's frame or before it, and either way the door opens below
-    // the content's first lines and moves no line above it. Closing it again
-    // keeps those lines where they show, and the door under the pointer
-    // where none of them does (a long content closed from its end). Closed,
-    // its door counts the lines it opens.
+    // Hold back a command's full output as a slow connection would. The
+    // door opens on either side of the frame its output arrives in. While
+    // following, the lines above the door go up to keep the end in view.
+    // Closing keeps those lines in place where they show, and keeps the
+    // door in place when they are above the view. The closed door counts
+    // the lines it opens once the full output has arrived.
     for (const [order, long] of [['after', false], ['before', false], ['after', true]]) {
       const name = long
         ? 'a long door opened at the end while following and closed from its end keeps its lines, then the door, in place'
-        : `a door opened at the end while following keeps the lines above it, its whole coming ${order} the click's frame`;
+        : `a door opened at the end while following grows as output does, its whole coming ${order} the click's frame`;
       await play(ratio, name, async (run) => {
         await run.feed({ do: 'user', text: `Please ${run.words(6)}` });
         for (let at = 0; at < 12; at++) await run.feed({ do: 'text', text: `${run.some(12, 8)}\n\n` });
@@ -2561,8 +2791,15 @@ async function pixelCases(cdp, agent) {
           }
           return null;
         };
-        const moved = still(before, opened, -Infinity, shut.top);
-        if (moved) return `opening: ${moved}`;
+        // (A follower's door grows as output does. The lines above it go up
+        // alike, with the end on the bottom edge, or by less, the door's
+        // place no higher than the top edge, where what it opened goes on
+        // below it.)
+        const up = upAlike(before, opened, shut.top);
+        const pinned = follows(opened) && Math.round(blankBelow(opened)) === 0;
+        if (up === null && !long) return 'opening: the lines above it didn\'t go up alike';
+        if (!long && !pinned) return `opening: ${opened.choice}, following ${opened.following}, blank ${Math.round(blankBelow(opened))}`;
+        if (long && opened.end <= opened.bottom) return `opening the long door: the end at ${opened.end} against ${opened.bottom}`;
         // The reader scrolls to the door below and closes it.
         if (open.below > -20) await run.roll((open.below + 20) * ratio, 400);
         const reached = await run.evaluate(door);
@@ -2580,7 +2817,7 @@ async function pixelCases(cdp, agent) {
         }
         // (Its lines keep their place, or where closing would leave blank
         // below the end, they come down by it with every line above.)
-        const left = Math.round(rawBlank(closed));
+        const left = Math.round(blankBelow(closed));
         if (left > 0) return `closing left ${left} device px of blank below the end`;
         const back = still(ready, closed, -Infinity, reached.top);
         return back && closedDown(ready, closed, reached.top) === null ? `closing: ${back}` : null;
@@ -2590,13 +2827,10 @@ async function pixelCases(cdp, agent) {
     // through the other views and back. In a view where the end shows, the
     // frame follows, and the way back still comes to the block they left.
     const offTheEnd = async (run) => {
-      await run.feed({ do: 'user', text: `Please ${run.words(6)}` });
-      for (let at = 0; at < 24; at++) await run.feed({ do: 'text', text: `${run.some(12, 8)}\n\n` });
-      for (let at = 0; at < 3; at++) {
-        const { call } = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: `src/${run.words(1)}.rs` } });
-        await run.feed({ do: 'result', call, tool: 'read_file', output: Array.from({ length: 6 }, (_, n) => `${n + 1}\t${run.some(3, 3)}`).join('\n') });
-      }
-      await run.feed({ do: 'end' });
+      await run.metrics(800, 255);
+      await run.fill();
+      const { call } = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: `src/${run.words(1)}.rs` } });
+      await run.feed({ do: 'result', call, tool: 'read_file', output: Array.from({ length: 15 }, (_, n) => `${n + 1}\t${run.some(3, 3)}`).join('\n') });
       await run.settle(null);
       const fold = await run.evaluate(`(() => {
         const log = document.getElementById('log').getBoundingClientRect();
@@ -2628,15 +2862,11 @@ async function pixelCases(cdp, agent) {
       }
       return null;
     };
-    // A follower opens a fold near the end, which takes the end off the
-    // screen, scrolls down to read it and closes it there: a call by the
-    // mouse or by Enter, a thought by Enter, and a call in a merged Quiet
-    // row by its own line. The end comes back to the bottom edge, every line
-    // on the pixel it had before the fold opened, and the view follows. A
-    // reader who scrolled back up a little before closing keeps reading, and
-    // what comes next moves no line. A view taller in the frame of the
-    // close, which gives back what a shorter one took, leaves no blank
-    // either.
+    // A follower opens and closes a call, a thought or one call in a
+    // merged row. Both frames follow, and closing restores the same
+    // lines. A reader can open a fold, scroll to the end, go back a little
+    // and close it while reading. A view that grows as the fold closes
+    // also leaves the end at the bottom.
     const folds = {
       following: { view: 'full', fold: 'summary' },
       reading: { view: 'full', fold: 'summary' },
@@ -2646,7 +2876,7 @@ async function pixelCases(cdp, agent) {
       "a merged row's call": { view: 'quiet', fold: '.member-line', merged: true },
     };
     for (const [how, kind] of Object.entries(folds)) {
-      await play(ratio, `a fold opened near the end, read below and closed puts the end back on the bottom edge (${how})`, async (run) => {
+      await play(ratio, `opening and closing a fold near the end puts the end back on the bottom edge (${how})`, async (run) => {
         await run.feed({ do: 'user', text: `Please ${run.words(6)}` });
         for (let at = 0; at < 24; at++) await run.feed({ do: 'text', text: `${run.some(12, 8)}\n\n` });
         if (kind.thought) {
@@ -2685,19 +2915,27 @@ async function pixelCases(cdp, agent) {
           await run.settle(null);
         }
         const before = await run.look();
-        if (!follows(before) || Math.round(rawBlank(before)) !== 0) return `not following at the end before the open (${before.choice})`;
+        if (!follows(before) || Math.round(blankBelow(before)) !== 0) return `not following at the end before the open (${before.choice})`;
+        if (how === 'reading') await run.roll(-10, 0);
         const fold = await run.evaluate(last(kind.fold));
         if (!fold) return 'no fold on the screen';
-        await run.click(fold.x, fold.y);
+        const line = `[...document.querySelectorAll('#rows [data-row="${fold.row}"] ${kind.fold}')].pop()`;
+        if (kind.key) {
+          await run.evaluate(`${line}.focus({ preventScroll: true })`);
+          await run.key('Enter', 'Enter', '\r');
+        } else {
+          await run.click(fold.x, fold.y);
+        }
         await run.settle(null);
         const opened = await run.look();
-        if (opened.end <= opened.bottom) return 'the fold opened with the end still on the screen';
-        // Down to the end, to read it.
-        await run.roll(opened.end - opened.bottom + 40, 400);
-        if (how === 'reading') await run.roll(-2 * run.lineHeight, 800);
-        const ready = await run.look();
-        if (how === 'reading' ? ready.choice !== 'read' : !follows(ready)) return `ready to close: ${ready.choice}, following ${ready.following}`;
-        const line = `[...document.querySelectorAll('#rows [data-row="${fold.row}"] ${kind.fold}')].pop()`;
+        if (how === 'reading') {
+          if (opened.choice !== 'read' || opened.end <= opened.bottom) return 'opening did not keep the reader above the end';
+          await run.roll(opened.end - opened.bottom + 40, 400);
+          await run.roll(-2 * run.lineHeight, 800);
+          if ((await run.look()).choice !== 'read') return 'not reading before the close';
+        } else if (!follows(opened) || Math.round(blankBelow(opened)) !== 0) {
+          return `opened: ${opened.choice}, following ${opened.following}, blank ${Math.round(blankBelow(opened))}`;
+        }
         const again = await run.evaluate(`(() => {
           const s = ${line};
           const log = document.getElementById('log').getBoundingClientRect();
@@ -2719,7 +2957,7 @@ async function pixelCases(cdp, agent) {
         const closed = await run.look();
         const shut = await run.evaluate(`(() => { const s = ${line}; return s.getAttribute('aria-expanded') ?? String(!!s.closest('details[open]')); })()`);
         if (shut !== 'false') return `the fold didn't close (${shut})`;
-        const left = Math.round(rawBlank(closed));
+        const left = Math.round(blankBelow(closed));
         if (left !== 0) return `${left} device px of blank below the end`;
         if (how === 'reading') {
           if (closed.choice !== 'read') return `closed: ${closed.choice}`;
@@ -2816,11 +3054,11 @@ async function pixelCases(cdp, agent) {
       const down = await run.look();
       return follows(down) ? null : `down: ${down.choice}`;
     });
-    await play(ratio, 'with 40 of blank the thumb sits at the bottom, and a drag up leaves the blank behind', async (run) => {
+    await play(ratio, 'reading with 30 of blank the thumb sits at the bottom, and a drag up leaves the blank behind', async (run) => {
       await run.fill();
-      const a = await run.blank(40);
+      const a = await run.blank(40, 10);
       if (a.scrollTop + a.clientHeight < a.scrollHeight - 1) return `the thumb isn't at the bottom (${a.scrollTop} + ${a.clientHeight} of ${a.scrollHeight})`;
-      await run.evaluate(`document.getElementById('log').scrollBy({ top: -20, behavior: 'instant' })`);
+      await run.evaluate(`document.getElementById('log').scrollBy({ top: ${-20 / ratio}, behavior: 'instant' })`);
       await run.settle(null);
       const b = await run.look();
       if (b.choice !== 'read') return `${b.choice}`;
@@ -2872,8 +3110,7 @@ async function pixelCases(cdp, agent) {
     });
     await play(ratio, 'the keyboard takes only blank while reading, a message is sent, and it goes', async (run) => {
       await run.fill();
-      await run.blank(300 * ratio);
-      await run.roll(-10, 0);
+      await run.blank(300 * ratio, 10);
       await run.metrics(run.width, run.height - 180);
       await run.settle(null);
       await run.send();
@@ -2885,10 +3122,10 @@ async function pixelCases(cdp, agent) {
       if (!follows(b)) return `the choice is ${b.choice}`;
       return blankOf(b) === blankOf(sent) ? null : `blank ${blankOf(b)} below the end, ${blankOf(sent)} as it was sent`;
     });
-    await play(ratio, 'following with blank, the keyboard comes, a message is sent, and it goes', async (run) => {
+    await play(ratio, 'following, the end shorter, the keyboard comes, a message is sent, and it goes', async (run) => {
       await run.fill();
       const a = await run.blank(100 * ratio);
-      if (!follows(a)) return `the choice is ${a.choice}`;
+      if (!follows(a) || Math.round(blankBelow(a)) !== 0) return `the end shorter: ${a.choice}, blank ${blankBelow(a)}`;
       await run.metrics(run.width, run.height - 180);
       await run.settle(null);
       await run.send();
@@ -2901,9 +3138,9 @@ async function pixelCases(cdp, agent) {
       return blankOf(b) === blankOf(sent) ? null : `blank ${blankOf(b)} below the end, ${blankOf(sent)} as it was sent`;
     });
     // The keyboard comes while reading, the reader opens a worker's view
-    // and comes back, and sends. Another view starts what the window took
-    // afresh, so the keyboard going afterwards leaves its height blank and
-    // moves no line, and going in the worker's view leaves nothing owed.
+    // and comes back, and sends. The keyboard going afterwards brings every
+    // line down with the bottom edge, and going in the worker's view leaves
+    // nothing to bring down.
     for (const away of [false, true]) {
       const where = away ? 'in the worker\'s view' : 'after sending';
       await play(ratio, `the keyboard comes while reading, a worker's view and back, and it goes ${where}`, async (run) => {
@@ -2949,9 +3186,9 @@ async function pixelCases(cdp, agent) {
         }
         const b = await run.look();
         if (!follows(b)) return `the choice is ${b.choice}`;
-        if (Case.moved(sent, b) !== 0) return `the lines moved ${Case.moved(sent, b)}`;
-        const want = blankOf(sent) + (away ? 0 : Math.round(180 * ratio));
-        return Math.abs(blankOf(b) - want) <= 1 ? null : `blank ${blankOf(b)} below the end, not ${want}`;
+        const want = away ? 0 : Math.round(180 * ratio);
+        if (Math.abs(Case.moved(sent, b) - want) > 1) return `the lines moved ${Case.moved(sent, b)}, not ${want}`;
+        return Math.abs(blankOf(b)) <= 1 ? null : `blank ${blankOf(b)} below the end`;
       });
     }
     // A worker's view, with a call, opened and left again before the next
@@ -2979,18 +3216,17 @@ async function pixelCases(cdp, agent) {
     }
     await play(ratio, 'the keyboard takes only blank while reading, a scroll down follows, and it goes', async (run) => {
       await run.fill();
-      await run.blank(300 * ratio);
-      const a = await run.roll(-10, 0);
+      const a = await run.blank(300 * ratio, 10);
       if (a.choice !== 'read') return `the choice is ${a.choice}`;
       await run.metrics(run.width, run.height - 180);
       await run.settle(null);
       const b = await run.roll(0.5, 300);
-      if (!follows(b)) return `the scroll down left ${b.choice}`;
+      if (!follows(b) || Math.abs(blankOf(b)) > 1) return `the scroll down: ${b.choice}, blank ${blankOf(b)}`;
       await run.metrics(run.width, run.height + 180);
       await run.settle(null);
       const c = await run.look();
-      if (Case.moved(a, c) !== 0) return `the lines moved ${Case.moved(a, c)}`;
-      return blankOf(c) === blankOf(a) ? null : `blank ${blankOf(c)}, not ${blankOf(a)}`;
+      if (!follows(c)) return `the choice is ${c.choice}`;
+      return Math.abs(blankOf(c)) <= 1 ? null : `blank ${blankOf(c)} below the end`;
     });
     for (const narrower of [0, 200]) {
       const width = narrower ? `, the window ${narrower} narrower meanwhile` : '';
@@ -3019,7 +3255,7 @@ async function pixelCases(cdp, agent) {
       await play(ratio, `the message box grows 3 lines and shrinks with ${lines} lines of blank`, async (run) => {
         await run.fill();
         const line = await run.evaluate('__meter.lineHeight()');
-        const a = lines ? await run.blank(lines * line) : await run.look();
+        const a = lines ? await run.blank(lines * line + 10, 10) : await run.look();
         await run.focusBox();
         for (let at = 0; at < 3; at++) await run.type(`${run.words(2)}\n`);
         await run.settle(null);
@@ -3255,7 +3491,7 @@ async function pixelCases(cdp, agent) {
         await run.feed({ do: 'movable' });
         await run.settle('call → its result');
         const ended = await run.look();
-        const grew = Math.round(rawBlank(ended) - rawBlank(running));
+        const grew = Math.round(blankBelow(ended) - blankBelow(running));
         if (grew > 0) problems.push(`${grew} device px of blank came below the end as the call ended`);
         return problems[0] ?? null;
       }, view);
@@ -3488,7 +3724,7 @@ async function pixelCases(cdp, agent) {
           const now = c.ids.get(id);
           if (now && Math.round(now.raw - line.raw) > 0) return `${id} is ${Math.round(now.raw - line.raw)} device px lower`;
         }
-        const left = Math.round(rawBlank(c) - rawBlank(a));
+        const left = Math.round(blankBelow(c) - blankBelow(a));
         if (left > 0) return `${left} device px of blank left below the end`;
         return null;
       }, view);
@@ -3527,7 +3763,7 @@ async function pixelCases(cdp, agent) {
             const now = to.ids.get(id);
             if (now && now.text === line.text && Math.round(now.raw - line.raw) > 0) return `${id} went ${Math.round(now.raw - line.raw)} device px down`;
           }
-          const grew = Math.round(rawBlank(to) - rawBlank(from));
+          const grew = Math.round(blankBelow(to) - blankBelow(from));
           if (grew > 0) return `${grew} device px of blank came below the end`;
         }
         return null;
@@ -4111,7 +4347,7 @@ async function main() {
     agent.close();
     browser.close();
   }
-  const tables = `${meter.frames()} frames, ${meter.shifted()} moved a line, ${meter.tripsFailed()} round trips left a line elsewhere. Each cell is frames · frames that moved a line · the most device pixels / all device pixels.\n\n${meter.table()}\n${meter.sizeTable()}\n${meter.causeTable()}\nThe moves the meter allows. Each cell is frames · the most device pixels / all device pixels.\n\n${meter.allowedTable()}\nPanels, the message box and the window, opened and closed with nothing between. Each cell is round trips · those that left a line elsewhere · the most device pixels.\n\n${meter.tripTable()}\nBlank that came below the end while following, by step (rule 1). Each cell is frames · the most device pixels / all device pixels.\n\n${meter.blankTable()}`;
+  const tables = `${meter.frames()} frames, ${meter.shifted()} moved a line, ${meter.tripsFailed()} round trips left a line elsewhere. Each cell is frames · frames that moved a line · the most device pixels / all device pixels.\n\n${meter.table()}\n${meter.sizeTable()}\n${meter.causeTable()}\nThe moves the meter allows. Each cell is frames · the most device pixels / all device pixels.\n\n${meter.allowedTable()}\nPanels, the message box and the window, opened and closed with nothing between. Each cell is round trips · those that left a line elsewhere · the most device pixels.\n\n${meter.tripTable()}\nExtra blank below the end while following, by step. Each cell is frames · the most device pixels / all device pixels.\n\n${meter.blankTable()}`;
   if (OUT) writeFileSync(OUT, `${tables}\n## The largest move of each cause, step and view\n\n${meter.exampleText()}`);
   console.log(tables);
   if (caseCount) console.log(`${caseCount} pixel cases, ${failures.filter((failure) => failure.startsWith('pixel case')).length} failed.`);

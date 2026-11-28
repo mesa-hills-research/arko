@@ -15,9 +15,9 @@
 //! The reading position is the reader's. The blocks of the view are the
 //! items of a [`FeedView`], which keeps the reader's place as a block and a
 //! row of it, and measures only the blocks it shows. While the reader
-//! follows the end the transcript follows what comes, and when the end gets
-//! shorter the rows above stay where they are, with blank rows below it
-//! ([`GAP_LIMIT`]) until more comes. Once they scroll up the screen stays
+//! follows the end the transcript follows what comes, and the end stays on
+//! the last row: when it gets shorter every line comes down with it
+//! ([`GAP_LIMIT`]). Once they scroll up the screen stays
 //! where it is, however much comes, goes or grows elsewhere, and a marker
 //! counts what is new below. Only their own scroll moves the view, but for a
 //! fold they close that would leave blank rows below the end with rows
@@ -227,9 +227,12 @@ struct QuietCached {
 /// closed moves none of the lines above it. A fold closed that would leave
 /// blank rows below the end with rows hidden above brings the end down to
 /// the last row instead, every line with it, as it was before the fold
-/// opened.
+/// opened. A fold a follower opened grows as output does, so the end stays
+/// on the last row ([`Transcript::opened_at_end`]).
 #[derive(Debug, Clone, Copy)]
 struct Pin {
+    /// The row fold. A content door holds a line but does not own the cap.
+    fold: Option<FoldId>,
     /// The block it's in, and its line there.
     key: u64,
     line: usize,
@@ -237,6 +240,15 @@ struct Pin {
     row: i64,
     /// The fold closed.
     closes: bool,
+    /// The view followed the end when the reader toggled the fold.
+    follows: bool,
+}
+
+/// The control itself, apart from the line it uses to hold its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FoldId {
+    Row(Target),
+    Question { item: u64, index: usize },
 }
 
 impl Pin {
@@ -250,14 +262,17 @@ impl Pin {
     /// clicked, so no line that stays on the screen moves, unless the close
     /// would leave blank rows below the end ([`Pin`]). `closes` says the
     /// fold closed.
-    fn held(was: Option<Fold>, now: Fold, row: i64, closes: bool) -> Self {
+    fn held(fold: FoldId, was: Option<Fold>, now: Fold, row: i64, closes: bool) -> Self {
+        let door = was.filter(|was| was.block == now.block && was.line != now.line);
         let at = |line: usize, row: i64| Self {
+            fold: door.is_none().then_some(fold),
             key: now.block,
             line,
             row,
             closes,
+            follows: false,
         };
-        let Some(was) = was.filter(|was| was.block == now.block && was.line != now.line) else {
+        let Some(was) = door else {
             return at(now.line, row);
         };
         if now.line > was.line {
@@ -369,6 +384,7 @@ pub struct QuestionHit {
     pub open: bool,
     /// Its line is cut, or would be but shows whole.
     pub cut: bool,
+    index: usize,
     /// Its first line in its card's block, and the area's row it's on.
     line: usize,
     row: i64,
@@ -504,11 +520,12 @@ struct WorkerFace {
     facts: Vec<(String, Tone)>,
 }
 
-/// Blank rows the end may leave below it while the reader follows, so that
-/// nothing above moves down when the end gets shorter ("Working…" going, a
-/// closing mark re-wrapping a line, a fold closing). There's no cap, so they
-/// stand until more comes or the reader goes to the end.
-const GAP_LIMIT: u32 = u32::MAX;
+/// Blank rows the end may leave below it while the reader follows. None, so
+/// the end stays on the last row: when it gets shorter ("Working…" going, a
+/// closing mark re-wrapping a line, a taller window), every line comes down
+/// by the rows it lost. A transcript shorter than the screen shows from its
+/// start.
+const GAP_LIMIT: u32 = 0;
 
 /// The blocks the feed holds, as they were when it last took them.
 #[derive(Default)]
@@ -652,6 +669,8 @@ pub struct Transcript {
     baseline: Option<Baseline>,
     /// Whether the reader chose to follow the end or to read.
     choice: Choice,
+    /// The fold that stopped a follower from keeping the end in sight.
+    capped: Option<FoldId>,
     /// The frame followed when the press that holds the view began.
     held_following: bool,
     /// The block the reader was on when they last went to another view,
@@ -730,6 +749,7 @@ impl Transcript {
             laid: Laid::default(),
             baseline: None,
             choice: Choice::Follow,
+            capped: None,
             held_following: false,
             left: None,
             switched: false,
@@ -1255,9 +1275,10 @@ impl Transcript {
     }
 
     /// Esc. A reader follows again, from where they are where the end shows
-    /// and at the end where it doesn't, so blank rows below the end stay. A
-    /// hold ends, and a scroll asked for before it in this frame goes. False
-    /// when the view already followed, so Esc had nothing to do here.
+    /// and at the end where it doesn't, and blank rows below the end with
+    /// rows hidden above close. A hold ends, and a scroll asked for before
+    /// it in this frame goes. False when the view already followed, so Esc
+    /// had nothing to do here.
     pub fn escape(&mut self) -> bool {
         if !self.hold
             && self.choice == Choice::Follow
@@ -1275,6 +1296,7 @@ impl Transcript {
     /// frame dropped and any hold ended.
     fn chose_to_follow(&mut self) {
         self.choice = Choice::Follow;
+        self.capped = None;
         self.left = None;
         self.acted = Acted {
             reveal: self.acted.reveal,
@@ -1358,12 +1380,25 @@ impl Transcript {
             && at.key == key
         {
             self.acted.pin = Some(Pin {
+                fold: Some(FoldId::Row(Target::Block(key))),
                 key,
                 line: at.line,
                 row: row as i64,
                 closes: !self.counts_open.contains(&(key & !COUNT_KEY)),
+                follows: self.at_end(),
             });
         }
+    }
+
+    /// Whether the reader followed the end when they toggled a fold. That is
+    /// the last frame drawn following, for a key. For a click, whose press
+    /// held the view, it's the reader choosing to follow, with the end down
+    /// to its blank row on the last frame or on the frame of the press (as
+    /// output may have taken it off the screen since).
+    fn at_end(&self) -> bool {
+        self.choice == Choice::Follow
+            && (self.following()
+                || (self.acted.released.is_some() && (self.held_following || self.end_within(0))))
     }
 
     /// Opens (`Some(true)`), closes (`Some(false)`) or toggles (`None`) the
@@ -2578,11 +2613,19 @@ impl Transcript {
         self.lay(filter, &blocks, theme_key(theme) ^ u64::from(own));
         // What the reader did, applied to their place. (A scroll down is
         // toward the end, a scroll up or Home away from it.)
-        let acted = std::mem::take(&mut self.acted);
+        let mut acted = std::mem::take(&mut self.acted);
         let before = match acted.scroll {
             Scroll::None => Vec::new(),
             _ => self.view.placement().items.clone(),
         };
+        acted.pin = acted
+            .pin
+            .map(|pin| self.opened_at_end(pin, &blocks, &at, theme, width, own, area.height));
+        let follow_close = acted
+            .pin
+            .is_some_and(|pin| pin.closes && pin.fold.is_some() && self.capped == pin.fold)
+            && self.choice == Choice::Follow
+            && !self.hold;
         let feed = self.view.feed_mut();
         let mut toward_end = match acted.scroll {
             Scroll::None => None,
@@ -2605,7 +2648,9 @@ impl Transcript {
             && let Some((item, _)) = self.laid.slots.get(&pin.key).copied()
         {
             let line = u32::try_from(pin.line).unwrap_or(u32::MAX);
-            if pin.closes {
+            if follow_close {
+                feed.follow();
+            } else if pin.closes {
                 feed.place_settled(item, line, pin.row);
             } else {
                 feed.place(item, line, pin.row);
@@ -2661,11 +2706,8 @@ impl Transcript {
             let height = drawn.height;
             let shown = view.layout(drawn, &mut rows).clone();
             let feed = view.feed_mut();
-            // (The end down to its blank row, where a following view stands.
-            // A follower whose fold opened to the last row, with only the
-            // blank row below, waits there, so the line they clicked keeps
-            // its row, and the marker, which goes by the last line, stays
-            // away.)
+            // (The end down to its blank row, where a following view
+            // stands.)
             let ends = shows_end(feed, &shown, height);
             // A scroll up or Home that moved a line chose to read, and a
             // scroll down that reached the end chose to follow.
@@ -2702,16 +2744,15 @@ impl Transcript {
                 }
                 // A follower follows from where the end shows, and catches
                 // up to it after a click, which is too short to hold the
-                // view.
+                // view. Where blank rows stand below the end with lines
+                // hidden above, the end comes down to the last row.
                 None if rows.t.choice == Choice::Follow => {
                     let caught = acted.released == Some(Release::Click)
                         && rows.t.held_following
                         && pinned.is_none();
-                    let settles = switched && ends && shown.gap > 0 && hidden_above(feed, &shown);
+                    let settles = ends && shown.gap > 0 && hidden_above(feed, &shown);
                     if !shown.following {
                         if settles {
-                            // In another view, at the end rather than over
-                            // blank rows with lines hidden above.
                             feed.follow();
                         } else if ends || caught {
                             feed.follow_in_place();
@@ -2813,6 +2854,9 @@ impl Transcript {
                 .collect(),
             moving,
         };
+        if self.following() || self.choice == Choice::Read || follow_close {
+            self.capped = None;
+        }
         if !self.following() && area.height > 0 && !self.end_in_sight() {
             let text = if new > 0 {
                 format!(
@@ -2830,6 +2874,48 @@ impl Transcript {
                 buffer.set_line(rect.x, rect.y, &Line::styled(text, style), w);
                 self.drawn.marker = Some(rect);
             }
+        }
+    }
+
+    /// Where a fold that a follower opened holds its line, on a screen
+    /// `height` rows tall. What it opened grows as output does. It fills the
+    /// blank rows below the end, and then every line above it goes up, so the
+    /// end stays on the last row, but the line clicked goes no higher than the
+    /// top row, so what is taller than the screen shows from its start.
+    #[expect(clippy::too_many_arguments, reason = "a frame's blocks and look")]
+    fn opened_at_end(
+        &mut self,
+        pin: Pin,
+        blocks: &[Block],
+        at: &HashMap<u64, usize>,
+        theme: &Theme,
+        width: usize,
+        own: bool,
+        height: u16,
+    ) -> Pin {
+        let Some(&index) = at.get(&pin.key).filter(|_| pin.follows && !pin.closes) else {
+            return pin;
+        };
+        let height = i64::from(height);
+        // (The rows from the held line to the end, as far as the screen
+        // goes.)
+        let rows = |t: &mut Self, block: &Block| {
+            i64::try_from(t.height(block, theme, width, own)).unwrap_or(i64::MAX)
+        };
+        let line = i64::try_from(pin.line).unwrap_or(i64::MAX);
+        let mut below = rows(self, &blocks[index]).saturating_sub(line);
+        for block in &blocks[index + 1..] {
+            if below > height {
+                break;
+            }
+            below = below.saturating_add(rows(self, block));
+        }
+        if height > 0 && below > height {
+            self.capped = pin.fold;
+        }
+        Pin {
+            row: height.saturating_sub(below).clamp(0, pin.row.max(0)),
+            ..pin
         }
     }
 
@@ -2892,6 +2978,7 @@ impl Transcript {
     /// the next that does.
     fn lay(&mut self, filter: &Filter, blocks: &[Block], style: u64) {
         if self.laid.filter.as_ref() != Some(filter) {
+            self.capped = None;
             let place = self.away_place();
             self.left = place;
             self.view = new_view();
@@ -3291,6 +3378,19 @@ impl Transcript {
             .is_some_and(|first| first.y == 0 && feed.first() == Some(first.item))
     }
 
+    /// The rows of the whole transcript at the last frame's width, each
+    /// block measured here (tests).
+    #[cfg(test)]
+    pub(super) fn rows_measured(&mut self, filter: &Filter, theme: &Theme) -> usize {
+        let width = self.drawn.area.width as usize;
+        let own = matches!(filter, Filter::Worker(..));
+        let blocks = self.blocks(filter, theme, width);
+        blocks
+            .iter()
+            .map(|block| self.height(block, theme, width, own))
+            .sum()
+    }
+
     /// Whether a press holds the view (tests).
     #[cfg(test)]
     pub(super) fn held(&self) -> bool {
@@ -3522,10 +3622,21 @@ impl Transcript {
         };
         let fold = self.fold(item, inner, filter, theme)?;
         let row = shown_at.unwrap_or(y.saturating_sub(self.drawn.area.y) as usize);
-        // (Where its line wasn't drawn, as for the second click of a double
-        // click that opened it, its line takes the row clicked.)
+        // If its line wasn't drawn, as on the second click of a double click,
+        // put its line on the clicked row.
         let was = was.filter(|_| shown_at.is_some());
-        self.acted.pin = Some(Pin::held(was, fold, row as i64, closes));
+        let target = if inner || fold.block != item {
+            Target::Inner {
+                row: fold.block,
+                item,
+            }
+        } else {
+            Target::Block(item)
+        };
+        self.acted.pin = Some(Pin {
+            follows: self.at_end(),
+            ..Pin::held(FoldId::Row(target), was, fold, row as i64, closes)
+        });
         Some(fold)
     }
 
@@ -3561,6 +3672,7 @@ impl Transcript {
             id: question.id.clone(),
             open: question.state.is_open(),
             cut: card.cuts[at],
+            index: at,
             row: i64::from(y) - i64::from(self.drawn.area.y) - (row.line - first) as i64,
             line: first,
         })
@@ -3584,10 +3696,15 @@ impl Transcript {
         };
         entry.touch();
         self.acted.pin = Some(Pin {
+            fold: Some(FoldId::Question {
+                item: hit.item,
+                index: hit.index,
+            }),
             key: hit.item,
             line: hit.line,
             row: hit.row,
             closes,
+            follows: self.at_end(),
         });
     }
 
@@ -3739,16 +3856,21 @@ impl Transcript {
             && let Some(row) = held
         {
             self.acted.reveal = false;
+            let follows = self.at_end();
             self.acted.pin = if is_count(item) {
                 self.drawn.rows.get(row).copied().flatten().map(|at| Pin {
+                    fold: Some(FoldId::Row(focus)),
                     key: at.key,
                     line: at.line,
                     row: row as i64,
                     closes: !opened,
+                    follows,
                 })
             } else {
-                self.fold(item, inner, filter, theme)
-                    .map(|fold| Pin::held(was, fold, row as i64, !opened))
+                self.fold(item, inner, filter, theme).map(|fold| Pin {
+                    follows,
+                    ..Pin::held(FoldId::Row(focus), was, fold, row as i64, !opened)
+                })
             };
         }
     }
@@ -4013,7 +4135,7 @@ impl Transcript {
     }
 }
 
-/// A view with the feed's settings, blank rows below the end ([`GAP_LIMIT`]).
+/// A view with the feed's settings, the end on the last row ([`GAP_LIMIT`]).
 fn new_view() -> FeedView<u64> {
     let mut view = FeedView::new();
     view.feed_mut().set_gap_limit(GAP_LIMIT);
@@ -9510,17 +9632,18 @@ mod tests {
         );
         t.toggle(3, 3, &quiet, &theme);
         assert_eq!(rows(&mut t, &quiet, 40, 6), closed);
-        // So does the row.
+        // So does the row, on a screen it fits.
         t.toggle(4, 4, &quiet, &theme);
         assert_eq!(
-            rows(&mut t, &quiet, 40, 6),
+            rows(&mut t, &quiet, 40, 7),
             [
                 "▎ Go",
                 "",
                 "· Ran make",
                 "  First this. …",
                 "▾ Ran make test",
-                "│ ok"
+                "│ ok",
+                ""
             ]
         );
     }
