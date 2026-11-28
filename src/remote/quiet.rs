@@ -1885,9 +1885,11 @@ pub(crate) struct Fixture {
     /// feed keeps (`Item::ended`).
     pub ended: Option<u64>,
     pub job: bool,
-    /// Its content, the kind and the preview, and the preview's door.
+    /// Its content, the kind and the preview, and the preview's door and
+    /// the whole when the preview leaves some out.
     pub content: Option<(ContentKind, &'static str)>,
     pub more: Option<&'static str>,
+    pub whole: Option<&'static str>,
     /// Its Quiet row's words, whether they show a ✗, and whether it opens.
     pub words: &'static str,
     pub failed: bool,
@@ -1928,6 +1930,7 @@ pub(crate) fn fixtures() -> Vec<Fixture> {
         job: false,
         content: None,
         more: None,
+        whole: None,
         words,
         failed: false,
         opens: true,
@@ -2018,9 +2021,12 @@ pub(crate) fn fixtures() -> Vec<Fixture> {
             outcome: "20 lines",
             content: Some((
                 Lines,
-                "120\t- Quiet rows carry no ✓.\n121\t- A failure shows one ✗ at the right of its row.\n122\t- Opened content shows 16 lines.\n123\t- A read's preview shows its line numbers, muted.\n124\t- Full and Quiet share one content model.\n125\t\n126\t## Workers\n127\t\n128\t- A worker's model shows on its line when it differs.\n129\t- Workers run on the plans.\n130\t- A queued worker keeps its row.\n131\t\n132\t## The page\n133\t\n134\t- The door is muted text.\n135\t- Diffs follow Studio's colours.",
+                "120\t- Quiet rows carry no ✓.\n121\t- A failure shows one ✗ at the right of its row.\n122\t- Opened content shows 16 lines.\n123\t- A read's preview shows its line numbers, muted.\n124\t- Full and Quiet share one content model.\n125\t\n126\t## Workers\n127\t\n128\t- A worker's model shows on its line when it differs.\n129\t- Workers run on the plans.\n130\t- A queued worker keeps its row.\n131\t\n132\t## The page\n133\t\n134\t- The door is muted text.\n135\t- Diffs follow Studio's colours.\n136\t",
             )),
             more: Some("… 4 more lines"),
+            whole: Some(
+                "120\t- Quiet rows carry no ✓.\n121\t- A failure shows one ✗ at the right of its row.\n122\t- Opened content shows 16 lines.\n123\t- A read's preview shows its line numbers, muted.\n124\t- Full and Quiet share one content model.\n125\t\n126\t## Workers\n127\t\n128\t- A worker's model shows on its line when it differs.\n129\t- Workers run on the plans.\n130\t- A queued worker keeps its row.\n131\t\n132\t## The page\n133\t\n134\t- The door is muted text.\n135\t- Diffs follow Studio's colours.\n136\t\n137\t## Studio\n138\t\n139\t- Studio adopts the crate's rows.",
+            ),
             ..fixture(
                 "a read of many lines",
                 "read_file",

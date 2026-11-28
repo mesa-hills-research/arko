@@ -1773,14 +1773,11 @@ fn line_diff(before: &str, after: &str) -> String {
             lines.push("\\ no newline at the end".to_string());
         }
     }
-    if lines.len() > DIFF_LINES {
+    // (A count never stands for one line.)
+    if lines.len() > DIFF_LINES + 1 {
         let more = lines.len() - DIFF_LINES;
         lines.truncate(DIFF_LINES);
-        lines.push(format!(
-            "… {} {}",
-            thousands(more),
-            crate::remote::noun(more, "more line", "more lines")
-        ));
+        lines.push(crate::remote::content::more_lines(Some(more)));
     }
     lines.join("\n")
 }

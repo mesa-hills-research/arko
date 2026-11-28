@@ -162,17 +162,15 @@ pub struct Options {
     /// Who opens the session, as the app's identity, kept in the session
     /// while it is open (`arko` for the command line).
     pub app: &'static str,
-    /// The app's name as people read it. Others trying to open the session
-    /// are told it has it open there, and the web page tags what the user
-    /// typed in it ("typed in …").
+    /// The app's display name. Arko names the app when it already has the
+    /// session open or when it holds the web page's links.
     pub app_name: &'static str,
     /// The front end shows the web page's links itself. The transcript
     /// (which the page's clients get too) then says where the page is
     /// served, without the session's key, and where the links and their QR
     /// codes are.
     pub shows_page_links: bool,
-    /// Where the user's input comes from (the terminal, or an app), as the
-    /// feed tags it.
+    /// Where the user's input comes from (the terminal or an app).
     pub source: remote::Source,
     /// A new session's kind, an agent working in `workspace` with its tools
     /// and workers, or a chat with none (which works in no folder).

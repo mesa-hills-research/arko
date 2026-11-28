@@ -13,8 +13,7 @@ use crate::images::Thumbnails;
 use crate::layout::{self, Count, Row, View};
 use crate::markdown::{self, Blocks};
 use crate::protocol::{
-    ActKind, CallStatus, ContentKind, Delivery, FileLine, ItemData, Kind, Level, Source,
-    WorkerState,
+    ActKind, CallStatus, ContentKind, Delivery, FileLine, ItemData, Kind, Level, WorkerState,
 };
 use crate::shimmer::Shimmer;
 use crate::spinner::Spinner;
@@ -893,29 +892,16 @@ fn item_row(id: u64, key: String, cell: RowCell, thinking: Memo<Option<u64>>) ->
     let title = local_time(item.at);
     let body = match item.kind {
         Kind::User => {
-            // Its tags, as they read now, or (`pending`) while it waited.
-            let tags_of = move |pending: bool| {
-                data.with(|item| {
-                    let mut tags = Vec::new();
-                    if let Some(tag) = words::delivery_tag(item.delivery, pending) {
-                        tags.push(tag.to_string());
-                    }
-                    match item.source {
-                        Some(Source::Terminal) => tags.push("typed in the terminal".into()),
-                        Some(Source::App) => tags.push(page.app.with(|app| {
-                            format!("typed in {}", if app.is_empty() { "an app" } else { app })
-                        })),
-                        _ => {}
-                    }
-                    (!tags.is_empty()).then(|| tags.join(" · "))
-                })
-            };
-            // A note the agent read after it waited keeps the room its tags
-            // had then, under the ones it has now, so its row keeps its
-            // height.
-            let tags = move || {
-                let now = tags_of(data.with(|item| item.pending));
-                match data.with(|item| item.waited_as.is_some()).then(|| tags_of(true)).flatten() {
+            // A note that waited keeps the room of its "pending" tag once
+            // read, so its row keeps its height.
+            let tag = move || {
+                let (now, waited) = data.with(|item| {
+                    (
+                        words::delivery_tag(item.delivery, item.pending),
+                        item.waited_as.and_then(|_| words::delivery_tag(item.delivery, true)),
+                    )
+                });
+                match waited {
                     Some(then) => Some(view! {
                         <span class="tag kept">
                             <span class="room" aria-hidden="true">{then}</span>
@@ -923,7 +909,7 @@ fn item_row(id: u64, key: String, cell: RowCell, thinking: Memo<Option<u64>>) ->
                         </span>
                     }
                     .into_any()),
-                    None => now.map(|tags| view! { <span class="tag">{tags}</span> }.into_any()),
+                    None => now.map(|tag| view! { <span class="tag">{tag}</span> }.into_any()),
                 }
             };
             // (Only "pending", which goes once the agent reads it, on words
@@ -934,7 +920,7 @@ fn item_row(id: u64, key: String, cell: RowCell, thinking: Memo<Option<u64>>) ->
                         && (item.pending || item.waited_as.is_some())
                         && item.images.is_empty()
                         && item.files.is_empty()
-                }) && tags_of(false).is_none()
+                })
             };
             // (Decided as soon as the row is in the page, before the frame
             // that settles the view, which then lays out the end with the
@@ -952,13 +938,12 @@ fn item_row(id: u64, key: String, cell: RowCell, thinking: Memo<Option<u64>>) ->
                     false => crate::frame::next_frame(decide),
                 }
             });
-            // Its images and files, then its words, and under it its tags
-            // and Copy (when it has words).
+            // Images and files first, then words, then the tag and Copy.
             let worded = move || !text.with(|text| text.trim().is_empty());
             view! {
                 <div class="bubble"><Thumbnails data=data /><SentFiles data=data />{move || text.get()}</div>
                 <div class="actions">
-                    {tags}
+                    {tag}
                     <Show when=worded>
                         <CopyButton label="Copy message" text=text />
                     </Show>

@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cache_timer::{self, dollars, token_count};
 use crate::lock;
-use crate::remote::{Level, Source, plural};
+use crate::remote::{Level, plural};
 
 /// The setting's name, as /settings, the web page and what Arko says of it
 /// call it.
@@ -1094,8 +1094,7 @@ impl crate::Harness {
     }
 
     /// `/keep-warm`, typed at the prompt or sent from the web page.
-    pub(crate) fn keep_warm_command(&mut self, argument: &str, source: Source) {
-        let before = (lock(&self.stats).keep_warm.clone(), load(&self.root));
+    pub(crate) fn keep_warm_command(&mut self, argument: &str) {
         let result = match parse(argument, Local::now()) {
             Err(error) => Err(error),
             Ok(Words::Show) => Ok(self.keep_warm_described()),
@@ -1103,9 +1102,8 @@ impl crate::Harness {
             Ok(Words::On(limits)) => self.keep_warm_on(limits),
             Ok(Words::Setting(setting)) => self.keep_warm_setting(setting),
         };
-        let after = (lock(&self.stats).keep_warm.clone(), load(&self.root));
         self.save_keep_warm();
-        self.setting_reply(result, source, before != after);
+        self.setting_reply(result);
     }
 
     /// An app's [`Request::KeepWarm`](crate::Request::KeepWarm) is on with
@@ -1266,7 +1264,7 @@ mod tests {
     use super::*;
     use crate::harness::Prompt;
     use crate::mock_model::ModelServer;
-    use crate::remote::Kind;
+    use crate::remote::{Kind, Source};
 
     const MINUTE: i64 = 60_000;
     const FIVE: Duration = Duration::from_secs(300);
@@ -2206,7 +2204,7 @@ mod tests {
         assert_eq!((setting.idle_hours, setting.dollars), (Some(15), Some(5.0)));
         assert!(
             said(&harness.feed).last().unwrap().starts_with(
-                "Changed from the web page. Every session keeps its prompt cache warm while it waits for you, for up to 15 hours after the last message or $5.00 (estimated on a plan)."
+                "Every session keeps its prompt cache warm while it waits for you, for up to 15 hours after the last message or $5.00 (estimated on a plan)."
             ),
             "{:?}",
             said(&harness.feed)

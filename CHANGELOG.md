@@ -47,6 +47,28 @@
   to sit right against the surface. Where the surface shows in the background's colour, as in the
   `terminal` theme and in some themes on a terminal of 256 colours, and with ASCII symbols, there
   are none.
+- Long content shows its first 16 lines as they show on screen, a line that wraps counting as each
+  of its rows, and its last line says how many more there are ("… 6 more lines"). Content of 17
+  lines shows whole instead of hiding one. A long line used to end the preview with a count of
+  characters ("… 1,240 more characters"), in outputs and in messages between agents.
+- At the line prompt, a command's output of five lines shows whole, and so does a skill's diff of
+  201 lines, where a last line said "… 1 more line".
+- A preview's code keeps its colours where the preview ends inside a string or a template that
+  closes further on. It showed without colours until opened. On the web page, two previews of the
+  same lines could show each other's colours.
+- On the web page, a door asks for the rest of its content as it nears the screen, so it can count
+  the lines it opens. Until the count comes it says "… more lines", and a click opens the rest
+  either way.
+- A double click on "… N more lines" selects a word and leaves the view where it was. It used to
+  move the view up by the lines the first click opened.
+
+### For apps
+
+- `content::preview(text)` no longer takes the content's kind. A preview holds 17 lines and at most
+  `content::PREVIEW_CHARS` characters, and cuts a long line without a "…". Its `more` counts lines
+  as a client that doesn't wrap shows them. A client that wraps shows `content::shown_rows` of its
+  rows and counts the rest from the whole, with the words of `content::more_lines`.
+  `content::door` and `content::PREVIEW_LINE_CHARS` are gone.
 
 ## 0.24.1 (2026-11-25)
 

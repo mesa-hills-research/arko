@@ -15,7 +15,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::remote::{Level, Source};
+use crate::remote::Level;
 
 /// The files, in the order the agents get them.
 const NAMES: [&str; 2] = ["AGENTS.md", "CLAUDE.md"];
@@ -188,11 +188,7 @@ impl crate::Harness {
     /// with `workers on` or `workers off` whether workers get them, at any
     /// time. The conversations and workers that start after it get the
     /// change.
-    pub(crate) fn project_command(&mut self, argument: &str, source: Source) {
-        let before = (
-            self.settings.project_instructions,
-            self.settings.worker_project_instructions,
-        );
+    pub(crate) fn project_command(&mut self, argument: &str) {
         let words: Vec<&str> = argument.split_whitespace().collect();
         let result = match words.as_slice() {
             [] | ["workers"] => Ok(self.project_line()),
@@ -204,12 +200,7 @@ impl crate::Harness {
             },
             _ => Err(USAGE.to_string()),
         };
-        let changed = before
-            != (
-                self.settings.project_instructions,
-                self.settings.worker_project_instructions,
-            );
-        self.setting_reply(result, source, changed);
+        self.setting_reply(result);
     }
 
     /// The project's instructions new workers get in their first message,

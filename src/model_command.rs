@@ -17,7 +17,7 @@ use arko_workflows::notes::{Note, NoteSource};
 use crate::agents::{self, AgentSettings, Effort, MAIN, ModelSettings};
 use crate::crew::{NewWorkers, WorkerSetup};
 use crate::providers::{self, OpenAiAuth};
-use crate::remote::{self, Level, Source};
+use crate::remote::{self, Level};
 use crate::session::Settings;
 use crate::{Conversation, Harness, index, lock};
 
@@ -91,45 +91,15 @@ fn shown(model: &ModelSettings) -> String {
 impl Harness {
     /// `/model`, typed at the prompt or sent from the page, says or changes
     /// an agent's model, in a plain line.
-    pub(crate) fn model_command(&mut self, argument: &str, source: Source) {
-        let before = (
-            self.settings.main.clone(),
-            self.settings.worker.clone(),
-            self.settings.own_worker_model,
-        );
+    pub(crate) fn model_command(&mut self, argument: &str) {
         let result = parse(argument).and_then(|request| self.model_request(request));
-        let changed = before
-            != (
-                self.settings.main.clone(),
-                self.settings.worker.clone(),
-                self.settings.own_worker_model,
-            );
-        self.setting_reply(result, source, changed);
+        self.setting_reply(result);
     }
 
-    fn reply_settings(&self) -> (bool, bool) {
-        (self.settings.text_replies, self.settings.cc_handover)
-    }
-
-    pub(crate) fn setting_reply(
-        &mut self,
-        result: Result<String, String>,
-        source: Source,
-        changed: bool,
-    ) {
+    /// Shows a setting command's result in the transcript and at the line prompt.
+    pub(crate) fn setting_reply(&mut self, result: Result<String, String>) {
         match result {
-            Ok(text) => {
-                if source == Source::Web {
-                    let origin = if changed {
-                        "Changed from the web page."
-                    } else {
-                        "From the web page."
-                    };
-                    self.say(Level::Info, &format!("{origin} {text}"));
-                } else {
-                    self.mirrored(|harness| harness.output.line(&text));
-                }
-            }
+            Ok(text) => self.mirrored(|harness| harness.output.line(&text)),
             Err(error) => {
                 self.mirrored(|harness| harness.output.line(&harness.output.error(&error)))
             }
@@ -244,16 +214,14 @@ impl Harness {
     /// `on` or `off` changes it before the conversation starts (the agents
     /// are built again). Once it has started, the main agent keeps it for
     /// the session, as it keeps its model.
-    pub(crate) fn text_replies_command(&mut self, argument: &str, source: Source) {
-        let before = self.reply_settings();
+    pub(crate) fn text_replies_command(&mut self, argument: &str) {
         let result = match argument {
             "" => Ok(self.text_replies_line()),
             "on" => self.set_text_replies(true),
             "off" => self.set_text_replies(false),
             _ => Err("/text-replies takes on or off (/text-replies off).".to_string()),
         };
-        let changed = before != self.reply_settings();
-        self.setting_reply(result, source, changed);
+        self.setting_reply(result);
     }
 
     /// How the main agent ends its turns, as `/text-replies` says it.
@@ -297,16 +265,14 @@ impl Harness {
     /// before the conversation starts (the agents are built again). Once it
     /// has started, the session keeps it, because it is part of the agents' saved
     /// configurations.
-    pub(crate) fn cc_compact_command(&mut self, argument: &str, source: Source) {
-        let before = self.reply_settings();
+    pub(crate) fn cc_compact_command(&mut self, argument: &str) {
         let result = match argument {
             "" => Ok(self.cc_compact_line()),
             "on" => self.set_cc_compact(true),
             "off" => self.set_cc_compact(false),
             _ => Err("/cc-compact takes on or off (/cc-compact off).".to_string()),
         };
-        let changed = before != self.reply_settings();
-        self.setting_reply(result, source, changed);
+        self.setting_reply(result);
     }
 
     /// Whether an agent of the session runs in Claude Code, meaning the main agent

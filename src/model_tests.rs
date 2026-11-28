@@ -152,7 +152,7 @@ async fn before_the_start_model_sets_the_main_agent_and_after_it_opens_a_new_con
     // Between turns it opens a new conversation on luna, whose first
     // request holds a brief of the first.
     let switch = harness.switch_of("/model luna").expect("a switch");
-    assert!(!harness.switch(switch, Source::Terminal, &mut inputs).await);
+    assert!(!harness.switch(switch, &mut inputs).await);
     assert_eq!(harness.settings.main.model, "gpt-6-luna");
     assert!(matches!(
         harness.turn(Prompt::User("Hello on luna.".into()), &mut inputs).await,
@@ -398,18 +398,12 @@ async fn before_the_start_model_worker_sets_the_workers_own_model() {
     ));
     assert!(harness.live_command("/model", Source::Terminal));
     assert!(said(&harness.feed).contains("The main agent runs gpt-6.2-sol (high effort). /model MODEL [EFFORT]"));
-    // From the web page, the same, and the terminal says where it came from.
+    // The page gets the same reply as the terminal, including on a repeat.
     assert!(harness.live_command("/model worker astra low", Source::Web));
-    assert!(
-        said(&harness.feed)
-            .contains("Changed from the web page. Workers without a profile or a model of their own now run gpt-6.2-astra (low effort).")
-    );
     assert_eq!(harness.settings.worker.effort, Effort::Low);
     assert!(harness.live_command("/model worker astra low", Source::Web));
-    assert!(
-        said(&harness.feed)
-            .contains("From the web page. Workers without a profile or a model of their own now run gpt-6.2-astra (low effort).")
-    );
+    let reply = "Workers without a profile or a model of their own now run gpt-6.2-astra (low effort).";
+    assert!(said(&harness.feed).ends_with(&format!("{reply}\n{reply}")));
     harness.crew.as_ref().unwrap().shutdown().await;
 }
 

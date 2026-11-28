@@ -1306,9 +1306,9 @@ impl crate::Harness {
     /// The open sessions of this process use a change from their next
     /// request. This one waits for the change on this thread, where a session
     /// that runs tasks uses [`openrouter_live`](Self::openrouter_live).
-    pub(crate) fn openrouter_command(&mut self, argument: &str, source: crate::remote::Source) {
+    pub(crate) fn openrouter_command(&mut self, argument: &str) {
         let result = run_command(&self.root, self.keys.id(), &self.feed, argument);
-        self.setting_reply(result, source, false);
+        self.setting_reply(result);
     }
 
     /// [`openrouter_command`](Self::openrouter_command) for a line the session
@@ -1332,7 +1332,7 @@ impl crate::Harness {
             tokio::task::spawn_blocking(move || run_command(&root, origin, &feed, &argument))
                 .await
                 .unwrap_or_else(|_| Err("The change stopped.".to_string()));
-        self.setting_reply(result, source, false);
+        self.setting_reply(result);
         // (A setting it changed shows in the status and the details.)
         self.gauges.touch();
         self.publish_details();

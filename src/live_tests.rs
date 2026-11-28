@@ -198,10 +198,10 @@ async fn outside_access_turned_on_and_off_mid_turn_reaches_the_shell_the_file_to
 }
 
 /// The web page turns outside access on and off with the same commands.
-/// The terminal and the page get a notice, a repeated or wrong command
-/// says so, and the page's status shows the setting.
+/// Both transcripts show the result once, and the page's status shows
+/// the setting.
 #[tokio::test]
-async fn outside_access_changed_from_the_web_page_is_announced() {
+async fn outside_access_changed_on_the_page_has_one_reply() {
     let temp = tempfile::tempdir().unwrap();
     let (mut harness, mut inputs, sender) = harness(temp.path(), LLMClient::new(), true);
     let actions = harness.remote_actions.clone();
@@ -213,8 +213,8 @@ async fn outside_access_changed_from_the_web_page_is_announced() {
         until(|| {
             says(
                 &feed,
-                "notice",
-                "Outside access turned on from the web page.",
+                "output",
+                "Outside access is on, so the agents may delete",
             )
         })
         .await;
@@ -230,8 +230,8 @@ async fn outside_access_changed_from_the_web_page_is_announced() {
         until(|| {
             says(
                 &feed,
-                "notice",
-                "Outside access turned off from the web page.",
+                "output",
+                "Outside access is off, so the agents can't",
             )
         })
         .await;
@@ -245,12 +245,19 @@ async fn outside_access_changed_from_the_web_page_is_announced() {
     .await
     .unwrap();
     assert!(!outside.is_on());
+    let snapshot = harness.feed.subscribe().0;
+    let warnings = snapshot.items.iter().filter(|item| {
+        item.kind == remote::Kind::Output
+            && item.level == Some(Level::Warn)
+            && item.text.starts_with("Outside access is on, so the agents may delete")
+    });
+    assert_eq!(warnings.count(), 1);
+    assert!(texts(&harness.feed, "notice").is_empty());
     let outputs = texts(&harness.feed, "output");
     for expected in [
         "Outside access is on, so the agents may delete",
         "Outside access is already on.",
         "`sideways`: use /outside on or /outside off.",
-        "Outside access is on, so the agents may delete",
         "Outside access is off, so the agents can't",
     ] {
         assert!(
@@ -911,17 +918,17 @@ async fn a_lone_handover_argument_can_suggest_a_model() {
     assert!(!output(&mut harness, "/handover-at main noen").contains("Did you mean"));
 }
 
-/// A size from the web page is announced at the terminal.
+/// Setting the handover size on the page shows the new size once.
 #[tokio::test]
-async fn a_handover_size_set_from_the_web_page_is_announced() {
+async fn setting_the_handover_size_on_the_page_has_one_reply() {
     let temp = tempfile::tempdir().unwrap();
     let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
-    harness.live_command("/handover-at 150k", Source::Web);
-    assert!(says(
-        &harness.feed,
-        "notice",
-        "The handover size was set to 150k from the web page."
-    ));
+    assert!(harness.live_command("/handover-at main 150k", Source::Web));
+    assert_eq!(
+        texts(&harness.feed, "output"),
+        ["The main agent now hands over at 150k tokens of input."]
+    );
+    assert!(texts(&harness.feed, "notice").is_empty());
     assert_eq!(harness.handover.at(), 150_000);
 }
 
@@ -937,22 +944,25 @@ async fn an_openrouter_workers_handover_size_ignores_slug_case() {
 }
 
 #[tokio::test]
-async fn scoped_handover_sizes_set_from_the_web_page_are_announced() {
+async fn setting_scoped_handover_sizes_on_the_page_shows_the_effective_sizes() {
     let temp = tempfile::tempdir().unwrap();
     let server = worker_counting_server(10).await;
     let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), false);
     harness.live_command("/handover-at neon 500k", Source::Web);
     assert!(says(
         &harness.feed,
-        "notice",
-        "The handover size for workers on neon was set to 500k from the web page."
+        "output",
+        "Workers on neon hand over at 500k tokens of input."
     ));
     let end = harness.turn(Prompt::User("How many files?".into()), &mut inputs).await;
     assert!(matches!(end, TurnEnd::Answered));
     harness.live_command("/handover-at r1 60k", Source::Web);
-    assert!(says(&harness.feed, "notice", "r1's handover size was set to 60k from the web page."));
+    let answer = |harness: &Harness| texts(&harness.feed, "output").pop().unwrap();
+    assert_eq!(answer(&harness), "r1 hands over at 60k tokens of input.");
     harness.live_command("/handover-at r1 default", Source::Web);
-    assert!(says(&harness.feed, "notice", "r1's handover size was cleared from the web page."));
+    let inherited = answer(&harness);
+    assert!(inherited.starts_with("r1 hands over at "), "{inherited}");
+    assert!(inherited.ends_with(", its model's default."), "{inherited}");
     harness.crew.as_ref().unwrap().shutdown().await;
 }
 
@@ -1401,7 +1411,7 @@ async fn the_pages_sessions_outlast_a_restart_and_end_when_it_is_turned_off() {
     };
     assert_eq!(checked(base.clone(), again.clone()).await, 204);
     // Turned off and on, the page lets it in no more.
-    harness.stop_page(Source::Terminal).await;
+    harness.stop_page().await;
     assert!(!harness.session.dir.join(remote::SESSIONS_FILE).exists());
     harness.start_remote(local).await;
     let base = format!("http://{}", harness.remote.as_ref().unwrap().addr());
@@ -1442,9 +1452,7 @@ async fn remote_off_ends_the_saved_sessions_when_the_page_isnt_on() {
     let saved = harness.session.dir.join(remote::SESSIONS_FILE);
     assert!(saved.exists());
 
-    harness
-        .remote_command("/remote off", Source::Terminal)
-        .await;
+    harness.remote_command("/remote off").await;
     assert!(!saved.exists());
     harness.start_remote(local).await;
     let addr = harness.remote.as_ref().unwrap().addr();
@@ -1459,9 +1467,7 @@ async fn remote_off_ends_the_saved_sessions_when_the_page_isnt_on() {
 
     // A folder in the file's place can't be deleted.
     std::fs::create_dir(&saved).unwrap();
-    harness
-        .remote_command("/remote off", Source::Terminal)
-        .await;
+    harness.remote_command("/remote off").await;
     assert_ne!(std::fs::read_to_string(&key_path).unwrap(), key);
     assert!(
         says(
@@ -1811,7 +1817,7 @@ async fn a_main_agent_in_claude_code_shows_its_thinking_and_text_beside_its_call
         let (mut harness, mut inputs, _sender, managers, _fake) =
             in_claude_code(temp.path(), script);
         if text_replies {
-            harness.text_replies_command("on", Source::Terminal);
+            harness.text_replies_command("on");
             assert!(harness.main_config.tool_config.ends_task_with_text());
         }
         let end = tokio::time::timeout(
@@ -1892,7 +1898,7 @@ async fn a_main_agent_in_claude_code_with_text_replies_answers_with_message_user
         {"text": "Done: nothing left to do."},
     ]]);
     let (mut harness, mut inputs, _sender, managers, fake) = in_claude_code(temp.path(), script);
-    harness.text_replies_command("on", Source::Terminal);
+    harness.text_replies_command("on");
     assert!(harness.main_config.tool_config.ends_task_with_text());
     let end = tokio::time::timeout(
         Duration::from_secs(60),

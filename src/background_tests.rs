@@ -421,13 +421,13 @@ async fn the_background_after_command_sets_keeps_and_tells() {
     let said = |start: &str| {
         outputs
             .iter()
-            .any(|(kind, text, _)| (kind == "output" || kind == "notice") && text.contains(start))
+            .any(|(kind, text, _)| kind == "output" && text.contains(start))
     };
     assert!(said(
         "A shell command or another long call (an MCP tool, index_create) still running after 10 minutes moves to the background"
     ));
     assert!(said("isn't a time"));
-    assert!(said("Background after was set to 5m from the web page."));
+    assert!(!outputs.iter().any(|(kind, _, _)| kind == "notice"));
     assert!(said(
         "still running after 5 minutes moves to the background"
     ));
@@ -1779,8 +1779,7 @@ async fn a_monitors_warning_wakes_the_agent_before_its_cache_expires() {
 
 /// `/monitor-wakes` says how long a monitor's warning wakes the agent after
 /// your last message, sets it (or auto, always or off), keeps it in the
-/// session, and the monitors follow at once. A change from the web page is
-/// said in the terminal too.
+/// session. The monitors follow at once and both transcripts show the result.
 #[tokio::test]
 async fn the_monitor_wakes_command_sets_and_keeps() {
     let server = ModelServer::start(Arc::new(|_, _| Box::pin(async { complete("m1", "Noted.") })))
@@ -1806,14 +1805,15 @@ async fn the_monitor_wakes_command_sets_and_keeps() {
     let said = |start: &str| {
         outputs
             .iter()
-            .any(|(kind, text, _)| (kind == "output" || kind == "notice") && text.contains(start))
+            .any(|(kind, text, _)| kind == "output" && text.contains(start))
     };
     // (Auto is 90% of the 30-minute cache the test's model has.)
     assert!(said(
         "A monitor's warning wakes the agent while the prompt cache from your last message lasts (now 27 minutes)"
     ));
     assert!(said("isn't a time"));
-    assert!(said("Monitor wakes was set to 30m from the web page."));
+    assert!(said("A monitor's warning wakes the agent for 30 minutes after your last message"));
+    assert!(!outputs.iter().any(|(kind, _, _)| kind == "notice"));
     assert!(said("No change. A monitor's warning always wakes the agent"));
     managers.shutdown().await;
 }

@@ -2499,11 +2499,13 @@ async function pixelCases(cdp, agent) {
       });
     }
     // A command's output at the end, its first lines and the door to the
-    // rest, which the page asks Arko for. Its whole comes after the click's
-    // frame or before it, and either way the door opens below the content's
-    // first lines and moves no line above it. Closing it again keeps those
-    // lines where they show, and the door under the pointer where none of
-    // them does (a long content closed from its end).
+    // rest, whose whole the page asks Arko for as the door comes near the
+    // view, held back here as a slow connection would. Its whole comes after
+    // the click's frame or before it, and either way the door opens below
+    // the content's first lines and moves no line above it. Closing it again
+    // keeps those lines where they show, and the door under the pointer
+    // where none of them does (a long content closed from its end). Closed,
+    // its door counts the lines it opens.
     for (const [order, long] of [['after', false], ['before', false], ['after', true]]) {
       const name = long
         ? 'a long door opened at the end while following and closed from its end keeps its lines, then the door, in place'
@@ -2513,6 +2515,7 @@ async function pixelCases(cdp, agent) {
         for (let at = 0; at < 12; at++) await run.feed({ do: 'text', text: `${run.some(12, 8)}\n\n` });
         const { call } = await run.feed({ do: 'call', tool: 'shell', parameters: { command: `cargo build -p ${run.words(1)}` } });
         const output = Array.from({ length: long ? 90 : 30 }, () => `${run.some(2, 4)} ok`).join('\n');
+        await run.holdWholes();
         await run.feed({ do: 'result', call, tool: 'shell', output: `exit code 0, 41.0 s\n${output}` });
         await run.feed({ do: 'end' });
         await run.settle(null);
@@ -2533,7 +2536,7 @@ async function pixelCases(cdp, agent) {
         if (!shut || shut.below > 0) return `no door on the screen (${JSON.stringify(shut)})`;
         const before = await run.look();
         if (!follows(before)) return `not following before the click (${before.choice})`;
-        await run.holdWholes();
+        if (shut.label !== '… more lines') return `the door counted a whole it didn't have ("${shut.label}")`;
         if (order === 'after') {
           await run.click(shut.x, shut.y);
           await run.settle(null);
@@ -2569,7 +2572,7 @@ async function pixelCases(cdp, agent) {
         await run.settle(null);
         const closed = await run.look();
         const again = await run.evaluate(door);
-        if (again.label !== shut.label || again.lines !== shut.lines) return `the door didn't close ("${again.label}", ${again.lines} lines)`;
+        if (!/^… [\d,]+ more lines$/.test(again.label) || again.lines !== shut.lines) return `the door didn't close ("${again.label}", ${again.lines} lines)`;
         if (long) {
           if (Math.round(again.top - reached.top) !== 0) return `closing moved the door ${Math.round(again.top - reached.top)}`;
           const below = still(ready, closed, reached.top, Infinity);

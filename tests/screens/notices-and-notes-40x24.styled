@@ -44,7 +44,7 @@ style 15 0 40 fg=#dedede bg=#131313
 text 16 "▎ Keep the old name for the config file"
 style 16 0 39 fg=#9d9d9d bg=#202020
 style 16 39 40 fg=#dedede bg=#202020
-text 17 "▎            pending · from the web page"
+text 17 "▎                                pending"
 style 17 0 2 fg=#9d9d9d bg=#202020
 style 17 2 40 fg=#9d9d9d bg=#202020 italic
 text 18 ""

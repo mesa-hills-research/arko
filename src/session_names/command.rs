@@ -1,14 +1,12 @@
 //! `/session-names`, typed at the line prompt or sent from the web page,
 //! and from the full-screen view with words.
 
-use crate::remote::Source;
-
 impl crate::Harness {
     /// Shows or sets how sessions are named. Without words it says the
     /// setting and the forms. The words are `words`, or the ways in the
     /// order to try them. It takes effect from the next session's first
     /// message.
-    pub(crate) fn session_names_command(&mut self, argument: &str, source: Source) {
+    pub(crate) fn session_names_command(&mut self, argument: &str) {
         let before = super::load(&self.root);
         let words: Vec<&str> = argument.split_whitespace().collect();
         let result = if words.is_empty() {
@@ -19,8 +17,7 @@ impl crate::Harness {
                 Ok(super::describe(&ways))
             })
         };
-        let changed = before != super::load(&self.root);
-        self.setting_reply(result, source, changed);
+        self.setting_reply(result);
     }
 }
 
@@ -80,11 +77,10 @@ mod tests {
             "{}",
             said(&harness)
         );
-        // From the web page, the change is announced.
         assert!(harness.live_command("/session-names words", Source::Web));
         assert!(load(&harness.root).is_empty());
         assert!(
-            said(&harness).starts_with("Changed from the web page."),
+            said(&harness).starts_with("Sessions are named by the first words of their first message."),
             "{}",
             said(&harness)
         );

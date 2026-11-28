@@ -1556,15 +1556,15 @@ mod tests {
         assert!(
             notices
                 .iter()
-                .any(|text| text == "The web page was turned off in an app."),
+                .any(|text| text == "The web page was turned off."),
             "{notices:?}"
         );
         assert!(
             notices
                 .iter()
-                .any(|text| text.starts_with("The session's key was changed in an app"))
+                .any(|text| text == "The session's key was changed, so the old links no longer work."),
+            "{notices:?}"
         );
-        assert!(!notices.iter().any(|text| text.contains("at the terminal")));
         assert_eq!(
             ask_for(&seam, |reply| Request::NewWebPageKey { reply }).await,
             Ok(None)

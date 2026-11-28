@@ -400,11 +400,47 @@ pub fn item_code(item: &Item) -> Vec<CodeSpans> {
         Kind::Text | Kind::Thinking => code_blocks(&item.text, true),
         Kind::Reply | Kind::Message | Kind::Question => code_blocks(&item.text, false),
         Kind::Result => match item.content {
-            Some(kind) => content_code(kind, &item.text, item.language.as_deref()),
+            Some(kind) => preview_code(
+                kind,
+                &item.text,
+                item.whole.as_deref(),
+                item.language.as_deref(),
+            ),
             None => Vec::new(),
         },
         _ => Vec::new(),
     }
+}
+
+/// The highlighting of a content's preview `text`, which is the start of
+/// its `whole` where it leaves some out. It's worked out on the whole, so a
+/// string or a comment the preview cuts keeps its colour, and clipped to the
+/// preview's code. A whole past the size highlighted has its preview's own.
+fn preview_code(
+    kind: ContentKind,
+    text: &str,
+    whole: Option<&str>,
+    language: Option<&str>,
+) -> Vec<CodeSpans> {
+    let own = || content_code(kind, text, language);
+    let (Some(whole), Some(code)) = (whole, content::code(kind, text)) else {
+        return own();
+    };
+    let of_whole = content::code(kind, whole).filter(|of_whole| of_whole.starts_with(&code));
+    let Some(spans) = of_whole.and_then(|_| content_code(kind, whole, language).pop()) else {
+        return own();
+    };
+    let end = code.len() as u32;
+    let spans = spans
+        .spans
+        .into_iter()
+        .filter(|[start, ..]| *start < end)
+        .map(|[start, stop, name]| [start, stop.min(end), name])
+        .collect();
+    vec![CodeSpans {
+        hash: code_hash(&code),
+        spans,
+    }]
 }
 
 /// The highlighting of each numbered line of a content `text` of `kind`,
@@ -487,6 +523,51 @@ mod tests {
         let spans = spans(grammar("rs").unwrap(), &nested);
         assert!(started.elapsed() < std::time::Duration::from_millis(1500));
         assert!(spans.is_empty() || started.elapsed().as_micros() < u128::from(HIGHLIGHT_MICROS));
+    }
+
+    /// A preview's highlighting is its whole's, so a template that opens in
+    /// the preview and closes after it reads as a string, as it does open.
+    #[test]
+    fn a_preview_is_highlighted_as_its_whole_is() {
+        let body: Vec<String> = (1..=18).map(|n| format!("row {n}")).collect();
+        let code = format!("const data = `\n{}\n`;\nreturn data;", body.join("\n"));
+        let (preview, more) = content::preview(&code);
+        assert!(more.is_some());
+        let mut item = Item::new(Kind::Result, preview.clone());
+        item.content = Some(ContentKind::Code);
+        item.language = Some("js".into());
+        item.whole = Some(code.as_str().into());
+        let spans = item_code(&item);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].hash, code_hash(&preview));
+        let named = named(&preview, &spans[0].spans);
+        assert!(
+            named
+                .iter()
+                .any(|(text, name)| text.contains("row 16") && *name == "string"),
+            "{named:?}"
+        );
+        // (Clipped to the preview.)
+        assert!(
+            spans[0]
+                .spans
+                .iter()
+                .all(|[_, end, _]| *end as usize <= preview.len())
+        );
+        // The terminal's lines of the whole have the same.
+        let lines = content_line_spans(ContentKind::Code, &code, Some("js")).unwrap();
+        let row = &lines[16];
+        assert!(
+            row.iter().any(|[start, end, name]| {
+                HIGHLIGHT_NAMES[*name as usize] == "string"
+                    && *start == 0
+                    && *end as usize == "row 16".len()
+            }),
+            "{row:?}"
+        );
+        // Without its whole, the preview has its own.
+        item.whole = None;
+        assert_eq!(item_code(&item)[0].hash, code_hash(&preview));
     }
 
     /// Every language's query compiles with its grammar.

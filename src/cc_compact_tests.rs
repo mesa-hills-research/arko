@@ -78,14 +78,11 @@ async fn cc_compact_changes_before_the_conversation_starts_only() {
     let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
     let reading = |harness: &Harness| remote::Meter::read(harness.gauges.as_ref());
     let not_in_claude_code = "The agents aren't in Claude Code, so they hand over at the handover size and /cc-compact changes nothing in this session.";
-    harness.cc_compact_command("off", Source::Terminal);
+    harness.cc_compact_command("off");
     assert!(answered(&harness, not_in_claude_code));
     assert!(!harness.settings.cc_handover);
-    harness.cc_compact_command("off", Source::Web);
-    assert!(
-        texts(&harness.feed, "notice")
-            .contains(&format!("From the web page. {not_in_claude_code}"))
-    );
+    assert!(harness.live_command("/cc-compact off", Source::Web));
+    assert_eq!(texts(&harness.feed, "output").last().unwrap(), not_in_claude_code);
 
     // The main agent on luna (the mock model), and the workers on cc:opus.
     let luna = harness.settings.main.clone();
@@ -97,12 +94,12 @@ async fn cc_compact_changes_before_the_conversation_starts_only() {
     harness.publish_models();
     assert!(reading(&harness).settings.cc_compact);
     assert!(agents::compacts(&harness.worker_config));
-    harness.cc_compact_command("", Source::Terminal);
+    harness.cc_compact_command("");
     assert!(answered(
         &harness,
         "Agents in Claude Code compact at the handover size. Claude Code compacts the conversation, and the agent goes on in it. /cc-compact off changes that before the conversation starts."
     ));
-    harness.cc_compact_command("off", Source::Terminal);
+    harness.cc_compact_command("off");
     assert!(answered(
         &harness,
         "Agents in Claude Code now hand over at the handover size. The agent writes a report and goes on from it in a fresh conversation."
@@ -112,21 +109,18 @@ async fn cc_compact_changes_before_the_conversation_starts_only() {
     assert!(harness.worker_config.runs_in_claude_code());
     assert!(harness.session.load_settings().unwrap().cc_handover);
     assert!(!reading(&harness).settings.cc_compact);
-    harness.cc_compact_command("off", Source::Terminal);
+    harness.cc_compact_command("off");
     assert!(answered(
         &harness,
         "Agents in Claude Code hand over at the handover size already. The agent writes a report and goes on from it in a fresh conversation."
     ));
-    harness.cc_compact_command("off", Source::Web);
-    assert!(texts(&harness.feed, "notice").contains(
-        &"From the web page. Agents in Claude Code hand over at the handover size already. The agent writes a report and goes on from it in a fresh conversation.".to_string()
-    ));
-    harness.cc_compact_command("on", Source::Web);
-    assert!(texts(&harness.feed, "notice").contains(
-        &"Changed from the web page. Agents in Claude Code now compact at the handover size. Claude Code compacts the conversation, and the agent goes on in it.".to_string()
-    ));
-    harness.cc_compact_command("off", Source::Terminal);
-    harness.cc_compact_command("sometimes", Source::Terminal);
+    assert!(harness.live_command("/cc-compact on", Source::Web));
+    assert_eq!(
+        texts(&harness.feed, "output").last().unwrap(),
+        "Agents in Claude Code now compact at the handover size. Claude Code compacts the conversation, and the agent goes on in it."
+    );
+    harness.cc_compact_command("off");
+    harness.cc_compact_command("sometimes");
     assert!(answered(
         &harness,
         "/cc-compact takes on or off (/cc-compact off)."
@@ -136,11 +130,11 @@ async fn cc_compact_changes_before_the_conversation_starts_only() {
         .turn(Prompt::User("Hi.".into()), &mut inputs)
         .await;
     assert!(matches!(end, TurnEnd::Answered));
-    harness.cc_compact_command("on", Source::Web);
-    assert!(texts(&harness.feed, "notice").contains(
-        &"From the web page. This session keeps what its agents in Claude Code do at the handover size. The agent writes a report and goes on from it in a fresh conversation. A new session takes --cc-compact or --no-cc-compact."
-            .to_string()
-    ));
+    assert!(harness.live_command("/cc-compact on", Source::Web));
+    assert_eq!(
+        texts(&harness.feed, "output").last().unwrap(),
+        "This session keeps what its agents in Claude Code do at the handover size. The agent writes a report and goes on from it in a fresh conversation. A new session takes --cc-compact or --no-cc-compact."
+    );
     assert!(harness.settings.cc_handover);
     assert!(!agents::compacts(&harness.worker_config));
 

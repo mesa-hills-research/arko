@@ -488,7 +488,7 @@ mod tests {
         );
         let code = &blocks[0];
         let lines: Vec<&str> = runs[0].code.lines().collect();
-        assert_eq!(code.text, lines[..16].join("\n"));
+        assert_eq!(code.text, lines[..17].join("\n"));
         assert_eq!(code.more.as_deref(), Some("… 4 more lines"));
         assert_eq!(code.whole.as_deref(), Some(runs[0].code.as_str()));
         assert_eq!(

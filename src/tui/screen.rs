@@ -3029,12 +3029,14 @@ mod tests {
             ..Act::default()
         });
         app.transcript.apply(Update::Item(call));
-        let mut result = Item::new(Kind::Result, "1\n2\n3\n4");
+        let whole: Vec<String> = (1..=20).map(|n| n.to_string()).collect();
+        let (preview, more) = crate::remote::content::preview(&whole.join("\n"));
+        let mut result = Item::new(Kind::Result, preview);
         result.id = 3;
         result.call = Some(2);
         result.content = Some(crate::remote::ContentKind::Plain);
-        result.more = Some("… 3 more lines".into());
-        result.whole = Some("1\n2\n3\n4\n5\n6\n7".into());
+        result.more = more;
+        result.whole = Some(whole.join("\n").into());
         app.transcript.apply(Update::Item(result));
         let at = |rows: &[String], text: &str| {
             rows.iter()
@@ -3046,14 +3048,14 @@ mod tests {
             mouse(app, MouseEventKind::Down(left), 6, y as u16);
             mouse(app, MouseEventKind::Up(left), 6, y as u16);
         };
-        let rows = screen(&mut app, 60, 20);
+        let rows = screen(&mut app, 60, 40);
         click(&mut app, at(&rows, "▸ Ran ls"));
-        let rows = screen(&mut app, 60, 20);
-        let more = at(&rows, "… 3 more lines");
-        assert!(!rows.iter().any(|row| row.contains("│ 7")), "{rows:#?}");
+        let rows = screen(&mut app, 60, 40);
+        let more = at(&rows, "… 4 more lines");
+        assert!(!rows.iter().any(|row| row.contains("│ 20")), "{rows:#?}");
         click(&mut app, more);
-        let rows = screen(&mut app, 60, 20);
-        assert!(rows.iter().any(|row| row.contains("│ 7")), "{rows:#?}");
+        let rows = screen(&mut app, 60, 40);
+        assert!(rows.iter().any(|row| row.contains("│ 20")), "{rows:#?}");
         // The keyboard reaches it too, and closes it again.
         app.key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL));
         assert_eq!(
@@ -3061,16 +3063,16 @@ mod tests {
             Some(transcript::Target::Inner { row: 2, item: 3 })
         );
         app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-        let rows = screen(&mut app, 60, 20);
-        assert!(!rows.iter().any(|row| row.contains("│ 7")), "{rows:#?}");
+        let rows = screen(&mut app, 60, 40);
+        assert!(!rows.iter().any(|row| row.contains("│ 20")), "{rows:#?}");
         app.key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
         assert_eq!(app.transcript.focus, Some(transcript::Target::Block(2)));
         // A double click on that line selects a word of it, as it does on
         // the output's own line.
         app.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
         app.take_effects();
-        let rows = screen(&mut app, 60, 20);
-        let line = at(&rows, "… 3 more lines");
+        let rows = screen(&mut app, 60, 40);
+        let line = at(&rows, "… 4 more lines");
         let byte = rows[line].find("more").unwrap();
         let x = rows[line][..byte].chars().count() as u16 + 1;
         for kind in [
@@ -3080,7 +3082,7 @@ mod tests {
             MouseEventKind::Up(left),
         ] {
             mouse(&mut app, kind, x, line as u16);
-            screen(&mut app, 60, 20);
+            screen(&mut app, 60, 40);
         }
         let copied: Vec<String> = app
             .take_effects()
@@ -3091,8 +3093,8 @@ mod tests {
             })
             .collect();
         assert_eq!(copied, ["more"]);
-        let rows = screen(&mut app, 60, 20);
-        assert!(!rows.iter().any(|row| row.contains("│ 7")), "{rows:#?}");
+        let rows = screen(&mut app, 60, 40);
+        assert!(!rows.iter().any(|row| row.contains("│ 20")), "{rows:#?}");
     }
 
     /// Ctrl+G puts the keyboard on the last row that opens, ↑ and ↓ move it,
@@ -3980,14 +3982,15 @@ mod tests {
             kind: crate::remote::ActKind::Command,
             ..Default::default()
         });
-        // (As the feed makes a command's content, with a shorter preview.)
-        let output: Vec<String> = (1..=10).map(|n| format!("line {n}")).collect();
-        let mut block = Item::new(Kind::Result, output[..4].join("\n"));
+        // (As the feed makes a command's content.)
+        let output: Vec<String> = (1..=22).map(|n| format!("line {n}")).collect();
+        let (preview, more) = crate::remote::content::preview(&output.join("\n"));
+        let mut block = Item::new(Kind::Result, preview);
         block.content = Some(crate::remote::ContentKind::Plain);
-        block.more = Some("… 6 more lines".into());
+        block.more = more;
         block.whole = Some(output.join("\n").into());
         block.call = Some(2);
-        let after = Item::new(Kind::Output, "a\nb\nc\nd\ne\nf");
+        let after = Item::new(Kind::Output, "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk");
         for (id, mut item) in [Item::new(Kind::Reply, "Intro."), call, block, after]
             .into_iter()
             .enumerate()
@@ -3995,98 +3998,78 @@ mod tests {
             item.id = id as u64 + 1;
             app.update(Update::Item(item), Activity::default);
         }
-        // Eight rows of transcript, scrolled up to the block's lines (past
+        // Twenty rows of transcript, scrolled up to the block's lines (past
         // the output's blank row at the end).
-        screen(&mut app, 40, 13);
-        app.transcript.scroll(-5);
-        let rows = screen(&mut app, 40, 13);
+        screen(&mut app, 40, 25);
+        app.transcript.scroll(-10);
+        let rows = screen(&mut app, 40, 25);
         assert_eq!(rows[0], "│ line 1");
-        assert_eq!(rows[4], "│ … 6 more lines");
+        assert_eq!(rows[15], "│ line 16");
+        assert_eq!(rows[16], "│ … 6 more lines");
         let left = MouseButton::Left;
         let click = |app: &mut App, x: u16, y: u16| {
             mouse(app, MouseEventKind::Down(left), x, y);
             mouse(app, MouseEventKind::Up(left), x, y);
-            screen(app, 40, 13)
+            screen(app, 40, 25)
         };
-        let rows = click(&mut app, 12, 4);
-        assert_eq!(
-            rows[..7],
-            [
-                "│ line 1",
-                "│ line 2",
-                "│ line 3",
-                "│ line 4",
-                "│ line 5",
-                "│ line 6",
-                "│ line 7",
-            ]
-        );
-        assert!(rows[7].starts_with("│ line 8 "), "{rows:#?}");
+        let rows = click(&mut app, 12, 16);
+        let first: Vec<String> = (1..=19).map(|n| format!("│ line {n}")).collect();
+        assert_eq!(rows[..19], first);
+        assert!(rows[19].starts_with("│ line 20 "), "{rows:#?}");
         // Its last line closes it, the first lines staying on their rows.
         app.transcript.scroll(3);
-        let rows = screen(&mut app, 40, 13);
+        let rows = screen(&mut app, 40, 25);
         assert_eq!(rows[0], "│ line 4");
         assert!(
-            rows[7].starts_with("│ ↑ show the first lines only"),
+            rows[19].starts_with("│ ↑ show the first lines only"),
             "{rows:#?}"
         );
         // (Elsewhere on the line, since the same cell again would be a double
         // click.)
-        let rows = click(&mut app, 14, 7);
-        assert_eq!(rows[..3], ["│ line 4", "│ … 6 more lines", ""]);
+        let rows = click(&mut app, 14, 19);
+        assert_eq!(rows[0], "│ line 4");
+        assert_eq!(rows[12..15], ["│ line 16", "│ … 6 more lines", ""]);
         // Closed from where none of the first lines shows, the line that
         // opens it again takes the row clicked.
-        click(&mut app, 16, 1);
-        app.transcript.scroll(2);
-        let rows = screen(&mut app, 40, 13);
-        assert_eq!(
-            rows[..6],
-            [
-                "│ line 6",
-                "│ line 7",
-                "│ line 8",
-                "│ line 9",
-                "│ line 10",
-                "│ ↑ show the first lines only",
-            ]
-        );
-        let rows = click(&mut app, 18, 5);
-        assert_eq!(
-            rows[1..7],
-            [
-                "│ line 1",
-                "│ line 2",
-                "│ line 3",
-                "│ line 4",
-                "│ … 6 more lines",
-                "",
-            ]
-        );
+        click(&mut app, 16, 13);
+        app.transcript.scroll(13);
+        let rows = screen(&mut app, 40, 25);
+        let rest: Vec<String> = (17..=22)
+            .map(|n| format!("│ line {n}"))
+            .chain(["│ ↑ show the first lines only".to_string()])
+            .collect();
+        assert_eq!(rows[..7], rest);
+        let rows = click(&mut app, 18, 6);
+        let before: Vec<String> = (11..=16)
+            .map(|n| format!("│ line {n}"))
+            .chain(["│ … 6 more lines".to_string(), String::new()])
+            .collect();
+        assert_eq!(rows[..8], before);
         // Back where the test began.
-        app.transcript.scroll(1);
-        let rows = screen(&mut app, 40, 13);
+        app.transcript.scroll(-10);
+        let rows = screen(&mut app, 40, 25);
         assert_eq!(rows[0], "│ line 1");
-        assert_eq!(rows[4], "│ … 6 more lines");
+        assert_eq!(rows[16], "│ … 6 more lines");
         assert!(app.take_effects().is_empty());
         let copy = |text: &str, what: &str| Effect::Copy {
             text: text.into(),
             what: what.into(),
         };
         // A drag over it copies.
-        mouse(&mut app, MouseEventKind::Down(left), 2, 4);
-        mouse(&mut app, MouseEventKind::Drag(left), 5, 4);
-        mouse(&mut app, MouseEventKind::Up(left), 5, 4);
-        assert_eq!(screen(&mut app, 40, 13)[4], "│ … 6 more lines");
+        mouse(&mut app, MouseEventKind::Down(left), 2, 16);
+        mouse(&mut app, MouseEventKind::Drag(left), 5, 16);
+        mouse(&mut app, MouseEventKind::Up(left), 5, 16);
+        assert_eq!(screen(&mut app, 40, 25)[16], "│ … 6 more lines");
         assert_eq!(app.take_effects(), [copy("… 6", "3 characters")]);
         // A double click copies a word, then a triple click (on another
         // cell) the line. (Frames are drawn between the clicks.)
-        click(&mut app, 7, 4);
-        let rows = click(&mut app, 7, 4);
-        assert_eq!(rows[4], "│ … 6 more lines");
+        click(&mut app, 7, 16);
+        let rows = click(&mut app, 7, 16);
+        assert_eq!(rows[16], "│ … 6 more lines", "{rows:#?}");
         for _ in 0..3 {
-            click(&mut app, 8, 4);
+            click(&mut app, 8, 16);
         }
-        assert_eq!(screen(&mut app, 40, 13)[4], "│ … 6 more lines");
+        assert_eq!(screen(&mut app, 40, 25)[16], "│ … 6 more lines");
         assert_eq!(
             app.take_effects(),
             [
@@ -4123,7 +4106,7 @@ mod tests {
         let lines: Vec<String> = (80..=105)
             .map(|n| format!("{n}\tlet x{n} = {n};"))
             .collect();
-        let (shown, more) = preview(ContentKind::Lines, &lines.join("\n"));
+        let (shown, more) = preview(&lines.join("\n"));
         let mut file = Item::new(Kind::Result, &shown);
         file.id = 4;
         file.call = Some(3);
@@ -4181,7 +4164,7 @@ mod tests {
         assert_eq!(gone[..door], before[..door], "{gone:#?}");
         assert!(gone[door].contains("No longer kept"), "{gone:#?}");
 
-        // A command's output whose fifth line is longer than a preview shows.
+        // A command's output whose fifth line wraps past what a preview shows.
         let mut app = self::app();
         let mut call = Item::new(Kind::Call, "$ cat log");
         call.id = 1;
@@ -4190,9 +4173,9 @@ mod tests {
             kind: ActKind::Command,
             ..Act::default()
         });
-        let long: Vec<String> = (0..150).map(|n| format!("w{n}")).collect();
+        let long: Vec<String> = (0..200).map(|n| format!("w{n}")).collect();
         let output = format!("one\ntwo\nthree\nfour\n{}\nsix", long.join(" "));
-        let (shown, more) = preview(ContentKind::Plain, &output);
+        let (shown, more) = preview(&output);
         let mut block = Item::new(Kind::Result, &shown);
         block.id = 2;
         block.call = Some(1);
@@ -4203,10 +4186,12 @@ mod tests {
             app.transcript.apply(Update::Item(item));
         }
         let before = screen(&mut app, 60, 30);
-        let door = at(&before, "more characters");
+        let door = at(&before, "more lines");
+        assert!(before[door - 1].contains(" w"), "{before:#?}");
         let after = click(&mut app, door);
-        // (The cut line's last row goes on where it was cut.)
-        assert_eq!(after[..door - 1], before[..door - 1], "{after:#?}");
+        // (The cut line goes on in the door's row.)
+        assert_eq!(after[..door], before[..door], "{after:#?}");
+        assert!(after[door].contains(" w"), "{after:#?}");
         assert!(after.iter().any(|row| row.contains("six")), "{after:#?}");
     }
 

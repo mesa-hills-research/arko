@@ -701,6 +701,14 @@ details.call > .holds, .row.result > .holds {
   cursor: pointer;
 }
 .holds .door:disabled { cursor: default; }
+/* Until it's measured, before it's drawn, a closed content holds the rows
+   it may show, 16 where its preview leaves some out, else 17. */
+.holds .content.cut > .held,
+.holds .content.counting > .held { overflow: hidden; box-sizing: content-box; }
+.holds .content.cut > .held { max-height: calc(16 * 18px); }
+.holds .content.counting > .held { max-height: calc(17 * 18px); }
+/* A content's whole, laid out out of sight to count its rows. */
+.holds > .measure { height: 0; margin: 0; overflow: hidden; visibility: hidden; }
 /* A worker's report, under its row in the main transcript, reads as text. */
 .row.status .holds .md { color: var(--text); }
 

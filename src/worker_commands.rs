@@ -10,7 +10,6 @@ use arko_workflows::notes::{Note, NoteSource};
 use crate::agents::{self, ModelChoice};
 use crate::billing::WorkerBilling;
 use crate::profiles::{self, Author, Place, Profile, Roots};
-use crate::remote::Source;
 use crate::ui;
 use crate::workers;
 use crate::{Harness, providers};
@@ -91,11 +90,9 @@ impl Harness {
     /// enforces it on each start. Before the conversation starts the agents
     /// are built again, since their instructions say what the main agent
     /// may choose. After, the main agent is told in a note.
-    pub(crate) fn worker_models_command(&mut self, argument: &str, source: Source) {
-        let before = self.settings.worker_models;
+    pub(crate) fn worker_models_command(&mut self, argument: &str) {
         let result = self.worker_models_request(argument);
-        let changed = before != self.settings.worker_models;
-        self.setting_reply(result, source, changed);
+        self.setting_reply(result);
     }
 
     fn worker_models_request(&mut self, argument: &str) -> Result<String, String> {
@@ -172,11 +169,9 @@ impl Harness {
     /// start hook holds each start to it. Before the conversation starts the
     /// agents are built again, since the main agent's instructions say it.
     /// After, the main agent is told in a note.
-    pub(crate) fn worker_billing_command(&mut self, argument: &str, source: Source) {
-        let before = self.settings.worker_billing;
+    pub(crate) fn worker_billing_command(&mut self, argument: &str) {
         let result = self.worker_billing_request(argument);
-        let changed = before != self.settings.worker_billing;
-        self.setting_reply(result, source, changed);
+        self.setting_reply(result);
     }
 
     fn worker_billing_request(&mut self, argument: &str) -> Result<String, String> {
@@ -243,11 +238,9 @@ impl Harness {
     /// the settings, says the daily API budget and the day's spend, or with
     /// `off`, `on` or dollars sets it, at any time. The start hook holds each
     /// start to it, and the agents aren't told.
-    pub(crate) fn api_budget_command(&mut self, argument: &str, source: Source) {
-        let before = self.settings.api_budget;
+    pub(crate) fn api_budget_command(&mut self, argument: &str) {
         let result = self.api_budget_request(argument);
-        let changed = before != self.settings.api_budget;
-        self.setting_reply(result, source, changed);
+        self.setting_reply(result);
     }
 
     fn api_budget_request(&mut self, argument: &str) -> Result<String, String> {
@@ -300,11 +293,9 @@ impl Harness {
     /// `/worker-depth`, typed at the prompt, sent from the page or chosen in
     /// the settings, says how many levels of workers the session allows, or
     /// sets it, from 1 to 4.
-    pub(crate) fn worker_depth_command(&mut self, argument: &str, source: Source) {
-        let before = self.settings.worker_depth;
+    pub(crate) fn worker_depth_command(&mut self, argument: &str) {
         let result = self.worker_depth_request(argument);
-        let changed = before != self.settings.worker_depth;
-        self.setting_reply(result, source, changed);
+        self.setting_reply(result);
     }
 
     fn worker_depth_request(&mut self, argument: &str) -> Result<String, String> {
@@ -362,11 +353,9 @@ impl Harness {
     /// conversation starts the agents are built again. After it the running
     /// workflow gets the cap, and its running workers have it at their next
     /// failed request.
-    pub(crate) fn worker_retry_cap_command(&mut self, argument: &str, source: Source) {
-        let before = self.settings.worker_retry_cap;
+    pub(crate) fn worker_retry_cap_command(&mut self, argument: &str) {
         let result = self.worker_retry_cap_request(argument);
-        let changed = before != self.settings.worker_retry_cap;
-        self.setting_reply(result, source, changed);
+        self.setting_reply(result);
     }
 
     fn worker_retry_cap_request(&mut self, argument: &str) -> Result<String, String> {
@@ -414,11 +403,9 @@ impl Harness {
     /// framework takes the limit as the workflow is built, so before the
     /// conversation starts the agents are built again, and after it the
     /// limit applies when the session opens again.
-    pub(crate) fn peer_messages_command(&mut self, argument: &str, source: Source) {
-        let before = self.settings.peer_messages;
+    pub(crate) fn peer_messages_command(&mut self, argument: &str) {
         let result = self.peer_messages_request(argument);
-        let changed = before != self.settings.peer_messages;
-        self.setting_reply(result, source, changed);
+        self.setting_reply(result);
     }
 
     fn peer_messages_request(&mut self, argument: &str) -> Result<String, String> {
@@ -468,11 +455,9 @@ impl Harness {
     /// in the settings, says whether the agent that started a worker gets a
     /// copy of the user's messages to it, or with `on` or `off` sets that.
     /// It applies from the next message, and the agents aren't told.
-    pub(crate) fn message_copies_command(&mut self, argument: &str, source: Source) {
-        let before = self.settings.message_copies;
+    pub(crate) fn message_copies_command(&mut self, argument: &str) {
         let result = self.message_copies_request(argument);
-        let changed = before != self.settings.message_copies;
-        self.setting_reply(result, source, changed);
+        self.setting_reply(result);
     }
 
     fn message_copies_request(&mut self, argument: &str) -> Result<String, String> {

@@ -492,7 +492,7 @@ impl Harness {
         confirmed: bool,
     ) -> bool {
         if is_remote_command(command) {
-            self.remote_command(command, source).await;
+            self.remote_command(command).await;
             reply.accept(Delivery::Command, None);
             return false;
         }
@@ -518,7 +518,7 @@ impl Harness {
             && let Some(switch) = self.switch_of(command)
         {
             let item = self.feed.user(command, source, Delivery::Command);
-            let quit = Box::pin(self.switch(switch, source, input)).await;
+            let quit = Box::pin(self.switch(switch, input)).await;
             reply.accept(Delivery::Command, Some(item));
             return quit;
         }

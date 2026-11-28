@@ -216,7 +216,7 @@ async fn the_main_agent_gets_them_once_per_conversation() {
 
     // Both, from the next conversation on, and the conversation under way keeps
     // what it got.
-    harness.project_command("both", Source::Terminal);
+    harness.project_command("both");
     assert!(texts(&harness.feed, "output").iter().any(|text| text.ends_with(
         "The conversation under way keeps what it got, and the next one gets the change."
     )));
@@ -232,7 +232,7 @@ async fn the_main_agent_gets_them_once_per_conversation() {
     );
 
     // Off, so neither, in the next conversation.
-    harness.project_command("off", Source::Terminal);
+    harness.project_command("off");
     harness.new_conversation();
     say(&mut harness, &mut inputs, "Plain.").await;
     assert_eq!(user_messages(&last(&bodies))[0], "Plain.");
@@ -307,12 +307,12 @@ async fn the_command_says_and_changes_the_choices() {
     let reading = |harness: &Harness| remote::Meter::read(harness.gauges.as_ref());
     let output = |harness: &Harness| texts(&harness.feed, "output");
 
-    harness.project_command("", Source::Terminal);
+    harness.project_command("");
     assert!(output(&harness).contains(
         &"Project instructions are set to one, so the agents get AGENTS.md, or CLAUDE.md when there is none. Here they get AGENTS.md. The main agent gets it once per conversation, in its first message. Workers don't get it. /project-instructions one, both or off changes which files, and /project-instructions workers on or off whether workers get them."
             .to_string()
     ));
-    harness.project_command("workers on", Source::Terminal);
+    harness.project_command("workers on");
     assert!(output(&harness).contains(
         &"Workers started from now on get the project instructions, once each, in their first message."
             .to_string()
@@ -320,27 +320,24 @@ async fn the_command_says_and_changes_the_choices() {
     assert!(harness.settings.worker_project_instructions);
     assert!(harness.session.load_settings().unwrap().worker_project_instructions);
     assert!(reading(&harness).settings.worker_project_instructions);
-    harness.project_command("workers on", Source::Terminal);
+    harness.project_command("workers on");
     assert!(
         output(&harness)
             .contains(&"Project instructions for workers are on already.".to_string())
     );
 
-    harness.project_command("workers on", Source::Web);
-    assert!(texts(&harness.feed, "notice").contains(
-        &"From the web page. Project instructions for workers are on already.".to_string()
-    ));
-    harness.project_command("workers", Source::Web);
-    assert!(
-        texts(&harness.feed, "notice")
-            .iter()
-            .any(|text| text.starts_with("From the web page. Project instructions are set to one"))
+    assert!(harness.live_command("/project-instructions workers on", Source::Web));
+    assert_eq!(
+        output(&harness).last().unwrap(),
+        "Project instructions for workers are on already."
     );
-    harness.project_command("both", Source::Web);
-    assert!(texts(&harness.feed, "notice").contains(
-        &"Changed from the web page. Project instructions are set to both, so the agents get AGENTS.md and CLAUDE.md, each under its own name. Here they get AGENTS.md. The main agent gets it once per conversation, in its first message, and so does each worker."
-            .to_string()
-    ));
+    assert!(harness.live_command("/project-instructions workers", Source::Web));
+    assert!(output(&harness).last().unwrap().starts_with("Project instructions are set to one"));
+    assert!(harness.live_command("/project-instructions both", Source::Web));
+    assert_eq!(
+        output(&harness).last().unwrap(),
+        "Project instructions are set to both, so the agents get AGENTS.md and CLAUDE.md, each under its own name. Here they get AGENTS.md. The main agent gets it once per conversation, in its first message, and so does each worker."
+    );
     assert_eq!(harness.settings.project_instructions, project::Files::Both);
     assert_eq!(
         harness.session.load_settings().unwrap().project_instructions,
@@ -351,19 +348,19 @@ async fn the_command_says_and_changes_the_choices() {
         project::Files::Both
     );
 
-    harness.project_command("off", Source::Terminal);
+    harness.project_command("off");
     assert!(output(&harness).contains(
         &"Project instructions are set to off, so the agents get neither AGENTS.md nor CLAUDE.md.".to_string()
     ));
-    harness.project_command("sometimes", Source::Terminal);
-    harness.project_command("workers maybe", Source::Terminal);
+    harness.project_command("sometimes");
+    harness.project_command("workers maybe");
     let usage = "/project-instructions takes one, both or off, or workers on or off (/project-instructions both).".to_string();
     assert_eq!(output(&harness).iter().filter(|text| **text == usage).count(), 2);
     assert_eq!(harness.settings.project_instructions, project::Files::Off);
 
     // No file, so the agents get none.
     harness.project = project::Found::default();
-    harness.project_command("one", Source::Terminal);
+    harness.project_command("one");
     assert!(output(&harness).contains(
         &"Project instructions are set to one, so the agents get AGENTS.md, or CLAUDE.md when there is none. The working directory has neither."
             .to_string()
@@ -371,7 +368,7 @@ async fn the_command_says_and_changes_the_choices() {
 
     // Without workers, there are none to give them to.
     harness.settings.max_workers = 0;
-    harness.project_command("workers off", Source::Terminal);
+    harness.project_command("workers off");
     assert!(output(&harness).contains(
         &"This session has no workers (it started with --workers 0, or with the old worker tools).".to_string()
     ));
@@ -424,7 +421,7 @@ async fn workers_get_them_in_their_first_message_by_the_setting() {
     std::fs::write(sub.join("AGENTS.md"), "Sub rules.").unwrap();
     with_files(&mut harness, Some("Use tabs."), Some("Use spaces."));
     std::fs::write(harness.settings.workspace.join("AGENTS.md"), "Edited.").unwrap();
-    harness.project_command("workers on", Source::Terminal);
+    harness.project_command("workers on");
     let worker = |handle: &'static str| {
         let bodies = bodies.clone();
         async move {
@@ -442,10 +439,10 @@ async fn workers_get_them_in_their_first_message_by_the_setting() {
 
     for (message, handle) in [("First.", "r1"), ("Second.", "r2"), ("Third.", "r3")] {
         match handle {
-            "r2" => harness.project_command("workers off", Source::Terminal),
+            "r2" => harness.project_command("workers off"),
             "r3" => {
-                harness.project_command("workers on", Source::Terminal);
-                harness.project_command("both", Source::Terminal);
+                harness.project_command("workers on");
+                harness.project_command("both");
             }
             _ => {}
         }
@@ -517,7 +514,7 @@ async fn an_old_session_keeps_them_from_its_workers() {
     let crew = harness.crew.clone().unwrap();
     assert_eq!(crew.project(), None);
     assert!(harness.project.for_main(harness.settings.project_instructions).is_some());
-    harness.project_command("workers on", Source::Terminal);
+    harness.project_command("workers on");
     assert_eq!(
         crew.project().as_deref(),
         Some(format!("{WORKER_AGENTS}\n\nUse tabs.").as_str())
