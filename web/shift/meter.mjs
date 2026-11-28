@@ -1114,10 +1114,10 @@ class Run {
       // the end on it.)
       const pinned = after.endRaw !== null && Math.round(blankBelow(after)) === 0;
       const down = rows > 0 ? downAlike(before, after) : null;
-      const growth = Math.round(taller * after.dpr);
+      const growth = Math.round(after.edgeRaw - before.edgeRaw);
       const onEdge = pinned && Math.abs(down - growth) <= 1;
       const atStart = after.start && down <= growth + 1;
-      if (down !== null && taller > 0 && (onEdge || atStart)) {
+      if (down !== null && growth > 0 && (onEdge || atStart)) {
         this.meter.tally(this.meter.allowed, key('a taller view brings the end down')).add(rows);
         this.owed = Math.max(0, this.owed - rows);
         rows = 0;
@@ -2278,6 +2278,10 @@ async function pixelCases(cdp, agent) {
       const got = compare(step, before, after, options);
       if (got !== want) failures.push(`pixel case ${name}: measured ${got}, not ${want}`);
     }
+    const short = { ...frame([100, 150, 200], 2500, 1711.5), dpr: 3, clientHeight: 522 };
+    const tall = { ...frame([744, 794, 844], 2500, 2355), dpr: 3, clientHeight: 736 };
+    const got = compare('the window gets taller', short, tall, { viewport: true });
+    if (got !== 0) failures.push(`pixel case taller by a fractional CSS pixel: measured ${got}`);
   }
   const follows = (shot) => shot.choice === 'follow' && shot.following;
   const blankOf = (shot) => shot.bottom - shot.end;
