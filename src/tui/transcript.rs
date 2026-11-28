@@ -231,7 +231,8 @@ struct QuietCached {
 /// on the last row ([`Transcript::opened_at_end`]).
 #[derive(Debug, Clone, Copy)]
 struct Pin {
-    fold: FoldId,
+    /// The row fold. A content door holds a line but does not own the cap.
+    fold: Option<FoldId>,
     /// The block it's in, and its line there.
     key: u64,
     line: usize,
@@ -262,15 +263,16 @@ impl Pin {
     /// would leave blank rows below the end ([`Pin`]). `closes` says the
     /// fold closed.
     fn held(fold: FoldId, was: Option<Fold>, now: Fold, row: i64, closes: bool) -> Self {
+        let door = was.filter(|was| was.block == now.block && was.line != now.line);
         let at = |line: usize, row: i64| Self {
-            fold,
+            fold: door.is_none().then_some(fold),
             key: now.block,
             line,
             row,
             closes,
             follows: false,
         };
-        let Some(was) = was.filter(|was| was.block == now.block && was.line != now.line) else {
+        let Some(was) = door else {
             return at(now.line, row);
         };
         if now.line > was.line {
@@ -1350,7 +1352,7 @@ impl Transcript {
             && at.key == key
         {
             self.acted.pin = Some(Pin {
-                fold: FoldId::Row(Target::Block(key)),
+                fold: Some(FoldId::Row(Target::Block(key))),
                 key,
                 line: at.line,
                 row: row as i64,
@@ -2560,7 +2562,7 @@ impl Transcript {
             .map(|pin| self.opened_at_end(pin, &blocks, &at, theme, width, own, area.height));
         let follow_close = acted
             .pin
-            .is_some_and(|pin| pin.closes && self.capped == Some(pin.fold))
+            .is_some_and(|pin| pin.closes && pin.fold.is_some() && self.capped == pin.fold)
             && self.choice == Choice::Follow
             && !self.hold;
         let feed = self.view.feed_mut();
@@ -2848,7 +2850,7 @@ impl Transcript {
             below = below.saturating_add(rows(self, block));
         }
         if height > 0 && below > height {
-            self.capped = Some(pin.fold);
+            self.capped = pin.fold;
         }
         Pin {
             row: height.saturating_sub(below).clamp(0, pin.row.max(0)),
@@ -3624,10 +3626,10 @@ impl Transcript {
         };
         entry.touch();
         self.acted.pin = Some(Pin {
-            fold: FoldId::Question {
+            fold: Some(FoldId::Question {
                 item: hit.item,
                 index: hit.index,
-            },
+            }),
             key: hit.item,
             line: hit.line,
             row: hit.row,
@@ -3786,7 +3788,7 @@ impl Transcript {
             let follows = self.at_end();
             self.acted.pin = if is_count(item) {
                 self.drawn.rows.get(row).copied().flatten().map(|at| Pin {
-                    fold: FoldId::Row(focus),
+                    fold: Some(FoldId::Row(focus)),
                     key: at.key,
                     line: at.line,
                     row: row as i64,

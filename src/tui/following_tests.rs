@@ -1082,6 +1082,44 @@ fn closing_a_child_of_a_capped_row_keeps_reading_in_place() {
     assert_eq!(run.gap(), 0);
 }
 
+/// A close at a long output's door keeps the control in view even when
+/// more output arrived below it.
+#[test]
+fn closing_a_long_door_from_its_end_keeps_the_control_in_place() {
+    let mut run = Run::new(View::Full);
+    let mut call = run.s.command("example");
+    call.status = Some(CallStatus::Ok);
+    let call = run.s.add(call);
+    let output: Vec<String> = (1..=60).map(|line| format!("Output line {line}")).collect();
+    let mut result = run.s.item(Kind::Result, &output[..10].join("\n"));
+    result.content = Some(ContentKind::Plain);
+    result.more = Some("… 50 more lines".into());
+    result.whole = Some(output.join("\n").into());
+    result.call = Some(call);
+    run.s.add(result);
+    run.draw();
+    assert!(run.following());
+    run.click(run.row_of("… 50 more lines").expect("the preview's door"));
+    run.draw();
+    assert!(!run.following() && !run.reading());
+    run.output(25);
+    run.draw();
+    let door = (0..25)
+        .find_map(|_| {
+            run.steps(MouseEventKind::ScrollDown, 1);
+            run.draw();
+            run.row_of("↑ show the first lines only")
+                .filter(|&y| y <= 18)
+        })
+        .expect("the door at the end of the whole output");
+    assert!(!run.following() && !run.reading());
+    assert!(run.marker().is_some());
+    run.click(door);
+    run.draw();
+    assert_eq!(run.row_of("… 50 more lines"), Some(door));
+    assert!(!run.following() && run.marker().is_some());
+}
+
 /// A double click on a tall thought's line opens and closes it and selects
 /// a word, and a follower follows on.
 #[test]

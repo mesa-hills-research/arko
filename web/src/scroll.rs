@@ -1399,13 +1399,21 @@ impl State {
         let Some(geometry) = self.geometry() else {
             return;
         };
-        let at = geometry.at(&line);
-        let shows = line.is_connected()
-            && geometry.bottom_of(&line) > geometry.top
-            && at < geometry.top + geometry.height;
-        if !shows {
+        let shows = |element: &Element| {
+            element.is_connected()
+                && geometry.bottom_of(element) > geometry.top
+                && geometry.at(element) < geometry.top + geometry.height
+        };
+        let (line, door) = if shows(&line) {
+            (line, door)
+        } else if closes && let Some(control) = door.filter(|control| shows(control)) {
+            // The preview is above the view. The door that closed it is
+            // the line the reader can still see.
+            (control.clone(), None)
+        } else {
             return;
-        }
+        };
+        let at = geometry.at(&line);
         let row = line.closest("[data-row]").ok().flatten();
         let door = row.as_ref().zip(door).and_then(|(row, door)| {
             let doors = row.get_elements_by_class_name("door");
@@ -1605,7 +1613,6 @@ fn on_click(event: web_sys::Event) {
     let line = control
         .filter(|control| {
             control.has_attribute("aria-expanded")
-                || control.class_list().contains("door")
                 || (control.tag_name().eq_ignore_ascii_case("summary")
                     && control.get_attribute("tabindex").as_deref() != Some("-1"))
         })

@@ -2336,6 +2336,27 @@ async function pixelCases(cdp, agent) {
     const shot = await run.look();
     return follows(shot) && excessBlank(shot) === 0 ? null : `the click left ${shot.end - shot.bottom} px below the view and marker ${shot.marker}`;
   }, 'quiet');
+  await play(1, 'a door waiting for its output leaves the end following', async (run) => {
+    await run.metrics(800, 255);
+    await run.fill(24);
+    const { call } = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: 'src/example.rs' } });
+    await run.feed({ do: 'result', call, tool: 'read_file', output: Array.from({ length: 120 }, (_, i) => `${i + 1}\t${run.words(4)}`).join('\n') });
+    await run.settle(null);
+    await run.evaluate(`[...document.querySelectorAll('#rows summary')].find(s => s.textContent.includes('example.rs')).click(); true`);
+    await run.settle(null);
+    await run.press('End', 'End', 0, 35);
+    if (!follows(await run.look())) return 'did not start at the end';
+    await run.holdWholes();
+    await run.evaluate('window.__meter.holdItems = true');
+    await run.feed({ do: 'text', text: Array.from({ length: 12 }, () => run.words(5)).join('\n\n') });
+    if (!await run.evaluate('window.__meter.heldItems.length')) return 'the new reply was not held';
+    await run.evaluate(`document.querySelector('#rows button.door').click(); window.__meter.releaseItems(); true`);
+    await run.settle(null);
+    const fetching = await run.look();
+    const requests = await run.letGo();
+    if (requests !== 1) return `held ${requests} requests, not 1`;
+    return follows(fetching) && excessBlank(fetching) === 0 ? null : `fetching left ${fetching.end - fetching.bottom} px below the view`;
+  });
   for (const view of ['messages', 'quiet']) {
     await play(1, `closing a child within a capped fold keeps its place (${view})`, async (run) => {
       await run.metrics(800, 255);
