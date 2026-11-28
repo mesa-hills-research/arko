@@ -14,7 +14,7 @@ type Bodies = Arc<Mutex<Vec<String>>>;
 /// Text replies on, before the conversation starts, as `/text-replies on`
 /// turns them on.
 fn replying(harness: &mut Harness) {
-    harness.text_replies_command("on", Source::Terminal);
+    harness.text_replies_command("on");
     assert!(harness.settings.text_replies);
     assert!(harness.main_config.tool_config.ends_task_with_text());
 }
@@ -26,13 +26,6 @@ fn texts(feed: &remote::Feed, kind: &str) -> Vec<String> {
         .filter(|(shown, _, _)| shown == kind)
         .map(|(_, text, _)| text)
         .collect()
-}
-
-/// Whether the feed has a notice starting with `start`.
-fn says(feed: &remote::Feed, start: &str) -> bool {
-    texts(feed, "notice")
-        .iter()
-        .any(|text| text.starts_with(start))
 }
 
 /// How many of the feed's items, of any kind, are `text`.
@@ -826,12 +819,12 @@ async fn text_replies_change_before_the_conversation_starts_only() {
     harness.publish_models();
     assert!(!reading(&harness).settings.text_replies);
 
-    harness.text_replies_command("", Source::Terminal);
+    harness.text_replies_command("");
     assert!(texts(&harness.feed, "output").contains(
         &"Text replies are off, so the agent ends its turn by calling complete_task. /text-replies on changes that before the conversation starts."
             .to_string()
     ));
-    harness.text_replies_command("on", Source::Terminal);
+    harness.text_replies_command("on");
     assert!(
         texts(&harness.feed, "output")
             .contains(&"Text replies are on, so the agent ends its turn with a plain reply.".to_string())
@@ -842,18 +835,19 @@ async fn text_replies_change_before_the_conversation_starts_only() {
     let now = reading(&harness);
     assert!(now.settings.text_replies);
     assert!(!now.models.started);
-    harness.text_replies_command("on", Source::Web);
-    assert!(says(
-        &harness.feed,
-        "From the web page. Text replies are on already, so the agent ends its turn with a plain reply."
-    ));
-    harness.text_replies_command("off", Source::Web);
-    assert!(says(
-        &harness.feed,
-        "Changed from the web page. Text replies are off, so the agent ends its turn by calling complete_task."
-    ));
-    harness.text_replies_command("on", Source::Terminal);
-    harness.text_replies_command("sometimes", Source::Terminal);
+    let reply = |harness: &Harness| texts(&harness.feed, "output").pop().unwrap();
+    assert!(harness.live_command("/text-replies on", Source::Web));
+    assert_eq!(
+        reply(&harness),
+        "Text replies are on already, so the agent ends its turn with a plain reply."
+    );
+    assert!(harness.live_command("/text-replies off", Source::Web));
+    assert_eq!(
+        reply(&harness),
+        "Text replies are off, so the agent ends its turn by calling complete_task."
+    );
+    harness.text_replies_command("on");
+    harness.text_replies_command("sometimes");
     assert!(
         texts(&harness.feed, "output")
             .contains(&"/text-replies takes on or off (/text-replies off).".to_string())
@@ -864,14 +858,14 @@ async fn text_replies_change_before_the_conversation_starts_only() {
         .await;
     assert!(matches!(end, TurnEnd::Answered));
     assert_eq!(summary(&harness), "Hello.");
-    harness.text_replies_command("off", Source::Web);
-    assert!(says(
-        &harness.feed,
-        "From the web page. The main agent keeps text replies on for this session, so the agent ends its turn with a plain reply. A new session takes --text-replies or --no-text-replies."
-    ));
+    assert!(harness.live_command("/text-replies off", Source::Web));
+    assert_eq!(
+        reply(&harness),
+        "The main agent keeps text replies on for this session, so the agent ends its turn with a plain reply. A new session takes --text-replies or --no-text-replies."
+    );
     assert!(harness.settings.text_replies);
     assert!(harness.session.load_settings().unwrap().text_replies);
-    harness.text_replies_command("", Source::Terminal);
+    harness.text_replies_command("");
     assert!(texts(&harness.feed, "output").contains(
         &"Text replies are on, so the agent ends its turn with a plain reply. It keeps this for the session."
             .to_string()

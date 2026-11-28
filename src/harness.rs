@@ -1888,7 +1888,7 @@ impl Harness {
     /// last, else 127.0.0.1), or shows its links again. `/remote off` stops
     /// it, and `/remote new-key` makes a new key, which ends the page's
     /// sessions.
-    pub(crate) async fn remote_command(&mut self, command: &str, source: Source) {
+    pub(crate) async fn remote_command(&mut self, command: &str) {
         let argument = command.strip_prefix("/remote").unwrap_or_default().trim();
         match argument {
             "" if self.remote.is_some() => {
@@ -1907,7 +1907,7 @@ impl Harness {
             "off" => {
                 let was_on = self.remote.is_some();
                 // Its saved sessions end also when it isn't on.
-                let ended = self.stop_page(source).await;
+                let ended = self.stop_page().await;
                 let text = match (was_on, ended) {
                     (false, _) => "The web page isn't on.",
                     (true, true) => {
@@ -1917,7 +1917,7 @@ impl Harness {
                 };
                 self.output.line(&self.output.dim(text));
             }
-            "new-key" => match self.new_page_key(source).await {
+            "new-key" => match self.new_page_key().await {
                 Err(error) => self.say(Level::Error, &ui::sentence(&error)),
                 Ok(None) => self
                     .output
@@ -1945,23 +1945,12 @@ impl Harness {
         }
     }
 
-    /// Where the user acted, as a notice says it, such as "at the terminal", "in
-    /// <the app>".
-    fn acted_in(&self, source: Source) -> String {
-        match source {
-            Source::Terminal => "at the terminal".to_string(),
-            Source::App => format!("in {}", self.app_name),
-            Source::Web => "on the web page".to_string(),
-        }
-    }
-
-    /// Stops the web page, telling its clients where the user did it, and
-    /// ends its saved sessions, also when it isn't on (a restart keeps
-    /// them). Returns whether they ended, and says why when they didn't.
-    pub(crate) async fn stop_page(&mut self, source: Source) -> bool {
+    /// Tells the web page's clients it is stopping and ends its saved
+    /// sessions, even if the page is off. Returns whether the sessions ended
+    /// and tells the clients if they didn't.
+    pub(crate) async fn stop_page(&mut self) -> bool {
         if self.remote.is_some() {
-            let text = format!("The web page was turned off {}.", self.acted_in(source));
-            self.feed.notice(Level::Warn, &text);
+            self.feed.notice(Level::Warn, "The web page was turned off.");
             self.stop_remote().await;
         }
         match remote::forget_sessions(&self.session.dir) {
@@ -1977,22 +1966,17 @@ impl Harness {
         }
     }
 
-    /// Gives the session's web page a new key, so that the old links no
-    /// longer work. A page served goes on with it on its port (its links),
-    /// telling its clients where the user did it.
-    pub(crate) async fn new_page_key(
-        &mut self,
-        source: Source,
-    ) -> Result<Option<remote::Page>, String> {
+    /// Gives the page a new key and tells its clients the old links no
+    /// longer work. A running page keeps its port.
+    pub(crate) async fn new_page_key(&mut self) -> Result<Option<remote::Page>, String> {
         self.remote_key(true)?;
         match self.remote_bind.filter(|_| self.remote.is_some()) {
             // On the same port, so the old links are dead.
             Some((bind, _)) => {
-                let text = format!(
-                    "The session's key was changed {}, so the old links no longer work.",
-                    self.acted_in(source)
+                self.feed.notice(
+                    Level::Warn,
+                    "The session's key was changed, so the old links no longer work.",
                 );
-                self.feed.notice(Level::Warn, &text);
                 self.serve_page(bind).await.map(Some)
             }
             None => Ok(None),
@@ -2274,36 +2258,36 @@ impl Harness {
         }
         self.feed.user(command, source, Delivery::Command);
         match name {
-            "/outside" => self.outside_command(argument, source),
-            "/model" => self.model_command(argument, source),
+            "/outside" => self.outside_command(argument),
+            "/model" => self.model_command(argument),
             "/keys" => self.keys_command(argument, source),
-            "/openrouter" => self.openrouter_command(argument, source),
+            "/openrouter" => self.openrouter_command(argument),
             "/chatgpt" => self.chatgpt_command(argument, source),
-            "/session-names" => self.session_names_command(argument, source),
-            "/handover" => self.handover_command(source),
-            "/text-replies" => self.text_replies_command(argument, source),
-            "/tools" => self.tools_command(argument, source),
-            "/cc-compact" => self.cc_compact_command(argument, source),
-            "/project-instructions" => self.project_command(argument, source),
-            "/builtin-skills" => self.builtin_skills_command(argument, source),
-            "/background-after" => self.background_after_command(argument, source),
-            "/monitor-wakes" => self.monitor_wakes_command(argument, source),
-            "/keep-warm" => self.keep_warm_command(argument, source),
-            "/worker-models" => self.worker_models_command(argument, source),
-            "/worker-billing" => self.worker_billing_command(argument, source),
-            "/api-budget" => self.api_budget_command(argument, source),
-            "/worker-depth" => self.worker_depth_command(argument, source),
-            "/worker-retry-cap" => self.worker_retry_cap_command(argument, source),
-            "/peer-messages" => self.peer_messages_command(argument, source),
-            "/message-copies" => self.message_copies_command(argument, source),
-            "/extensions" => self.extensions_command(argument, source),
+            "/session-names" => self.session_names_command(argument),
+            "/handover" => self.handover_command(),
+            "/text-replies" => self.text_replies_command(argument),
+            "/tools" => self.tools_command(argument),
+            "/cc-compact" => self.cc_compact_command(argument),
+            "/project-instructions" => self.project_command(argument),
+            "/builtin-skills" => self.builtin_skills_command(argument),
+            "/background-after" => self.background_after_command(argument),
+            "/monitor-wakes" => self.monitor_wakes_command(argument),
+            "/keep-warm" => self.keep_warm_command(argument),
+            "/worker-models" => self.worker_models_command(argument),
+            "/worker-billing" => self.worker_billing_command(argument),
+            "/api-budget" => self.api_budget_command(argument),
+            "/worker-depth" => self.worker_depth_command(argument),
+            "/worker-retry-cap" => self.worker_retry_cap_command(argument),
+            "/peer-messages" => self.peer_messages_command(argument),
+            "/message-copies" => self.message_copies_command(argument),
+            "/extensions" => self.extensions_command(argument),
             "/profiles" => self.profiles_command(argument),
             "/jobs" => self.jobs_command(argument),
             "/notes" => self.notes_command(argument),
             "/mcp" => self.mcp_command(argument),
             "/approve" => self.approve_command(true, argument),
             "/reject" => self.approve_command(false, argument),
-            _ => self.handover_at_command(argument, source),
+            _ => self.handover_at_command(argument),
         }
         // (A setting it changed shows in the status and the details.)
         self.gauges.touch();
@@ -2386,11 +2370,11 @@ impl Harness {
                 let _ = reply.send(served);
             }
             Request::StopWebPage { reply } => {
-                Box::pin(self.stop_page(Source::App)).await;
+                Box::pin(self.stop_page()).await;
                 let _ = reply.send(Ok(()));
             }
             Request::NewWebPageKey { reply } => {
-                let _ = reply.send(Box::pin(self.new_page_key(Source::App)).await);
+                let _ = reply.send(Box::pin(self.new_page_key()).await);
             }
             Request::Branch { before, reply } => {
                 let _ = reply.send(self.branch(before));
@@ -3157,7 +3141,7 @@ impl Harness {
     /// `/handover` means the main agent hands over at its next step, or when
     /// its next turn starts. In Claude Code, Claude Code compacts its
     /// conversation then instead.
-    pub(crate) fn handover_command(&mut self, source: Source) {
+    pub(crate) fn handover_command(&mut self) {
         let compacts = self.handover.compacts();
         let Some(asked) = self.ask_handover() else {
             let text = if compacts {
@@ -3168,19 +3152,11 @@ impl Harness {
             self.mirrored(|harness| harness.output.line(text));
             return;
         };
-        if source == Source::Web && asked != handover::Asked::Already {
-            let text = if compacts {
-                "A compaction was asked for from the web page."
-            } else {
-                "A handover was asked for from the web page."
-            };
-            self.say(Level::Info, text);
-        }
         self.mirrored(|harness| harness.output.line(handover_text(asked, compacts)));
     }
 
     /// Shows or changes the main, workers', model or worker handover size.
-    pub(crate) fn handover_at_command(&mut self, argument: &str, source: Source) {
+    pub(crate) fn handover_at_command(&mut self, argument: &str) {
         use handover::Whose;
 
         let (whose, size) = handover::whose(argument);
@@ -3194,7 +3170,7 @@ impl Harness {
             return;
         }
         if let Whose::Named(name) = whose {
-            match self.named_handover_at(name, size, source) {
+            match self.named_handover_at(name, size) {
                 Ok(text) => self.mirrored(|harness| harness.output.line(&text)),
                 Err(error) => {
                     self.mirrored(|harness| harness.output.line(&harness.output.error(&error)))
@@ -3215,26 +3191,13 @@ impl Harness {
             }
         };
         let mut lines = Vec::new();
-        let mut set = tokens;
         if whose != handover::Whose::Workers {
-            set = self.set_handover_at(tokens);
+            let set = self.set_handover_at(tokens);
             lines.extend(self.handover_set_lines(tokens, set));
         }
         if whose != handover::Whose::Main && workers {
             self.set_workers_handover_at(tokens);
             lines.push(self.workers_handover_text(Some(tokens)));
-        }
-        if source == Source::Web {
-            let whose = match whose {
-                handover::Whose::Both => "The handover size",
-                handover::Whose::Main => "The main agent's handover size",
-                handover::Whose::Workers => {
-                    set = self.workers_group_handover_at().unwrap_or(tokens);
-                    "The workers' handover size"
-                }
-                handover::Whose::Named(_) => unreachable!("named size handled above"),
-            };
-            self.announce_web_handover_size(whose, Some(set));
         }
         self.mirrored(|harness| {
             for line in &lines {
@@ -3316,12 +3279,7 @@ impl Harness {
     }
 
     /// Shows a model or worker's size after applying any change.
-    fn named_handover_at(
-        &mut self,
-        name: &str,
-        size: &str,
-        source: Source,
-    ) -> Result<String, String> {
+    fn named_handover_at(&mut self, name: &str, size: &str) -> Result<String, String> {
         if handover::is_worker_name(name) {
             let run = self
                 .workflow
@@ -3334,14 +3292,7 @@ impl Harness {
                 handover::set_size(&mut self.settings.worker_sizes.runs, run.run_id, size)?;
                 self.save_scoped_handover_sizes();
             }
-            let (text, at) = self.worker_size_text(&run.handle, run.run_id);
-            if source == Source::Web && !size.is_empty() {
-                self.announce_web_handover_size(
-                    &format!("{}'s handover size", run.handle),
-                    at.filter(|_| !size.eq_ignore_ascii_case("default")),
-                );
-            }
-            Ok(text)
+            Ok(self.worker_size_text(&run.handle, run.run_id))
         } else {
             let model = providers::resolve_model(name)
                 .map_err(|error| providers::briefly(&error).to_string())?;
@@ -3355,27 +3306,8 @@ impl Harness {
                 handover::set_size(&mut self.settings.worker_sizes.models, key, size)?;
                 self.save_scoped_handover_sizes();
             }
-            let (text, at) = self.model_size_text(&model);
-            if source == Source::Web && !size.is_empty() {
-                let name = handover::worker_model_label(&model);
-                self.announce_web_handover_size(
-                    &format!("The handover size for workers on {name}"),
-                    at.filter(|_| !size.eq_ignore_ascii_case("default")),
-                );
-            }
-            Ok(text)
+            Ok(self.model_size_text(&model))
         }
-    }
-
-    fn announce_web_handover_size(&self, whose: &str, size: Option<usize>) {
-        let change = match size {
-            Some(size) => format!("set to {}", handover::shown(size)),
-            None => "cleared".to_string(),
-        };
-        self.say(
-            Level::Info,
-            &format!("{whose} was {change} from the web page."),
-        );
     }
 
     fn save_scoped_handover_sizes(&self) {
@@ -3388,7 +3320,7 @@ impl Harness {
         }
     }
 
-    fn model_size_text(&self, model: &arko_ai::Model) -> (String, Option<usize>) {
+    fn model_size_text(&self, model: &arko_ai::Model) -> String {
         let key = handover::worker_model_key(model);
         let name = handover::worker_model_label(model);
         let (configured, compacts) =
@@ -3418,14 +3350,13 @@ impl Harness {
             format!("Workers on {name} hand over")
         };
         let inherited = cap_choice.is_none().then_some("their model's default");
-        let text = effective.map_or_else(
+        effective.map_or_else(
             || format!("Workers on {name} have no handover size set."),
             |size| handover::size_text(&subject, size, cap_choice, "their", inherited),
-        );
-        (text, effective)
+        )
     }
 
-    fn worker_size_text(&self, handle: &str, id: uuid::Uuid) -> (String, Option<usize>) {
+    fn worker_size_text(&self, handle: &str, id: uuid::Uuid) -> String {
         let setup = self.crew.as_ref().and_then(|crew| crew.run_model(id));
         let (model, config, compacts) = match &setup {
             Some(setup) => (
@@ -3459,18 +3390,17 @@ impl Harness {
             (_, _, None) => Some("its model's default".to_string()),
             _ => None,
         };
-        let text = effective.map_or_else(
+        effective.map_or_else(
             || format!("{handle} has no handover size set."),
             |size| handover::size_text(&subject, size, cap_choice, "its", inherited.as_deref()),
-        );
-        (text, effective)
+        )
     }
 
     fn worker_size_lines(&self) -> Vec<String> {
         let sizes = &self.settings.worker_sizes;
         let models = sizes.models.keys().filter_map(|name| {
             let model = providers::resolve_model(name).ok()?;
-            Some(self.model_size_text(&model).0)
+            Some(self.model_size_text(&model))
         });
         let workers = self
             .workflow
@@ -3478,7 +3408,7 @@ impl Harness {
             .into_iter()
             .flat_map(|workflow| workflow.subagents())
             .filter(|run| sizes.runs.contains_key(&run.run_id))
-            .map(|run| self.worker_size_text(&run.handle, run.run_id).0);
+            .map(|run| self.worker_size_text(&run.handle, run.run_id));
         models.chain(workers).collect()
     }
 
@@ -3681,7 +3611,7 @@ impl Harness {
 
     /// `/outside` says whether outside access is on, and `/outside on|off`
     /// turns it on or off.
-    pub(crate) fn outside_command(&mut self, argument: &str, source: Source) {
+    pub(crate) fn outside_command(&mut self, argument: &str) {
         let on = match outside::parse(argument) {
             Ok(Some(on)) => on,
             Ok(None) => {
@@ -3701,12 +3631,6 @@ impl Harness {
                     .line(&format!("Outside access is already {state}."))
             });
             return;
-        }
-        if source == Source::Web {
-            self.say(
-                if on { Level::Warn } else { Level::Info },
-                &format!("Outside access turned {state} from the web page."),
-            );
         }
         self.set_outside(on);
         self.mirrored(|harness| {
@@ -3765,7 +3689,7 @@ impl Harness {
     /// `/monitor-wakes` says how long after the user's last message a monitor's
     /// warning before it ends still wakes the agent, and with a time (or
     /// `always`, or `off`), sets it.
-    pub(crate) fn monitor_wakes_command(&mut self, argument: &str, source: Source) {
+    pub(crate) fn monitor_wakes_command(&mut self, argument: &str) {
         let now = self.settings.monitor_wakes;
         if argument.is_empty() {
             let text = format!(
@@ -3786,16 +3710,6 @@ impl Harness {
             let text = format!("No change. {}", wakes.sentence(self.monitor_window()));
             self.mirrored(|harness| harness.output.line(&text));
             return;
-        }
-        if source == Source::Web {
-            self.say(
-                Level::Info,
-                &format!(
-                    "{} was set to {} from the web page.",
-                    crate::monitors::NAME,
-                    wakes.shown()
-                ),
-            );
         }
         self.set_monitor_wakes(wakes);
         let text = wakes.sentence(self.monitor_window());
@@ -3819,7 +3733,7 @@ impl Harness {
 
     /// `/background-after` says when shell commands move to the background, and
     /// with a time (or `off`), sets it.
-    pub(crate) fn background_after_command(&mut self, argument: &str, source: Source) {
+    pub(crate) fn background_after_command(&mut self, argument: &str) {
         let now = self.background.after().map_or(0, |after| after.as_secs());
         if argument.is_empty() {
             let mut text = background_after_text(now);
@@ -3842,15 +3756,6 @@ impl Harness {
             let text = format!("No change. {}", background_after_text(after));
             self.mirrored(|harness| harness.output.line(&text));
             return;
-        }
-        if source == Source::Web {
-            self.say(
-                Level::Info,
-                &format!(
-                    "Background after was set to {} from the web page.",
-                    shell::shown_background_after(after)
-                ),
-            );
         }
         self.set_background_after(after);
         let text = background_after_text(after);

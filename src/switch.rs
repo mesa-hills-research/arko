@@ -322,12 +322,7 @@ impl Harness {
     /// over, or (`/model` with none current, after `/new`) sets the model
     /// of the conversation to come. Returns whether the user quit while
     /// the old model wrote its report.
-    pub(crate) async fn switch(
-        &mut self,
-        switch: Switch,
-        source: Source,
-        input: &mut Inputs,
-    ) -> bool {
+    pub(crate) async fn switch(&mut self, switch: Switch, input: &mut Inputs) -> bool {
         let current = self.conversations.current;
         let latest = self
             .conversations
@@ -360,7 +355,7 @@ impl Harness {
         let (Some(index), Some(latest)) = (current, latest) else {
             // After `/new`, the next conversation starts clean on the model.
             let text = self.apply_target(target);
-            self.setting_reply(Ok(text), source, true);
+            self.setting_reply(Ok(text));
             return false;
         };
         let old_model = providers::model_name(&latest.info().agent_config.llm_config.model);

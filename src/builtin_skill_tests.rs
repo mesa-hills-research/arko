@@ -585,11 +585,7 @@ async fn builtin_skills_sets_what_the_agents_get_before_the_conversation_starts(
     assert!(harness.live_command("/builtin-skills prose off", Source::Terminal));
     assert_eq!(last_said(&harness.feed), "prose is off already.");
     assert!(harness.live_command("/builtin-skills prose on", Source::Web));
-    assert!(
-        last_said(&harness.feed).starts_with("Changed from the web page. prose is now on."),
-        "{}",
-        last_said(&harness.feed)
-    );
+    assert_eq!(last_said(&harness.feed), "prose is now on.");
     // Off for all leaves each name's own switch as it was.
     assert!(harness.live_command("/builtin-skills worker-choice off", Source::Terminal));
     assert!(harness.live_command("/builtin-skills off", Source::Terminal));

@@ -16,7 +16,6 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::Harness;
-use crate::remote::Source;
 
 /// The file in Arko's folder that holds the [`ExtensionPrefs`].
 const FILE: &str = "extensions.json";
@@ -213,12 +212,10 @@ impl Harness {
     /// the settings, it says the switches for what agents add, or with a
     /// switch's word and `on` or `off` changes it. It applies to the next
     /// thing an agent adds, and the agents aren't told.
-    pub(crate) fn extensions_command(&mut self, argument: &str, source: Source) {
-        let before = Switches::load(&self.root);
+    pub(crate) fn extensions_command(&mut self, argument: &str) {
         let result = self.extensions_request(argument);
-        let changed = before != Switches::load(&self.root);
         self.publish_extensions();
-        self.setting_reply(result, source, changed);
+        self.setting_reply(result);
     }
 
     /// Tells the clients the switches as saved now.
@@ -453,6 +450,7 @@ mod tests {
     mod command {
         use super::super::*;
         use crate::harness::tests::harness;
+        use crate::remote::Source;
         use arko_ai::LLMClient;
 
         /// What the last command said.
@@ -531,12 +529,9 @@ mod tests {
             assert!(harness.live_command("/extensions review-skills on", Source::Terminal));
             assert_eq!(last_said(&harness), "Review project skills is now on.");
             assert!(harness.live_command("/extensions keep-out-of-git off", Source::Web));
-            assert!(
-                last_said(&harness).starts_with(
-                    "Changed from the web page. Keep agents' project files out of git is now off."
-                ),
-                "{}",
-                last_said(&harness)
+            assert_eq!(
+                last_said(&harness),
+                "Keep agents' project files out of git is now off."
             );
             // A new session reads them.
             assert_eq!(

@@ -13,7 +13,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::Harness;
 use crate::agents::{MAIN, WORKER};
-use crate::remote::Source;
 
 /// A skill built into Arko.
 pub(crate) struct Builtin {
@@ -176,11 +175,9 @@ impl Harness {
     /// After it the running workflow gives the main agent and the workers
     /// the new skills for the runs that start from now on, and the
     /// conversation going on keeps its own.
-    pub(crate) fn builtin_skills_command(&mut self, argument: &str, source: Source) {
-        let before = self.settings.builtin_skills.clone();
+    pub(crate) fn builtin_skills_command(&mut self, argument: &str) {
         let result = self.builtin_skills_request(argument);
-        let changed = before != self.settings.builtin_skills;
-        self.setting_reply(result, source, changed);
+        self.setting_reply(result);
     }
 
     fn builtin_skills_request(&mut self, argument: &str) -> Result<String, String> {

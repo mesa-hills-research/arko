@@ -143,7 +143,7 @@ async fn switch(harness: &mut Harness, inputs: &mut Inputs, command: &str) {
         Some(switch) => {
             let quit = tokio::time::timeout(
                 Duration::from_secs(30),
-                harness.switch(switch, Source::Terminal, inputs),
+                harness.switch(switch, inputs),
             )
             .await
             .unwrap();
@@ -1242,7 +1242,7 @@ async fn a_switch_dropped_during_the_report_ends_it() {
     let feed = harness.feed.clone();
     {
         let switch = harness.switch_of("/model sol").unwrap();
-        let switching = harness.switch(switch, Source::Terminal, &mut inputs);
+        let switching = harness.switch(switch, &mut inputs);
         tokio::pin!(switching);
         tokio::select! {
             _ = &mut switching => panic!("the report waits"),

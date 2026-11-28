@@ -827,12 +827,11 @@ async fn worker_models_sets_who_chooses_the_workers_models() {
     start_worker(&mut harness, &mut inputs, "Start on a model.").await;
     assert!(last_result(&seen).contains("(/worker-models profiles)"));
 
-    // From the page, it says where it came from. After the start, the main
-    // agent is told, and the hook goes by the new choice at once.
+    // The main agent gets the change and the hook uses the new choice at once.
     assert!(harness.live_command("/worker-models session", Source::Web));
     assert_eq!(
         last_said(&harness.feed),
-        "Changed from the web page. Every worker runs the session's worker model, gpt-6-luna (high effort). No worker starts workers."
+        "Every worker runs the session's worker model, gpt-6-luna (high effort). No worker starts workers."
     );
     assert!(harness.conversation_started());
     start_worker(&mut harness, &mut inputs, "Start with the judge.").await;
@@ -1185,14 +1184,8 @@ async fn the_message_copies_command_says_and_sets_them() {
     assert_eq!(last_said(&harness.feed), "Message copies are off already.");
     assert!(harness.live_command("/message-copies", Source::Terminal));
     assert!(last_said(&harness.feed).ends_with("/message-copies on changes that."));
-    // From the page, it says where it came from.
     assert!(harness.live_command("/message-copies on", Source::Web));
-    assert!(
-        last_said(&harness.feed)
-            .starts_with("Changed from the web page. Message copies are now on."),
-        "{}",
-        last_said(&harness.feed)
-    );
+    assert_eq!(last_said(&harness.feed), "Message copies are now on.");
     assert!(harness.session.load_settings().unwrap().message_copies);
     for bad in ["maybe", "1", "off please"] {
         assert!(harness.live_command(&format!("/message-copies {bad}"), Source::Terminal));

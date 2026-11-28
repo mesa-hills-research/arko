@@ -5,7 +5,7 @@ use arko_workflows::prelude::Restart;
 use crate::agents::{self, MAIN};
 use crate::code_mode::Tools;
 use crate::harness::{Conversation, Harness};
-use crate::remote::{Level, Source, ToolsStatus};
+use crate::remote::{Level, ToolsStatus};
 use crate::session::Mode;
 
 const NEW_FOR_AGY: &str = "Use /new to take the session's tools.";
@@ -63,16 +63,15 @@ impl Harness {
         status
     }
 
-    pub(crate) fn tools_command(&mut self, argument: &str, source: Source) {
+    pub(crate) fn tools_command(&mut self, argument: &str) {
         let result = match argument {
-            "" => Ok((self.tools_line(), false)),
+            "" => Ok(self.tools_line()),
             arg => match Tools::parse(arg) {
                 Some(tools) => self.change_tools(tools),
                 None => Err("Use /tools classic, /tools both or /tools code.".into()),
             },
         };
-        let changed = result.as_ref().is_ok_and(|(_, changed)| *changed);
-        self.setting_reply(result.map(|(line, _)| line), source, changed);
+        self.setting_reply(result);
     }
 
     fn tools_line(&self) -> String {
@@ -143,7 +142,7 @@ impl Harness {
         }
     }
 
-    fn change_tools(&mut self, tools: Tools) -> Result<(String, bool), String> {
+    fn change_tools(&mut self, tools: Tools) -> Result<String, String> {
         if tools.offers_code() && !cfg!(feature = "code-mode") {
             return Err("This build of Arko has no code mode.".into());
         }
@@ -173,7 +172,7 @@ impl Harness {
         let default_changed = settings.tools != tools;
         let pending_changed = self.settings.tools_pending != settings.tools_pending;
         if !default_changed && !pending_changed {
-            return Ok((self.tools_line(), false));
+            return Ok(self.tools_line());
         }
         settings.tools = tools;
         self.session
@@ -211,7 +210,7 @@ impl Harness {
         if default_changed && self.crew.is_some() {
             line.push_str(" New workers get the new tools. Existing workers keep theirs.");
         }
-        Ok((line, true))
+        Ok(line)
     }
 
     fn tools_registration_differs(&self) -> bool {
