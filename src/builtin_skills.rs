@@ -6,8 +6,9 @@
 //! names with [`names`].
 //!
 //! Each is the `SKILL.md` in its folder here, and `BUILTIN` below lists them.
-//! A skill is loaded on demand unless its `pre_loaded` is true, which puts
-//! its whole text in the instructions of every session.
+//! Whether one loads automatically (its whole text in the instructions) or on
+//! demand is the user's choice, per model ([`crate::skill_load`]), and `pre_loaded`
+//! decides where there is none.
 
 use serde::{Deserialize, Serialize};
 
@@ -20,11 +21,13 @@ pub(crate) struct Builtin {
     /// Its name, also the name of its folder here.
     pub name: &'static str,
     /// Its `SKILL.md`, the name and description in front matter, then the
-    /// instructions.
+    /// instructions. It never says `auto_load`, since how the skill loads is
+    /// chosen per agent (`SkillsConfig::embedded_auto_load`).
     pub text: &'static str,
-    /// Its text is always in the agents' instructions, which costs its
-    /// tokens in every session. Else the agents load it with `load_skill`
-    /// when a task calls for it, and see only its description.
+    /// It loads automatically where the user hasn't chosen
+    /// ([`crate::skill_load`]): its text is in the agents' instructions, which
+    /// costs its tokens in every conversation. Else the agents load it with
+    /// `load_skill` when a task calls for it, and see only its description.
     pub pre_loaded: bool,
 }
 
@@ -65,22 +68,6 @@ impl Builtin {
             .map(str::trim)
             .collect();
         folded.join(" ")
-    }
-
-    /// The `SKILL.md` the agents' skill system loads, which is `text` with
-    /// `auto_load: true` in its front matter when the skill is pre-loaded.
-    pub fn skill_md(&self) -> std::borrow::Cow<'static, str> {
-        // The front matter closes at the first line of three dashes after
-        // the one that opens it.
-        match self.text.find("\n---\n") {
-            Some(close) if self.pre_loaded => format!(
-                "{}\nauto_load: true{}",
-                &self.text[..close],
-                &self.text[close..]
-            )
-            .into(),
-            _ => self.text.into(),
-        }
     }
 }
 
@@ -168,6 +155,11 @@ impl BuiltinSkills {
     }
 }
 
+/// What `/builtin-skills` takes, for a reply to words it doesn't.
+fn usage() -> String {
+    "/builtin-skills takes on or off, a built-in skill's name and on or off, such as /builtin-skills prose off, or a name and auto, on-demand or default with a model or none, such as /builtin-skills prose auto cc:opus.".to_string()
+}
+
 impl Harness {
     /// `/builtin-skills`, typed at the prompt, sent from the page or chosen
     /// in the settings, it says which built-in skills the agents get, or with
@@ -207,12 +199,16 @@ impl Harness {
                 }
                 (*name, "is", *state == "on")
             }
-            _ => {
-                return Err(
-                    "/builtin-skills takes on or off, or a built-in skill's name and on or off, such as /builtin-skills prose off."
-                        .to_string(),
-                );
+            [name, word] | [name, word, _] if *word != "on" && *word != "off" => {
+                if find(name).is_none() {
+                    return Err(format!(
+                        "{name} isn't a built-in skill. They are {}.",
+                        crate::and_list(&names())
+                    ));
+                }
+                return self.skill_load_request(name, word, words.get(2).copied());
             }
+            _ => return Err(usage()),
         };
         let state = if on { "on" } else { "off" };
         if choice == self.settings.builtin_skills {
@@ -230,28 +226,148 @@ impl Harness {
             self.settings = settings;
             self.save_session();
             self.publish_models();
-            // Each agent's own, for the skills of its model.
-            let skills = |model: &str, worker: bool| {
-                crate::skills::agent_config(
-                    &self.skill_folders,
-                    &self.settings.builtin_skills,
-                    model,
-                    worker,
-                )
-            };
-            let main = (MAIN, skills(&self.settings.main.model, false));
-            let workers = (self.settings.max_workers > 0)
-                .then(|| (WORKER, skills(&self.settings.worker.model, true)));
-            for (agent, skills) in [main].into_iter().chain(workers) {
-                if let Err(error) = self.workflow().set_agent_skills(agent, skills) {
-                    log::warn!("could not give the {agent} agent its new skills: {error}");
-                }
-            }
+            self.give_new_skills();
             text.push(' ');
             text.push_str(AFTER_START);
         } else {
             self.rebuild_agents(settings)?;
         }
+        Ok(text)
+    }
+
+    /// Gives the running workflow's main agent and workers the skills the
+    /// session's choices make, for the runs that start from now on, and new
+    /// workers on another model the same choices. The conversation going on
+    /// keeps its own.
+    fn give_new_skills(&mut self) {
+        // Each agent's own, for the skills of its model.
+        let skills = |model: &str, worker: bool| {
+            crate::skills::agent_config(
+                &self.skill_folders,
+                &self.settings.builtin_skills,
+                &self.skill_load,
+                model,
+                worker,
+            )
+        };
+        let main = (MAIN, skills(&self.settings.main.model, false));
+        let workers = (self.settings.max_workers > 0)
+            .then(|| (WORKER, skills(&self.settings.worker.model, true)));
+        for (agent, skills) in [main].into_iter().chain(workers) {
+            if let Err(error) = self.workflow().set_agent_skills(agent, skills) {
+                log::warn!("could not give the {agent} agent its new skills: {error}");
+            }
+        }
+        // What a start on another model chooses from.
+        self.start_new_workers();
+    }
+
+    /// `/builtin-skills NAME auto|on-demand [MODEL]` and `NAME default
+    /// [MODEL]`: how the built-in skill `name` loads, on every model or on
+    /// the models `model` names, kept in `builtin-skills.json` for every
+    /// session. Before the conversation starts the agents are built again,
+    /// and after it the runs that start from now on get the change.
+    fn skill_load_request(
+        &mut self,
+        name: &str,
+        word: &str,
+        model: Option<&str>,
+    ) -> Result<String, String> {
+        let load = match word {
+            "default" => None,
+            word => Some(crate::skill_load::Load::from_word(word).ok_or_else(usage)?),
+        };
+        // A model Arko knows, or a pattern; a row the file has already is
+        // taken as it is, also for a model Arko no longer knows.
+        let known = model.map(crate::skill_load::pattern_for);
+        let pattern = match &known {
+            Some(Ok(pattern)) => Some(pattern.clone()),
+            Some(Err(_)) => model.map(crate::skill_load::canonical),
+            None => None,
+        };
+        let skill = find(name).expect("the caller checked the name");
+        let place = pattern.as_deref().map(crate::skill_load::describe_pattern);
+        // Whether the file had the choice already, decided on the file as it
+        // is, under its lock, since another session may have changed it.
+        let mut had = false;
+        let mut refused = None;
+        let root = self.root.clone();
+        let written = crate::blocking(|| {
+            crate::skill_load::LoadSettings::update(&root, |settings| {
+                if let Some(Err(why)) = &known
+                    && !settings.has_row(name, pattern.as_deref().unwrap_or_default())
+                {
+                    refused = Some(why.clone());
+                    return;
+                }
+                let before = settings.clone();
+                settings.set(name, pattern.as_deref(), load);
+                had = *settings == before;
+            })
+        })?;
+        if let Some(why) = refused {
+            return Err(why);
+        }
+        // The session's copy may be older than the file, so it takes the
+        // file's even when this change was there already.
+        let changed = written != self.skill_load;
+        self.skill_load = written;
+        let loads = |load| crate::skill_load::load_words(load);
+        // How the skill loads on the model `pattern` names, when it names one
+        // model.
+        let there = pattern
+            .as_deref()
+            .filter(|pattern| !pattern.contains(['*', '?']))
+            .and_then(|pattern| crate::providers::resolve_model(pattern).ok())
+            .map(|model| {
+                self.skill_load
+                    .load_of(skill, &crate::skills::model_names(&model))
+            });
+        let mut text = match (&place, load, had) {
+            (Some(place), None, true) => format!("{name} has no row for {place}."),
+            (place, Some(_), true) => format!(
+                "{name} loads {} {} already.",
+                loads(self.skill_load.load_on(skill, pattern.as_deref())),
+                place.as_deref().map_or(
+                    "on every model without a row of its own".to_string(),
+                    |place| { format!("on {place}") }
+                )
+            ),
+            (None, None, true) => format!(
+                "{name} loads as Arko does by default already, {}.",
+                loads(self.skill_load.load_on(skill, None))
+            ),
+            (None, Some(load), false) => format!(
+                "{name} now loads {} on every model without a row of its own.",
+                loads(load)
+            ),
+            (None, None, false) => format!(
+                "{name} now loads as Arko does by default, {}, on every model without a row of its own.",
+                loads(self.skill_load.load_on(skill, None))
+            ),
+            (Some(place), Some(load), false) => {
+                format!("{name} now loads {} on {place}.", loads(load))
+            }
+            (Some(place), None, false) => match there {
+                Some(load) => format!(
+                    "{name} has no row for {place} now, so it loads {} there.",
+                    loads(load)
+                ),
+                None => format!("{name} has no row for {place} now."),
+            },
+        };
+        if !changed {
+            return Ok(text);
+        }
+        self.publish_models();
+        if self.conversation_started() {
+            self.give_new_skills();
+            text.push(' ');
+            text.push_str(AFTER_START);
+        } else {
+            self.rebuild_agents(self.settings.clone())?;
+        }
+        self.publish_details();
         Ok(text)
     }
 
@@ -278,8 +394,12 @@ impl Harness {
             }
             text
         };
+        if !given.is_empty() {
+            text.push(' ');
+            text.push_str(&self.skill_load.describe(choice));
+        }
         text.push_str(
-            " /builtin-skills on or off changes all of them, and /builtin-skills NAME on or off one.",
+            " /builtin-skills on or off changes all of them, /builtin-skills NAME on or off one, and /builtin-skills NAME auto or on-demand [MODEL] how one loads.",
         );
         text
     }
@@ -379,45 +499,64 @@ mod tests {
         }
     }
 
-    /// All built-in skills load on demand. A skill with `pre_loaded` set has
-    /// its whole text in the instructions, as the skill system does for
-    /// `auto_load: true`.
+    /// A built-in skill loads on demand unless the choice for the agent's
+    /// model loads it automatically, which puts its whole text in the
+    /// instructions. The skill's text is the same either way.
     #[test]
-    fn a_pre_loaded_skill_is_in_the_instructions_and_the_others_load_on_demand() {
-        use arko_agents::{EmbeddedSkill, SkillManager, SkillsConfig};
-        let pre_loaded: Vec<&str> = BUILTIN
-            .iter()
-            .filter(|skill| skill.pre_loaded)
-            .map(|skill| skill.name)
-            .collect();
-        assert!(pre_loaded.is_empty(), "{pre_loaded:?}");
-        let text = "---\nname: x\ndescription: An x.\n---\n\nDo x.\n";
-        let skill = |name: &'static str, pre_loaded| Builtin {
-            name,
-            text: text.trim_end(),
-            pre_loaded,
-        };
-        let (pre, later) = (skill("x", true), skill("x", false));
-        assert_eq!(later.skill_md(), text.trim_end());
-        assert!(
-            pre.skill_md()
-                .starts_with("---\nname: x\ndescription: An x.\nauto_load: true\n---\n")
+    fn the_choice_for_the_agents_model_puts_a_skill_in_the_instructions() {
+        let (load, warnings) = crate::skill_load::LoadSettings::parse(
+            r#"{"prose": {"models": {"opus": "auto", "cc:opus": "auto"}}, "ui-taste": {"load": "auto", "models": {"cc:*": "on_demand"}}}"#,
         );
-        let load = |skill: &Builtin| {
-            let config = SkillsConfig {
-                embedded: vec![EmbeddedSkill::new(skill.name, skill.skill_md())],
-                ..Default::default()
-            };
-            SkillManager::load(&config, std::path::Path::new(".")).unwrap()
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let loads = |load: &crate::skill_load::LoadSettings, model: &str| {
+            let config =
+                crate::skills::agent_config(&[], &BuiltinSkills::default(), load, model, false)
+                    .unwrap();
+            assert!(
+                config
+                    .embedded
+                    .iter()
+                    .all(|skill| !skill.content.contains("auto_load"))
+            );
+            let manager =
+                arko_agents::SkillManager::load(&config, std::path::Path::new(".")).unwrap();
+            let context = manager.prompt_context();
+            let auto: Vec<String> = context
+                .auto_loaded_skills
+                .iter()
+                .map(|skill| skill.name.clone())
+                .collect();
+            let on_demand: Vec<String> = context
+                .on_demand_skills
+                .iter()
+                .map(|skill| skill.name.clone())
+                .collect();
+            (auto, on_demand)
         };
-        let (pre, later) = (load(&pre), load(&later));
-        let context = pre.prompt_context();
-        assert_eq!(context.auto_loaded_skills.len(), 1);
-        assert!(context.auto_loaded_skills[0].content.contains("Do x."));
-        assert!(context.on_demand_skills.is_empty());
-        let context = later.prompt_context();
-        assert!(context.auto_loaded_skills.is_empty());
-        assert_eq!(context.on_demand_skills[0].description, "An x.");
+        assert_eq!(
+            loads(&load, "opus"),
+            (
+                vec!["prose".to_string(), "ui-taste".to_string()],
+                vec!["worker-choice".to_string()]
+            )
+        );
+        assert_eq!(
+            loads(&load, "cc:opus"),
+            (
+                vec!["prose".to_string()],
+                vec!["ui-taste".to_string(), "worker-choice".to_string()]
+            )
+        );
+        assert_eq!(
+            loads(&load, "gemini-4-neon"),
+            (
+                vec!["ui-taste".to_string()],
+                vec!["prose".to_string(), "worker-choice".to_string()]
+            )
+        );
+        let (auto, on_demand) = loads(&crate::skill_load::NO_CHOICE, "opus");
+        assert!(auto.is_empty());
+        assert_eq!(on_demand, names());
     }
 
     /// `worker-choice` loads on demand and respects the session's worker

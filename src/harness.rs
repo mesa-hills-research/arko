@@ -683,6 +683,10 @@ pub(crate) struct Harness {
     pub(crate) mcp: mcp::Session,
     /// The skill folders that exist.
     pub(crate) skill_folders: Vec<PathBuf>,
+    /// Which built-in skills load automatically on which models, read from
+    /// `builtin-skills.json` when the session started and kept as the
+    /// session changes it.
+    pub(crate) skill_load: crate::skill_load::LoadSettings,
     /// The search indexes, `None` when they couldn't be opened.
     pub(crate) indexes: Option<Arc<index::Indexes>>,
     /// In a resumed session, the tools (and skills) Arko has that the
@@ -1534,8 +1538,18 @@ impl Harness {
     /// Tells the session's details what changed, meaning what front ends read and
     /// the commands say.
     pub(crate) fn publish_details(&self) {
+        // The conversation's own configuration once it started, else the
+        // one a new conversation gets.
+        let config = self
+            .conversation_result()
+            .map_or(&self.main_config, |run| &run.info().agent_config);
+        let auto_loaded = config
+            .skills_config
+            .as_ref()
+            .map(|skills| skills.embedded_auto_load.clone())
+            .unwrap_or_default();
         self.details
-            .publish_session(self.session_facts(), self.settings.clone());
+            .publish_session(self.session_facts(), self.settings.clone(), auto_loaded);
     }
 
     /// The workers, as the banner and `/session` say it.
@@ -7630,6 +7644,7 @@ pub(crate) mod tests {
             worker_retry_cap: Default::default(),
             message_copies: Default::default(),
             builtin_skills: Default::default(),
+            skill_load: Default::default(),
             extensions: Default::default(),
             project: Default::default(),
             background: background.clone(),
@@ -7673,6 +7688,7 @@ pub(crate) mod tests {
             root,
             mcp: Default::default(),
             skill_folders: Vec::new(),
+            skill_load: Default::default(),
             indexes: None,
             unoffered: None,
             output,

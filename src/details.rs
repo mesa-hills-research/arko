@@ -264,8 +264,9 @@ pub struct Details {
     /// What a resumed session's agents weren't offered.
     unoffered: Mutex<Option<String>>,
     /// The session's facts and settings, as the session last published
-    /// them.
-    session: Mutex<Option<(SessionFacts, Settings)>>,
+    /// them, with the built-in skills the conversation going on has in its
+    /// instructions from the start.
+    session: Mutex<Option<(SessionFacts, Settings, Vec<String>)>>,
 }
 
 /// What `/cost` says.
@@ -471,7 +472,10 @@ pub struct SkillFacts {
     /// What it is for.
     pub description: String,
     /// It is always in the agents' instructions (else they load it when
-    /// they need it).
+    /// they need it). For a built-in skill, it is in the instructions of the
+    /// main agent's conversation going on, which keeps the choice of
+    /// `builtin-skills.json` it started with; workers on other models, and
+    /// conversations that start after a change, may load it the other way.
     pub always: bool,
     /// It is one of Arko's built-in skills, held in the program and not in
     /// a folder.
@@ -532,8 +536,15 @@ impl Details {
 
     /// The session's facts change (a command, a model, a setting), which is what
     /// `/session` and `/cost` go by from now on.
-    pub(crate) fn publish_session(&self, facts: SessionFacts, settings: Settings) {
-        *lock(&self.session) = Some((facts, settings));
+    /// `auto_loaded` is the built-in skills the conversation going on has in
+    /// its instructions from the start (its `embedded_auto_load`).
+    pub(crate) fn publish_session(
+        &self,
+        facts: SessionFacts,
+        settings: Settings,
+        auto_loaded: Vec<String>,
+    ) {
+        *lock(&self.session) = Some((facts, settings, auto_loaded));
     }
 
     /// What a resumed session's agents weren't offered, as they started
@@ -582,14 +593,14 @@ impl Details {
     fn settings(&self) -> Option<Settings> {
         lock(&self.session)
             .as_ref()
-            .map(|(_, settings)| settings.clone())
+            .map(|(_, settings, _)| settings.clone())
     }
 
     /// The session's facts, as `/session` says them.
     pub fn session(&self) -> SessionFacts {
         lock(&self.session)
             .as_ref()
-            .map(|(facts, _)| facts.clone())
+            .map(|(facts, _, _)| facts.clone())
             .unwrap_or_else(|| SessionFacts {
                 id: self.session_id.clone(),
                 dir: self.session_dir.clone(),
@@ -647,7 +658,7 @@ impl Details {
     pub(crate) fn builtin_skills(&self) -> BuiltinSkills {
         lock(&self.session)
             .as_ref()
-            .map(|(_, settings)| settings.builtin_skills.clone())
+            .map(|(_, settings, _)| settings.builtin_skills.clone())
             .unwrap_or_default()
     }
 
@@ -656,12 +667,21 @@ impl Details {
         let workspace = self.session().workspace;
         let builtin = self.builtin_skills();
         let scanned = skills::scan(&self.skill_folders, &builtin, &workspace);
+        // The built-in skills in the conversation's instructions from the
+        // start.
+        let main_auto = lock(&self.session)
+            .as_ref()
+            .map(|(_, _, auto)| auto.clone())
+            .unwrap_or_default();
+        let always = |skill: &arko_agents::skill::SkillScan| {
+            skill.auto_load || (skill.embedded && main_auto.contains(&skill.name))
+        };
         let loaded = || scanned.iter().filter(|skill| skill.skipped.is_none());
         let added = crate::agent_added::skills(&self.root);
         let facts = |skill: &arko_agents::skill::SkillScan| SkillFacts {
             name: skill.name.clone(),
             description: skill.description.clone(),
-            always: skill.auto_load,
+            always: always(skill),
             builtin: skill.embedded,
             // The built-in skill of its name is among the skills scanned,
             // and has left the loaded ones.
@@ -677,11 +697,9 @@ impl Details {
                 .then(|| crate::agent_added::added_skill(&added, &skill.path).cloned())
                 .flatten(),
         };
-        let mut skills: Vec<SkillFacts> = loaded()
-            .filter(|skill| !skill.auto_load)
-            .map(facts)
-            .collect();
-        skills.extend(loaded().filter(|skill| skill.auto_load).map(facts));
+        let mut skills: Vec<SkillFacts> =
+            loaded().filter(|skill| !always(skill)).map(facts).collect();
+        skills.extend(loaded().filter(|skill| always(skill)).map(facts));
         Ok(SkillsFacts {
             skills,
             folders: self.skill_folders.clone(),

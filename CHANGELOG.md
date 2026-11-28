@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Waiting
+
+- The main agent waits for its workers and jobs with `wait_for_agents` and `terminal_control wait`
+  instead of ending its turn, so its prompt cache stays warm while they run. Notes from you still
+  end its waits. Workers are told the same, without `sleep`, and wait for a job or a monitor with
+  `terminal_control wait` rather than `wait_for_agents`.
+
+### Built-in skills
+
+- A built-in skill can load automatically, its whole text in the instructions, for every model or
+  for some, chosen in `builtin-skills.json` in Arko's folder (see `docs/skills.md`). A model
+  pattern names one way of reaching a model, so `cc:opus` is the Claude plan and `opus` the API.
+  Each conversation and worker keeps the choice it started with, also when resumed, and a worker on
+  another model gets that model's choice.
+- `/builtin-skills NAME auto|on-demand [MODEL]` and `/builtin-skills NAME default [MODEL]` change it,
+  and `/builtin-skills` says each skill's choice. `/skills` marks a built-in skill always loaded
+  when the conversation going on has it in its instructions.
+
 ### Handovers
 
 - `/handover-at MODEL SIZE` sets the handover size for workers on one model, and

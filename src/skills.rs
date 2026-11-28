@@ -37,6 +37,7 @@ use serde_json::Value;
 
 use crate::builtin_skills::BuiltinSkills;
 use crate::providers::{self, ALIASES, CLAUDE_CODE, OPENROUTER};
+use crate::skill_load::LoadSettings;
 
 /// The project's skill folders users share, in the working directory.
 const PROJECT_FOLDERS: [&str; 3] = [".agents/skills", ".claude/skills", ".skills"];
@@ -184,7 +185,7 @@ pub fn model_names(model: &Model) -> Vec<String> {
 fn embedded(builtin: &BuiltinSkills) -> Vec<EmbeddedSkill> {
     builtin
         .given()
-        .map(|skill| EmbeddedSkill::new(skill.name, skill.skill_md()))
+        .map(|skill| EmbeddedSkill::new(skill.name, skill.text))
         .collect()
 }
 
@@ -218,11 +219,14 @@ pub fn config(folders: &[PathBuf], builtin: &BuiltinSkills) -> Option<SkillsConf
 /// [`config`] for an agent on `model` (a model as a session saves it), meaning the
 /// main agent's or, with `worker`, a worker's, which leaves out the skills
 /// marked `workers: false`. Its skill list holds the skills for its model
-/// ([`model_names`]). `load_skill` is offered even without a skill to load,
-/// so that the tool list stays the same when one is saved.
+/// ([`model_names`]), and the built-in skills `load` loads automatically on
+/// that model are named in `embedded_auto_load`, which the run keeps. `load_skill`
+/// is offered even without a skill to load, so that the tool list stays the
+/// same when one is saved.
 pub fn agent_config(
     folders: &[PathBuf],
     builtin: &BuiltinSkills,
+    load: &LoadSettings,
     model: &str,
     worker: bool,
 ) -> Option<SkillsConfig> {
@@ -230,6 +234,7 @@ pub fn agent_config(
     config.model_names = providers::resolve_model(model)
         .map(|model| model_names(&model))
         .unwrap_or_default();
+    config.embedded_auto_load = load.auto_loaded(builtin, &config.model_names);
     config.subagent = worker;
     config.offer_when_empty = true;
     Some(config)
@@ -550,11 +555,25 @@ mod tests {
         skill(&folder, "lead", "workers: false\n");
         skill(&folder, "common", "");
         let folders = [folder];
-        let main = agent_config(&folders, &none(), "opus", false).unwrap();
+        let main = agent_config(
+            &folders,
+            &none(),
+            &crate::skill_load::NO_CHOICE,
+            "opus",
+            false,
+        )
+        .unwrap();
         assert_eq!(main.model_names, ["claude-opus-5-5", "opus"]);
         assert!(!main.subagent && main.offer_when_empty);
         assert_eq!(main.only, None);
-        let worker = agent_config(&folders, &none(), "cc:haiku", true).unwrap();
+        let worker = agent_config(
+            &folders,
+            &none(),
+            &crate::skill_load::NO_CHOICE,
+            "cc:haiku",
+            true,
+        )
+        .unwrap();
         assert!(worker.subagent && worker.offer_when_empty);
         // Their `load_skill` results reach the interceptor that adds to a
         // result that says a skill wasn't found.
@@ -576,7 +595,14 @@ mod tests {
         assert_eq!(listed(&main), ["common", "lead"]);
         assert_eq!(listed(&worker), ["common", "quirks"]);
         // With no skill at all, load_skill is still offered.
-        let empty = agent_config(&[temp.path().join("none")], &none(), "opus", false).unwrap();
+        let empty = agent_config(
+            &[temp.path().join("none")],
+            &none(),
+            &crate::skill_load::NO_CHOICE,
+            "opus",
+            false,
+        )
+        .unwrap();
         let manager = arko_agents::SkillManager::load(&empty, temp.path()).unwrap();
         let mut registry = arko_agents::ToolRegistry::new();
         let mut agent = arko_agents::AgentConfig::builder(

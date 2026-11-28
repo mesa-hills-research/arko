@@ -3260,6 +3260,7 @@ mod tests {
                 builtin_skill_list: vec![BuiltinSkillSetting {
                     name: "ui-taste".into(),
                     on: true,
+                    ..Default::default()
                 }],
                 ..LiveSettings::default()
             },

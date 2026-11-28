@@ -127,6 +127,10 @@ fn a_start_with_no_choice_runs_the_session_s_worker_model_as_registered() {
             worker.model
         );
         chosen.model_names = None;
+        // And which built-in skills load automatically on its model, none
+        // without a choice.
+        assert_eq!(chosen.embedded_auto_load, Some(Vec::new()));
+        chosen.embedded_auto_load = None;
         assert_eq!(
             json(&chosen),
             json(&WorkerSetup::of(&registered)),
@@ -137,6 +141,7 @@ fn a_start_with_no_choice_runs_the_session_s_worker_model_as_registered() {
         let mut named = pick(&basis, &[("profile", "default")]).unwrap();
         named.effort = None;
         named.model_names = None;
+        named.embedded_auto_load = None;
         assert_eq!(json(&named), json(&chosen));
         assert_eq!(chosen.context_added, None);
         assert_eq!(chosen.profile, None);
@@ -1008,6 +1013,7 @@ fn with_skills(temp: &std::path::Path) -> Basis {
             ..Default::default()
         }),
         workspace: temp.join("work"),
+        ..Default::default()
     };
     basis
 }
@@ -1439,4 +1445,71 @@ fn a_worker_is_offered_the_mcp_tool_only_when_it_reaches_a_server() {
 fn levels_are_counted_one_or_many() {
     assert_eq!(levels(1), "1 level");
     assert_eq!(levels(2), "2 levels");
+}
+
+/// A worker keeps the built-in skills that load automatically on its own
+/// model, chosen when it starts: one on a model the start or a profile picks
+/// gets that model's list over the registered worker's, also as a start after a
+/// change of the choice. Only skills the session gives are in it.
+#[test]
+fn a_worker_loads_the_built_in_skills_chosen_for_its_own_model() {
+    let temp = tempfile::tempdir().unwrap();
+    let (load, warnings) = crate::skill_load::LoadSettings::parse(
+        r#"{"prose": {"models": {"sol": "auto"}}, "ui-taste": {"models": {"gpt-6-luna": "auto"}}}"#,
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let mut basis = basis(temp.path(), luna());
+    basis.available = Available {
+        skills: crate::skills::config(&[], &Default::default()),
+        builtin_skills: Default::default(),
+        skill_load: load.clone(),
+        ..Default::default()
+    };
+    let skills_of = |setup: &WorkerSetup| setup.embedded_auto_load.clone().unwrap();
+    assert_eq!(skills_of(&pick(&basis, &[]).unwrap()), ["ui-taste"]);
+    let on_sol = pick(&basis, &[("model", "sol")]).unwrap();
+    assert_eq!(skills_of(&on_sol), ["prose"]);
+    save(&basis, Place::User, profile("writer", Some("sol"), None));
+    assert_eq!(
+        skills_of(&pick(&basis, &[("profile", "writer")]).unwrap()),
+        ["prose"]
+    );
+
+    // The run's list replaces the registered worker's, which is for luna.
+    let luna = luna();
+    let registered = crate::agents::worker_config(&AgentSettings {
+        builtin_skills: &Default::default(),
+        skill_load: &load,
+        ..AgentSettings::for_test(&luna, &luna)
+    })
+    .unwrap();
+    let skills = |config: &arko_agents::AgentConfig| {
+        config
+            .skills_config
+            .as_ref()
+            .unwrap()
+            .embedded_auto_load
+            .clone()
+    };
+    assert_eq!(skills(&registered), ["ui-taste"]);
+    let mut config = registered.clone();
+    on_sol.apply(&mut config);
+    assert_eq!(skills(&config), ["prose"]);
+    // A run recorded without a list keeps the one its configuration has.
+    let mut config = registered.clone();
+    WorkerSetup::of(&registered).apply(&mut config);
+    assert_eq!(skills(&config), ["ui-taste"]);
+
+    // A start after the choice changed gets the new one; prose turned off
+    // is left out.
+    let (load, _) = crate::skill_load::LoadSettings::parse(
+        r#"{"prose": {"load": "auto"}, "worker-choice": {"load": "auto"}}"#,
+    );
+    let (no_prose, _) = crate::builtin_skills::BuiltinSkills::new(false, &["prose".into()], "x");
+    basis.available.skill_load = load;
+    basis.available.builtin_skills = no_prose;
+    assert_eq!(
+        skills_of(&pick(&basis, &[("model", "sol")]).unwrap()),
+        ["worker-choice"]
+    );
 }

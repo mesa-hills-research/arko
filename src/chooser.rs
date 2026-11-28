@@ -362,6 +362,7 @@ fn finish_choice(
         basis.thinking_text,
         basis.handover_at,
         basis.cc_compact,
+        (&basis.available.builtin_skills, &basis.available.skill_load),
     )
     .map_err(|why| match profile_name {
         Some(name) if fast => format!("The profile `{name}` asks for fast mode. {why}"),

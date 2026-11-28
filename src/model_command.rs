@@ -579,6 +579,7 @@ impl Harness {
             mcp_servers: &mcp_servers,
             mcp_for_workers: self.mcp.servers.any_for_workers(),
             skill_folders: &self.skill_folders,
+            skill_load: &self.skill_load,
             index_tools: if self.indexes.is_some() {
                 index::TOOL_NAMES
             } else {
@@ -653,6 +654,8 @@ impl Harness {
             available: crate::chooser::Available {
                 skills: crate::skills::config(&self.skill_folders, &settings.builtin_skills),
                 workspace: settings.workspace.clone(),
+                builtin_skills: settings.builtin_skills.clone(),
+                skill_load: self.skill_load.clone(),
             },
         })
     }
@@ -696,6 +699,7 @@ impl Harness {
             std::sync::atomic::Ordering::Relaxed,
         );
         *lock(&self.gauges.builtin_skills) = self.settings.builtin_skills.clone();
+        *lock(&self.gauges.skill_load) = self.skill_load.clone();
         self.publish_extensions();
         *lock(&self.gauges.project) = (
             self.settings.project_instructions,

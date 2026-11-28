@@ -84,11 +84,46 @@ Arko has three skills built in, so no files are needed.
 | `ui-taste` | Anything a person sees in an interface, graphical or terminal, designed, built or reviewed against sixteen checks |
 | `worker-choice` | Choosing a worker's model, effort and billing, within what `/worker-billing` allows |
 
-The agents load them on demand like any other skill, and `/skills` lists them all as built in.
+By default the agents load them on demand like any other skill, and `/skills` lists them all as
+built in.
 
 A skill that is always in the instructions, under Active Skills, is loaded already, and `load_skill`
 doesn't load it again. When `load_skill` finds no skill of the name asked for, its answer ends with a
 note saying so, in case the name is one of those.
+
+### Load one automatically
+
+A built-in skill can load automatically instead, with its whole text in the agents' instructions
+from the start, for every model or for some. That costs its tokens in every conversation and every
+worker on those models. The choice is in `builtin-skills.json` in Arko's folder:
+
+```json
+{
+  "prose": {
+    "load": "on_demand",
+    "models": { "claude-opus-5-5": "auto", "cc:claude-opus-5-5": "on_demand" }
+  }
+}
+```
+
+`load` is `auto` or `on_demand`, for every model that `models` doesn't name. A pattern in `models`
+names a model by its ID or short name, with `*` and `?` as wildcards, and one way of reaching it:
+without a prefix by API key, `cc:` in Claude Code on the Claude plan, `agy:` in Antigravity and
+`openrouter:` on OpenRouter. So `claude-opus-5-5` is Opus by API key and `cc:claude-opus-5-5` Opus on
+the plan, and a choice for both takes both. When several patterns match, the most specific wins: a
+name beats a pattern with wildcards, and a longer pattern beats a shorter one. Two as specific that
+disagree give on demand. Changes from two sessions at once both stay.
+
+`/builtin-skills prose auto` and `/builtin-skills prose on-demand` set the choice for every model,
+`/builtin-skills prose auto cc:opus` one for a model (a model Arko knows is kept under its ID, so
+`cc:opus` as `cc:claude-opus-5-5`, and a pattern with `*` as written), and `/builtin-skills prose
+default cc:opus` takes that one away. `/builtin-skills` says each skill's choice. A change reaches
+new workers and conversations at once, here and in sessions that start later.
+
+A session reads the file when it starts, and says what in it it skips. Each conversation and each
+worker keeps the choice it started with, also when it's resumed, so its instructions, and its
+prompt cache, stay as they were. A worker on another model than the session's gets the choice for
+its own model.
 
 ### Replace one
 

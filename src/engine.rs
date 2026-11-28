@@ -874,6 +874,16 @@ impl Engine {
         } else {
             skills::folders(&settings.workspace, &root)
         };
+        // How the built-in skills load, per model.
+        let skill_load = if bare {
+            crate::skill_load::LoadSettings::default()
+        } else {
+            let (skill_load, warnings) = crate::skill_load::LoadSettings::read(&root);
+            for warning in warnings {
+                startup.line(&startup.warn(&format!("{warning}.")));
+            }
+            skill_load
+        };
         let indexes = if bare {
             Ok(None)
         } else {
@@ -929,6 +939,7 @@ impl Engine {
             mcp_servers: &mcp_started,
             mcp_for_workers: mcp_servers.any_for_workers(),
             skill_folders: &skill_folders,
+            skill_load: &skill_load,
             index_tools: if indexes.is_some() {
                 index::TOOL_NAMES
             } else {
@@ -1027,6 +1038,7 @@ impl Engine {
             worker_retry_cap: Default::default(),
             message_copies: Default::default(),
             builtin_skills: Default::default(),
+            skill_load: Default::default(),
             extensions: Default::default(),
             project: Default::default(),
             background: managers.background.clone(),
@@ -1133,6 +1145,7 @@ impl Engine {
             root: root.clone(),
             mcp,
             skill_folders,
+            skill_load,
             indexes,
             unoffered: None,
             output: output.clone(),
@@ -2522,6 +2535,83 @@ mod tests {
         let seam = seam.unwrap();
         assert_eq!(seam.details.skills().unwrap().builtin_off, ["ui-taste"]);
         quit(seam, ended).await;
+    }
+
+    /// A resumed conversation keeps the built-in skills its instructions had
+    /// from the start, though builtin-skills.json changed since, and the
+    /// skill facts say so.
+    #[tokio::test]
+    async fn a_resumed_conversation_keeps_its_auto_loaded_skills_and_the_facts_say_so() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("arko");
+        let project = temp.path().join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join(crate::skill_load::FILE);
+        std::fs::write(&file, r#"{"prose":{"load":"auto"}}"#).unwrap();
+        let (server, bodies) = counting_server().await;
+        let (seam, ended) = open_app(&root, &project, &server, SessionChoice::New).await;
+        let id = seam.session.id.clone();
+        seam.input
+            .send(Input::Message(app_message("Write a note.")))
+            .unwrap();
+        let first = answered(&seam, &bodies, 1).await;
+        quit(seam, ended).await;
+        assert!(first.contains("--- BEGIN SKILL: prose ---"));
+
+        std::fs::write(&file, r#"{"prose":{"load":"on_demand"}}"#).unwrap();
+        let (seam, ended) = open_app(&root, &project, &server, SessionChoice::Resume(id)).await;
+        seam.input
+            .send(Input::Message(app_message("Write another note.")))
+            .unwrap();
+        let next = answered(&seam, &bodies, 2).await;
+        let facts = seam.details.skills().unwrap();
+        let always = facts
+            .skills
+            .iter()
+            .find(|s| s.name == "prose")
+            .unwrap()
+            .always;
+        quit(seam, ended).await;
+        assert!(
+            next.contains("--- BEGIN SKILL: prose ---"),
+            "resuming changed the main agent's saved Active Skills"
+        );
+        assert!(
+            always,
+            "resumed session kept prose in Active Skills, but Details::skills() marks `prose.always` false using the new file setting"
+        );
+    }
+
+    /// A built-in skill builtin-skills.json loads automatically is in the
+    /// main agent's instructions, and the skill facts say it's always loaded.
+    #[tokio::test]
+    async fn a_skill_the_file_loads_automatically_is_in_the_prompt_and_always_loaded() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("arko");
+        let project = temp.path().join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join(crate::skill_load::FILE),
+            r#"{"prose":{"load":"auto"}}"#,
+        )
+        .unwrap();
+        let (server, bodies) = counting_server().await;
+        let (seam, ended) = open_app(&root, &project, &server, SessionChoice::New).await;
+        seam.input
+            .send(Input::Message(app_message("Write a note.")))
+            .unwrap();
+        let body = answered(&seam, &bodies, 1).await;
+        let facts = seam.details.skills().unwrap();
+        let skill = facts.skills.iter().find(|s| s.name == "prose").unwrap();
+        assert!(skill.builtin);
+        let always = skill.always;
+        let active = body.contains("--- BEGIN SKILL: prose ---") && body.contains("# Prose");
+        quit(seam, ended).await;
+        assert!(active, "the mock request did not contain prose's content");
+        assert!(
+            always,
+            "the request has prose in Active Skills for this default/all-model choice, but Details::skills() marks `prose.always` false"
+        );
     }
 
     /// A name that isn't a built-in skill is skipped with a warning, and the

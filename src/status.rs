@@ -62,6 +62,9 @@ pub(crate) struct Gauges {
     /// Which built-in skills the agents get, as the harness last published
     /// it.
     pub(crate) builtin_skills: Mutex<crate::builtin_skills::BuiltinSkills>,
+    /// Which built-in skills load automatically on which models, as the
+    /// harness last published it.
+    pub(crate) skill_load: Mutex<crate::skill_load::LoadSettings>,
     /// The switches for what agents add, as the harness last published them.
     pub(crate) extensions: Mutex<crate::extension_prefs::Switches>,
     /// Which of the project's instruction files the agents get, and whether
@@ -294,6 +297,7 @@ impl remote::Meter for Gauges {
         let stats = lock(&self.stats).clone();
         let (project_instructions, worker_project_instructions) = *lock(&self.project);
         let builtin_skills = lock(&self.builtin_skills).clone();
+        let skill_load = lock(&self.skill_load).clone();
         let extensions = *lock(&self.extensions);
         let (worker_billing, api_budget) = *lock(&self.billing);
         let models = lock(&self.models).clone();
@@ -439,12 +443,7 @@ impl remote::Meter for Gauges {
                     .message_copies
                     .load(std::sync::atomic::Ordering::Relaxed),
                 builtin_skills: !builtin_skills.none,
-                builtin_skill_list: crate::builtin_skills::names()
-                    .map(|name| remote::BuiltinSkillSetting {
-                        name: name.to_string(),
-                        on: !builtin_skills.off.iter().any(|off| off == name),
-                    })
-                    .to_vec(),
+                builtin_skill_list: skill_load.settings_rows(&builtin_skills),
                 ask_before_adding_mcp: extensions.ask_before_adding_mcp,
                 review_project_skills: extensions.review_project_skills,
                 keep_agents_files_out_of_git: extensions.keep_out_of_git,
@@ -659,6 +658,7 @@ mod tests {
             worker_retry_cap: Default::default(),
             message_copies: Default::default(),
             builtin_skills: Default::default(),
+            skill_load: Default::default(),
             extensions: Default::default(),
             project: Default::default(),
             background: Arc::default(),

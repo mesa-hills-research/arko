@@ -327,6 +327,13 @@ pub struct WorkerSetup {
     /// configuration has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_names: Option<Vec<String>>,
+    /// The built-in skills that load automatically for the run, chosen for
+    /// its model when it starts (see `skill_load`), so it keeps them through a
+    /// change of the choice and a resume. None for a run on the registered
+    /// worker's model, or recorded before they were kept, which keeps the list
+    /// its configuration has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embedded_auto_load: Option<Vec<String>>,
 }
 
 impl WorkerSetup {
@@ -346,6 +353,7 @@ impl WorkerSetup {
             mcp: None,
             left_out: None,
             model_names: None,
+            embedded_auto_load: None,
         }
     }
 
@@ -387,6 +395,10 @@ impl WorkerSetup {
             // Its skill list is for its own model.
             if let Some(names) = &self.model_names {
                 skills.model_names = names.clone();
+            }
+            // And so is which built-in skills it loads automatically.
+            if let Some(auto) = &self.embedded_auto_load {
+                skills.embedded_auto_load = auto.clone();
             }
             // A worker given no skills has nothing to load, now or later.
             if self.skills.as_ref().is_some_and(Vec::is_empty) {
@@ -2775,6 +2787,7 @@ mod tests {
             available: chooser::Available {
                 skills: crate::skills::config(&folders, settings.builtin_skills),
                 workspace: root.into(),
+                ..Default::default()
             },
             worker_depth: 3,
             ..(*new.basis).clone()
@@ -3218,7 +3231,14 @@ mod tests {
             .collect();
         assert_eq!(
             keys,
-            ["effort", "handover", "llm_config", "model_names", "tools"]
+            [
+                "effort",
+                "embedded_auto_load",
+                "handover",
+                "llm_config",
+                "model_names",
+                "tools"
+            ]
         );
     }
 
