@@ -117,6 +117,7 @@ async function launch(path) {
     '--disable-renderer-backgrounding',
     'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const closed = new Promise((resolve) => chrome.once('close', resolve));
   const url = await new Promise((resolve, reject) => {
     let text = '';
     chrome.stderr.on('data', (data) => {
@@ -133,8 +134,9 @@ async function launch(path) {
   });
   return {
     cdp: new Cdp(ws),
-    close() {
+    async close() {
       chrome.kill();
+      await closed;
       rmSync(profile, { recursive: true, force: true });
     },
   };
@@ -4336,7 +4338,7 @@ async function main() {
       if (VERBOSE) console.log(`played ${play.size.name} ${play.view} ${play.scrolled ? 'scrolled up' : 'following'} (${Math.round((Date.now() - started) / 1000)} s)`);
     }
     agent.close();
-    browser.close();
+    await browser.close();
   }
   await Promise.all(Array.from({ length: Math.min(parallel, plays.length) }, worker));
   // The pixel cases, in a browser of their own.
@@ -4349,7 +4351,7 @@ async function main() {
     for (const skip of skipped) console.log(`pixel case skipped: ${skip}`);
     for (const failure of missed) failures.push(`pixel case ${failure}`);
     agent.close();
-    browser.close();
+    await browser.close();
   }
   const tables = `${meter.frames()} frames, ${meter.shifted()} moved a line, ${meter.tripsFailed()} round trips left a line elsewhere. Each cell is frames · frames that moved a line · the most device pixels / all device pixels.\n\n${meter.table()}\n${meter.sizeTable()}\n${meter.causeTable()}\nThe moves the meter allows. Each cell is frames · the most device pixels / all device pixels.\n\n${meter.allowedTable()}\nPanels, the message box and the window, opened and closed with nothing between. Each cell is round trips · those that left a line elsewhere · the most device pixels.\n\n${meter.tripTable()}\nExtra blank below the end while following, by step. Each cell is frames · the most device pixels / all device pixels.\n\n${meter.blankTable()}`;
   if (OUT) writeFileSync(OUT, `${tables}\n## The largest move of each cause, step and view\n\n${meter.exampleText()}`);
