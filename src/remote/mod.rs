@@ -79,15 +79,14 @@ pub(crate) use render::outcome as call_outcome;
 #[cfg(feature = "remote")]
 pub use server::Server;
 
-/// What the page's header says of the session.
+/// Session details sent to the web page.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Info {
     /// The models, as the banner says them.
     pub model: String,
     pub workspace: String,
     pub session: String,
-    /// The app in this process the user also types in, as the page names
-    /// it ("typed in …").
+    /// The display name of the app running the session.
     pub app: String,
 }
 

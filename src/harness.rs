@@ -2243,10 +2243,8 @@ impl Harness {
         }
     }
 
-    /// Runs `command` when it changes a setting while the session runs
-    /// (`/outside`) and returns whether it was one. A change from the web
-    /// page is announced in the terminal and on the page, so that whoever
-    /// is at the terminal knows.
+    /// Handles commands available while the session runs, such as `/outside`.
+    /// Returns whether it handled `command`.
     pub(crate) fn live_command(&mut self, command: &str, source: Source) -> bool {
         let Some((name, argument)) = split_live_command(command) else {
             return false;
