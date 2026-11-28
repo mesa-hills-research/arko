@@ -74,6 +74,8 @@ fn items_from(
     // from with its result.)
     let mut calls: HashMap<String, (usize, String, HashMap<String, serde_json::Value>)> =
         HashMap::new();
+    // The ID the next item had as each call ended, by its index.
+    let mut ended_at: HashMap<usize, u64> = HashMap::new();
     let push = |items: &mut Vec<Item>, mut item: Item| -> usize {
         item.id = items.len() as u64 + 1;
         items.push(item);
@@ -125,6 +127,7 @@ fn items_from(
                                 )
                             };
                             let next = items.len() as u64 + 1;
+                            ended_at.insert(index, next);
                             let call = &mut items[index];
                             call.settle(outcome.status, outcome.text, &outcome.settled, next);
                             call.started = outcome.started.clone();
@@ -256,7 +259,94 @@ fn items_from(
             item.turn = turns[index];
         }
     }
+    stand(&mut items, &ended_at);
     items
+}
+
+/// Marks the calls among `items`, the [`items`] of `messages`, that stood
+/// live as having stood again, where `stood` has each by its line as
+/// written and how many calls of that line came before it in the
+/// conversation. Returns how many calls of each line the conversation has,
+/// which the live ones count on from.
+pub(crate) fn mark_stood(
+    messages: &[Message],
+    items: &mut [Item],
+    stood: &[(String, u32)],
+) -> HashMap<String, u32> {
+    // Every call's line, from the conversation's start, of which `items`
+    // has the last.
+    let mut lines = Vec::new();
+    for message in messages
+        .iter()
+        .filter(|message| message.role == Role::Assistant)
+    {
+        for call in &message.tool_calls {
+            let parameters: HashMap<String, serde_json::Value> = call
+                .arguments
+                .as_object()
+                .map(|object| object.clone().into_iter().collect())
+                .unwrap_or_default();
+            if let Some(item) = render::call(&call.name, &parameters, "main")
+                && item.kind == Kind::Call
+            {
+                lines.push(item.text);
+            }
+        }
+    }
+    let mut calls: Vec<&mut Item> = items
+        .iter_mut()
+        .filter(|item| item.kind == Kind::Call)
+        .collect();
+    let before = lines.len().saturating_sub(calls.len());
+    let mut seen: HashMap<String, u32> = HashMap::new();
+    for line in &lines[..before] {
+        *seen.entry(line.clone()).or_default() += 1;
+    }
+    for call in &mut calls {
+        let nth = seen.entry(call.text.clone()).or_default();
+        if stood
+            .iter()
+            .any(|(line, at)| *line == call.text && at == nth)
+        {
+            call.stood = true;
+        }
+        *nth += 1;
+    }
+    seen
+}
+
+/// Marks each long call of `items` that anything came after while it ran
+/// as having stood ([`Item::stood`]), as the feed did live, where
+/// `ended_at` has the ID the next item had as each call ended, by its
+/// index. (The conversation doesn't keep how long a call ran, so one that
+/// stood by its time alone stands only by the session's record of it.)
+fn stand(items: &mut [Item], ended_at: &HashMap<usize, u64>) {
+    use super::quiet::{beside, long};
+    for at in 0..items.len() {
+        let call = &items[at];
+        let Some(first) = call
+            .act
+            .as_ref()
+            .filter(|act| call.kind == Kind::Call && long(act))
+        else {
+            continue;
+        };
+        let until = ended_at.get(&at).copied().unwrap_or(u64::MAX);
+        // (An item's ID is its index and 1.)
+        let act_of = |id: u64| {
+            let at = usize::try_from(id.checked_sub(1)?).ok()?;
+            items.get(at)?.act.as_ref()
+        };
+        let beside = |act: Option<&super::Act>| act.is_some_and(|act| beside(first, act));
+        let stood = items[at + 1..]
+            .iter()
+            .take_while(|item| item.id < until)
+            .any(|item| match item.call {
+                Some(of) => of != call.id && !beside(act_of(of)),
+                None => !(item.kind == Kind::Call && beside(item.act.as_ref())),
+            });
+        items[at].stood = stood;
+    }
 }
 
 /// The turn each message of `messages` came in, from 1, by the rule
@@ -962,6 +1052,59 @@ mod tests {
     fn call(id: &str, name: &str, arguments: serde_json::Value) -> ToolCall {
         serde_json::from_value(serde_json::json!({"id": id, "name": name, "arguments": arguments}))
             .unwrap()
+    }
+
+    /// A long call that a call of another kind came after while it ran
+    /// stood, as it did live, and one beside a call of its kind, or that
+    /// ran alone, didn't.
+    #[test]
+    fn a_long_call_stands_where_another_kind_came_after_it_while_it_ran() {
+        let shell =
+            |id: &str, command: &str| call(id, "shell", serde_json::json!({ "command": command }));
+        let read = call("read", "read_file", serde_json::json!({ "path": "a.rs" }));
+        let response = |calls: Vec<ToolCall>| {
+            let mut message = Message::new_assistant("");
+            message.tool_calls = calls;
+            message
+        };
+        let results = |ids: &[&str]| {
+            Message::new_user_with_contents(
+                ids.iter()
+                    .map(|id| {
+                        Content::ToolResult(ToolResult::new(
+                            Some(id.to_string()),
+                            "shell",
+                            "exit code 0, 0.1 s\nok",
+                        ))
+                    })
+                    .collect(),
+            )
+        };
+        let messages = vec![
+            Message::new_user("Start."),
+            response(vec![shell("build", "cargo build"), read.clone()]),
+            results(&["build", "read"]),
+            response(vec![shell("rg", "rg x"), shell("wc", "wc -l a.rs")]),
+            results(&["wc", "rg"]),
+            response(vec![shell("ls", "ls")]),
+            results(&["ls"]),
+        ];
+        let items = all_items(&messages, false, &Images::default());
+        let stood: Vec<(&str, bool)> = items
+            .iter()
+            .filter(|item| item.kind == Kind::Call)
+            .map(|item| (item.act.as_ref().unwrap().target.as_str(), item.stood))
+            .collect();
+        assert_eq!(
+            stood,
+            [
+                ("cargo build", true),
+                ("a.rs", false),
+                ("rg x", false),
+                ("wc -l a.rs", false),
+                ("ls", false)
+            ]
+        );
     }
 
     #[test]

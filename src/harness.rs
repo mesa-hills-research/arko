@@ -1442,11 +1442,12 @@ impl Harness {
             .and_then(|run| self.workflow().agent_result(run))
             && let Ok(task) = run.task()
         {
-            self.feed.restore(remote::history(
+            self.feed.restore_conversation(
+                run.agent_run_id,
                 &task.conversation.messages,
                 task.agent_config.tool_config.ends_task_with_text(),
                 &self.images,
-            ));
+            );
             self.end_restored_jobs(run.agent_run_id);
         }
         if let Some(tools) = self.tools_notice() {
@@ -4756,6 +4757,12 @@ impl Harness {
         // its next turn.
         self.settle_answer_notes();
         self.footer(spent_before, started);
+        // (Which calls stood this turn, for when the conversation is
+        // restored. It writes to the disk.)
+        let feed = self.feed.clone();
+        if let Err(error) = tokio::task::spawn_blocking(move || feed.save_stood_calls()).await {
+            log::warn!("could not keep the calls that stood ({error})");
+        }
         self.tell_monitors_of_the_cache();
         // (Its latest request, for when the session opens again.)
         self.save_keep_warm();

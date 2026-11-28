@@ -89,6 +89,13 @@ of single lines under it.
 - A row never moves. It keeps its place, its calls and its height once shown, and opening it adds
   below it. A row's words change in place while calls join it, and only the last row of a run takes
   new calls.
+- A call shows only once its row is known, so it never shows on one row and then moves to another.
+  A long call (a command, a wait, an MCP call) that the last row would take shows nowhere while it
+  runs, for up to a second, and Working… stays at the end meanwhile. Ending within that second with
+  nothing after it, it joins the row, and calls of its kind that came beside it wait with it,
+  whichever ends first. Once it runs past the second, or anything else comes after it, it stands
+  on a row of its own for good, also in a restored session. A call's own failure never moves it,
+  and only the calls after a failure start a row of their own.
 
 ### Thoughts
 
@@ -99,7 +106,9 @@ of single lines under it.
 - A thought between two calls of one Quiet row sits inside that row, between them, so a closed row
   hides only what happened between its first call and its last. Every other thought is a line of its
   own. The last one stands at the end until the next call comes, and goes in the row above if that
-  call joins it. One the reader opened stays where it is, and the next call starts a row of its own.
+  call joins it or waits to join it, where it stays should that call stand. A row that holds a
+  thought opens as a merged row does. One the reader opened stays where it is, and the next call
+  starts a row of its own.
 
 ### Workers in the terminal
 
@@ -137,7 +146,9 @@ of single lines under it.
   2 px wide under the marker's centre, and inner words and content start 32 px in.
 - Exactly one line is live. While the agent waits on its model it is "Working…". While it thinks it
   is the thought itself, whose words grow in place. While a call runs, its row says so with its
-  timer, and there is no Working line beside it. The spinner turns in the marker column.
+  timer, and there is no Working line beside it, unless rows came after it. While a call waits to
+  join the row before it, showing nowhere yet, the line stays "Working…". The spinner turns in the
+  marker column.
 - The space between rows comes from one table, `src/remote/spacing.rs`, which the terminal and
   the page read. A row's class is what it draws (the user's message, what is said, a
   worker's card, a line of work, an open line, what an open line holds, the line after a turn), and

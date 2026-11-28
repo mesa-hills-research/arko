@@ -11,7 +11,7 @@
 //! [`WorkerSummary`] per worker says how it is doing. The feed doesn't
 //! know about views. Each client makes its views from these.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -118,11 +118,17 @@ pub struct Item {
     /// starts a Quiet row of its own instead of joining the failed one's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended: Option<u64>,
-    /// For a call that ended, the ID the next item had when it first stopped
-    /// running. A long call joins the Quiet row before it only when nothing
-    /// came below it by then.
+    /// A long call that ran past [`STAND`](super::quiet::STAND), or that
+    /// anything else of its agent came after while it ran, which stands on
+    /// a Quiet row of its own instead of joining the row before it
+    /// ([`Call::stood`](super::quiet::Call::stood)).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stood: bool,
+    /// How long a thought took, in milliseconds, from its first words until
+    /// its agent's next item, or its turn's end. None while it streams, and
+    /// for one whose end the feed didn't see.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub settled_at: Option<u64>,
+    pub took: Option<u64>,
     /// What a call did, for the Quiet view's rows, which every client words
     /// and merges the same way ([`quiet`](super::quiet)).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -275,7 +281,8 @@ impl Item {
             status: None,
             outcome: None,
             ended: None,
-            settled_at: None,
+            stood: false,
+            took: None,
             act: None,
             started: None,
             sets: None,
@@ -363,7 +370,6 @@ impl Item {
         self.id += ids;
         self.call = self.call.map(|call| call + ids);
         self.ended = self.ended.map(|ended| ended + ids);
-        self.settled_at = self.settled_at.map(|settled| settled + ids);
         self.waited_as = self.waited_as.map(|waited| waited + ids);
         self.turn = self.turn.map(|turn| turn + turns);
     }
@@ -381,7 +387,6 @@ impl Item {
     ) {
         self.status = Some(status);
         self.outcome = outcome;
-        self.settled_at.get_or_insert(next);
         if status != CallStatus::Failed {
             self.ended = None;
         } else if self.ended.is_none() {
@@ -1480,6 +1485,9 @@ struct Streamed {
     open: Option<(u64, usize)>,
     /// The agent's text then ([`State::open_text`]).
     open_text: Option<(Kind, u64)>,
+    /// The agent's thought that went on then, and when it began
+    /// ([`State::thinking`]).
+    thinking: Option<(u64, Instant)>,
 }
 
 struct Worker {
@@ -1527,6 +1535,15 @@ struct State {
     runs: HashMap<Uuid, String>,
     /// Calls waiting for their results, by call.
     calls: HashMap<Uuid, Call>,
+    /// The long calls that run and haven't stood ([`Item::stood`]), by
+    /// agent and item, in order.
+    holding: Vec<(String, u64)>,
+    /// The main agent's long calls that stood, which the session keeps.
+    stood: StoodCalls,
+    /// The thought of each agent that goes on, by its item, and when it
+    /// began, until its agent's next item or the turn's end
+    /// ([`Item::took`]).
+    thinking: HashMap<String, (u64, Instant)>,
     /// Where each agent's output stood as its latest model request went
     /// out. What its response streams goes if the response fails.
     requests: HashMap<String, Streamed>,
@@ -1558,6 +1575,30 @@ struct State {
     warned: HashMap<String, String>,
     /// How many updates have gone out ([`Feed::publish`]).
     seq: u64,
+}
+
+/// The file of the session's folder that keeps which of the main agent's
+/// long calls stood ([`Feed::keep_stood_calls`]).
+pub(crate) const STOOD_FILE: &str = "stood-calls.json";
+
+/// The main agent's long calls that stood, by run, each by its line as
+/// written and how many calls of that line came before it in the run. A
+/// restored conversation needs them, since it doesn't keep how long a call
+/// ran ([`history::mark_stood`](super::history::mark_stood)).
+#[derive(Default)]
+struct StoodCalls {
+    /// The file that keeps them.
+    path: Option<std::path::PathBuf>,
+    runs: BTreeMap<String, Vec<(String, u32)>>,
+    /// How many calls of each line each run made so far.
+    seen: HashMap<(Uuid, String), u32>,
+    /// What each call of the main agent's that may still stand goes by, by
+    /// its item.
+    keys: HashMap<u64, (Uuid, String, u32)>,
+    /// How many stood since the session began, and how many of them the
+    /// file has.
+    stood: u64,
+    written: u64,
 }
 
 /// Where the main agent's turn is, as the clients show it.
@@ -1949,30 +1990,241 @@ impl Feed {
         let _ = self.inner.updates.send(update);
     }
 
-    fn push(&self, state: &mut State, mut item: Item) -> u64 {
+    fn push(&self, state: &mut State, item: Item) -> u64 {
+        self.push_with(state, item, true)
+    }
+
+    /// [`Feed::push`], which ends its agent's text or thought where `ends`
+    /// and the item does, so the next chunk starts a new item.
+    fn push_with(&self, state: &mut State, mut item: Item, ends: bool) -> u64 {
         state.next_id += 1;
         item.id = state.next_id;
         item.at = now_ms();
         item.turn = state.turn;
+        // (First, so a call that stands shows on its row as the item comes
+        // after it.)
+        self.stand_before(state, &item);
+        let holds = item.kind == Kind::Call
+            && item.status == Some(CallStatus::Running)
+            && item.act.as_ref().is_some_and(super::quiet::long);
         match item.kind {
             Kind::Text | Kind::Thinking => {
+                self.end_thought(state, &item.agent);
                 state
                     .open_text
                     .insert(item.agent.clone(), (item.kind, item.id));
+                if item.kind == Kind::Thinking {
+                    let now = self.inner.clock.now();
+                    state.thinking.insert(item.agent.clone(), (item.id, now));
+                }
             }
             // A worker's placeholder doesn't break the main agent's text,
             // nor does what goes beside it, so the next chunks still join it.
             Kind::WorkerLine => {}
-            _ if item.is_aside() => {}
+            _ if item.is_aside() || !ends => {}
             _ => {
+                self.end_thought(state, &item.agent);
                 state.open_text.remove(&item.agent);
             }
         }
         let id = item.id;
         let (lane, budget) = state.lane(&item.agent);
         lane.push(item.clone(), budget);
+        let agent = item.agent.clone();
         self.publish(state, Update::Item(item));
+        if holds {
+            self.wait_to_stand(state, agent, id);
+        }
         id
+    }
+
+    /// The thought of `agent` that goes on, if one does, ends now, and says
+    /// how long it took. Its agent's next chunk starts a new item.
+    fn end_thought(&self, state: &mut State, agent: &str) {
+        let Some((id, since)) = state.thinking.remove(agent) else {
+            return;
+        };
+        if state.open_text.get(agent) == Some(&(Kind::Thinking, id)) {
+            state.open_text.remove(agent);
+        }
+        let took = self.inner.clock.now().saturating_duration_since(since);
+        let took = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
+        let (lane, _) = state.lane(agent);
+        if let Some(item) = lane.change(id, |item| item.took = Some(took)) {
+            self.publish(state, Update::Change(item));
+        }
+    }
+
+    /// The long call `id` of `agent` that runs stands at
+    /// [`STAND`](super::quiet::STAND), unless it ended or stood by then.
+    fn wait_to_stand(&self, state: &mut State, agent: String, id: u64) {
+        let at = self.inner.clock.now() + super::quiet::STAND;
+        let feed: Weak<Inner> = Arc::downgrade(&self.inner);
+        let owned = agent.clone();
+        state.holding.push((agent, id));
+        // (Without a timer, it stands when anything comes after it.)
+        self.inner.clock.at(at, move || {
+            if let Some(inner) = feed.upgrade() {
+                let feed = Feed { inner };
+                let mut state = feed.lock();
+                feed.stand(&mut state, &owned, id);
+            }
+        });
+    }
+
+    /// The long calls that run and haven't stood stand, now that `item`
+    /// comes after them in their agent's view. Those of `item`'s agent do,
+    /// unless it's one of the calls of their kind that wait beside them
+    /// ([`quiet::beside`](super::quiet::beside)) or what such a call or
+    /// theirs returned. Those of its lead do where it's a worker's report or
+    /// message to the lead, which shows in the lead's view.
+    fn stand_before(&self, state: &mut State, item: &Item) {
+        if state.holding.is_empty() {
+            return;
+        }
+        let lead = state
+            .workers
+            .iter()
+            .find(|worker| worker.summary.id == item.agent)
+            .and_then(|worker| worker.summary.parent.clone())
+            .unwrap_or_else(|| MAIN_AGENT.to_string());
+        let to_lead = item.agent != lead
+            && super::quiet::WorkerRow::of(
+                item.kind,
+                item.act.as_ref(),
+                item.status,
+                item.outcome.as_deref(),
+                &lead,
+            )
+            .is_some();
+        let standing: Vec<(String, u64)> = state
+            .holding
+            .iter()
+            .filter(|(agent, held)| {
+                if to_lead && *agent == lead {
+                    return true;
+                }
+                if *agent != item.agent {
+                    return false;
+                }
+                let lane = match item.agent == MAIN_AGENT {
+                    true => &state.main,
+                    false => &state.workers_lane,
+                };
+                let act_of = |id: u64| {
+                    let at = lane.index(id)?;
+                    lane.items[at].act.as_ref()
+                };
+                let Some(first) = act_of(*held) else {
+                    return true;
+                };
+                let beside =
+                    |act: Option<&Act>| act.is_some_and(|act| super::quiet::beside(first, act));
+                let waits = match item.call {
+                    Some(call) => call == *held || beside(act_of(call)),
+                    None => item.kind == Kind::Call && beside(item.act.as_ref()),
+                };
+                !waits
+            })
+            .cloned()
+            .collect();
+        for (agent, held) in standing {
+            self.stand(state, &agent, held);
+        }
+    }
+
+    /// The long call `id` of `agent` stands, if it still runs and hasn't.
+    fn stand(&self, state: &mut State, agent: &str, id: u64) {
+        let before = state.holding.len();
+        state
+            .holding
+            .retain(|(of, held)| !(of == agent && *held == id));
+        if state.holding.len() == before {
+            return;
+        }
+        let (lane, _) = state.lane(agent);
+        let stood = lane.change(id, |item| {
+            item.stood |= item.status == Some(CallStatus::Running);
+        });
+        let key = state.stood.keys.remove(&id).filter(|_| agent == MAIN_AGENT);
+        if let Some(item) = stood
+            && item.stood
+        {
+            if let Some((run, line, nth)) = key {
+                let kept = &mut state.stood;
+                kept.runs
+                    .entry(run.to_string())
+                    .or_default()
+                    .push((line, nth));
+                kept.stood += 1;
+            }
+            self.publish(state, Update::Change(item));
+        }
+    }
+
+    /// Keeps which of the main agent's long calls stand in the session's
+    /// folder `dir`, and reads those it kept, for the conversations it
+    /// restores ([`Feed::restore_conversation`]).
+    pub(crate) fn keep_stood_calls(&self, dir: &std::path::Path) {
+        let path = dir.join(STOOD_FILE);
+        let runs = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        let mut state = self.lock();
+        state.stood.runs = runs;
+        state.stood.path = Some(path);
+    }
+
+    /// Writes the main agent's long calls that stood, if some stood since
+    /// it last did. It writes to the disk, so it runs off the async runtime,
+    /// and one at a time. One that fails leaves them to the next.
+    pub(crate) fn save_stood_calls(&self) {
+        let (path, runs, stood) = {
+            let state = self.lock();
+            let kept = &state.stood;
+            let Some(path) = kept.path.clone().filter(|_| kept.stood > kept.written) else {
+                return;
+            };
+            (path, kept.runs.clone(), kept.stood)
+        };
+        let written = serde_json::to_vec_pretty(&runs)
+            .map_err(std::io::Error::other)
+            .and_then(|text| crate::session::write_whole(&path, &text));
+        match written {
+            Ok(()) => {
+                let mut state = self.lock();
+                state.stood.written = state.stood.written.max(stood);
+            }
+            Err(error) => log::warn!("could not keep {} ({error})", path.display()),
+        }
+    }
+
+    /// Shows the main agent's conversation of run `run` so far, `messages`,
+    /// as [`history`](super::history) makes its items, its long calls that
+    /// stood live standing again, and counts on from its calls.
+    pub fn restore_conversation(
+        &self,
+        run: Uuid,
+        messages: &[arko_ai::Message],
+        text_replies: bool,
+        images: &crate::images::Images,
+    ) {
+        let mut items = super::history(messages, text_replies, images);
+        {
+            let mut state = self.lock();
+            let stood = state
+                .stood
+                .runs
+                .get(&run.to_string())
+                .cloned()
+                .unwrap_or_default();
+            let made = super::history::mark_stood(messages, &mut items, &stood);
+            for (line, count) in made {
+                state.stood.seen.insert((run, line), count);
+            }
+        }
+        self.restore(items);
     }
 
     fn add(&self, item: Item) -> u64 {
@@ -2019,6 +2271,13 @@ impl Feed {
             lane.call_output(call.item, output, budget);
         }
         let job = outcome.job;
+        if outcome.status != CallStatus::Running {
+            state
+                .holding
+                .retain(|(agent, held)| !(*agent == call.agent && *held == call.item));
+            state.stood.keys.remove(&call.item);
+        }
+        let (lane, _) = state.lane(&call.agent);
         if let Some(item) = lane.change(call.item, |item| {
             item.settle(outcome.status, outcome.text, &outcome.settled, next);
             item.started = outcome.started;
@@ -2232,6 +2491,22 @@ impl Feed {
             Some(open) => state.open_text.insert(agent.to_string(), open),
             None => state.open_text.remove(agent),
         };
+        // The thought that went on goes on again, so it no longer says how
+        // long it took.
+        match streamed.thinking {
+            Some((id, since)) => {
+                state.thinking.insert(agent.to_string(), (id, since));
+                let (lane, _) = state.lane(agent);
+                if lane.find(id).is_some_and(|item| item.took.is_some())
+                    && let Some(item) = lane.change(id, |item| item.took = None)
+                {
+                    self.publish(state, Update::Change(item));
+                }
+            }
+            None => {
+                state.thinking.remove(agent);
+            }
+        }
     }
 
     /// `agent`'s calls still waiting for their results end without them
@@ -2265,6 +2540,11 @@ impl Feed {
     /// when their activity changed. Every move of the turn is here.
     fn turn_event(&self, state: &mut State, event: TurnEvent<'_>) {
         use TurnPhase::{Idle, Opened, Reporting, Running};
+        // (A turn that ends or stops ends the main agent's thought. A
+        // worker's goes on with its own run.)
+        if matches!(event, TurnEvent::Ended(..) | TurnEvent::Stopped(_)) {
+            self.end_thought(state, MAIN_AGENT);
+        }
         let before = state.activity();
         let now = now_ms();
         let next_turn =
@@ -2424,6 +2704,7 @@ impl Feed {
                     // A call the feed doesn't draw (`ask_user`,
                     // `complete_task`) still ends the agent's text, so the
                     // next response's text doesn't run on into it.
+                    self.end_thought(&mut state, &agent);
                     state.open_text.remove(&agent);
                     return;
                 };
@@ -2454,6 +2735,17 @@ impl Feed {
                 let line = item.text.clone();
                 let to_user = item.is_to_user();
                 let id = self.push(&mut state, item.agent(agent.clone()));
+                if call && main {
+                    let stood = &mut state.stood;
+                    let seen = stood
+                        .seen
+                        .entry((event.agent_run_id, line.clone()))
+                        .or_default();
+                    stood
+                        .keys
+                        .insert(id, (event.agent_run_id, line.clone(), *seen));
+                    *seen += 1;
+                }
                 state
                     .call_items
                     .push_back((*tool_call_id, agent.clone(), id));
@@ -2606,6 +2898,7 @@ impl Feed {
                     first: state.next_id + 1,
                     open,
                     open_text: state.open_text.get(&agent).copied(),
+                    thinking: state.thinking.get(&agent).copied(),
                 };
                 state.requests.insert(agent.clone(), streamed);
             }
@@ -3429,6 +3722,7 @@ impl Feed {
         lane.bytes = lane.items.iter().map(Item::size).sum();
         lane.wholes = lane.items.iter().map(Item::kept_size).sum();
         state.open_text.remove(MAIN_AGENT);
+        state.thinking.remove(MAIN_AGENT);
         state.unread_notes.retain(|(_, id)| *id < from);
         self.publish(&mut state, Update::Truncate { from });
     }
@@ -3555,13 +3849,7 @@ impl Feed {
     /// the model may still add to as the turn ends.
     fn push_stopping(&self, state: &mut State, text: &str) -> u64 {
         let item = Item::new(Kind::Notice, text).level(Level::Warn);
-        let open = state.open_text.get(&item.agent).copied();
-        let agent = item.agent.clone();
-        let id = self.push(state, item);
-        if let Some(open) = open {
-            state.open_text.insert(agent, open);
-        }
-        id
+        self.push_with(state, item, false)
     }
 
     /// The warning `stopping` says the turn stopped (`text`) in its place,
@@ -4144,6 +4432,9 @@ impl Feed {
         if matches!(change, WorkerChange::Queued | WorkerChange::Started) {
             self.place(&mut state, id);
         } else {
+            // (Its run ended, and its thought with it, with a report or
+            // without.)
+            self.end_thought(&mut state, id);
             self.interrupt_calls(&mut state, id);
         }
         if let Some(item) = ended {
@@ -5839,6 +6130,302 @@ mod tests {
         assert_eq!(rows(true), ["Ran rg x", "Ran cargo build", "Read a.rs"]);
     }
 
+    /// A long call stands once it ran a second, or once anything else of
+    /// its agent came after it while it ran, but not for a call of its kind
+    /// beside it or what such a call returned. It never stands once it
+    /// ended, and what made it stand going again doesn't undo it.
+    #[test]
+    fn a_long_call_stands_by_its_time_or_what_came_after_it() {
+        use super::super::quiet;
+        let clock = ManualClock::new();
+        let feed = Feed::with_clock("main", clock.clone());
+        feed.user("Find it", Source::Terminal, Delivery::Turn);
+        feed.turn_started();
+        let stood = |feed: &Feed, line: &str| {
+            items(feed)
+                .iter()
+                .find(|item| item.kind == Kind::Call && item.text.contains(line))
+                .map(|item| item.stood)
+        };
+        let run = |command: &str| {
+            let call = Uuid::new_v4();
+            feed.event(&event("main", shell(call, command)), None);
+            call
+        };
+        let ended =
+            |call: Uuid| feed.event(&event("main", result(call, "exit code 0, 0.1 s\nx")), None);
+        let ls = run("ls");
+        ended(ls);
+        // Side by side, the later one ending first, within the second.
+        let (sed, wc) = (run("sed -n 1p a"), run("wc -l a"));
+        ended(wc);
+        clock.advance(quiet::STAND / 2);
+        ended(sed);
+        clock.advance(quiet::STAND);
+        assert_eq!(
+            [stood(&feed, "ls"), stood(&feed, "sed"), stood(&feed, "wc")],
+            [Some(false); 3]
+        );
+        // Past the second.
+        let build = run("cargo build");
+        clock.advance(quiet::STAND);
+        assert_eq!(stood(&feed, "cargo build"), Some(true));
+        ended(build);
+        // A notice that comes, and goes again.
+        let rg = run("rg x");
+        feed.notice(Level::Info, "Stopping the turn…");
+        assert_eq!(stood(&feed, "rg x"), Some(true));
+        let notice = items(&feed).last().unwrap().id;
+        feed.lock().main.remove(notice);
+        ended(rg);
+        assert_eq!(stood(&feed, "rg x"), Some(true));
+        // A call of another kind beside it.
+        let grep = run("grep -r y");
+        feed.event(
+            &event(
+                "main",
+                AgentEvent::ToolCallFormatted {
+                    tool_call_id: Uuid::new_v4(),
+                    tool_name: "read_file".into(),
+                    parameters: [("path".to_string(), "a.rs".into())].into(),
+                },
+            ),
+            None,
+        );
+        assert_eq!(stood(&feed, "grep -r y"), Some(true));
+        ended(grep);
+        // A worker's report, which shows in the lead's view, but not the
+        // worker's other items.
+        feed.worker("r1", "Count", WorkerChange::Started);
+        let wc = run("wc -c b");
+        feed.event(&event("worker", shell(Uuid::new_v4(), "ls")), Some("r1"));
+        assert_eq!(stood(&feed, "wc -c b"), Some(false));
+        feed.worker("r1", "Count", WorkerChange::Finished { report: "Counted." });
+        assert_eq!(stood(&feed, "wc -c b"), Some(true));
+        ended(wc);
+    }
+
+    /// A conversation restored in a new session shows its long calls where
+    /// they stood live, also one that stood only by its time, and a call of
+    /// the same line after it goes by its own place among them.
+    #[test]
+    fn a_restored_conversation_keeps_the_calls_that_stood() {
+        use super::super::quiet;
+        use arko_ai::{Content, Message, ToolCall, ToolResult};
+        let dir = tempfile::tempdir().unwrap();
+        let clock = ManualClock::new();
+        let live = Feed::with_clock("main", clock.clone());
+        live.keep_stood_calls(dir.path());
+        live.user("Build", Source::Terminal, Delivery::Turn);
+        live.turn_started();
+        let mut messages = vec![Message::new_user("Build")];
+        // Each call made and ended, with `ran` between, as the conversation
+        // keeps it.
+        let mut call = |id: &str, command: &str, ran: Duration| {
+            let uuid = Uuid::new_v4();
+            live.event(&event("main", shell(uuid, command)), None);
+            clock.advance(ran);
+            let output = "exit code 0, 0.1 s\nok";
+            live.event(&event("main", result(uuid, output)), None);
+            let mut response = Message::new_assistant("");
+            response.tool_calls = vec![
+                serde_json::from_value::<ToolCall>(serde_json::json!({
+                    "id": id,
+                    "name": SHELL_TOOL_NAME,
+                    "arguments": {"command": command},
+                }))
+                .unwrap(),
+            ];
+            messages.push(response);
+            messages.push(Message::new_user_with_contents(vec![Content::ToolResult(
+                ToolResult::new(Some(id.into()), SHELL_TOOL_NAME, output),
+            )]));
+        };
+        call("1", "ls", Duration::ZERO);
+        call("2", "cargo build", quiet::STAND);
+        call("3", "cargo build", Duration::ZERO);
+        live.save_stood_calls();
+        let stood = |feed: &Feed| -> Vec<bool> {
+            items(feed)
+                .iter()
+                .filter(|item| item.kind == Kind::Call)
+                .map(|item| item.stood)
+                .collect()
+        };
+        assert_eq!(stood(&live), [false, true, false]);
+        let restored = Feed::with_clock("main", clock.clone());
+        restored.keep_stood_calls(dir.path());
+        restored.restore_conversation(
+            Uuid::nil(),
+            &messages,
+            false,
+            &crate::images::Images::default(),
+        );
+        assert_eq!(stood(&restored), [false, true, false]);
+        assert_eq!(quiet_words(&items(&restored)), quiet_words(&items(&live)));
+        // The next of that line, live, stands by its own place.
+        let next = Uuid::new_v4();
+        restored.event(&event("main", shell(next, "cargo build")), None);
+        clock.advance(quiet::STAND);
+        restored.save_stood_calls();
+        let kept = std::fs::read_to_string(dir.path().join(STOOD_FILE)).unwrap();
+        let kept: BTreeMap<String, Vec<(String, u32)>> = serde_json::from_str(&kept).unwrap();
+        let nths: Vec<u32> = kept[&Uuid::nil().to_string()]
+            .iter()
+            .map(|(_, nth)| *nth)
+            .collect();
+        assert_eq!(nths, [0, 2]);
+        // A write that fails is tried again at the next turn's end, also
+        // when no call stood since.
+        let file = dir.path().join(STOOD_FILE);
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let next = Uuid::new_v4();
+        restored.event(&event("main", shell(next, "cargo build")), None);
+        clock.advance(quiet::STAND);
+        restored.save_stood_calls();
+        std::fs::remove_dir(&file).unwrap();
+        restored.save_stood_calls();
+        assert!(file.is_file());
+    }
+
+    /// A thought says how long it took once its agent's next item comes,
+    /// or its turn ends or stops, by the feed's clock. The warning that the
+    /// turn is stopping doesn't end it.
+    #[test]
+    fn a_thought_says_how_long_it_took() {
+        let clock = ManualClock::new();
+        let feed = Feed::with_clock("main", clock.clone());
+        feed.user("Fix it", Source::Terminal, Delivery::Turn);
+        feed.turn_started();
+        let think = |text: &str| {
+            feed.event(
+                &event("main", AgentEvent::ReasoningChunk(text.into())),
+                None,
+            );
+        };
+        let took = |feed: &Feed| -> Vec<Option<u64>> {
+            items(feed)
+                .iter()
+                .filter(|item| item.kind == Kind::Thinking)
+                .map(|item| item.took)
+                .collect()
+        };
+        think("Where");
+        clock.advance(Duration::from_millis(1500));
+        think(" to start?");
+        clock.advance(Duration::from_millis(1500));
+        assert_eq!(took(&feed), [None]);
+        feed.event(&event("main", shell(Uuid::new_v4(), "ls")), None);
+        assert_eq!(took(&feed), [Some(3000)]);
+        // Then text ends the next one.
+        think("Now the fix.");
+        clock.advance(Duration::from_secs(2));
+        feed.event(
+            &event("main", AgentEvent::AssistantResponseChunk("Fixed.".into())),
+            None,
+        );
+        assert_eq!(took(&feed), [Some(3000), Some(2000)]);
+        // A stop's warning doesn't end the last, and the stop does.
+        feed.turn_ended("1 s", None);
+        feed.user("Again", Source::Terminal, Delivery::Turn);
+        feed.turn_started();
+        think("Hmm.");
+        clock.advance(Duration::from_secs(5));
+        feed.turn_stopping("Stopping the turn…");
+        clock.advance(Duration::from_secs(1));
+        assert_eq!(took(&feed)[2], None);
+        feed.turn_stopped("Stopped.");
+        assert_eq!(took(&feed)[2], Some(6000));
+        // A worker's thought goes on past its lead's turn, and ends with its
+        // run, with a report or without. What it thinks after that is a
+        // thought of its own.
+        let worker_thinks = |text: &str| {
+            feed.event(
+                &event("worker", AgentEvent::ReasoningChunk(text.into())),
+                Some("r1"),
+            );
+        };
+        let of_r1 = |feed: &Feed| -> Vec<(String, Option<u64>)> {
+            items(feed)
+                .iter()
+                .filter(|item| item.kind == Kind::Thinking && item.agent == "r1")
+                .map(|item| (item.text.clone(), item.took))
+                .collect()
+        };
+        feed.worker("r1", "Count", WorkerChange::Started);
+        feed.user("Once more", Source::Terminal, Delivery::Turn);
+        feed.turn_started();
+        worker_thinks("First");
+        clock.advance(Duration::from_secs(1));
+        feed.turn_ended("1 s", None);
+        worker_thinks(" then second");
+        clock.advance(Duration::from_secs(2));
+        assert_eq!(of_r1(&feed), [("First then second".to_string(), None)]);
+        feed.worker("r1", "Count", WorkerChange::Finished { report: "" });
+        assert_eq!(
+            of_r1(&feed),
+            [("First then second".to_string(), Some(3000))]
+        );
+        worker_thinks("After.");
+        assert_eq!(of_r1(&feed).len(), 2);
+    }
+
+    /// A thought that a failed response ended goes on as the response is
+    /// taken back, and says how long it took in all once it ends.
+    #[test]
+    fn a_thought_a_failed_response_ended_goes_on() {
+        let clock = ManualClock::new();
+        let feed = Feed::with_clock("main", clock.clone());
+        feed.user("Fix it", Source::Terminal, Delivery::Turn);
+        feed.turn_started();
+        let think = |text: &str| {
+            feed.event(
+                &event("main", AgentEvent::ReasoningChunk(text.into())),
+                None,
+            );
+        };
+        think("Before. ");
+        feed.event(
+            &event(
+                "main",
+                AgentEvent::ModelRequestStarted {
+                    model: "gpt-6-luna".into(),
+                    subagent: None,
+                    sizes: None,
+                    bytes_per_token: 3.0,
+                    sent_at: None,
+                },
+            ),
+            None,
+        );
+        clock.advance(Duration::from_secs(1));
+        feed.event(
+            &event("main", AgentEvent::AssistantResponseChunk("Broken".into())),
+            None,
+        );
+        let discarded = AgentEvent::StreamedOutputDiscarded {
+            text_bytes: 6,
+            reasoning_bytes: 0,
+        };
+        feed.event(&event("main", discarded), None);
+        let thoughts = |feed: &Feed| -> Vec<(String, Option<u64>)> {
+            items(feed)
+                .iter()
+                .filter(|item| item.kind == Kind::Thinking)
+                .map(|item| (item.text.clone(), item.took))
+                .collect()
+        };
+        assert_eq!(thoughts(&feed), [("Before. ".to_string(), None)]);
+        clock.advance(Duration::from_secs(2));
+        think("After.");
+        feed.turn_ended("3 s", None);
+        assert_eq!(
+            thoughts(&feed),
+            [("Before. After.".to_string(), Some(3000))]
+        );
+    }
+
     /// The Quiet rows of the calls among `items`, by their words.
     fn quiet_words(items: &[Item]) -> Vec<String> {
         use super::super::quiet;
@@ -5853,7 +6440,7 @@ mod tests {
                     outcome: item.outcome.as_deref(),
                     turn: item.turn,
                     ended: item.ended,
-                    settled_at: item.settled_at,
+                    stood: item.stood,
                     ..Default::default()
                 })
             })
@@ -6168,8 +6755,8 @@ mod tests {
                             turn: item.turn,
                             content: !results.is_empty(),
                             ended: item.ended,
-                            settled_at: item.settled_at,
                             sealed: false,
+                            stood: item.stood,
                         }),
                         _ => quiet::Step::Other(item.id),
                     }
@@ -8771,7 +9358,8 @@ mod tests {
         // waits.
         clock.advance(WORKER_EVERY / 2);
         feed.event(&event("worker", shell(Uuid::new_v4(), "ls")), Some("r1"));
-        assert_eq!(clock.waiting(), 1, "its timer");
+        // (And the call's, by which it stands.)
+        assert_eq!(clock.waiting(), 2, "its timer");
         let (during, mut late) = feed.subscribe();
         let mut rebuilt = FeedMirror::new(&during);
         assert_eq!(during.workers[0].tool_calls, 1, "the snapshot has it");
@@ -8782,6 +9370,9 @@ mod tests {
         clock.advance(WORKER_EVERY / 2 - Duration::from_millis(1));
         assert!(delivered(&mut early).is_empty(), "until its time");
         clock.advance(Duration::from_millis(1));
+        // (The call stands later, which both clients follow too.)
+        assert_eq!(clock.waiting(), 1);
+        clock.advance(super::super::quiet::STAND);
         assert_eq!(clock.waiting(), 0);
         for update in delivered(&mut early) {
             follower.apply(&update, || feed.activity());

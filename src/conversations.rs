@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::agents::MAIN;
-use crate::remote::{self, ConversationEntry, Level, plural};
+use crate::remote::{ConversationEntry, Level, plural};
 use crate::{Conversation, Harness, conversation_of, lock};
 
 /// The record's file, in the session's folder.
@@ -644,11 +644,12 @@ impl Harness {
         if let Some(latest) = latest {
             // (Read before the switch.)
             if let Ok(task) = latest.task() {
-                self.feed.restore(remote::history(
+                self.feed.restore_conversation(
+                    latest.agent_run_id,
                     &task.conversation.messages,
                     task.agent_config.tool_config.ends_task_with_text(),
                     &self.images,
-                ));
+                );
             }
             self.end_restored_jobs(latest.agent_run_id);
         }

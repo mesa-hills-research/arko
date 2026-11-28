@@ -228,7 +228,8 @@ fn row_view(row: Row, thinking: Memo<Option<u64>>) -> AnyView {
             let label = Memo::new(move |_| {
                 page.version.track();
                 let worker = page.worker.get();
-                STORE.with(|store| layout::working_label(&store.borrow(), worker.as_deref()))
+                let view = page.view.get();
+                STORE.with(|store| layout::working_label(&store.borrow(), worker.as_deref(), view))
             });
             let spaced = Spaced::of(&key);
             view! {
@@ -2189,6 +2190,45 @@ mod tests {
             let after = keys();
             assert_eq!(after[0], before[0]);
             assert_ne!(after[1], before[1]);
+        });
+    }
+
+    /// A long call that waited to join the Quiet row before it shows on a
+    /// row of its own as soon as it stands.
+    #[test]
+    fn a_call_that_stands_shows_its_row() {
+        use crate::app::{take_change, take_reset, tests::reset_of};
+        use crate::protocol::{Act, ActKind, CallStatus};
+        use crate::store::tests::item;
+        let owner = Owner::new();
+        owner.with(|| {
+            let page = crate::testing::page();
+            page.view.set(View::Quiet);
+            let rows = laid_out(page.version, page.view, page.worker);
+            let keys = move || rows.with(|(_, rows)| rows.iter().map(Row::key).collect::<Vec<_>>());
+            let command = |id: u64, line: &str, status: CallStatus| ItemData {
+                status: Some(status),
+                act: Some(Act {
+                    kind: ActKind::Command,
+                    target: line.into(),
+                    ..Act::default()
+                }),
+                turn: Some(1),
+                ..item(id, Kind::Call, MAIN, line)
+            };
+            let items = vec![
+                item(1, Kind::User, MAIN, "go"),
+                command(2, "rg x", CallStatus::Ok),
+                command(3, "cargo build", CallStatus::Running),
+            ];
+            take_reset(page, reset_of(1, items, Vec::new()), 0.0);
+            assert_eq!(keys(), ["i1", "q2"]);
+            let stood = ItemData {
+                stood: true,
+                ..command(3, "cargo build", CallStatus::Running)
+            };
+            take_change(page, stood, false, 1.0);
+            assert_eq!(keys(), ["i1", "q2", "q3"]);
         });
     }
 

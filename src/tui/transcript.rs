@@ -1474,15 +1474,16 @@ impl Transcript {
     /// other calls side by side with it and their results). A note waiting
     /// at the end is such a row, as it is for the call's Quiet row
     /// ([`quiet::Step::Aside`]), so the live line stands below it from the
-    /// start and the note keeps its row as the call ends. False where no
-    /// block holds it.
+    /// start and the note keeps its row as the call ends. True where no
+    /// block holds it, as for a long call that waits to join the Quiet row
+    /// before it ([`quiet::STAND`]), so the line stands at the end.
     fn came_after(&self, blocks: &[Block], at: usize) -> bool {
         let Some(holder) = blocks.iter().rposition(|block| match &block.shown {
             Shown::Entry(index) => *index == at,
             Shown::Quiet(row) => row.members.contains(&at),
             _ => false,
         }) else {
-            return false;
+            return true;
         };
         blocks[holder + 1..].iter().any(|block| match &block.shown {
             Shown::Entry(index) => {
@@ -1501,6 +1502,34 @@ impl Transcript {
                 && item.kind == Kind::Call
                 && item.status == Some(CallStatus::Running)
         })
+    }
+
+    /// The entry of the latest call of `agent` that runs and that a block
+    /// among `blocks` shows, else of the latest that runs, which shows
+    /// nowhere yet ([`quiet::STAND`]). A row of the agent's that runs at the
+    /// end is the live line, also while a call beside it waits.
+    fn running_shown(&self, agent: &str, blocks: &[Block]) -> Option<usize> {
+        let shown: HashSet<usize> = blocks
+            .iter()
+            .flat_map(|block| match &block.shown {
+                Shown::Entry(index) => vec![*index],
+                Shown::Quiet(row) => row.members.clone(),
+                _ => Vec::new(),
+            })
+            .collect();
+        let running = |entry: &Entry| {
+            let item = &entry.item;
+            item.agent == agent
+                && item.kind == Kind::Call
+                && item.status == Some(CallStatus::Running)
+        };
+        self.entries
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(at, entry)| running(entry) && shown.contains(at))
+            .map(|(at, _)| at)
+            .or_else(|| self.running(agent))
     }
 
     /// The agent of `filter`'s view and when its turn began (Unix
@@ -1704,16 +1733,20 @@ impl Transcript {
         }
         // Rows that came after the agent's call that runs (a lead's message,
         // a notice, a note waiting) leave its row above the end, so the live
-        // line at the end says what it does.
+        // line at the end says what it does. A call that waits to join the
+        // row before it shows nowhere yet, so the line says only that the
+        // agent works, as it did before the call came.
         if !self.motion.working
             && let Some((agent, since)) = self.under_way(filter)
             && self.busy(agent, since) == Busy::Tool
-            && let Some(at) = self.running(agent)
+            && let Some(at) = self.running_shown(agent, &blocks)
             && self.came_after(&blocks, at)
         {
+            let waits = self.entries[at].item.act.as_ref().is_some_and(quiet::long)
+                && !self.entries[at].item.stood;
             self.motion = Motion {
                 working: true,
-                label: self.doing(agent),
+                label: self.doing(agent).filter(|_| !waits),
                 ..Motion::default()
             };
         }
@@ -2025,8 +2058,8 @@ impl Transcript {
                         turn: item.turn,
                         content: !results.is_empty(),
                         ended: item.ended,
-                        settled_at: item.settled_at,
                         sealed: self.quiet_sealed.contains(&item.id),
+                        stood: item.stood,
                     }),
                     // (One the reader opened on its own line stays there.)
                     Kind::Thinking if self.quiet_sealed.contains(&item.id) => {
@@ -8486,6 +8519,172 @@ mod tests {
         }
     }
 
+    /// A transcript that follows a feed, a frame for each change of it.
+    struct Frames {
+        feed: crate::remote::Feed,
+        batches: crate::remote::Batches,
+        t: Transcript,
+        /// The block each call showed in first, by the call's item ID.
+        placed: HashMap<u64, u64>,
+        /// Each frame's rows, with the event that made it.
+        drawn: Vec<(String, Vec<String>)>,
+    }
+
+    impl Frames {
+        fn new(feed: crate::remote::Feed) -> Self {
+            let (snapshot, batches) = feed.subscribe_batched();
+            let mut t = Transcript::new();
+            t.reset(snapshot);
+            t.working = Some(0);
+            Self {
+                feed,
+                batches,
+                t,
+                placed: HashMap::new(),
+                drawn: Vec::new(),
+            }
+        }
+
+        /// Takes what the feed sent since the last frame, draws the Quiet
+        /// view, and checks that each call shows only in the block it
+        /// first showed in, and that one line at the end says the agent
+        /// works.
+        fn frame(&mut self, what: &str) {
+            if let Some(updates) = self.batches.try_next() {
+                for update in updates {
+                    self.t.apply(update);
+                }
+            }
+            let filter = Filter::Main(View::Quiet);
+            let shown = rows(&mut self.t, &filter, 80, 24);
+            let blocks = self.t.blocks(&filter, &Theme::terminal(), 80);
+            for block in &blocks {
+                let members = match &block.shown {
+                    Shown::Quiet(row) => row.members.clone(),
+                    Shown::Entry(index) => vec![*index],
+                    _ => Vec::new(),
+                };
+                for index in members {
+                    let item = &self.t.entries[index].item;
+                    if item.kind != Kind::Call {
+                        continue;
+                    }
+                    let first = *self.placed.entry(item.id).or_insert(block.key);
+                    assert_eq!(
+                        first, block.key,
+                        "{what}: call {} moved from block {first} to {}\n{:#?}\n{shown:#?}",
+                        item.id, block.key, self.drawn
+                    );
+                }
+            }
+            // (A call that showed stays shown.)
+            for (call, key) in &self.placed {
+                assert!(
+                    blocks.iter().any(|block| block.key == *key),
+                    "{what}: the block {key} of call {call} went\n{:#?}\n{shown:#?}",
+                    self.drawn
+                );
+            }
+            // (The live line is the spinner's, or the row of the call that
+            // runs, last.)
+            let spinners = shown
+                .iter()
+                .filter(|row| after_spinner(row).is_some())
+                .count();
+            let last = shown.iter().rev().find(|row| !row.is_empty());
+            assert!(
+                spinners <= 1
+                    && last.is_some_and(|row| after_spinner(row).is_some() || row.ends_with(" …")),
+                "{what}: one live line, at the end\n{shown:#?}"
+            );
+            self.drawn.push((what.to_string(), shown));
+        }
+
+        fn event(&mut self, what: &str, event: arko_agents::AgentEvent) {
+            self.feed.event(&agent_event(event), None);
+            self.frame(what);
+        }
+
+        fn call(&mut self, tool: &str, parameters: serde_json::Value) -> uuid::Uuid {
+            let call = uuid::Uuid::new_v4();
+            let parameters = parameters
+                .as_object()
+                .unwrap()
+                .clone()
+                .into_iter()
+                .collect();
+            self.event(tool, call_formatted(call, tool, parameters));
+            call
+        }
+
+        fn result(&mut self, call: uuid::Uuid, tool: &str, output: &str) {
+            self.event(output, call_result(call, tool, output));
+        }
+    }
+
+    /// Played event by event from the feed, a call shows only once it's known
+    /// which row it goes in, and stays in that block. One that joins the row
+    /// before it never shows as a row of its own first, alone or beside
+    /// another call of its kind, and one line at the end says the agent works
+    /// meanwhile.
+    #[test]
+    fn a_call_shows_only_in_the_row_it_stays_in() {
+        use crate::shell::SHELL_TOOL_NAME;
+        let clock = crate::remote::ManualClock::new();
+        let feed = crate::remote::Feed::with_clock(MAIN_AGENT, clock.clone());
+        feed.user("Find it", crate::remote::Source::Terminal, Delivery::Turn);
+        feed.turn_started();
+        let mut frames = Frames::new(feed);
+        frames.frame("turn");
+        let ls = frames.call(SHELL_TOOL_NAME, serde_json::json!({"command": "ls src"}));
+        frames.result(ls, SHELL_TOOL_NAME, "exit code 0, 0.1 s\nmain.rs");
+        let rg = frames.call(
+            SHELL_TOOL_NAME,
+            serde_json::json!({"command": "rg -n parse src"}),
+        );
+        frames.result(
+            rg,
+            SHELL_TOOL_NAME,
+            "exit code 0, 0.1 s\nsrc/main.rs:1:parse",
+        );
+        // Two side by side, the later one ending first.
+        let sed = frames.call(
+            SHELL_TOOL_NAME,
+            serde_json::json!({"command": "sed -n 1,9p src/main.rs"}),
+        );
+        let wc = frames.call(
+            SHELL_TOOL_NAME,
+            serde_json::json!({"command": "wc -l src/main.rs"}),
+        );
+        frames.result(wc, SHELL_TOOL_NAME, "exit code 0, 0.1 s\n9 src/main.rs");
+        frames.result(sed, SHELL_TOOL_NAME, "exit code 0, 0.1 s\nfn main() {}");
+        let (_, last) = frames.drawn.last().unwrap();
+        assert!(
+            last.iter()
+                .any(|row| row.contains("Ran 4 commands (ls, rg, sed and 1 more)")),
+            "{last:#?}"
+        );
+        // One that runs past a second shows on its own row then, the live
+        // line, and stays there as it ends.
+        let build = frames.call(
+            SHELL_TOOL_NAME,
+            serde_json::json!({"command": "cargo build"}),
+        );
+        clock.advance(crate::remote::quiet::STAND);
+        frames.frame("a second");
+        let (_, shown) = frames.drawn.last().unwrap();
+        assert!(
+            shown.iter().any(|row| row.contains("Running cargo build")),
+            "{shown:#?}"
+        );
+        frames.result(build, SHELL_TOOL_NAME, "exit code 0, 9.0 s\nbuilt");
+        let (_, last) = frames.drawn.last().unwrap();
+        assert!(
+            last.iter().any(|row| row.contains("Ran cargo build")),
+            "{last:#?}"
+        );
+    }
+
     /// `rows` as one text, without the rail and the indent before each, so
     /// a phrase a row wrapped reads whole.
     fn joined(rows: &[String]) -> String {
@@ -9885,6 +10084,9 @@ mod tests {
                 "{view:?} {shown:?}"
             );
         }
+        // (A row after it makes it stand, as the feed marks it.)
+        call.stood = true;
+        t.apply(Update::Change(call.clone()));
         let mut notice = item(3, Kind::Notice, "r1 reported");
         notice.turn = Some(1);
         t.apply(Update::Item(notice));

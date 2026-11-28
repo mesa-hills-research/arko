@@ -9,12 +9,14 @@
 //! A row holds calls that follow each other, so rows never reorder. A
 //! thinking between two calls of one row goes inside it, between them, and
 //! any other thinking is a step of its own, so everything shows where it
-//! happened. A call's row is decided when the call comes, from what is
-//! known then, and nothing that comes later moves it, but for a long call
-//! (a command, a wait, an MCP call). That one has a row of its own while
-//! it runs ("Running cargo build"), and once it ends it joins the row
-//! before it as any call would ("Ran 4 commands (cargo)"), unless anything
-//! came below it meanwhile, where it stays on its own row. A call that
+//! happened. A call shows only once its row is known, and nothing that
+//! comes later moves it. Most calls' rows are known as they come. A long
+//! call (a command, a wait, an MCP call) that the row before it would take
+//! shows nowhere while it runs, for up to [`STAND`]: it joins that row as
+//! it ends ("Ran 4 commands (cargo)"), and calls of its kind beside it wait
+//! with it. Once it runs past that, or anything else comes after it, it
+//! stands on a row of its own ("Running cargo build") for good
+//! ([`Call::stood`]). A call that
 //! fails or goes on in the background stays in its row, which shows one ✗.
 //! A failure ends its row, so a call that comes after it starts a row of
 //! its own, and so does a row of one call that the reader opened, which
@@ -90,15 +92,45 @@ pub struct Call<'a> {
     /// (`Item::ended`). A call with that ID or a higher one came after the
     /// failure.
     pub ended: Option<u64>,
-    /// For a call that ended, the ID the next item had when it first
-    /// stopped running (`Item::settled_at`). A step with a lower ID came
-    /// below it while it ran.
-    pub settled_at: Option<u64>,
     /// The reader opened its row while it held this call alone. The row
     /// keeps that form, so it takes no more calls, and the next one starts a
     /// row of its own instead of turning it into a row of several. It stays
     /// so once the row closes, so no later row goes into it.
     pub sealed: bool,
+    /// A long call that ran past [`STAND`], or that anything else came
+    /// after while it ran, stands on a row of its own (`Item::stood`).
+    pub stood: bool,
+}
+
+/// How long a long call that the row before it would take shows nowhere
+/// while it runs, so that one which ends sooner joins that row without
+/// showing first on a row of its own. Past it, the call stands on its own.
+pub const STAND: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Whether a call of `act` can run long, so that it shows only once its
+/// row is known ([`STAND`]).
+pub fn long(act: &Act) -> bool {
+    !act.alone
+        && matches!(
+            act.kind,
+            ActKind::Command | ActKind::Wait | ActKind::JobWait | ActKind::Mcp | ActKind::Check
+        )
+}
+
+/// Whether `later`, a call that came while the long call `first` ran, waits
+/// beside it rather than making it stand. That's a long call of its kind,
+/// and for a job's checks and waits and an MCP tool's calls one of its
+/// target too, since those merge one target only.
+pub fn beside(first: &Act, later: &Act) -> bool {
+    long(first)
+        && long(later)
+        && first.kind == later.kind
+        && (!one_target(first.kind) || first.target == later.target)
+}
+
+/// Whether the calls of `kind` merge only with calls of their own target.
+fn one_target(kind: ActKind) -> bool {
+    matches!(kind, ActKind::Check | ActKind::JobWait | ActKind::Mcp)
 }
 
 /// What the view shows for its steps, in order.
@@ -197,24 +229,23 @@ impl Words {
 /// The rows of `steps`, with the steps that show as they are. They follow
 /// from the items alone, each call's place and what is known of it when it
 /// comes (its kind, its target, whether it runs tests), and for a long call
-/// whether it runs and whether anything came below it before it ended, so
-/// every client, a reload and a restored session show the same rows. A row
-/// once shown never splits. A long call has a row of its own while it runs,
-/// which goes into the row before it once the call ended if it was still
-/// the last, and else stays, so nothing above what came below it moves. A
-/// call joins the last row or starts a new one. A row keeps its calls once
-/// anything else shows after it.
+/// whether it runs and whether it stood ([`Call::stood`]), so every client,
+/// a reload and a restored session show the same rows. A row once shown
+/// never splits. A call joins the last row or starts a new one. A long call
+/// that the last row would take shows nowhere while it runs, until it ends
+/// and joins it or stands on its own, and a call of its kind beside it
+/// waits with it, so no call shows on one row and then moves to another. A
+/// row keeps its calls once anything else shows after it.
 pub fn rows(steps: &[Step]) -> Vec<Piece> {
     let mut out = Vec::new();
     let mut names = Names::default();
-    let below = below(steps);
     let mut start = 0;
     while start < steps.len() {
         let end = steps[start..]
             .iter()
             .position(|step| matches!(step, Step::Other(_)))
             .map_or(steps.len(), |at| start + at);
-        let groups = build(slots(steps, start, end, &below, &mut names));
+        let groups = build(slots(steps, start, end, &mut names));
         place(steps, start, end, &groups, &mut out);
         if end < steps.len() {
             out.push(Piece::Step(end));
@@ -327,7 +358,6 @@ pub fn doing(act: &Act) -> String {
         },
         act,
         name: Names::default().of(None, act),
-        late: false,
     };
     phrases(&member).doing
 }
@@ -413,8 +443,6 @@ struct Member<'a> {
     act: &'a Act,
     /// Its target as the row names it (a file by its name).
     name: String,
-    /// Something came below it while it ran.
-    late: bool,
 }
 
 impl Member<'_> {
@@ -444,31 +472,29 @@ impl Member<'_> {
         }
     }
 
-    /// A call that can run long, which has a row of its own while it runs.
+    /// A call that can run long, which shows only once its row is known.
     fn long(&self) -> bool {
-        matches!(
-            self.act.kind,
-            ActKind::Command | ActKind::Wait | ActKind::JobWait | ActKind::Mcp | ActKind::Check
-        )
+        long(self.act)
     }
 
     /// Whether it joins no row before it, as a call of another kind, a code
     /// run and a test run don't, which is known as it comes, and a long call
-    /// while it runs. That one joins the row before it once it ended, unless
-    /// something came below it meanwhile, which settles it where it is.
+    /// that stood ([`Call::stood`]).
     fn alone(&self) -> bool {
-        matches!(self.act.kind, ActKind::Other | ActKind::Code)
-            || self.act.alone
-            || (self.long() && (self.running() || self.late))
+        self.alone_as_it_came() || (self.long() && self.call.stood)
     }
 
-    /// When it took its place among the rows (by the IDs of the items): as it
-    /// came, and a long one as it ended.
-    fn placed(&self) -> u64 {
-        match self.long() {
-            true => self.call.settled_at.unwrap_or(self.call.id),
-            false => self.call.id,
-        }
+    /// Whether it joined no row before it as it came, before it could
+    /// stand.
+    fn alone_as_it_came(&self) -> bool {
+        matches!(self.act.kind, ActKind::Other | ActKind::Code) || self.act.alone
+    }
+
+    /// Whether it waits, showing nowhere, to join the row `group` that takes
+    /// it. A long call that runs and hasn't stood waits, and so does one
+    /// that ended beside one that still waits, so the two keep their order.
+    fn waits(&self, group: &Group) -> bool {
+        self.long() && !self.call.stood && (self.running() || !group.held.is_empty())
     }
 
     /// Whether opening it shows something, its detail or its content.
@@ -478,46 +504,49 @@ impl Member<'_> {
 }
 
 /// A run's calls in order, each with its act, or `None` for a call without
-/// one, which shows as it is. `below` is the lowest ID of the steps from
-/// each on ([`below`]).
+/// one, which shows as it is. A long call that runs stands once a call of
+/// the run came after it that doesn't wait beside it ([`beside`]), as the
+/// feed marks it too, so its row is known whatever the order of the news.
 fn slots<'a>(
     steps: &[Step<'a>],
     start: usize,
     end: usize,
-    below: &[u64],
     names: &mut Names,
 ) -> Vec<Option<Member<'a>>> {
-    let mut slots = Vec::new();
+    let mut slots: Vec<Option<Member<'a>>> = Vec::new();
     for (index, step) in steps.iter().enumerate().take(end).skip(start) {
         let Step::Call(call) = *step else {
             continue;
         };
-        let late = call
-            .settled_at
-            .is_some_and(|at| below.get(index + 1).is_some_and(|lowest| *lowest < at));
         slots.push(call.act.map(|act| Member {
             index,
             call,
             act,
             name: names.of(call.turn, act),
-            late,
         }));
     }
-    slots
-}
-
-/// The lowest ID of the steps from each of `steps` on, which tells whether
-/// one came below a call before it ended.
-fn below(steps: &[Step]) -> Vec<u64> {
-    let mut lowest = vec![u64::MAX; steps.len() + 1];
-    for (at, step) in steps.iter().enumerate().rev() {
-        let id = match step {
-            Step::Call(call) => call.id,
-            Step::Thinking(id) | Step::Other(id) | Step::Aside(id) => *id,
+    // (From the last, whether no call came after it yet, only calls of the
+    // kind that waits beside it, or others too.)
+    let mut after: Option<Option<&'a Act>> = None;
+    for slot in slots.iter_mut().rev() {
+        if let Some(member) = slot
+            && member.long()
+            && member.running()
+            && !member.call.stood
+        {
+            member.call.stood = match after {
+                None => false,
+                Some(Some(later)) => !beside(member.act, later),
+                Some(None) => true,
+            };
+        }
+        after = match (&*slot, after) {
+            (Some(member), None) if member.long() => Some(Some(member.act)),
+            (Some(member), Some(Some(later))) if beside(member.act, later) => Some(Some(later)),
+            _ => Some(None),
         };
-        lowest[at] = lowest[at + 1].min(id);
     }
-    lowest
+    slots
 }
 
 /// A row being made. What a joining call is checked against is kept as
@@ -526,6 +555,12 @@ fn below(steps: &[Step]) -> Vec<u64> {
 struct Group<'a> {
     /// Its calls, in order.
     calls: Vec<Member<'a>>,
+    /// The long calls that wait to join it, showing nowhere until they end
+    /// or stand ([`Member::waits`]), in order.
+    held: Vec<Member<'a>>,
+    /// The row before it, which its first call waited to join before it
+    /// stood. A thinking that came before that call stays in that row.
+    waited_in: Option<usize>,
     /// It takes no more calls, as a row of a call of another kind or of a
     /// test run, or one a call without an act ended.
     alone: bool,
@@ -536,10 +571,6 @@ struct Group<'a> {
     file: Option<&'a str>,
     /// When the first of its calls that failed ended, if one did.
     failed: Option<u64>,
-    /// Until when (by the IDs of the items) a long call of it ran, for ever
-    /// while one runs. A call that took its place before then started a row
-    /// of its own.
-    busy: u64,
 }
 
 /// Whether a call of `kind` reads or changes a file.
@@ -549,15 +580,14 @@ fn of_a_file(kind: ActKind) -> bool {
 
 impl<'a> Group<'a> {
     fn new(member: Member<'a>) -> Self {
-        // (A row of a long call takes only what came after it ran, by
-        // `busy`.)
         let mut group = Self {
             alone: member.act.kind == ActKind::Other || member.act.alone,
             calls: Vec::new(),
+            held: Vec::new(),
+            waited_in: None,
             same: Some(member.act.kind),
             file: of_a_file(member.act.kind).then_some(member.act.target.as_str()),
             failed: None,
-            busy: 0,
         };
         group.push(member);
         group
@@ -576,13 +606,6 @@ impl<'a> Group<'a> {
         {
             self.failed = Some(self.failed.map_or(ended, |first| first.min(ended)));
         }
-        if member.long() {
-            let until = match member.running() {
-                true => u64::MAX,
-                false => member.call.settled_at.unwrap_or(0),
-            };
-            self.busy = self.busy.max(until);
-        }
         self.calls.push(member);
     }
 
@@ -598,18 +621,18 @@ impl<'a> Group<'a> {
     }
 
     /// Whether `member` belongs in this row. A call joins as it comes, and a
-    /// long one once it ended.
+    /// long one that waited ([`Member::waits`]) once it ended.
     fn takes(&self, member: &Member) -> bool {
-        if self.alone || member.alone() {
+        !member.alone() && self.would_take(member)
+    }
+
+    /// Whether `member` would belong in this row had it not stood.
+    fn would_take(&self, member: &Member) -> bool {
+        if self.alone || member.alone_as_it_came() {
             return false;
         }
         // A call the reader opened on a row of its own keeps that row.
         if member.call.sealed {
-            return false;
-        }
-        // A call that took its place while a long call of the row ran has a
-        // row of its own, as it had then.
-        if member.placed() < self.busy {
             return false;
         }
         // A row of one call that the reader opened keeps its form.
@@ -626,8 +649,7 @@ impl<'a> Group<'a> {
         if self.kind() == Some(kind) {
             // A job's checks and waits, and an MCP tool's calls, merge one
             // target only.
-            let one_target = matches!(kind, ActKind::Check | ActKind::JobWait | ActKind::Mcp);
-            return !one_target || self.calls[0].act.target == target;
+            return !one_target(kind) || self.calls[0].act.target == target;
         }
         // The reads and changes of one file are one thing to the reader.
         of_a_file(kind) && self.file == Some(target)
@@ -635,7 +657,8 @@ impl<'a> Group<'a> {
 }
 
 /// The rows of a run's calls `slots`, each call joining the last row when
-/// it belongs there, else starting a row.
+/// it belongs there, or waiting to ([`Member::waits`]), else starting a
+/// row.
 fn build(slots: Vec<Option<Member<'_>>>) -> Vec<Group<'_>> {
     let mut groups: Vec<Group> = Vec::new();
     for slot in slots {
@@ -646,12 +669,21 @@ fn build(slots: Vec<Option<Member<'_>>>) -> Vec<Group<'_>> {
             }
             continue;
         };
-        if let Some(last) = groups.last_mut()
-            && last.takes(&member)
-        {
-            last.push(member);
-        } else {
-            groups.push(Group::new(member));
+        match groups.last_mut() {
+            Some(last) if last.takes(&member) => match member.waits(last) {
+                true => last.held.push(member),
+                false => last.push(member),
+            },
+            last => {
+                // (A long call that stood while it waited to join the row
+                // before it.)
+                let waited_in = last
+                    .is_some_and(|last| member.long() && last.would_take(&member))
+                    .then(|| groups.len() - 1);
+                let mut group = Group::new(member);
+                group.waited_in = waited_in;
+                groups.push(group);
+            }
         }
     }
     groups
@@ -661,11 +693,19 @@ fn build(slots: Vec<Option<Member<'_>>>) -> Vec<Group<'_>> {
 /// where its first call is, with the thinking between its calls, and the
 /// rest as they are.
 fn place(steps: &[Step], start: usize, end: usize, groups: &[Group], out: &mut Vec<Piece>) {
-    // Which row each call is in.
+    // Which row each call is in, and the row each call that shows nowhere
+    // waits to join, or waited to before it stood.
     let mut row_of: HashMap<usize, usize> = HashMap::new();
+    let mut waits_in: HashMap<usize, usize> = HashMap::new();
     for (at, group) in groups.iter().enumerate() {
         for member in group.members() {
             row_of.insert(member, at);
+        }
+        for member in &group.held {
+            waits_in.insert(member.index, at);
+        }
+        if let Some(before) = group.waited_in {
+            waits_in.insert(group.calls[0].index, before);
         }
     }
     let calls: Vec<usize> = (start..end)
@@ -675,14 +715,16 @@ fn place(steps: &[Step], start: usize, end: usize, groups: &[Group], out: &mut V
     // that row's, so a closed row hides only what happened between its
     // first call and its last. Any other thinking has a line of its own,
     // where it happened. The last one stands at the end until the next call
-    // comes, and goes in the row above if that call joins it.
+    // comes, and goes in the row above if that call joins it, or waits to,
+    // where it stays should that call stand.
     // (`calls` is in order, so a search finds the calls on either side.)
     let inside = |index: usize| {
         let at = calls.partition_point(|call| *call < index);
         let before = calls.get(at.checked_sub(1)?)?;
         let after = calls[at..].iter().find(|call| **call > index)?;
-        let row = row_of.get(before)?;
-        (row_of.get(after) == Some(row)).then_some(*row)
+        let row = row_of.get(before).or(waits_in.get(before))?;
+        let joins = row_of.get(after) == Some(row) || waits_in.get(after) == Some(row);
+        joins.then_some(*row)
     };
     // Each row, and whether its call has something to show.
     let mut more = Vec::with_capacity(groups.len());
@@ -716,10 +758,12 @@ fn place(steps: &[Step], start: usize, end: usize, groups: &[Group], out: &mut V
         }
     }
     // A row opens when it holds more than one call, or its call has
-    // something to show. (A thinking is only ever between two calls.)
+    // something to show. One that holds a thinking shows each call's Full
+    // line and the thinking between them, as a row of several does.
     for (row, more) in rows.iter_mut().zip(more) {
         if let Some(row) = row.as_mut() {
             row.opens = row.members.len() > 1 || more;
+            row.merged |= row.members.len() > 1;
         }
     }
     for (index, step) in steps.iter().enumerate().take(end).skip(start) {
@@ -729,8 +773,9 @@ fn place(steps: &[Step], start: usize, end: usize, groups: &[Group], out: &mut V
             }
             continue;
         }
+        // (A call that waits shows nowhere yet.)
         let in_row = match step {
-            Step::Call(_) => row_of.contains_key(&index),
+            Step::Call(_) => row_of.contains_key(&index) || waits_in.contains_key(&index),
             Step::Thinking(_) => inside(index).is_some(),
             Step::Other(_) | Step::Aside(_) => false,
         };
@@ -1390,7 +1435,6 @@ pub fn alone(act: &Act, status: CallStatus, outcome: Option<&str>) -> Words {
         },
         act,
         name: Names::default().of(None, act),
-        late: false,
     };
     one(&member)
 }
@@ -1421,7 +1465,6 @@ pub fn called(acts: &[Act]) -> String {
                         call: Call::default(),
                         act,
                         name: String::new(),
-                        late: false,
                     })
                     .collect();
                 format!(
@@ -2439,6 +2482,15 @@ mod tests {
     /// The rows of `calls` (thinking is `None`), each a row's words or
     /// `step N` for a step that shows as it is.
     fn shown(calls: &[Option<(Act, CallStatus)>]) -> Vec<String> {
+        shown_as(calls, false)
+    }
+
+    /// [`shown`], each long call that runs having stood ([`Call::stood`]).
+    fn shown_stood(calls: &[Option<(Act, CallStatus)>]) -> Vec<String> {
+        shown_as(calls, true)
+    }
+
+    fn shown_as(calls: &[Option<(Act, CallStatus)>], stood: bool) -> Vec<String> {
         let steps: Vec<Step> = calls
             .iter()
             .enumerate()
@@ -2448,6 +2500,7 @@ mod tests {
                     act: Some(act),
                     status: Some(*status),
                     turn: Some(1),
+                    stood: stood && *status == Running && long(act),
                     ..Call::default()
                 }),
                 None => Step::Thinking(index as u64 + 1),
@@ -2490,8 +2543,8 @@ mod tests {
             turn: Some(1),
             content: fixture.content.is_some(),
             ended: fixture.ended,
-            settled_at: None,
             sealed: false,
+            stood: false,
         })];
         match rows(&steps).as_slice() {
             [Piece::Row(row)] => row.clone(),
@@ -2920,37 +2973,43 @@ mod tests {
         );
     }
 
-    /// Quick calls join the row above as they come, and a long call once it
-    /// ended. While it runs it has a row of its own, which says what it
-    /// does, and so does each of two that run at once. A row of calls that
-    /// all run speaks in the present.
+    /// Quick calls join the row above as they come, and a long call that
+    /// row takes once it ended. While it runs it shows nowhere, and so does
+    /// one of its kind beside it, also once that one ended. One that stood
+    /// has a row of its own, which says what it does, and so does each of
+    /// two that run at once. A long call that no row before it takes has its
+    /// row from the start. A row of calls that all run speaks in the
+    /// present.
     #[test]
     fn running_calls() {
         let build = act(Command, "cargo build");
+        let one = [ok(Command, "rg x"), Some((build.clone(), Running))];
+        assert_eq!(shown(&one), ["Ran rg x"]);
+        assert_eq!(shown_stood(&one), ["Ran rg x".to_string(), doing(&build)]);
         assert_eq!(
-            shown(&[ok(Command, "rg x"), Some((build.clone(), Running))]),
-            ["Ran rg x".to_string(), doing(&build)]
+            shown(&[ok(Read, "a.rs"), Some((build.clone(), Running))]),
+            ["Read a.rs".to_string(), doing(&build)]
         );
         let npm = act(Command, "npm test");
+        let two = [
+            ok(Command, "rg x"),
+            Some((build.clone(), Running)),
+            Some((npm.clone(), Running)),
+        ];
+        assert_eq!(shown(&two), ["Ran rg x"]);
         assert_eq!(
-            shown(&[
-                ok(Command, "rg x"),
-                Some((build.clone(), Running)),
-                Some((npm.clone(), Running)),
-            ]),
+            shown_stood(&two),
             ["Ran rg x".to_string(), doing(&build), doing(&npm)]
         );
         // Once both ended they are in the row before them, whichever ended
-        // first.
-        assert_eq!(
-            shown(&[
-                ok(Command, "rg x"),
-                Some((build.clone(), Running)),
-                Some((npm.clone(), Ok)),
-            ])
-            .len(),
-            3
-        );
+        // first. One that ended beside one that stood joins that one's row.
+        let one_ended = [
+            ok(Command, "rg x"),
+            Some((build.clone(), Running)),
+            Some((npm.clone(), Ok)),
+        ];
+        assert_eq!(shown(&one_ended), ["Ran rg x"]);
+        assert_eq!(shown_stood(&one_ended).len(), 2);
         assert_eq!(
             shown(&[
                 ok(Command, "rg x"),
@@ -3138,46 +3197,20 @@ mod tests {
 
     /// Each of `snapshots` is how the steps stand at a moment, the later
     /// ones with more steps or later results. Rows only come at the end, and
-    /// a row once shown keeps its key, but for the last row, of a long call
-    /// that ran, which goes into the row before it once the call ended.
+    /// a row once shown keeps its key. Only a thinking at the end, the live
+    /// line, goes into the row before it as the next call joins that row.
     fn assert_rows_only_grow(snapshots: &[Vec<Step>]) {
-        fn state<'a>(steps: &[Step<'a>], id: u64) -> Option<(Option<CallStatus>, Option<&'a Act>)> {
-            steps.iter().find_map(|step| match step {
-                Step::Call(call) if call.id == id => Some((call.status, call.act)),
-                _ => None,
-            })
-        }
         for pair in snapshots.windows(2) {
             let (before, after) = (keys(&pair[0]), keys(&pair[1]));
-            // (The first row whose long call ran and has ended since.)
-            let ended = before.iter().position(|key| {
-                let id = key.strip_prefix('q').and_then(|id| id.parse().ok());
-                let Some(id) = id else {
-                    return false;
-                };
-                let ran = matches!(
-                    state(&pair[0], id),
-                    Some((Some(Running), Some(act)))
-                        if !act.alone && matches!(act.kind, Command | Wait | JobWait | ActKind::Mcp | ActKind::Check)
-                );
-                ran && !matches!(state(&pair[1], id), Some((Some(Running), _)))
+            let thinking_at_end = before.last().is_some_and(|last| {
+                last.strip_prefix('s')
+                    .and_then(|at| at.parse::<usize>().ok())
+                    .is_some_and(|at| matches!(pair[0][at], Step::Thinking(_)))
+                    && !after.contains(last)
             });
-            // (Only the last row goes, with the thinking before it, into the
-            // row it joins.)
-            if let Some(at) = ended
-                && !after.contains(&before[at])
-            {
-                assert!(
-                    !before[at + 1..].iter().any(|key| key.starts_with('q')),
-                    "{before:?} then {after:?}"
-                );
-            }
-            let kept = match ended {
-                Some(at) => {
-                    let joined = before[..at].iter().rposition(|key| key.starts_with('q'));
-                    &before[..joined.map_or(at, |joined| joined + 1)]
-                }
-                None => &before[..],
+            let kept = match thinking_at_end {
+                true => &before[..before.len() - 1],
+                false => &before[..],
             };
             assert!(
                 after.starts_with(kept),
@@ -3187,9 +3220,57 @@ mod tests {
         }
     }
 
+    /// A long call that the row before it could take shows nowhere while it
+    /// runs, so the row it shows in is the one it stays in. Ending with
+    /// nothing after it, it joins that row. Calls of its kind that came beside
+    /// it wait with it, whichever ends first, and join the row in turn.
+    #[test]
+    fn a_long_call_shows_once_its_row_is_known() {
+        fn call(id: u64, act: &Act, status: CallStatus) -> Step<'_> {
+            Step::Call(Call {
+                id,
+                act: Some(act),
+                status: Some(status),
+                turn: Some(1),
+                ..Call::default()
+            })
+        }
+        let (ls, rg, sed) = (
+            act(Command, "ls"),
+            act(Command, "rg x"),
+            act(Command, "sed -n 1p a"),
+        );
+        let each = |snapshots: &[Vec<Step>]| -> Vec<Vec<String>> {
+            snapshots.iter().map(|steps| keys(steps)).collect()
+        };
+        // One after another.
+        let one = [
+            vec![call(1, &ls, Ok)],
+            vec![call(1, &ls, Ok), call(2, &rg, Running)],
+            vec![call(1, &ls, Ok), call(2, &rg, Ok)],
+        ];
+        assert_eq!(each(&one), [["q1"], ["q1"], ["q1"]]);
+        assert_rows_only_grow(&one);
+        assert_eq!(said(&one[2]), ["Ran 2 commands (ls, rg)"]);
+        // Side by side, the later one ending first.
+        let beside = [
+            vec![call(1, &ls, Ok)],
+            vec![call(1, &ls, Ok), call(2, &rg, Running)],
+            vec![
+                call(1, &ls, Ok),
+                call(2, &rg, Running),
+                call(3, &sed, Running),
+            ],
+            vec![call(1, &ls, Ok), call(2, &rg, Running), call(3, &sed, Ok)],
+            vec![call(1, &ls, Ok), call(2, &rg, Ok), call(3, &sed, Ok)],
+        ];
+        assert_eq!(each(&beside), [["q1"], ["q1"], ["q1"], ["q1"], ["q1"]]);
+        assert_rows_only_grow(&beside);
+        assert_eq!(said(&beside[4]), ["Ran 3 commands (ls, rg, sed)"]);
+    }
+
     /// No row splits, goes or takes another's calls as calls start, run,
-    /// end, fail, go on in the background or end out of order, but for the
-    /// row of a long call that ran.
+    /// end, fail, go on in the background, end out of order or stand.
     #[test]
     fn rows_only_grow_at_the_end() {
         fn call(id: u64, act: &Act, status: CallStatus) -> Step<'_> {
@@ -3255,43 +3336,19 @@ mod tests {
         ];
         assert_eq!(
             thinking.iter().map(|steps| keys(steps)).collect::<Vec<_>>(),
-            [
-                vec!["q1"],
-                vec!["q1", "s1"],
-                vec!["q1", "s1", "q3"],
-                vec!["q1"]
-            ]
+            [vec!["q1"], vec!["q1", "s1"], vec!["q1"], vec!["q1"]]
         );
-        assert_rows_only_grow(&thinking[2..]);
-        // A long call that ran while more calls came below it stays where it
-        // is once it ends, and the row below it keeps its calls.
-        let ran = |id: u64, status, settled_at| {
+        assert_rows_only_grow(&thinking);
+        let ran = |id: u64, status, stood| {
             Step::Call(Call {
                 id,
                 act: Some(&build),
                 status: Some(status),
                 turn: Some(1),
-                settled_at,
+                stood,
                 ..Call::default()
             })
         };
-        let below = [
-            vec![call(1, &rg, Ok), ran(2, Running, None)],
-            vec![call(1, &rg, Ok), ran(2, Running, None), call(3, &rg, Ok)],
-            vec![
-                call(1, &rg, Ok),
-                ran(2, Running, None),
-                call(3, &rg, Ok),
-                call(4, &rg, Ok),
-            ],
-            vec![
-                call(1, &rg, Ok),
-                ran(2, Ok, Some(5)),
-                call(3, &rg, Ok),
-                call(4, &rg, Ok),
-            ],
-        ];
-        assert_rows_only_grow(&below);
         let members = |steps: &[Step]| -> Vec<Vec<usize>> {
             rows(steps)
                 .into_iter()
@@ -3301,24 +3358,74 @@ mod tests {
                 })
                 .collect()
         };
-        assert_eq!(members(&below[3]), [vec![0], vec![1], vec![2, 3]]);
-        // A thinking or a note that came below it while it ran keeps it
-        // where it is too, also once the note is read (by the ID it waited
-        // as), and one that came after it ended doesn't.
-        for (later, settled_at, rows) in [
-            (Step::Thinking(3), 4, ["q1", "q2", "s2"].as_slice()),
-            (Step::Aside(3), 4, &["q1", "q2", "s2"]),
-            (Step::Other(3), 4, &["q1", "q2", "s2"]),
-            (Step::Aside(3), 3, &["q1", "s2"]),
+        // The thinking stays in the row whose call it led to, should that
+        // call stand, and the row then opens as a row of several does.
+        let led = [call(1, &rg, Ok), Step::Thinking(2), ran(3, Running, true)];
+        assert_eq!(keys(&led), ["q1", "q3"]);
+        assert_eq!(members(&led), [vec![0, 1], vec![2]]);
+        assert_rows_only_grow(&[thinking[2].clone(), led.to_vec()]);
+        let [Piece::Row(row), _]: [Piece; 2] = rows(&led).try_into().unwrap() else {
+            panic!()
+        };
+        assert!(row.merged && row.opens, "{row:?}");
+        // Calls of its kind that came while it ran, and ended, wait with it,
+        // and join the row as it ends.
+        let beside = [
+            vec![call(1, &rg, Ok), ran(2, Running, false)],
+            vec![call(1, &rg, Ok), ran(2, Running, false), call(3, &rg, Ok)],
+            vec![
+                call(1, &rg, Ok),
+                ran(2, Running, false),
+                call(3, &rg, Ok),
+                call(4, &rg, Ok),
+            ],
+            vec![
+                call(1, &rg, Ok),
+                ran(2, Ok, false),
+                call(3, &rg, Ok),
+                call(4, &rg, Ok),
+            ],
+        ];
+        assert_rows_only_grow(&beside);
+        assert!(beside.iter().all(|steps| keys(steps) == ["q1"]));
+        assert_eq!(members(&beside[3]), [vec![0, 1, 2, 3]]);
+        // Once it stood, as late as it may, it stays on its own row, and the
+        // calls of its kind that ended beside it join that row.
+        let stood = [
+            beside[2].clone(),
+            vec![
+                call(1, &rg, Ok),
+                ran(2, Running, true),
+                call(3, &rg, Ok),
+                call(4, &rg, Ok),
+            ],
+            vec![
+                call(1, &rg, Ok),
+                ran(2, Ok, true),
+                call(3, &rg, Ok),
+                call(4, &rg, Ok),
+            ],
+        ];
+        assert_rows_only_grow(&stood);
+        assert_eq!(members(&stood[2]), [vec![0], vec![1, 2, 3]]);
+        // A thinking or a note that came below it while it ran made it
+        // stand (the feed marks it so), which keeps it where it is once it
+        // ended, also once the note is read (by the ID it waited as). One
+        // that came after it ended doesn't.
+        for (later, stood, rows) in [
+            (Step::Thinking(3), true, ["q1", "q2", "s2"].as_slice()),
+            (Step::Aside(3), true, &["q1", "q2", "s2"]),
+            (Step::Other(3), true, &["q1", "q2", "s2"]),
+            (Step::Aside(3), false, &["q1", "s2"]),
         ] {
-            let steps = [call(1, &rg, Ok), ran(2, Ok, Some(settled_at)), later];
-            assert_eq!(keys(&steps), rows, "{later:?} {settled_at}");
+            let steps = [call(1, &rg, Ok), ran(2, Ok, stood), later];
+            assert_eq!(keys(&steps), rows, "{later:?} {stood}");
         }
         // One that ended while it was last joins the row before it, and the
         // calls after it join that row as they come.
         let last = [
             call(1, &rg, Ok),
-            ran(2, Ok, Some(3)),
+            ran(2, Ok, false),
             call(3, &rg, Ok),
             call(4, &rg, Ok),
         ];
@@ -3484,7 +3591,6 @@ mod tests {
             },
             act,
             name: Names::default().of(None, act),
-            late: false,
         })
     }
 
@@ -3882,9 +3988,9 @@ mod tests {
             ]),
             ["Waited for workers"]
         );
-        // One that waits has a row of its own, which says so.
+        // One that waits and stood has a row of its own, which says so.
         assert_eq!(
-            shown(&[
+            shown_stood(&[
                 Some((wait("r3", update.clone()), Ok)),
                 Some((act(Wait, "r3"), Running))
             ])[1],
@@ -3914,6 +4020,7 @@ mod tests {
                         id: at as u64 + 1,
                         act: Some(act),
                         status: Some(*status),
+                        stood: *status == Running,
                         ..Call::default()
                     })
                 })
@@ -3933,7 +4040,7 @@ mod tests {
             (merged[0].words.news.clone(), merged[0].words.note.clone()),
             (None, None)
         );
-        // A wait on it that runs has a row of its own until it ends.
+        // A wait on it that runs and stood has a row of its own.
         let running = rows_of(&[(job(a, "new output"), Ok), (job(a, ""), Running)]);
         assert_eq!(running.len(), 2);
         assert_eq!(running[0].words.note.as_deref(), Some("new output"));
@@ -4133,8 +4240,9 @@ mod tests {
         assert_eq!(note_keep(&row.words), WORDS_KEEP_RUNNING);
         assert_eq!(outcome_keep(Some(&runs)), WORDS_KEEP_RUNNING);
         assert_eq!(outcome_keep(Some(&started)), WORDS_KEEP);
-        // A long call that runs has a row of its own, which says what runs
-        // with no note, so a narrow line keeps it and the row's buttons.
+        // A long call that runs and stood has a row of its own, which says
+        // what runs with no note, so a narrow line keeps it and the row's
+        // buttons.
         let (rg, build) = (act(Command, "rg x"), act(Command, "cargo build"));
         let steps = [
             Step::Call(Call {
@@ -4147,6 +4255,7 @@ mod tests {
                 id: 2,
                 act: Some(&build),
                 status: Some(Running),
+                stood: true,
                 ..Call::default()
             }),
         ];
