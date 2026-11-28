@@ -200,9 +200,10 @@ of single lines under it.
   The page reads these rules in device pixels. It applies the wheel, a touchpad and the keys that
   scroll the transcript itself, in the frame they come, with no glide and no bounce at either end,
   and its marker counts lines of body text.
-- A tag never sits between a message's rows. A message that fits on one row has its tag ("pending",
-  "queued", "from the web page") at the right of that row. One that wraps has the tag on a row of
-  its own under the last.
+- A message's tag says how it was delivered, such as "pending", "queued" or "answer". In the
+  full-screen terminal, a tag that fits beside a one-row message goes at the right. Otherwise it
+  goes under the last row. The line prompt echoes messages from the page with `web >` in place of
+  its usual prompt.
 - On the page and in Studio, the line after a turn (its time and cost) is left-aligned with the text.
   The terminal shows a turn's time and cost in its status bar instead.
 - Content ends where it ends. A final table or code block has no gap below it, and a reply's actions

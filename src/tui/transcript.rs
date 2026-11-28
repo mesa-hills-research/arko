@@ -44,7 +44,7 @@ use crate::glyphs;
 use crate::remote::spacing::{self, Above, Below, Class};
 use crate::remote::{
     ActKind, CallStatus, Calls, ContentKind, Delivery, Item, Kind, Level, MAIN_AGENT, Snapshot,
-    Source, Update, WorkerState, WorkerSummary, content, quiet,
+    Update, WorkerState, WorkerSummary, content, quiet,
 };
 
 use super::worker_rows::{self, Going, Tone, going, worker_facts};
@@ -5873,13 +5873,13 @@ fn entry_lines(item: &Item, theme: &Theme, width: usize, own: bool, look: Look) 
                 lines.extend(plain(&sent.file.line(), theme.dim(), inner));
             }
             // (Not the user's text, so a copy leaves it out.)
-            let tag = user_tag(item).map(|tag| cut_end(&tag, inner));
+            let tag = user_tag(item).map(|tag| cut_end(tag, inner));
             // A note that waited keeps the room of its "pending" tag once
             // read, so its row keeps its height.
             let waited = item
                 .waited_as
-                .and_then(|_| tag_of(item.delivery, true, item.source))
-                .map(|tag| cut_end(&tag, inner));
+                .and_then(|_| tag_of(item.delivery, true))
+                .map(|tag| cut_end(tag, inner));
             let room = tag.iter().chain(&waited).map(|tag| text_width(tag)).max();
             if let Some(room) = room {
                 let tag = tag.unwrap_or_default();
@@ -6369,23 +6369,18 @@ fn cut_middle(text: &str, width: usize) -> String {
 /// What the user's text became, when it isn't the usual (a new turn). A
 /// note the agent hasn't read is "pending", and once it has, it is a message
 /// like any other. A command reads as one by itself.
-fn user_tag(item: &Item) -> Option<String> {
-    tag_of(item.delivery, item.pending, item.source)
+fn user_tag(item: &Item) -> Option<&'static str> {
+    tag_of(item.delivery, item.pending)
 }
 
-/// [`user_tag`] of a message that went as `delivery` from `source`, and
-/// waits to be read when `pending`.
-fn tag_of(delivery: Option<Delivery>, pending: bool, source: Option<Source>) -> Option<String> {
-    let delivery = match delivery {
+/// [`user_tag`] of a message that went as `delivery`, and waits to be read
+/// when `pending`.
+fn tag_of(delivery: Option<Delivery>, pending: bool) -> Option<&'static str> {
+    match delivery {
         Some(Delivery::Note) if pending => Some("pending"),
         Some(Delivery::Answer) => Some("answer"),
         Some(Delivery::Queued) => Some("queued"),
         _ => None,
-    };
-    let web = (source == Some(Source::Web)).then_some("from the web page");
-    match (delivery, web) {
-        (Some(d), Some(w)) => Some(rendered(format!("{d} · {w}"))),
-        (d, w) => d.or(w).map(str::to_string),
     }
 }
 
@@ -6531,7 +6526,7 @@ fn outcome(state: &crate::questions::QuestionState) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::remote::Act;
+    use crate::remote::{Act, Source};
 
     fn item(id: u64, kind: Kind, text: &str) -> Item {
         let mut item = Item::new(kind, text);
@@ -6557,6 +6552,15 @@ mod tests {
 
     fn full() -> Filter {
         Filter::Main(View::Full)
+    }
+
+    #[test]
+    fn a_web_message_that_fits_uses_one_row() {
+        let mut user = item(1, Kind::User, "Please keep the old file name.");
+        user.delivery = Some(Delivery::Turn);
+        user.source = Some(Source::Web);
+        let lines = entry_lines(&user, &Theme::terminal(), 32, false, Look::default());
+        assert_eq!(shown(&lines), ["▎ Please keep the old file name."]);
     }
 
     /// A code run's row opens to its code from the start, then what its
@@ -7181,10 +7185,7 @@ mod tests {
         }
         assert_eq!(
             rows(&mut t, &Filter::Worker("r1".into(), View::Full), 50, 2),
-            [
-                format!("▎ Use tabs.{}from the web page", " ".repeat(22)),
-                String::new(),
-            ]
+            ["▎ Use tabs.", ""]
         );
         assert_eq!(
             rows(&mut t, &Filter::Worker("r2".into(), View::Full), 50, 2),
@@ -8025,8 +8026,8 @@ mod tests {
 
     /// A user's words carry a tag only for what isn't the usual. A note the
     /// agent hasn't read is "pending", and once it has, it is a message like
-    /// any other. An answer, a line waiting for its turn and a message from
-    /// the web page say so, and a command or a refresh has none.
+    /// any other. An answer and a line waiting for its turn say so, and a
+    /// command, a refresh and where it was typed have none.
     #[test]
     fn a_user_message_is_tagged_only_for_what_is_unusual() {
         let tag = |delivery: Option<Delivery>, pending: bool, source: Option<Source>| {
@@ -8036,34 +8037,16 @@ mod tests {
             user.source = source;
             user_tag(&user)
         };
-        let said = |tag: Option<String>| tag.unwrap_or_default();
-        assert_eq!(said(tag(None, false, None)), "");
-        assert_eq!(said(tag(Some(Delivery::Turn), false, None)), "");
-        assert_eq!(said(tag(Some(Delivery::Note), true, None)), "pending");
-        assert_eq!(said(tag(Some(Delivery::Note), false, None)), "");
-        assert_eq!(said(tag(Some(Delivery::Answer), false, None)), "answer");
-        assert_eq!(said(tag(Some(Delivery::Queued), false, None)), "queued");
-        assert_eq!(said(tag(Some(Delivery::Command), false, None)), "");
-        assert_eq!(said(tag(Some(Delivery::Refresh), false, None)), "");
-        let web = Some(Source::Web);
-        assert_eq!(
-            said(tag(Some(Delivery::Turn), false, web)),
-            "from the web page"
-        );
-        assert_eq!(
-            said(tag(Some(Delivery::Note), true, web)),
-            "pending · from the web page"
-        );
-        assert_eq!(
-            said(tag(Some(Delivery::Note), false, web)),
-            "from the web page"
-        );
-        // Without the symbols' middle dot.
-        let _ascii = crate::glyphs::tests::choose_symbols(glyphs::Symbols::Ascii);
-        assert_eq!(
-            said(tag(Some(Delivery::Queued), false, web)),
-            "queued | from the web page"
-        );
+        for source in [None, Some(Source::Terminal), Some(Source::Web), Some(Source::App)] {
+            assert_eq!(tag(None, false, source), None);
+            assert_eq!(tag(Some(Delivery::Turn), false, source), None);
+            assert_eq!(tag(Some(Delivery::Note), true, source), Some("pending"));
+            assert_eq!(tag(Some(Delivery::Note), false, source), None);
+            assert_eq!(tag(Some(Delivery::Answer), false, source), Some("answer"));
+            assert_eq!(tag(Some(Delivery::Queued), false, source), Some("queued"));
+            assert_eq!(tag(Some(Delivery::Command), false, source), None);
+            assert_eq!(tag(Some(Delivery::Refresh), false, source), None);
+        }
     }
 
     #[test]
@@ -8073,18 +8056,7 @@ mod tests {
             (Delivery::Note, true, None, "pending"),
             (Delivery::Queued, false, None, "queued"),
             (Delivery::Answer, false, None, "answer"),
-            (
-                Delivery::Turn,
-                false,
-                Some(Source::Web),
-                "from the web page",
-            ),
-            (
-                Delivery::Note,
-                true,
-                Some(Source::Web),
-                "pending · from the web page",
-            ),
+            (Delivery::Note, true, Some(Source::Web), "pending"),
         ] {
             let mut user = item(1, Kind::User, "Hi.\nSecond line.");
             user.delivery = Some(delivery);
@@ -8819,8 +8791,7 @@ mod tests {
             "Two lines.\nThe second one is long enough to wrap at the narrower widths here.",
             "A_word_too_long_for_any_row_at_all_so_it_breaks_in_the_middle_of_itself_twice.",
         ];
-        let tags: [(Delivery, bool, Option<Source>); 5] = [
-            (Delivery::Turn, false, Some(Source::Web)),
+        let tags = [
             (Delivery::Note, true, Some(Source::Web)),
             (Delivery::Note, true, None),
             (Delivery::Answer, false, None),
@@ -8840,7 +8811,7 @@ mod tests {
                     user.delivery = Some(delivery);
                     user.pending = pending;
                     user.source = source;
-                    let tag = cut_end(&user_tag(&user).unwrap(), inner);
+                    let tag = cut_end(user_tag(&user).unwrap(), inner);
                     let lines = entry_lines(&user, &theme, width, false, Look::default());
                     let rows = shown(&lines);
                     let case = format!("{width} {tag:?} {text:?}\n{}", rows.join("\n"));

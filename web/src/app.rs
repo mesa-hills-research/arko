@@ -95,7 +95,6 @@ pub struct Page {
     pub movable: Memo<Vec<u64>>,
     pub running_jobs: Memo<Vec<String>>,
     pub models: Memo<ModelsData>,
-    pub app: Memo<String>,
     pub view: RwSignal<View>,
     /// The worker whose own transcript shows.
     pub worker: RwSignal<Option<String>>,
@@ -252,7 +251,6 @@ impl Page {
                 STORE.with(|store| store.borrow().running_jobs())
             }),
             models: Memo::new(move |_| status.with(|status| status.models.clone())),
-            app: Memo::new(move |_| status.with(|status| status.info.app.clone())),
             connection: RwSignal::new(Connection::Connecting),
             locked: RwSignal::new(None),
             problem: RwSignal::new(None),

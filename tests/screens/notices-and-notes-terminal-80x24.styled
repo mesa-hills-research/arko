@@ -27,7 +27,7 @@ text 15 "▎ Then update the lock file                                          
 style 15 0 2 fg=cyan
 style 15 27 80 dim italic
 text 16 ""
-text 17 "▎ Keep the old name for the config file              pending · from the web page"
+text 17 "▎ Keep the old name for the config file                                  pending"
 style 17 0 39 dim
 style 17 39 80 dim italic
 text 18 ""
