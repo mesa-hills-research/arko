@@ -2339,6 +2339,7 @@ async function pixelCases(cdp, agent) {
   await play(1, 'a door waiting for its output leaves the end following', async (run) => {
     await run.metrics(800, 255);
     await run.fill(24);
+    await run.holdWholes();
     const { call } = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: 'src/example.rs' } });
     await run.feed({ do: 'result', call, tool: 'read_file', output: Array.from({ length: 120 }, (_, i) => `${i + 1}\t${run.words(4)}`).join('\n') });
     await run.settle(null);
@@ -2346,7 +2347,6 @@ async function pixelCases(cdp, agent) {
     await run.settle(null);
     await run.press('End', 'End', 0, 35);
     if (!follows(await run.look())) return 'did not start at the end';
-    await run.holdWholes();
     await run.evaluate('window.__meter.holdItems = true');
     await run.feed({ do: 'text', text: Array.from({ length: 12 }, () => run.words(5)).join('\n\n') });
     if (!await run.evaluate('window.__meter.heldItems.length')) return 'the new reply was not held';
@@ -3729,11 +3729,11 @@ async function pixelCases(cdp, agent) {
         return null;
       }, view);
     }
-    // A command that runs stands on a row of its own after its group of
-    // ended commands, and joins it as it ends, "Working…" taking its line:
-    // no line moves down and no blank comes below the end, in either step.
+    // Quiet keeps the live line while a short call waits to join its group.
+    // Full shows the call at once. In either view, no line moves down and
+    // no blank comes below the end when the call starts or ends.
     for (const view of ['quiet', 'full']) {
-      await play(ratio, `touch: a call that runs on its own row joins its group as it ends (${view})`, async (run) => {
+      await play(ratio, `touch: a short call starts and ends without shifting the feed (${view})`, async (run) => {
         await run.metrics(390, 844);
         await run.fill(8);
         await run.feed({ do: 'user', text: `Please ${run.words(4)}` });
@@ -3750,8 +3750,12 @@ async function pixelCases(cdp, agent) {
         const running = await run.look();
         const rows = `[...document.querySelectorAll('#rows > .row')].filter((row) => row.getBoundingClientRect().height > 0).map((row) => row.className + ' ' + row.textContent.trim().replace(/\\s+/g, ' ').slice(0, 60))`;
         const runningRows = await run.evaluate(rows);
-        if (view === 'quiet' && !/Running/.test(runningRows[runningRows.length - 1])) return `the running call isn't on the last row: ${runningRows.slice(-2).join(' | ')}`;
-        if (view === 'quiet' && /Ran 2/.test(runningRows[runningRows.length - 1])) return 'the running call is in its group';
+        if (view === 'quiet') {
+          if (!/Ran 2 commands/.test(runningRows.at(-2)) || !/working Working…$/.test(runningRows.at(-1))) {
+            return `the running call changed the group or the live line: ${runningRows.slice(-3).join(' | ')}`;
+          }
+          if (runningRows.some((row) => /Running/.test(row))) return 'the pending call had its own row';
+        }
         await run.feed({ do: 'result', call, tool: 'shell', output: 'exit code 0, 0.1 s\na.rs' });
         await run.feed({ do: 'movable' });
         await run.settle('call → its result');
