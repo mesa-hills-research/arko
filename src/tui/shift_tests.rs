@@ -803,6 +803,30 @@ struct Shot {
     keys: Vec<Option<(u64, bool)>>,
 }
 
+/// How far the lines came down when a follower's transcript got shorter.
+/// A pending note at the bottom can stay where it was.
+fn shortened_down(before: &Shot, after: &Shot) -> Option<usize> {
+    let down = before.measured.checked_sub(after.measured)?;
+    if down == 0 {
+        return None;
+    }
+    let now = lines(&after.lines);
+    let mut matched = false;
+    for (id, from) in lines(&before.lines) {
+        let Some(&to) = now.get(&id) else {
+            continue;
+        };
+        if from >= before.end && to >= after.end && from == to {
+            continue;
+        }
+        if to.checked_sub(from) != Some(down) {
+            return None;
+        }
+        matched = true;
+    }
+    matched.then_some(down)
+}
+
 /// The Markdown of the reply that is open as it streams.
 #[derive(Debug, Default)]
 struct Open {
@@ -1153,8 +1177,7 @@ impl<'m> Run<'m> {
                 && below.is_none()
                 && shot.bottom
                 && shot.gap == 0
-                && let Some(down) = down_alike(&last.lines, &shot.lines, usize::MAX)
-                && last.measured.checked_sub(shot.measured) == Some(down)
+                && let Some(down) = shortened_down(last, &shot)
             {
                 // Following, the transcript got shorter, and every line came
                 // down by as many rows, so the end stays on the last row
@@ -2844,30 +2867,42 @@ fn only_a_shorter_transcript_lets_a_followers_lines_come_down() {
     drop(run);
     assert!(meter.shifted() > 0, "{}", meter.table());
     assert!(!meter.allowed.keys().any(|key| key.0 == Allowed::Shorter));
-    // The end three rows shorter.
-    let mut meter = Meter::default();
-    let mut run = Run::new(1, full, (70, 24), false, &mut meter);
-    start(&mut run);
-    let lines: Vec<String> = (0..4).map(|_| run.words(3)).collect();
-    let mut item = run.item(Kind::Output, &lines.join("\n"));
-    run.add(item.clone());
-    run.frame(Step::Notice);
-    item.text = lines[0].clone();
-    run.update(Update::Change(item));
-    run.frame(Step::Notice);
-    drop(run);
-    assert_eq!(
-        meter.shifted(),
-        0,
-        "{}\n{}",
-        meter.table(),
-        meter.examples()
-    );
-    assert!(
-        meter.allowed.keys().any(|key| key.0 == Allowed::Shorter),
-        "{}",
-        meter.allowed_table()
-    );
+    // The end three rows shorter, with and without a pending note at the bottom.
+    for waiting in [false, true] {
+        let mut meter = Meter::default();
+        let mut run = Run::new(1, full, (70, 24), false, &mut meter);
+        start(&mut run);
+        let lines: Vec<String> = (0..4).map(|_| run.words(3)).collect();
+        let mut item = run.item(Kind::Output, &lines.join("\n"));
+        run.add(item.clone());
+        let note = run.words(1);
+        if waiting {
+            let mut pending = run.item(Kind::User, &note);
+            pending.delivery = Some(Delivery::Note);
+            pending.pending = true;
+            run.add(pending);
+        }
+        run.moved();
+        let was = place_of(&run.last.as_ref().unwrap().rows, &note);
+        assert_eq!(was.is_some(), waiting);
+        item.text = lines[0].clone();
+        run.update(Update::Change(item));
+        run.frame(Step::Notice);
+        assert_eq!(place_of(&run.last.as_ref().unwrap().rows, &note), was);
+        drop(run);
+        assert_eq!(
+            meter.shifted(),
+            0,
+            "waiting {waiting}\n{}\n{}",
+            meter.table(),
+            meter.examples()
+        );
+        assert!(
+            meter.allowed.keys().any(|key| key.0 == Allowed::Shorter),
+            "waiting {waiting}\n{}",
+            meter.allowed_table()
+        );
+    }
 }
 
 /// A follower's lines that go up as a fold opens count as the fold growing
