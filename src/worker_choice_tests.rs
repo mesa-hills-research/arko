@@ -1185,7 +1185,10 @@ async fn the_message_copies_command_says_and_sets_them() {
     assert!(harness.live_command("/message-copies", Source::Terminal));
     assert!(last_said(&harness.feed).ends_with("/message-copies on changes that."));
     assert!(harness.live_command("/message-copies on", Source::Web));
-    assert_eq!(last_said(&harness.feed), "Message copies are now on.");
+    assert_eq!(
+        last_said(&harness.feed),
+        "Message copies are now on. The agent that started a worker gets a copy of each message you send the worker, with its next news."
+    );
     assert!(harness.session.load_settings().unwrap().message_copies);
     for bad in ["maybe", "1", "off please"] {
         assert!(harness.live_command(&format!("/message-copies {bad}"), Source::Terminal));

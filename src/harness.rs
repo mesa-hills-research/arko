@@ -11764,6 +11764,7 @@ pub(crate) mod tests {
     async fn commands_from_the_web_page_show_their_output_there() {
         let temp = tempfile::tempdir().unwrap();
         let (mut harness, mut inputs, sender) = harness(temp.path(), LLMClient::new(), true);
+        let printed = recording(&mut harness, false);
         let actions = harness.remote_actions.clone();
         let feed = harness.feed.clone();
         let typing = async move {
@@ -11793,6 +11794,10 @@ pub(crate) mod tests {
             "No workers yet. The agent starts them as it needs them.",
             ""
         ));
+        assert_eq!(
+            printed.count(&glyphs::render(&format!("web {}/workers", ui::PROMPT))),
+            1
+        );
     }
 
     /// Puts `harness` on the models `main` and `worker` with `setup`, with
