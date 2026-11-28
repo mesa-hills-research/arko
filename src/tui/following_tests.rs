@@ -869,7 +869,7 @@ fn a_follower_who_opens_a_row_above_the_last_follows_the_end() {
 fn a_follower_who_opens_a_row_taller_than_the_screen_sees_its_start() {
     for how in [Toggle::Click, Toggle::HeldClick, Toggle::Keys] {
         let what = format!("{how:?}");
-        let mut run = Run::new(View::Full);
+        let mut run = Run::sized(View::Full, 70, 16);
         let name = run.read(40);
         let before = run.draw();
         let y = run.row_of(&name).expect("the read shows");
@@ -1090,16 +1090,20 @@ fn closing_a_long_door_from_its_end_keeps_the_control_in_place() {
     let mut call = run.s.command("example");
     call.status = Some(CallStatus::Ok);
     let call = run.s.add(call);
-    let output: Vec<String> = (1..=60).map(|line| format!("Output line {line}")).collect();
-    let mut result = run.s.item(Kind::Result, &output[..10].join("\n"));
+    let output = (1..=60)
+        .map(|line| format!("Output line {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (preview, more) = crate::remote::content::preview(&output);
+    let mut result = run.s.item(Kind::Result, &preview);
     result.content = Some(ContentKind::Plain);
-    result.more = Some("… 50 more lines".into());
-    result.whole = Some(output.join("\n").into());
+    result.more = more;
+    result.whole = Some(output.into());
     result.call = Some(call);
     run.s.add(result);
     run.draw();
     assert!(run.following());
-    run.click(run.row_of("… 50 more lines").expect("the preview's door"));
+    run.click(run.row_of("… 44 more lines").expect("the preview's door"));
     run.draw();
     assert!(!run.following() && !run.reading());
     run.output(25);
@@ -1116,7 +1120,7 @@ fn closing_a_long_door_from_its_end_keeps_the_control_in_place() {
     assert!(run.marker().is_some());
     run.click(door);
     run.draw();
-    assert_eq!(run.row_of("… 50 more lines"), Some(door));
+    assert_eq!(run.row_of("… 44 more lines"), Some(door));
     assert!(!run.following() && run.marker().is_some());
 }
 
