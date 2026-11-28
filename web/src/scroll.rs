@@ -1,13 +1,15 @@
 //! The transcript's place. The page keeps the reader's choice, follow or
 //! read, and the hold, a press or a finger on the transcript. A frame
 //! follows when the choice is follow, nothing holds the view and the end
-//! shows. Following never moves a line down. What comes fills the blank
-//! below the end first and then moves the lines up, and an end that gets
-//! shorter leaves blank below it. A fold the reader closes leaves none
-//! where lines are hidden above, as the end comes down to the bottom edge
-//! with every line. A scroll up that moves a line reads, and a scroll down
-//! after which the end shows, End, Esc, the marker and sending follow.
-//! Nothing else changes the choice.
+//! shows, and then the end is on the bottom edge, unless the whole
+//! transcript shows from its start. What comes moves the lines up, and an
+//! end that gets shorter brings them down with it. A fold a follower opens
+//! grows as output does, so the end stays on the bottom edge, but the line
+//! clicked goes no higher than the top edge. A fold the reader closes
+//! leaves no blank where lines are hidden above, as the end comes down to
+//! the bottom edge with every line. A scroll up that moves a line reads,
+//! and a scroll down after which the end shows, End, Esc, the marker and
+//! sending follow. Nothing else changes the choice.
 //!
 //! Three movers change the position. Every position this module writes is
 //! the page's own, on whole device pixels. A change the browser makes after
@@ -286,7 +288,8 @@ struct Top {
 /// view's top, keeps its own place instead where the line's would put it
 /// above the view, as when a long content closes from its end. A fold that
 /// `closes` and would leave blank below the end with lines hidden above
-/// brings the end down to the bottom edge instead, every line with it.
+/// brings the end down to the bottom edge instead, every line with it. A
+/// fold that opens where the frame `follows` grows as output does.
 struct Clicked {
     line: Element,
     row: Option<String>,
@@ -294,6 +297,7 @@ struct Clicked {
     offset: f64,
     door: Option<(u32, f64)>,
     closes: bool,
+    follows: bool,
 }
 
 /// What the marker counts from, the last frame drawn following. The row
@@ -304,6 +308,8 @@ struct Baseline {
     anchor: Anchor,
     height: f64,
     tail: f64,
+    /// No live or pending row stood between this row and the composer.
+    at_end: bool,
 }
 
 /// The press or the finger that holds the view.
@@ -547,23 +553,41 @@ fn row_of(rows: &Element, key: &str) -> Option<Element> {
 /// place below its bottom.
 fn baseline(rows: &Element, geometry: &Geometry) -> Option<Baseline> {
     let all = children(rows);
-    let row = all
+    let index = all
         .iter()
-        .rev()
-        .find(|row| !row.matches(".working, .user.pending").unwrap_or(false))?;
+        .rposition(|row| !row.matches(".working, .user.pending").unwrap_or(false))?;
+    let row = &all[index];
     let anchor = Anchor::of(row)?;
+    let height = row.get_bounding_client_rect().height();
     Some(Baseline {
         anchor,
-        height: row.get_bounding_client_rect().height(),
-        tail: geometry.end - geometry.bottom_of(row),
+        height,
+        tail: geometry.end - baseline_edge(row, geometry, height),
+        at_end: all[index + 1..].is_empty(),
     })
+}
+
+/// A hidden result occupies no space. Use the last drawn edge before it
+/// until it opens.
+fn baseline_edge(row: &Element, geometry: &Geometry, height: f64) -> f64 {
+    if row.get_bounding_client_rect().height() > 0.0 {
+        return geometry.at(row) + height;
+    }
+    let mut previous = row.previous_element_sibling();
+    while let Some(row) = previous {
+        if row.get_bounding_client_rect().height() > 0.0 {
+            return geometry.bottom_of(&row);
+        }
+        previous = row.previous_element_sibling();
+    }
+    0.0
 }
 
 /// Where what came before `baseline` ends, in the content, which the marker
 /// counts from.
 fn counted_from(rows: &Element, geometry: &Geometry, baseline: &Baseline) -> f64 {
     match row_of(rows, &baseline.anchor.key) {
-        Some(row) => geometry.at(&row) + baseline.height + baseline.tail,
+        Some(row) => baseline_edge(&row, geometry, baseline.height) + baseline.tail,
         None => {
             let all = children(rows);
             let anchors: Vec<Anchor> = all
@@ -581,6 +605,29 @@ fn counted_from(rows: &Element, geometry: &Geometry, baseline: &Baseline) -> f64
             }
         }
     }
+}
+
+/// The space between a revealed row and the composer if it still ended
+/// the transcript. Appending rows in the same frame moves this space off
+/// its margin, but it still belongs to the opened fold, not to new output.
+fn opened_composer_gap(row: &Element) -> Option<f64> {
+    use crate::spacing::{self, Above, Below, Class};
+    let class = if row.matches(".result:not(.closed)").ok()? {
+        Class::Held
+    } else if row.matches(":has(> details[open]), .thinking.open").ok()? {
+        Class::Open
+    } else {
+        return None;
+    };
+    let style = window().get_computed_style(row).ok()??;
+    let px = |property| {
+        let value = style.get_property_value(property).ok()?;
+        value.trim().strip_suffix("px")?.parse::<f64>().ok()
+    };
+    let lead = px("--end-lead")
+        .or_else(|| px("--lead"))
+        .or_else(|| Some((px("line-height")? - px("font-size")?) / 2.0))?;
+    Some(f64::from(spacing::gap(Above::Row(class), Below::Composer).px()) + lead)
 }
 
 /// The body text's line height, from the rows' style.
@@ -872,10 +919,16 @@ impl Out {
 impl State {
     /// Writes the view's position, `top`, on a whole device pixel, with the
     /// floor under the content at the view's bottom edge, and reads the
-    /// frame it makes.
+    /// frame it makes. A frame that follows has the end on the bottom edge,
+    /// so blank that would stand below it brings every line down.
     fn write(&mut self, geometry: &Geometry, top: f64) -> Out {
         let (Some(log), Some(rows)) = (self.log.clone(), self.rows.clone()) else {
             return self.out(geometry, true);
+        };
+        let top = if self.choice == Choice::Follow && self.hold.is_none() && geometry.shows(top) {
+            top.min(geometry.end - geometry.height)
+        } else {
+            top
         };
         // (A line kept in its place keeps its device pixel row only where the
         // view keeps the fraction of a device pixel it stands at, so the
@@ -1122,6 +1175,19 @@ impl State {
                 if clicked.as_ref().is_some_and(|clicked| clicked.closes) {
                     top = closed(top, geometry.end, geometry.height);
                 }
+                // A fold a follower opened grows as output does. Every line
+                // above it goes up by what it opened, so the end stays on the
+                // bottom edge, but the line clicked (a door's place, for a
+                // door) no higher than the top edge, and nothing it opened is
+                // new.
+                if let Some(clicked) = clicked
+                    .as_ref()
+                    .filter(|clicked| clicked.follows && !clicked.closes)
+                    && let Some(cap) = self.clicked_line(&geometry, clicked)
+                {
+                    top = top.max((geometry.end - geometry.height).min(cap));
+                    self.count_opened_as_seen(clicked);
+                }
                 // Following, the end that would go below the bottom edge comes
                 // to it, and blank that would fill the whole view brings the
                 // end to the bottom edge.
@@ -1135,6 +1201,51 @@ impl State {
             }
         }
         self.write(&geometry, top)
+    }
+
+    /// Keep counting from the same row. An earlier fold shifts that row
+    /// by itself. If the fold owns the row, count its revealed height too.
+    /// Full draws a call's result in a separate row.
+    fn count_opened_as_seen(&mut self, clicked: &Clicked) {
+        let (Some(rows), Some(baseline), Some(key)) =
+            (&self.rows, &mut self.baseline, &clicked.row)
+        else {
+            return;
+        };
+        let Some(last) = row_of(rows, &baseline.anchor.key) else {
+            return;
+        };
+        let owns_last = baseline.anchor.key == *key
+            || last.get_attribute("data-result-for").is_some_and(|call| {
+                row_of(rows, key)
+                    .and_then(|row| row.get_attribute("data-id"))
+                    .as_ref()
+                    == Some(&call)
+            });
+        if owns_last {
+            baseline.height = last.get_bounding_client_rect().height();
+            if baseline.at_end
+                && let Some(gap) = opened_composer_gap(&last)
+            {
+                baseline.tail = gap;
+            }
+        }
+    }
+
+    /// Where the line the reader clicked is now in the content, or for a
+    /// door, where the door was below the content's first lines.
+    fn clicked_line(&self, geometry: &Geometry, clicked: &Clicked) -> Option<f64> {
+        let line = if clicked.line.is_connected() {
+            geometry.at(&clicked.line)
+        } else {
+            let row = row_of(self.rows.as_ref()?, clicked.row.as_deref()?)?;
+            geometry.at(&row) + clicked.inner
+        };
+        Some(
+            line + clicked
+                .door
+                .map_or(0.0, |(_, offset)| offset - clicked.offset),
+        )
     }
 
     /// Where the line the reader clicked puts the view, or its door, where
@@ -1224,6 +1335,7 @@ impl State {
             line,
             door,
             closes,
+            follows: self.painted.follows,
         });
     }
 
