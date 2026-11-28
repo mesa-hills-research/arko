@@ -8192,7 +8192,12 @@ mod tests {
             user.source = source;
             user_tag(&user)
         };
-        for source in [None, Some(Source::Terminal), Some(Source::Web), Some(Source::App)] {
+        for source in [
+            None,
+            Some(Source::Terminal),
+            Some(Source::Web),
+            Some(Source::App),
+        ] {
             assert_eq!(tag(None, false, source), None);
             assert_eq!(tag(Some(Delivery::Turn), false, source), None);
             assert_eq!(tag(Some(Delivery::Note), true, source), Some("pending"));

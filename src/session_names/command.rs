@@ -80,7 +80,8 @@ mod tests {
         assert!(harness.live_command("/session-names words", Source::Web));
         assert!(load(&harness.root).is_empty());
         assert!(
-            said(&harness).starts_with("Sessions are named by the first words of their first message."),
+            said(&harness)
+                .starts_with("Sessions are named by the first words of their first message."),
             "{}",
             said(&harness)
         );

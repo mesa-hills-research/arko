@@ -1562,7 +1562,8 @@ mod tests {
         assert!(
             notices
                 .iter()
-                .any(|text| text == "The session's key was changed, so the old links no longer work."),
+                .any(|text| text
+                    == "The session's key was changed, so the old links no longer work."),
             "{notices:?}"
         );
         assert_eq!(

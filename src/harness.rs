@@ -1965,7 +1965,8 @@ impl Harness {
     /// and tells the clients if they didn't.
     pub(crate) async fn stop_page(&mut self) -> bool {
         if self.remote.is_some() {
-            self.feed.notice(Level::Warn, "The web page was turned off.");
+            self.feed
+                .notice(Level::Warn, "The web page was turned off.");
             self.stop_remote().await;
         }
         match remote::forget_sessions(&self.session.dir) {
