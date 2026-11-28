@@ -220,7 +220,6 @@ const TABLE = `(() => {
 // Counts the stream's events, holds the page's one-second clock and its time,
 // and measures the transcript's lines.
 const INSTRUMENT = `(() => {
-  const table = ${TABLE};
   const meter = { events: 0, ahead: 0, ticks: [] };
   window.__meter = meter;
   const now = Date.now.bind(Date);
@@ -368,27 +367,6 @@ const INSTRUMENT = `(() => {
       }
       lines.push(...mine);
     }
-    // The last rows' boxes (key, top, bottom, device px), which say what
-    // changed at the end, and the spacing under the last one, as it is and
-    // as the table gives it (device px, unrounded).
-    let tailEnd = null;
-    for (let at = children.length - 1; at >= 0; at--) {
-      const row = children[at];
-      const rect = row.getBoundingClientRect();
-      if (rect.height <= 0) continue;
-      // (Anything else at the end, such as a case's spacer, has none.)
-      const rule = row.classList.contains('row') ? table.endOf(row) : 0;
-      const actual = rows.getBoundingClientRect().bottom - rect.bottom;
-      tailEnd = { actual: actual * dpr, rule: rule * dpr };
-      break;
-    }
-    const tail = [];
-    for (let at = children.length - 1; at >= 0 && tail.length < 6; at--) {
-      const rect = children[at].getBoundingClientRect();
-      if (rect.height <= 0) continue;
-      const key = children[at].getAttribute('data-row') || (children[at].classList.contains('working') ? 'working' : children[at].className);
-      tail.unshift([key, Math.round(rect.top * dpr), Math.round(rect.bottom * dpr)]);
-    }
     const jump = document.querySelector('.jump');
     const marker = jump && jump.classList.contains('shown') ? jump.textContent.trim() : '';
     const following = log.classList.contains('pinned') || log.classList.contains('following');
@@ -405,8 +383,6 @@ const INSTRUMENT = `(() => {
       bottom: Math.round(bottom * dpr),
       end: last ? Math.round((last.bottom + parseFloat(getComputedStyle(rows).paddingBottom || '0')) * dpr) : null,
       endRaw: last ? (last.bottom + parseFloat(getComputedStyle(rows).paddingBottom || '0')) * dpr : null,
-      tail,
-      tailEnd,
       content: content * dpr,
       measuredBetweenPaints: observed !== null && content !== observed,
       // (The view's own bottom edge, where the page puts the end, which a
@@ -2303,6 +2279,48 @@ async function pixelCases(cdp, agent) {
       }, view);
     }
   }
+  for (const notices of [0, 2]) {
+    await play(1, `a capped Messages count reveals known calls and counts ${notices} new lines`, async (run) => {
+      await run.metrics(800, 255);
+      await run.fill(12);
+      for (let at = 0; at < 6; at++) {
+        const read = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: `src/example-${at}.rs` } });
+        await run.feed({ do: 'result', call: read.call, tool: 'read_file', output: '1\tfn main() {}' });
+        const check = await run.feed({ do: 'call', tool: 'shell', parameters: { command: `cargo test -p example${at}` } });
+        await run.feed({ do: 'result', call: check.call, tool: 'shell', output: 'exit code 0, 1.0 s\nAll tests passed.' });
+      }
+      await run.settle(null);
+      await run.press('End', 'End', 0, 35);
+      if (!follows(await run.look())) return 'did not start at the end';
+      await run.evaluate('window.__meter.holdItems = true');
+      for (let at = 0; at < notices; at++) await run.feed({ do: 'notice', text: `Notice ${at + 1}` });
+      if (await run.evaluate('window.__meter.heldItems.length') !== notices) return `did not hold ${notices} notices`;
+      await run.evaluate(`document.querySelector('#rows .count .call-line').click(); window.__meter.releaseItems(); true`);
+      await run.settle(null);
+      const opened = await run.look();
+      const want = notices ? '2 new lines' : 'end';
+      if (opened.following || opened.end <= opened.bottom) return 'the opening did not cap';
+      return opened.marker === want ? null : `the marker read ${opened.marker}, not ${want}`;
+    }, 'messages');
+  }
+  await play(1, 'a capped fold closes to the end after more output comes', async (run) => {
+    await run.metrics(800, 255);
+    await run.fill(12);
+    const { call } = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: 'src/last.rs' } });
+    await run.feed({ do: 'result', call, tool: 'read_file', output: Array.from({ length: 15 }, (_, i) => `${i + 1}\t${run.words(3)}`).join('\n') });
+    await run.settle(null);
+    await run.press('End', 'End', 0, 35);
+    const line = `[...document.querySelectorAll('#rows summary')].find(s => s.textContent.includes('last.rs'))`;
+    await run.evaluate(`(${line}).click()`);
+    await run.settle(null);
+    if ((await run.look()).marker !== 'end') return 'the fold did not cap';
+    for (let at = 0; at < 12; at++) await run.feed({ do: 'notice', text: `Notice ${at + 1}` });
+    await run.settle(null);
+    await run.evaluate(`(${line}).click()`);
+    await run.settle(null);
+    const closed = await run.look();
+    return follows(closed) && excessBlank(closed) === 0 ? null : `closing left the marker at ${closed.marker}`;
+  }, 'quiet');
   // A page opened on an earlier page's address, as a case's is when the
   // system gives its session that page's port again, starts with nothing
   // the earlier page stored, and in the view it asks for.
@@ -3314,7 +3332,7 @@ async function pixelCases(cdp, agent) {
         await run.feed({ do: 'movable' });
         await run.settle('call → its result');
         const ended = await run.look();
-        const grew = Math.round(blankBelow(ended) - rawBlank(running));
+        const grew = Math.round(blankBelow(ended) - blankBelow(running));
         if (grew > 0) problems.push(`${grew} device px of blank came below the end as the call ended`);
         return problems[0] ?? null;
       }, view);
@@ -3547,7 +3565,7 @@ async function pixelCases(cdp, agent) {
           const now = c.ids.get(id);
           if (now && Math.round(now.raw - line.raw) > 0) return `${id} is ${Math.round(now.raw - line.raw)} device px lower`;
         }
-        const left = Math.round(blankBelow(c) - rawBlank(a));
+        const left = Math.round(blankBelow(c) - blankBelow(a));
         if (left > 0) return `${left} device px of blank left below the end`;
         return null;
       }, view);
@@ -3586,7 +3604,7 @@ async function pixelCases(cdp, agent) {
             const now = to.ids.get(id);
             if (now && now.text === line.text && Math.round(now.raw - line.raw) > 0) return `${id} went ${Math.round(now.raw - line.raw)} device px down`;
           }
-          const grew = Math.round(blankBelow(to) - rawBlank(from));
+          const grew = Math.round(blankBelow(to) - blankBelow(from));
           if (grew > 0) return `${grew} device px of blank came below the end`;
         }
         return null;
@@ -4170,7 +4188,7 @@ async function main() {
     agent.close();
     browser.close();
   }
-  const tables = `${meter.frames()} frames, ${meter.shifted()} moved a line, ${meter.tripsFailed()} round trips left a line elsewhere. Each cell is frames · frames that moved a line · the most device pixels / all device pixels.\n\n${meter.table()}\n${meter.sizeTable()}\n${meter.causeTable()}\nThe moves the meter allows. Each cell is frames · the most device pixels / all device pixels.\n\n${meter.allowedTable()}\nPanels, the message box and the window, opened and closed with nothing between. Each cell is round trips · those that left a line elsewhere · the most device pixels.\n\n${meter.tripTable()}\nBlank that came below the end while following, by step (rule 1). Each cell is frames · the most device pixels / all device pixels.\n\n${meter.blankTable()}`;
+  const tables = `${meter.frames()} frames, ${meter.shifted()} moved a line, ${meter.tripsFailed()} round trips left a line elsewhere. Each cell is frames · frames that moved a line · the most device pixels / all device pixels.\n\n${meter.table()}\n${meter.sizeTable()}\n${meter.causeTable()}\nThe moves the meter allows. Each cell is frames · the most device pixels / all device pixels.\n\n${meter.allowedTable()}\nPanels, the message box and the window, opened and closed with nothing between. Each cell is round trips · those that left a line elsewhere · the most device pixels.\n\n${meter.tripTable()}\nExtra blank below the end while following, by step. Each cell is frames · the most device pixels / all device pixels.\n\n${meter.blankTable()}`;
   if (OUT) writeFileSync(OUT, `${tables}\n## The largest move of each cause, step and view\n\n${meter.exampleText()}`);
   console.log(tables);
   if (caseCount) console.log(`${caseCount} pixel cases, ${failures.filter((failure) => failure.startsWith('pixel case')).length} failed.`);

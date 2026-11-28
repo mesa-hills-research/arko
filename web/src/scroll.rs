@@ -300,6 +300,14 @@ struct Clicked {
     follows: bool,
 }
 
+impl Clicked {
+    /// A content door can close from far below the content's first lines.
+    /// Its control stays in place rather than jumping to the end.
+    fn is_door(&self) -> bool {
+        self.door.is_some() || self.line.class_list().contains("door")
+    }
+}
+
 /// What the marker counts from, the last frame drawn following. The row
 /// that was last then (by its anchor), its height then, and how far below
 /// its bottom the end was.
@@ -310,6 +318,9 @@ struct Baseline {
     tail: f64,
     /// No live or pending row stood between this row and the composer.
     at_end: bool,
+    /// For a Messages count, the newest item already in the feed when
+    /// this frame followed. Its calls can take their own rows when opened.
+    count_through: Option<u64>,
 }
 
 /// The press or the finger that holds the view.
@@ -559,11 +570,17 @@ fn baseline(rows: &Element, geometry: &Geometry) -> Option<Baseline> {
     let row = &all[index];
     let anchor = Anchor::of(row)?;
     let height = row.get_bounding_client_rect().height();
+    let count_through = if row.class_list().contains("count") {
+        crate::app::STORE.with(|store| store.borrow().items.last().map(|item| item.id))
+    } else {
+        None
+    };
     Some(Baseline {
         anchor,
         height,
         tail: geometry.end - baseline_edge(row, geometry, height),
         at_end: all[index + 1..].is_empty(),
+        count_through,
     })
 }
 
@@ -616,6 +633,8 @@ fn opened_composer_gap(row: &Element) -> Option<f64> {
         Class::Held
     } else if row.matches(":has(> details[open]), .thinking.open").ok()? {
         Class::Open
+    } else if row.matches(".call, .thinking").ok()? {
+        Class::Work
     } else {
         return None;
     };
@@ -1170,10 +1189,19 @@ impl State {
                         top += up / geometry.ratio;
                     }
                 }
-                // A fold closed leaves no blank below the end where lines
-                // are hidden above.
-                if clicked.as_ref().is_some_and(|clicked| clicked.closes) {
-                    top = closed(top, geometry.end, geometry.height);
+                // Closing brings a follower back even if output came while
+                // a tall fold kept the end below the view. A reader keeps
+                // the line in place unless closing would leave blank.
+                if let Some(clicked) = clicked.as_ref().filter(|clicked| clicked.closes) {
+                    top = if self.choice == Choice::Follow
+                        && self.hold.is_none()
+                        && !painted.shows
+                        && !clicked.is_door()
+                    {
+                        (geometry.end - geometry.height).max(0.0)
+                    } else {
+                        closed(top, geometry.end, geometry.height)
+                    };
                 }
                 // A fold a follower opened grows as output does. Every line
                 // above it goes up by what it opened, so the end stays on the
@@ -1212,7 +1240,7 @@ impl State {
         else {
             return;
         };
-        let Some(last) = row_of(rows, &baseline.anchor.key) else {
+        let Some(mut last) = row_of(rows, &baseline.anchor.key) else {
             return;
         };
         let owns_last = baseline.anchor.key == *key
@@ -1223,6 +1251,22 @@ impl State {
                     == Some(&call)
             });
         if owns_last {
+            if let Some(through) = baseline.count_through.take() {
+                // A Messages count puts its work in separate Quiet rows.
+                // Keep only the rows this frame already knew about.
+                let mut next = last.next_element_sibling();
+                while let Some(row) = next {
+                    next = row.next_element_sibling();
+                    if let Some(anchor) = Anchor::of(&row)
+                        && anchor.id <= through
+                        && !row.matches(".user.pending").unwrap_or(false)
+                        && row.get_bounding_client_rect().height() > 0.0
+                    {
+                        baseline.anchor = anchor;
+                        last = row;
+                    }
+                }
+            }
             baseline.height = last.get_bounding_client_rect().height();
             if baseline.at_end
                 && let Some(gap) = opened_composer_gap(&last)
