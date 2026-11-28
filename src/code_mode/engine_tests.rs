@@ -19,11 +19,16 @@ const MB: u64 = 1024 * 1024;
 struct Echo {
     calls: mpsc::Sender<Call>,
     answers: mpsc::Receiver<Answer>,
+    sent: Arc<AtomicU32>,
 }
 
 impl Calls for Echo {
     fn send(&mut self, call: Call) -> bool {
-        self.calls.send(call).is_ok()
+        let sent = self.calls.send(call).is_ok();
+        if sent {
+            self.sent.fetch_add(1, Ordering::Relaxed);
+        }
+        sent
     }
 
     fn answer(&mut self) -> Option<Answer> {
@@ -60,53 +65,55 @@ fn run_with(code: &str, limits: Limits, stop: Arc<AtomicBool>) -> Ran {
             .to_vec(),
         limits,
     };
-    let sent = Arc::new(AtomicU32::new(0));
-    let host = std::thread::spawn({
-        let sent = sent.clone();
-        move || {
-            for call in incoming {
-                sent.fetch_add(1, Ordering::SeqCst);
-                let text = call.args.to_string();
-                let reply = match call.tool.as_str() {
-                    "fail" => Answer {
-                        id: call.id,
-                        ok: false,
-                        text: "the tool broke".into(),
-                        refused: false,
-                    },
-                    "refuse" => Answer {
-                        id: call.id,
-                        ok: false,
-                        text: "Refused: not here.".into(),
-                        refused: true,
-                    },
-                    "slow" => {
-                        std::thread::sleep(Duration::from_millis(300));
-                        Answer {
-                            id: call.id,
-                            ok: true,
-                            text,
-                            refused: false,
-                        }
-                    }
-                    _ => Answer {
+    let host = std::thread::spawn(move || {
+        for call in incoming {
+            let text = call.args.to_string();
+            let reply = match call.tool.as_str() {
+                "fail" => Answer {
+                    id: call.id,
+                    ok: false,
+                    text: "the tool broke".into(),
+                    refused: false,
+                },
+                "refuse" => Answer {
+                    id: call.id,
+                    ok: false,
+                    text: "Refused: not here.".into(),
+                    refused: true,
+                },
+                "slow" => {
+                    std::thread::sleep(Duration::from_millis(300));
+                    Answer {
                         id: call.id,
                         ok: true,
                         text,
                         refused: false,
-                    },
-                };
-                if answer.send(reply).is_err() {
-                    break;
+                    }
                 }
+                _ => Answer {
+                    id: call.id,
+                    ok: true,
+                    text,
+                    refused: false,
+                },
+            };
+            if answer.send(reply).is_err() {
+                break;
             }
         }
     });
+    // A stopped run can leave sent calls in the queue, so count them in Echo::send.
+    let sent = Arc::new(AtomicU32::new(0));
+    let echo = Echo {
+        calls,
+        answers,
+        sent: sent.clone(),
+    };
     let began = Instant::now();
     let done = std::thread::Builder::new()
         .name("arko-code".into())
         .stack_size(THREAD_STACK_BYTES)
-        .spawn(move || host::run::<Sandbolt>(&start, Echo { calls, answers }, stop))
+        .spawn(move || host::run::<Sandbolt>(&start, echo, stop))
         .unwrap()
         .join()
         .unwrap();
@@ -115,7 +122,7 @@ fn run_with(code: &str, limits: Limits, stop: Arc<AtomicBool>) -> Ran {
     Ran {
         done,
         took,
-        calls: sent.load(Ordering::SeqCst),
+        calls: sent.load(Ordering::Relaxed),
     }
 }
 
