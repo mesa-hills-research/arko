@@ -248,7 +248,7 @@ const INSTRUMENT = `(() => {
   window.EventSource = class extends Source {
     addEventListener(type, listen, options) {
       const counted = function (event) {
-        if (type === 'item' && meter.holdItems) {
+        if (['item', 'append', 'change'].includes(type) && meter.holdItems) {
           meter.heldItems.push(() => listen.call(this, event));
           meter.events++;
           return;
@@ -953,9 +953,10 @@ class Run {
   /// moves). `below` is the device pixel row of a fold the reader toggled,
   /// below which lines aren't counted and above which a line counts that
   /// moves at all, and `viewport` says the transcript's height changes.
-  begin(step, { below = null, viewport = false } = {}) {
+  begin(step, { below = null, foldTop = null, viewport = false } = {}) {
     this.step = step;
     this.below = below;
+    this.foldTop = foldTop;
     this.viewport = viewport;
   }
 
@@ -1072,7 +1073,9 @@ class Run {
       const up = upAlike(before, after, below);
       const past = after.content - before.content - blankBelow(before);
       const ends = after.following && Math.round(blankBelow(after)) === 0;
-      if (up !== null && ((Math.abs(up - past) <= 1 && ends) || (up < past && after.end > after.bottom))) {
+      const capped = this.foldTop !== null && after.end > after.bottom
+        && Math.abs(this.foldTop - up - after.top) <= 1;
+      if (up !== null && ((Math.abs(up - past) <= 1 && ends) || (up < past && capped))) {
         this.meter.tally(this.meter.allowed, key("a follower's fold opens")).add(rows);
         rows = 0;
         line = null;
@@ -1110,12 +1113,16 @@ class Run {
       // (A taller view brings a follower's lines down with its bottom edge,
       // the end on it.)
       const pinned = after.endRaw !== null && Math.round(blankBelow(after)) === 0;
-      if (rows > 0 && taller > 0 && pinned && rows <= Math.round(taller * after.dpr) + 1) {
+      const down = rows > 0 ? downAlike(before, after) : null;
+      const growth = Math.round(taller * after.dpr);
+      const onEdge = pinned && Math.abs(down - growth) <= 1;
+      const atStart = after.start && down <= growth + 1;
+      if (down !== null && taller > 0 && (onEdge || atStart)) {
         this.meter.tally(this.meter.allowed, key('a taller view brings the end down')).add(rows);
         this.owed = Math.max(0, this.owed - rows);
         rows = 0;
       }
-      if (rows > 0 && rows <= this.owed + 1) {
+      if (!pinned && taller > 0 && down !== null && down <= this.owed + 1) {
         this.meter.tally(this.meter.allowed, key('a taller view gives back')).add(rows);
         this.owed = Math.max(0, this.owed - rows);
         rows = 0;
@@ -1302,7 +1309,7 @@ class Run {
     const step = fold.open ? CLOSES : OPENS;
     // (The clicked line is the summary's first line, its words above its
     // bottom.)
-    this.begin(step, { below: fold.bottom - 1 });
+    this.begin(step, { below: fold.bottom - 1, foldTop: fold.top });
     await this.click(fold.x, fold.y);
     await this.settle();
     if (step === CLOSES) this.closedClean();
@@ -2242,18 +2249,50 @@ async function pixelCases(cdp, agent) {
       if (got !== want) failures.push(`pixel case the close rule: ${name} gave ${got}, not ${want}`);
     }
   }
+  // A cap must stop at the control, and a taller view brings the lines
+  // down together. A move that misses either rule must still count.
+  count++;
+  {
+    const frame = (ys, content, edge, end = edge) => ({
+      ids: new Map(ys.map((y, i) => [i, { y, raw: y, base: y, font: 'f', text: String(i), x: 0 }])),
+      lines: [], scrollHeight: content,
+      top: 0, bottom: edge, end, endRaw: end, edgeRaw: edge, content, clientHeight: edge,
+      choice: 'follow', following: end === edge, marker: end === edge ? '' : 'end',
+      endZone: null, scrollTop: content - end, start: false, dpr: 1,
+    });
+    const compare = (step, before, after, options) => {
+      const run = new Run({ cdp, agent, meter: new Meter(), size: { name: 'cases', dpr: 1 }, view: 'full', scrolled: false, seed: 7 });
+      run.begin(step, options);
+      return run.compare(before, after);
+    };
+    const before = frame([100, 150, 200], 1000, 700);
+    const fold = { below: 200, foldTop: 200 };
+    const cases = [
+      ['capped at the top', OPENS, frame([-100, -50, 0], 1400, 700, 900), fold, 0],
+      ['stopped below the top', OPENS, frame([90, 140, 190], 1400, 700, 1090), fold, 10],
+      ['went above the top', OPENS, frame([-150, -100, -50], 1400, 700, 850), fold, 250],
+      ['taller view', 'the window gets taller', frame([160, 210, 260], 1000, 760), { viewport: true }, 0],
+      ['taller view with unequal moves', 'the window gets taller', frame([150, 160, 180], 1000, 760), { viewport: true }, 50],
+    ];
+    for (const [name, step, after, options, want] of cases) {
+      const got = compare(step, before, after, options);
+      if (got !== want) failures.push(`pixel case ${name}: measured ${got}, not ${want}`);
+    }
+  }
   const follows = (shot) => shot.choice === 'follow' && shot.following;
   const blankOf = (shot) => shot.bottom - shot.end;
   for (const view of ['quiet', 'full']) {
-    for (const when of ['same frame', 'next frame']) {
-      await play(1, `a capped fold counts new lines delivered in the ${when} (${view})`, async (run) => {
+    for (const [when, working] of [['same frame', false], ['next frame', false], ['same frame', true], ['next frame', true]]) {
+      await play(1, `a capped fold counts new lines delivered in the ${when} (${view}${working ? ', while working' : ''})`, async (run) => {
         await run.metrics(800, 255);
         await run.fill(32);
+        if (working) await run.feed({ do: 'user', text: 'Read the last file' });
         const { call } = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: 'src/last.rs' } });
         await run.feed({ do: 'result', call, tool: 'read_file', output: Array.from({ length: 15 }, (_, i) => `${i + 1}\t${run.words(3)}`).join('\n') });
         await run.settle(null);
         await run.press('End', 'End', 0, 35);
         if (!follows(await run.look())) return 'did not start at the end';
+        if (working && !await run.evaluate(`!!document.querySelector('#rows > .working')`)) return 'the live line did not show';
         const line = `[...document.querySelectorAll('#rows summary')].find(s => s.textContent.includes('last.rs'))`;
         await run.evaluate('window.__meter.holdItems = true');
         await run.feed({ do: 'notice', text: 'One new notice' });
@@ -2278,6 +2317,58 @@ async function pixelCases(cdp, agent) {
         return follows(closed) && Math.round(blankBelow(closed)) === 0 ? null : `the close left ${closed.choice}, marker ${closed.marker}`;
       }, view);
     }
+  }
+  await play(1, 'clicking a reply that streams keeps following', async (run) => {
+    await run.metrics(800, 255);
+    await run.fill(20);
+    await run.feed({ do: 'user', text: 'Write an answer' });
+    await run.feed({ do: 'text', text: 'The reply starts here.\n\n' });
+    await run.settle(null);
+    await run.evaluate('window.__meter.holdItems = true');
+    await run.feed({ do: 'text', text: Array.from({ length: 18 }, () => run.words(5)).join('\n\n') });
+    if (await run.evaluate('window.__meter.heldItems.length') !== 1) return 'the append was not held';
+    await run.evaluate(`Array.from(document.querySelectorAll('#rows > .row p')).pop().click(); window.__meter.releaseItems(); true`);
+    await run.settle(null);
+    const shot = await run.look();
+    return follows(shot) && excessBlank(shot) === 0 ? null : `the click left ${shot.end - shot.bottom} px below the view and marker ${shot.marker}`;
+  }, 'quiet');
+  for (const view of ['messages', 'quiet']) {
+    await play(1, `closing a child within a capped fold keeps its place (${view})`, async (run) => {
+      await run.metrics(800, 255);
+      await run.fill(12);
+      await run.feed({ do: 'user', text: 'Run a series of commands' });
+      for (let at = 0; at < 12; at++) {
+        if (view === 'messages' && at % 2 === 0) {
+          const read = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: `src/example-${at}.rs` } });
+          await run.feed({ do: 'result', call: read.call, tool: 'read_file', output: '1\tfn a() {}\n2\tfn b() {}' });
+        } else {
+          const cmd = await run.feed({ do: 'call', tool: 'shell', parameters: { command: `echo example_${at}` } });
+          await run.feed({ do: 'result', call: cmd.call, tool: 'shell', output: 'exit code 0, 1.0 s\nFirst line\nSecond line' });
+        }
+      }
+      await run.feed({ do: 'end' });
+      await run.settle(null);
+      const outer = view === 'messages'
+        ? `document.querySelector('#rows .count .call-line')`
+        : `[...document.querySelectorAll('#rows summary')].find(s => s.textContent.includes('Ran 12'))`;
+      const child = view === 'messages'
+        ? `[...document.querySelectorAll('#rows summary')].find(s => s.textContent.includes('example-0.rs'))`
+        : `[...document.querySelectorAll('#rows .member-line')].find(s => s.textContent.includes('example_0'))`;
+      const toggle = async (line) => {
+        await run.evaluate(`(${line}).click(); true`);
+        await run.settle(null);
+      };
+      await toggle(outer);
+      if (follows(await run.look())) return 'the outer fold did not cap';
+      await toggle(child);
+      const top = `(${child}).getBoundingClientRect().top`;
+      const opened = await run.evaluate(top);
+      await toggle(child);
+      const closed = await run.look();
+      if (follows(closed) || Math.abs((await run.evaluate(top)) - opened) >= 0.5) return 'closing the child moved the view';
+      await toggle(outer);
+      return follows(await run.look()) ? null : 'closing the capped fold did not return to the end';
+    }, view);
   }
   for (const notices of [0, 2]) {
     await play(1, `a capped Messages count reveals known calls and counts ${notices} new lines`, async (run) => {

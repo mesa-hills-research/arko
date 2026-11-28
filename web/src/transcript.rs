@@ -688,7 +688,7 @@ fn quiet_member(
     // (Spaced on the rail by the table, as rows are, [`layout::rail_gaps`].)
     view! {
         <div class="quiet-member" class:own=merged class:open=move || merged() && open()
-            data-gap=spaced.gap() data-gap-open=spaced.gap_open()>
+            data-member=id data-gap=spaced.gap() data-gap-open=spaced.gap_open()>
             {line}
             <div class="holds">
                 {holds}

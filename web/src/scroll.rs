@@ -292,6 +292,7 @@ struct Top {
 /// fold that opens where the frame `follows` grows as output does.
 struct Clicked {
     line: Element,
+    fold: Option<FoldKey>,
     row: Option<String>,
     inner: f64,
     offset: f64,
@@ -300,11 +301,23 @@ struct Clicked {
     follows: bool,
 }
 
-impl Clicked {
-    /// A content door can close from far below the content's first lines.
-    /// Its control stays in place rather than jumping to the end.
-    fn is_door(&self) -> bool {
-        self.door.is_some() || self.line.class_list().contains("door")
+/// A fold keeps its identity even when the page redraws its control.
+#[derive(Clone, PartialEq, Eq)]
+struct FoldKey {
+    row: String,
+    member: Option<String>,
+    question: Option<String>,
+}
+
+impl FoldKey {
+    fn of(line: &Element, row: String) -> Self {
+        let closest = |selector| line.closest(selector).ok().flatten();
+        Self {
+            row,
+            member: closest(".quiet-member").and_then(|row| row.get_attribute("data-member")),
+            question: closest("li[data-question]")
+                .and_then(|row| row.get_attribute("data-question")),
+        }
     }
 }
 
@@ -316,8 +329,10 @@ struct Baseline {
     anchor: Anchor,
     height: f64,
     tail: f64,
-    /// No live or pending row stood between this row and the composer.
-    at_end: bool,
+    /// The space above the next place below the row, separate from any
+    /// live or pending rows already at the end.
+    gap: f64,
+    below: crate::spacing::Below,
     /// For a Messages count, the newest item already in the feed when
     /// this frame followed. Its calls can take their own rows when opened.
     count_through: Option<u64>,
@@ -405,6 +420,7 @@ struct State {
     gesture: Gesture,
     coast: Option<Coast>,
     clicked: Option<Clicked>,
+    capped: Option<FoldKey>,
     baseline: Option<Baseline>,
     /// The block the reader left for another view, until they move. It
     /// comes before following, so a follower whose fold took the end off the
@@ -440,6 +456,7 @@ impl Default for State {
             gesture: Gesture::default(),
             coast: None,
             clicked: None,
+            capped: None,
             baseline: None,
             kept: None,
             pending: None,
@@ -575,11 +592,26 @@ fn baseline(rows: &Element, geometry: &Geometry) -> Option<Baseline> {
     } else {
         None
     };
+    use crate::spacing::{Below, Class};
+    let edge = baseline_edge(row, geometry, height);
+    let tail = geometry.end - edge;
+    let (gap, below) = match all.get(index + 1) {
+        Some(next) => {
+            let class = if next.class_list().contains("user") {
+                Class::User
+            } else {
+                Class::Work
+            };
+            (geometry.at(next) - edge, Below::Row(class))
+        }
+        None => (tail, Below::Composer),
+    };
     Some(Baseline {
         anchor,
         height,
-        tail: geometry.end - baseline_edge(row, geometry, height),
-        at_end: all[index + 1..].is_empty(),
+        tail,
+        gap,
+        below,
         count_through,
     })
 }
@@ -624,10 +656,9 @@ fn counted_from(rows: &Element, geometry: &Geometry, baseline: &Baseline) -> f64
     }
 }
 
-/// The space between a revealed row and the composer if it still ended
-/// the transcript. Appending rows in the same frame moves this space off
-/// its margin, but it still belongs to the opened fold, not to new output.
-fn opened_composer_gap(row: &Element) -> Option<f64> {
+/// The gap after a revealed row, toward the composer or the live rows that
+/// already followed it. This space belongs to the fold, not to new output.
+fn opened_gap(row: &Element, below: crate::spacing::Below) -> Option<f64> {
     use crate::spacing::{self, Above, Below, Class};
     let class = if row.matches(".result:not(.closed)").ok()? {
         Class::Held
@@ -638,6 +669,10 @@ fn opened_composer_gap(row: &Element) -> Option<f64> {
     } else {
         return None;
     };
+    let gap = f64::from(spacing::gap(Above::Row(class), below).px());
+    if below != Below::Composer {
+        return Some(gap);
+    }
     let style = window().get_computed_style(row).ok()??;
     let px = |property| {
         let value = style.get_property_value(property).ok()?;
@@ -646,7 +681,7 @@ fn opened_composer_gap(row: &Element) -> Option<f64> {
     let lead = px("--end-lead")
         .or_else(|| px("--lead"))
         .or_else(|| Some((px("line-height")? - px("font-size")?) / 2.0))?;
-    Some(f64::from(spacing::gap(Above::Row(class), Below::Composer).px()) + lead)
+    Some(gap + lead)
 }
 
 /// The body text's line height, from the rows' style.
@@ -966,6 +1001,9 @@ impl State {
         if self.painted.follows {
             self.baseline = baseline(&rows, geometry);
         }
+        if self.painted.follows || self.choice == Choice::Read {
+            self.capped = None;
+        }
         let _ = log.set_attribute(
             "data-choice",
             match self.choice {
@@ -1195,8 +1233,8 @@ impl State {
                 if let Some(clicked) = clicked.as_ref().filter(|clicked| clicked.closes) {
                     top = if self.choice == Choice::Follow
                         && self.hold.is_none()
-                        && !painted.shows
-                        && !clicked.is_door()
+                        && clicked.fold.is_some()
+                        && clicked.fold == self.capped
                     {
                         (geometry.end - geometry.height).max(0.0)
                     } else {
@@ -1214,6 +1252,9 @@ impl State {
                     && let Some(cap) = self.clicked_line(&geometry, clicked)
                 {
                     top = top.max((geometry.end - geometry.height).min(cap));
+                    if !geometry.shows(top) {
+                        self.capped = clicked.fold.clone();
+                    }
                     self.count_opened_as_seen(clicked);
                 }
                 // Following, the end that would go below the bottom edge comes
@@ -1268,10 +1309,9 @@ impl State {
                 }
             }
             baseline.height = last.get_bounding_client_rect().height();
-            if baseline.at_end
-                && let Some(gap) = opened_composer_gap(&last)
-            {
-                baseline.tail = gap;
+            if let Some(gap) = opened_gap(&last, baseline.below) {
+                baseline.tail += gap - baseline.gap;
+                baseline.gap = gap;
             }
         }
     }
@@ -1372,9 +1412,16 @@ impl State {
             let index = (0..doors.length()).find(|at| doors.item(*at).as_ref() == Some(door))?;
             Some((index, geometry.at(door) - geometry.top))
         });
+        let key = row.as_ref().and_then(|row| row.get_attribute("data-row"));
+        let fold = if door.is_some() || line.class_list().contains("door") {
+            None
+        } else {
+            key.clone().map(|key| FoldKey::of(&line, key))
+        };
         self.clicked = Some(Clicked {
+            fold,
             inner: row.as_ref().map_or(0.0, |row| at - geometry.at(row)),
-            row: row.and_then(|row| row.get_attribute("data-row")),
+            row: key,
             offset: at - geometry.top,
             line,
             door,
@@ -1551,11 +1598,29 @@ fn on_click(event: web_sys::Event) {
     else {
         return;
     };
-    let line = target
+    let control = target
         .closest("summary, button, [aria-expanded]")
         .ok()
-        .flatten()
-        .unwrap_or(target);
+        .flatten();
+    let line = control
+        .filter(|control| {
+            control.has_attribute("aria-expanded")
+                || control.class_list().contains("door")
+                || (control.tag_name().eq_ignore_ascii_case("summary")
+                    && control.get_attribute("tabindex").as_deref() != Some("-1"))
+        })
+        .or_else(|| {
+            target
+                .closest("li[data-question]")
+                .ok()
+                .flatten()?
+                .query_selector(".record-outcome[aria-expanded]")
+                .ok()
+                .flatten()
+        });
+    let Some(line) = line else {
+        return;
+    };
     let closes = closes_fold(&line);
     STATE.with(|state| state.borrow_mut().keep(line, None, closes));
     changed();
@@ -1836,6 +1901,7 @@ pub fn view_changing() {
     STATE.with(|state| {
         let mut state = state.borrow_mut();
         state.clicked = None;
+        state.capped = None;
         state.coast = Coast::after(&state.gesture, now());
         if state.kept.is_none() && state.painted.follows {
             state.pending = Some(Pending::End);
@@ -1858,6 +1924,7 @@ pub fn worker_view(worker: bool) {
     STATE.with(|state| {
         let mut state = state.borrow_mut();
         state.clicked = None;
+        state.capped = None;
         // (Another view starts what the window took afresh.)
         state.shrunk = 0.0;
         state.hidden = 0.0;
@@ -1900,6 +1967,7 @@ pub fn new_feed() {
         state.left = None;
         state.kept = None;
         state.baseline = None;
+        state.capped = None;
         state.pending = Some(Pending::End);
     });
     changed();
