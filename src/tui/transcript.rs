@@ -687,10 +687,11 @@ pub struct Transcript {
     /// Since when the main agent works (Unix milliseconds), while it isn't
     /// waiting for the user's answer.
     pub working: Option<i64>,
-    /// The rows shorter views took from a follower's lines, moving them up,
-    /// which a taller view gives back, also to a reader where it would
-    /// otherwise show blank below the end (a panel below that closed).
-    lent: u32,
+    /// The view's height before it got shorter (a panel below opened), and
+    /// the blank rows below the end then, which a reader keeps as it gets
+    /// taller again. Blank beyond them that a taller view would show while
+    /// rows are hidden above shows earlier rows instead.
+    shrunk: Option<(u16, u32)>,
     /// What showed that the agent was under way, as the blocks were last
     /// made.
     motion: Motion,
@@ -754,7 +755,7 @@ impl Transcript {
             acted: Acted::default(),
             open_thinking: false,
             working: None,
-            lent: 0,
+            shrunk: None,
             motion: Motion::default(),
             quiet_open: HashSet::new(),
             quiet_sealed: HashSet::new(),
@@ -2620,7 +2621,7 @@ impl Transcript {
         // other text, and the feed's own place keeps the text.)
         if area.width != self.drawn.area.width {
             self.left = None;
-            self.lent = 0;
+            self.shrunk = None;
         }
         self.lay(filter, &blocks, theme_key(theme) ^ u64::from(own));
         // What the reader did, applied to their place. (A scroll down is
@@ -2706,16 +2707,21 @@ impl Transcript {
         let switched = std::mem::take(&mut rows.t.switched);
         let wants = rows.t.choice == Choice::Follow;
         // (Shorter or taller than the last frame, as when a panel below
-        // opened or closed. What a shorter view took from a follower's lines
-        // a taller one gives back.)
+        // opened or closed, and the blank the reader had before it got
+        // shorter.)
         let was = rows.t.drawn.area.height;
         let grew = u32::from(area.height.saturating_sub(was)) * u32::from(was > 0);
-        if was > area.height && view.feed().is_following() {
-            let gap = view.placement().gap;
-            rows.t.lent += u32::from(was - area.height).saturating_sub(gap);
+        if was > area.height && rows.t.shrunk.is_none() {
+            rows.t.shrunk = Some((was, view.placement().gap));
         }
-        let back = grew.min(rows.t.lent);
-        rows.t.lent -= back;
+        let had = rows.t.shrunk.map_or(0, |(_, gap)| gap);
+        if rows
+            .t
+            .shrunk
+            .is_some_and(|(height, _)| area.height >= height)
+        {
+            rows.t.shrunk = None;
+        }
         if toward_end.is_some()
             || pinned.is_some()
             || acted.released.is_some()
@@ -2784,14 +2790,14 @@ impl Transcript {
                     }
                 }
                 None if shown.following => feed.stay(),
-                // A taller view (a panel below that closed) gives back the
-                // rows it took while the reader followed as earlier rows at
-                // its top, rather than blank below the end while rows are
-                // hidden above, the rows the reader reads coming down by as
-                // much, and the reader reads on.
-                None if back > 0 && !switched && shown.gap > 0 && hidden_above(feed, &shown) => {
+                // A taller view (a panel below that closed) shows earlier
+                // rows at its top rather than more blank below the end than
+                // the reader had before it got shorter, while rows are hidden
+                // above, the rows the reader reads coming down by as much,
+                // and the reader reads on.
+                None if grew > 0 && !switched && shown.gap > had && hidden_above(feed, &shown) => {
                     if let Some(last) = shown.items.last() {
-                        let down = i64::from(back.min(shown.gap));
+                        let down = i64::from(grew.min(shown.gap - had));
                         let row = last.y + i64::from(last.height) - 1 + down;
                         feed.place(last.item, last.height.saturating_sub(1), row);
                     }
@@ -3018,6 +3024,7 @@ impl Transcript {
             let place = self.away_place();
             self.left = place;
             self.view = new_view();
+            self.shrunk = None;
             self.laid = Laid {
                 filter: Some(filter.clone()),
                 style,

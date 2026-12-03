@@ -1763,6 +1763,29 @@ fn a_panel_that_closes_while_reading_leaves_no_blank_below_the_end() {
         before.join("\n"),
         after.join("\n")
     );
+    // A reader before the panel opened, who scrolls down inside the shorter
+    // view and still reads, gets no blank either.
+    let mut run = Run::new(View::Full);
+    run.steps(MouseEventKind::ScrollUp, 2);
+    run.draw();
+    run.app().set_reading(super::app::tests::asking());
+    run.draw();
+    assert!(run.s.app.panel.open);
+    run.app().transcript.scroll(4);
+    run.draw();
+    assert!(run.reading());
+    run.output(1);
+    run.draw();
+    run.app().set_reading(Reading::default());
+    let after = run.draw();
+    run.check("an earlier reader's panel closed");
+    assert!(run.reading());
+    assert_eq!(
+        run.gap(),
+        0,
+        "blank rows below the end\n{}",
+        after.join("\n")
+    );
     // A reader with blank below the end before the panel opened keeps it,
     // and every line is back on its row.
     let mut run = State::Rv.make(View::Full);
