@@ -15,13 +15,12 @@ impl Server {
     #[allow(clippy::too_many_arguments)]
     pub fn start(
         _addr: SocketAddr,
-        _key: String,
+        _pairing: Arc<super::Pairing>,
         _info: Info,
         _feed: Feed,
         _images: crate::images::Images,
         _actions: mpsc::UnboundedSender<Action>,
         _meter: Arc<dyn Meter>,
-        _sessions_file: Option<std::path::PathBuf>,
         _project: super::Project,
     ) -> std::io::Result<Self> {
         Err(std::io::Error::new(

@@ -20,57 +20,58 @@ style 5 116 118 dim
 text 6 "  │ Project    AGENTS.md                                                                                             │"
 style 6 2 15 dim
 style 6 116 118 dim
-text 7 "  │ Tools      2 skills · 1 MCP server                                                                               │"
+text 7 "  │ Tools      2 skills · 1 MCP ┌ Web page ────────────────────────────────────────────┐                             │"
 style 7 2 15 dim
+style 7 33 43 bold
 style 7 116 118 dim
-text 8 "  └─────────────────────────────┌ Web page ────────────────────────────────────────────┐─────────────────────────────┘"
+text 8 "  └─────────────────────────────│ █████████████████████████████████                    │─────────────────────────────┘"
 style 8 2 32 dim
-style 8 33 43 bold
+style 8 34 67 fg=white bg=black
 style 8 88 118 dim
-text 9 "                                │ █████████████████████████████████                    │"
+text 9 "                                │ ██ ▄▄▄▄▄ █▀▀████   ▀█▄▀█ ▄▄▄▄▄ ██                    │"
 style 9 34 67 fg=white bg=black
-text 10 "▎ Add a README with a usage sect│ ██ ▄▄▄▄▄ █▀▀████   ▀█▄▀█ ▄▄▄▄▄ ██                    │"
+text 10 "▎ Add a README with a usage sect│ ██ █   █ █▀▄▀██▀▀▄▀▀ ▄ █ █   █ ██                    │"
 style 10 0 2 fg=cyan
 style 10 34 67 fg=white bg=black
-text 11 "                                │ ██ █   █ █▀▄▀██▀▀▄▀▀ ▄ █ █   █ ██                    │"
+text 11 "                                │ ██ █▄▄▄█ █▀▄▄▄  ▀▀███▄██ █▄▄▄█ ██                    │"
 style 11 34 67 fg=white bg=black
-text 12 "  Done. The README has an instal│ ██ █▄▄▄█ █▀▄▄▄  ▀▀███▄██ █▄▄▄█ ██                    │"
+text 12 "  Done. The README has an instal│ ██▄▄▄▄▄▄▄█▄▀ █▄█▄█ █▄█▄█▄▄▄▄▄▄▄██                    │"
 style 12 34 67 fg=white bg=black
-text 13 "                                │ ██▄▄▄▄▄▄▄█▄▀ █▄█▄█ █▄█▄█▄▄▄▄▄▄▄██                    │"
+text 13 "                                │ ██▄▄▄▄▄█▄▄ ▄█▀▄█ ▄    ▄▄▀▄▀▄█▄▀██                    │"
 style 13 34 67 fg=white bg=black
-text 14 "                                │ ██▄▄▄▄▄█▄▄ ▄█▀▄█ ▄    ▄▄▀▄▀▄█▄▀██                    │"
+text 14 "                                │ ██ ▀ ▄ ▀▄▄ █▄█▀▄  █▄█▀█▀▀▄ ██▀███                    │"
 style 14 34 67 fg=white bg=black
-text 15 "                                │ ██ ▀ ▄ ▀▄▄ █▄█▀▄  █▄█▀█▀▀▄ ██▀███                    │"
+text 15 "                                │ ██  ▄ ▀ ▄ ▄ ▄▄█▄▄█ ▄  ▄▄▀▄▀▄ █▀██                    │"
 style 15 34 67 fg=white bg=black
-text 16 "                                │ ██  ▄ ▀ ▄ ▄ ▄▄█▄▄█ ▄  ▄▄▀▄▀▄ █▀██                    │"
+text 16 "                                │ ██ ▀▀█▀█▄█▄██▀▀▄█▄▄▄▄██ ▄▀██▄▀███                    │"
 style 16 34 67 fg=white bg=black
-text 17 "                                │ ██ ▀▀█▀█▄█▄██▀▀▄█▄▄▄▄██ ▄▀██▄▀███                    │"
+text 17 "                                │ ██  █▄▀█▄▀▄█▄▀▄▄▀▄▄ ▀▀▄ ▀█▀▀ █▀██                    │"
 style 17 34 67 fg=white bg=black
-text 18 "                                │ ██  █▄▀█▄▀▄█▄▀▄▄▀▄▄ ▀▀▄ ▀█▀▀ █▀██                    │"
+text 18 "                                │ ██ ██▀▄█▄▀▀  █ ▄█ ▄▄▄▀█▀ █▀▄▄▀███                    │"
 style 18 34 67 fg=white bg=black
-text 19 "                                │ ██ ██▀▄█▄▀▀  █ ▄█ ▄▄▄▀█▀ █▀▄▄▀███                    │"
+text 19 "                                │ ██▄███▄█▄▄▀▀█ ▀▀▄▄ ▄▀▀ ▄▄▄ ▀   ██                    │"
 style 19 34 67 fg=white bg=black
-text 20 "                                │ ██▄███▄█▄▄▀▀█ ▀▀▄▄ ▄▀▀ ▄▄▄ ▀   ██                    │"
+text 20 "                                │ ██ ▄▄▄▄▄ █▄▀▄▀ █▄▄▄██▄ █▄█ ▄▄▀███                    │"
 style 20 34 67 fg=white bg=black
-text 21 "                                │ ██ ▄▄▄▄▄ █▄▀▄▀ █▄▄▄██▄ █▄█ ▄▄▀███                    │"
+text 21 "                                │ ██ █   █ █ ▄▀██ ▄▀▀ ██  ▄ ▄▄▄█▀██                    │"
 style 21 34 67 fg=white bg=black
-text 22 "                                │ ██ █   █ █ ▄▀██ ▄▀▀ ██  ▄ ▄▄▄█▀██                    │"
+text 22 "                                │ ██ █▄▄▄█ █  ▄▀ █   █▄▄ ▀▄▀ ▄█ ███                    │"
 style 22 34 67 fg=white bg=black
-text 23 "                                │ ██ █▄▄▄█ █  ▄▀ █   █▄▄ ▀▄▀ ▄█ ███                    │"
+text 23 "                                │ ██▄▄▄▄▄▄▄█▄██▄█▄▄█▄▄▄██████▄▄████                    │"
 style 23 34 67 fg=white bg=black
-text 24 "                                │ ██▄▄▄▄▄▄▄█▄██▄█▄▄█▄▄▄██████▄▄████                    │"
+text 24 "                                │ █████████████████████████████████                    │"
 style 24 34 67 fg=white bg=black
-text 25 "                                │ █████████████████████████████████                    │"
-style 25 34 67 fg=white bg=black
-text 26 "                                │ http://192.168.1.20:8765/#key=Kq3xv9TnWb2LmzR8cYd5Hs │"
-text 27 "                                │ LAN                                                  │"
-style 27 34 37 dim
-text 28 "                                │ The link holds the session's key. The page isn't     │"
-style 28 34 82 fg=yellow
-text 29 "                                │ encrypted, so on a network you don't trust, use an   │"
+text 25 "                                │ http://192.168.1.20:8765/#key=Kq3xv9TnWb2LmzR8cYd5Hs │"
+text 26 "                                │ LAN                                                  │"
+style 26 34 37 dim
+text 27 "                                │ The link works once, for 10 minutes, and you allow   │"
+style 27 34 84 fg=yellow
+text 28 "                                │ the device it opens on. The page isn't encrypted, so │"
+style 28 34 86 fg=yellow
+text 29 "                                │ on a network you don't trust, use an SSH tunnel or   │"
 style 29 34 84 fg=yellow
-text 30 "                                │ SSH tunnel or Tailscale.                             │"
-style 30 34 58 fg=yellow
+text 30 "                                │ Tailscale.                                           │"
+style 30 34 44 fg=yellow
 text 31 "                                └────────────────────── ← →  other links   Esc  close ─┘"
 style 31 55 60 reverse
 style 31 60 72 dim

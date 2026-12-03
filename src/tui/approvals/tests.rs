@@ -333,6 +333,7 @@ fn unfocused_and_covered_requests_are_not_marked_seen() {
             app.overlay = Some(crate::tui::overlay::Overlay::Remote {
                 link: 0,
                 since: Instant::now(),
+                asked: None,
             });
         }
         let mut terminal = crate::tui::golden::terminal(100, 24);

@@ -89,10 +89,12 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         .set_line(area.x, rule_y, &rule(&theme, area.width), area.width);
 
     // What docks above the status line's rule for a while, the approval
-    // tray, and above it the rest.
+    // tray, the devices that wait, and above them the rest.
     let above = Rect::new(area.x, area.y, area.width, rule_y - area.y);
     let tray = super::approvals::draw_tray(frame, app, above);
     let above = Rect::new(above.x, above.y, above.width, above.height - tray);
+    let devices = super::devices::draw_dock(frame, app, above);
+    let above = Rect::new(above.x, above.y, above.width, above.height - devices);
     let previous = app.docked.take();
     // The panel, while it has the keys, before the command menu.
     let docked = if app.panel.open && !app.open_questions().is_empty() {

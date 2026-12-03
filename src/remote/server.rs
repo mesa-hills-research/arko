@@ -2,16 +2,16 @@
 //! (Server-Sent Events) and the actions (POST).
 //!
 //! The page is open to all, and everything under `/api/` but the key exchange
-//! needs a session cookie from that exchange, or the key itself as a bearer
-//! token. The key never travels in a URL, because the link's fragment, which
-//! browsers don't send, carries it to the page.
+//! needs a session cookie from that exchange. The key never travels in a URL,
+//! because the link's fragment, which browsers don't send, carries it to the
+//! page.
 
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::Bytes;
@@ -21,12 +21,12 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde::{Deserialize, Serialize};
-use subtle::ConstantTimeEq;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use super::feed::{Activity, Feed, Following, Item, Kind, Received, Snapshot, Update};
 use super::highlight;
+use super::pairing::{Pairing, SESSION_LIFETIME, Standing, WAIT_LIFETIME, digest, now_secs};
 use super::protocol::{IMAGE_TYPES, ImageData, UploadCreated};
 use super::uploads::{Refused as UploadRefused, Uploads};
 use super::{Action, Info, Meter, Reading, RefusalKind, Verdict};
@@ -59,312 +59,10 @@ const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; 
 
 /// The largest request body, meaning a long message, pasted.
 const MAX_BODY: usize = 512 * 1024;
-/// Wrong keys an address may send before it must wait...
+/// Wrong codes an address may send before it must wait...
 const FREE_FAILURES: u32 = 3;
 /// ...a second, then twice as long after each other one, up to this.
 const MAX_WAIT: Duration = Duration::from_secs(300);
-/// Session cookies kept. The ones opened first end first.
-const MAX_SESSIONS: usize = 64;
-/// How long a session cookie lets the page in after the page last opened or
-/// reconnected, which renews it. A phone whose browser drops the link's key
-/// goes on without a new scan.
-const SESSION_LIFETIME: Duration = Duration::from_secs(12 * 60 * 60);
-/// How long a session lasts at most after the key was traded for it, however
-/// often it is renewed.
-const SESSION_CAP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-/// How far past now a session's times may be, in seconds. Further, the clock
-/// was set back since they were written, and the session ends rather than
-/// lasting longer.
-///
-/// The times are the wall clock's, so that sessions outlast a restart. That
-/// can't tell a clock set back by less than this, or set back and forward
-/// again while no page ran, from time that passed.
-const CLOCK_SKEW: u64 = 5 * 60;
-/// How old a session's renewal in the file may grow before a renewal writes
-/// it again, in seconds. Until then, the renewal is kept in memory only, and
-/// a restart may end the session this much earlier.
-const SAVE_RENEWAL_AFTER: u64 = 5 * 60;
-/// The largest sessions file read. A larger one keeps no sessions.
-const MAX_SESSIONS_FILE: u64 = 256 * 1024;
-
-/// A session the page was let in with.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct PageSession {
-    /// The cookie's SHA-256, never the cookie itself.
-    hash: String,
-    /// When the key was traded for it, in seconds since 1970.
-    opened: u64,
-    /// When it was last renewed.
-    renewed: u64,
-    /// When it was last renewed in the file.
-    #[serde(skip)]
-    saved: u64,
-}
-
-impl PageSession {
-    fn new(hash: String, now: u64) -> Self {
-        Self {
-            hash,
-            opened: now,
-            renewed: now,
-            saved: now,
-        }
-    }
-
-    fn alive(&self, now: u64) -> bool {
-        self.opened <= self.renewed
-            && self.renewed <= now.saturating_add(CLOCK_SKEW)
-            && now.saturating_sub(self.renewed) < SESSION_LIFETIME.as_secs()
-            && now.saturating_sub(self.opened) < SESSION_CAP.as_secs()
-    }
-
-    /// Whether its hash looks like a SHA-256 in hex.
-    fn valid(&self) -> bool {
-        self.hash.len() == 64
-            && self
-                .hash
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    }
-
-    /// The cookie's age limit from `now`, meaning the lifetime, or less near the cap.
-    fn max_age(&self, now: u64) -> u64 {
-        let left = SESSION_CAP
-            .as_secs()
-            .saturating_sub(now.saturating_sub(self.opened));
-        SESSION_LIFETIME.as_secs().min(left)
-    }
-}
-
-/// What [`super::SESSIONS_FILE`] holds.
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct SessionsFile {
-    /// The key's SHA-256. The sessions go with this key only.
-    key: String,
-    sessions: Vec<PageSession>,
-}
-
-/// `text`'s SHA-256, in hex.
-fn digest(text: &str) -> String {
-    use sha2::Digest;
-    sha2::Sha256::digest(text.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-/// Now, in seconds since 1970. A clock before 1970 reads as 0, at which every
-/// session kept is in the future, so it ends.
-fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
-}
-
-/// The sessions kept in `path` for the key with the hash `key` that are still
-/// alive at `now`, oldest first. Of more than [`MAX_SESSIONS`], those opened
-/// last are kept.
-fn kept_sessions(path: &Path, key: &str, now: u64) -> VecDeque<PageSession> {
-    use std::io::Read;
-    let mut text = String::new();
-    let read = std::fs::File::open(path)
-        .and_then(|file| file.take(MAX_SESSIONS_FILE + 1).read_to_string(&mut text));
-    if read.is_err() || text.len() as u64 > MAX_SESSIONS_FILE {
-        return VecDeque::new();
-    }
-    let mut sessions: Vec<PageSession> = match serde_json::from_str::<SessionsFile>(&text) {
-        Ok(file) if same(&file.key, key) => file
-            .sessions
-            .into_iter()
-            .filter(|session| session.valid() && session.alive(now))
-            .collect(),
-        _ => return VecDeque::new(),
-    };
-    sessions.sort_by_key(|session| session.opened);
-    let extra = sessions.len().saturating_sub(MAX_SESSIONS);
-    sessions
-        .drain(extra..)
-        .map(|session| PageSession {
-            saved: session.renewed,
-            ..session
-        })
-        .collect()
-}
-
-/// The page's sessions, and the file they are kept in.
-///
-/// The servers of this process that keep their sessions in one file share
-/// one store, as the old and the new server do while the page moves to
-/// another port, so neither writes over what the other changed. Other
-/// processes needn't share it, because one Arko at a time holds a session's
-/// folder (its session lock).
-struct Store {
-    /// The key's SHA-256. The sessions go with this key only.
-    key: String,
-    kept: Mutex<Kept>,
-    /// How many times the file was written.
-    #[cfg(test)]
-    writes: std::sync::atomic::AtomicUsize,
-}
-
-struct Kept {
-    /// Oldest first.
-    sessions: VecDeque<PageSession>,
-    /// Where they are kept, if anywhere. A store whose sessions were ended
-    /// keeps them nowhere, so it never writes them back.
-    file: Option<PathBuf>,
-}
-
-/// The stores in use, by their file.
-static STORES: Mutex<Vec<(PathBuf, std::sync::Weak<Store>)>> = Mutex::new(Vec::new());
-
-impl Store {
-    fn new(key: String, sessions: VecDeque<PageSession>, file: Option<PathBuf>) -> Self {
-        Self {
-            key,
-            kept: Mutex::new(Kept { sessions, file }),
-            #[cfg(test)]
-            writes: Default::default(),
-        }
-    }
-
-    /// The store of the sessions kept in `file` for `key`. It is the one a
-    /// server of this process uses already, else one with the file's sessions
-    /// alive at `now`. A store for another key ends its sessions, as a new
-    /// key does.
-    fn open(file: Option<PathBuf>, key: &str, now: u64) -> Arc<Store> {
-        let key = digest(key);
-        let Some(path) = file else {
-            return Arc::new(Store::new(key, VecDeque::new(), None));
-        };
-        let mut stores = lock(&STORES);
-        stores.retain(|(_, store)| store.strong_count() > 0);
-        if let Some(index) = stores.iter().position(|(file, _)| *file == path) {
-            let (_, store) = stores.swap_remove(index);
-            if let Some(store) = store.upgrade() {
-                if same(&store.key, &key) {
-                    stores.push((path, Arc::downgrade(&store)));
-                    return store;
-                }
-                store.end();
-            }
-        }
-        let sessions = kept_sessions(&path, &key, now);
-        let store = Arc::new(Store::new(key, sessions, Some(path.clone())));
-        stores.push((path, Arc::downgrade(&store)));
-        store
-    }
-
-    /// Ends the sessions and stops keeping them.
-    fn end(&self) {
-        let mut kept = lock(&self.kept);
-        kept.sessions.clear();
-        kept.file = None;
-    }
-
-    /// Forgets the sessions ended at `now`, in the file too.
-    fn prune(&self, kept: &mut Kept, now: u64) {
-        let before = kept.sessions.len();
-        kept.sessions.retain(|session| session.alive(now));
-        if kept.sessions.len() != before {
-            self.save(kept);
-        }
-    }
-
-    /// Whether the session with the cookie hash `hash` is alive at `now`.
-    /// Ended sessions are forgotten.
-    fn has(&self, hash: &str, now: u64) -> bool {
-        let mut kept = lock(&self.kept);
-        self.prune(&mut kept, now);
-        kept.sessions
-            .iter()
-            .any(|session| same(&session.hash, hash))
-    }
-
-    /// Whether the session with the cookie hash `hash` is alive at `now`,
-    /// forgetting none.
-    fn is_alive(&self, hash: &str, now: u64) -> bool {
-        lock(&self.kept)
-            .sessions
-            .iter()
-            .any(|session| same(&session.hash, hash) && session.alive(now))
-    }
-
-    /// Renews the session with the cookie hash `hash` at `now`, if it is
-    /// alive, and returns the cookie's age limit. The file has the renewal
-    /// once the one it holds is [`SAVE_RENEWAL_AFTER`] old.
-    fn renew(&self, hash: &str, now: u64) -> Option<u64> {
-        let mut kept = lock(&self.kept);
-        self.prune(&mut kept, now);
-        let session = kept
-            .sessions
-            .iter_mut()
-            .find(|session| same(&session.hash, hash))?;
-        session.renewed = session.renewed.max(now);
-        let max_age = session.max_age(now);
-        if session.renewed.saturating_sub(session.saved) >= SAVE_RENEWAL_AFTER {
-            self.save(&mut kept);
-        }
-        Some(max_age)
-    }
-
-    /// Adds a session with the cookie hash `hash`, opened at `now`. Ended
-    /// sessions are forgotten first, then the ones opened first while there
-    /// are too many.
-    fn add(&self, hash: String, now: u64) {
-        let mut kept = lock(&self.kept);
-        kept.sessions.retain(|session| session.alive(now));
-        while kept.sessions.len() >= MAX_SESSIONS {
-            let first = (0..kept.sessions.len()).min_by_key(|&index| kept.sessions[index].opened);
-            kept.sessions.remove(first.unwrap_or_default());
-        }
-        kept.sessions.push_back(PageSession::new(hash, now));
-        self.save(&mut kept);
-    }
-
-    /// Writes the sessions to their file, readable by the user only.
-    fn save(&self, kept: &mut Kept) {
-        let Some(path) = &kept.file else {
-            return;
-        };
-        #[cfg(test)]
-        self.writes
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let file = SessionsFile {
-            key: self.key.clone(),
-            sessions: kept.sessions.iter().cloned().collect(),
-        };
-        let written = serde_json::to_string(&file)
-            .map_err(std::io::Error::other)
-            .and_then(|text| super::write_private_replacing(path, &text));
-        match written {
-            Ok(()) => {
-                for session in &mut kept.sessions {
-                    session.saved = session.renewed;
-                }
-            }
-            Err(error) => log::warn!(
-                "could not keep the web page's sessions in {} ({error})",
-                path.display()
-            ),
-        }
-    }
-}
-
-/// Ends the sessions of the stores that keep them in `path`, so that none
-/// writes them back.
-pub(super) fn end_sessions_kept_in(path: &Path) {
-    let mut stores = lock(&STORES);
-    stores.retain(|(file, store)| {
-        if file != path {
-            return store.strong_count() > 0;
-        }
-        if let Some(store) = store.upgrade() {
-            store.end();
-        }
-        false
-    });
-}
 
 /// How often a stream looks for changes in the status (cost, workers).
 const STATUS_EVERY: Duration = Duration::from_secs(2);
@@ -378,19 +76,19 @@ pub struct Server {
 }
 
 impl Server {
-    /// Serves on `addr`, with `key`. The feed goes out with the images its
-    /// items show from `images`, the actions come in on `actions`, and
-    /// `meter` tells the status. The files the page sends go in `project`.
+    /// Serves on `addr`, letting in those `pairing` lets in. The feed goes
+    /// out with the images its items show from `images`, the actions come in
+    /// on `actions`, and `meter` tells the status. The files the page sends
+    /// go in `project`.
     #[allow(clippy::too_many_arguments)]
     pub fn start(
         addr: SocketAddr,
-        key: String,
+        pairing: Arc<Pairing>,
         info: Info,
         feed: Feed,
         images: Images,
         actions: mpsc::UnboundedSender<Action>,
         meter: Arc<dyn Meter>,
-        sessions_file: Option<PathBuf>,
         project: super::Project,
     ) -> std::io::Result<Self> {
         let listener = std::net::TcpListener::bind(addr)?;
@@ -398,16 +96,14 @@ impl Server {
         let listener = tokio::net::TcpListener::from_std(listener)?;
         let addr = listener.local_addr()?;
         let (stop, closed) = watch::channel(false);
-        let sessions = Store::open(sessions_file, &key, now_secs());
         let uploads = Arc::new(Uploads::new(project.workspace.clone(), project.root));
         let workspace = project.workspace;
         tokio::task::spawn_blocking(move || super::uploads::remove_left_parts(&workspace));
         let app = Arc::new(App {
             addr,
-            key,
             // Cookies don't tell ports apart, so each server has its own.
             cookie: format!("arko_remote_{}", addr.port()),
-            sessions,
+            pairing,
             failures: Mutex::new(HashMap::new()),
             feed,
             images,
@@ -445,9 +141,8 @@ impl Server {
     }
 
     /// Stops serving, and waits (a few seconds at most) until the port is
-    /// free. The streams end. The sessions kept in a file outlast it, for the
-    /// next server with the same key, until `/remote off` or a new key ends
-    /// them. Those kept nowhere end with it.
+    /// free. The streams end. The sessions outlast it, for the next server
+    /// of the session, until `/remote off` or a new key ends them.
     pub async fn stop(mut self) {
         let _ = self.stop.send(true);
         // (Files still being written go once their writes end, without
@@ -586,6 +281,7 @@ fn router(app: Arc<App>) -> Router {
             get(|| async { ([(header::CONTENT_TYPE, "image/png")], APPLE_ICON).into_response() }),
         )
         .route("/api/session", get(session_check).post(session_open))
+        .route("/api/devices", axum::routing::post(answer_device))
         .route("/api/events", get(events))
         .route("/api/ping", axum::routing::post(ping))
         .route("/api/message", axum::routing::post(message))
@@ -688,12 +384,11 @@ async fn harden(mut response: Response) -> Response {
 struct App {
     /// Where the server listens.
     addr: SocketAddr,
-    key: String,
     /// The session cookie's name.
     cookie: String,
-    /// The sessions let in.
-    sessions: Arc<Store>,
-    /// Wrong keys, by address.
+    /// The link's code and the sessions let in.
+    pairing: Arc<Pairing>,
+    /// Wrong codes, by address.
     failures: Mutex<HashMap<IpAddr, Failures>>,
     feed: Feed,
     /// The images the feed's items show.
@@ -716,16 +411,16 @@ struct App {
 #[derive(Debug, Clone, Copy)]
 struct Failures {
     count: u32,
-    /// No key is checked from the address until then.
+    /// No code is checked from the address until then.
     until: Instant,
     last: Instant,
 }
 
 /// Why a request is refused.
 enum Refusal {
-    /// No session cookie and no right key.
+    /// No session cookie, or a code that isn't the link's.
     Unauthorized,
-    /// Too many wrong keys from the address, so it waits this long.
+    /// Too many wrong codes from the address, so it waits this long.
     Wait(Duration),
     /// Sent from another site's page.
     CrossSite,
@@ -736,7 +431,6 @@ impl IntoResponse for Refusal {
         match self {
             Refusal::Unauthorized => (
                 StatusCode::UNAUTHORIZED,
-                [(header::WWW_AUTHENTICATE, "Bearer")],
                 error_body("open the link Arko printed, which holds the key"),
             )
                 .into_response(),
@@ -765,12 +459,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Whether the two texts are equal, in a time that doesn't depend on
-/// where they differ.
-fn same(a: &str, b: &str) -> bool {
-    a.as_bytes().ct_eq(b.as_bytes()).into()
-}
-
 impl App {
     /// The project's folder of the files sent from the page, where they
     /// download from.
@@ -789,17 +477,27 @@ impl App {
             .map(|failures| failures.until - now)
     }
 
-    /// Checks a key from `ip`, which may have to wait first.
-    fn check_key(&self, ip: IpAddr, key: &str) -> Result<(), Refusal> {
+    /// Takes `code` from `ip` as the link's code, which works once, for the
+    /// cookie whose hash is `hash`, of the device whose User-Agent is
+    /// `agent`, and says where the cookie stands. An address that sent too
+    /// many wrong codes waits first.
+    fn trade_code(
+        &self,
+        ip: IpAddr,
+        code: &str,
+        hash: String,
+        agent: &str,
+    ) -> Result<Standing, Refusal> {
         if let Some(wait) = self.wait(ip) {
             return Err(Refusal::Wait(wait));
         }
-        let mut failures = lock(&self.failures);
-        if same(key, &self.key) {
-            failures.remove(&ip);
-            return Ok(());
-        }
         let now = Instant::now();
+        let standing = self.pairing.admit(code, hash, agent, ip, now);
+        let mut failures = lock(&self.failures);
+        if let Some(standing) = standing {
+            failures.remove(&ip);
+            return Ok(standing);
+        }
         if failures.len() > 1000 {
             failures.retain(|_, failures| now.duration_since(failures.last) < MAX_WAIT * 2);
         }
@@ -814,7 +512,7 @@ impl App {
             let doublings = (entry.count - FREE_FAILURES).min(16);
             entry.until = now + Duration::from_secs(1 << doublings).min(MAX_WAIT);
         }
-        log::warn!("the remote refused a wrong key from {ip}");
+        log::warn!("the remote refused a wrong code from {ip}");
         Err(Refusal::Unauthorized)
     }
 
@@ -827,14 +525,14 @@ impl App {
     /// Ended sessions are forgotten.
     fn session_at<'a>(&self, headers: &'a HeaderMap, now: u64) -> Option<&'a str> {
         let token = cookie(headers, &self.cookie)?;
-        self.sessions.has(&digest(token), now).then_some(token)
+        self.pairing.has(&digest(token), now).then_some(token)
     }
 
     /// Renews the session of the cookie `headers` carry, if it has one, and
     /// returns the cookie to set again for it.
     fn renew_at(&self, headers: &HeaderMap, now: u64) -> Option<String> {
         let token = cookie(headers, &self.cookie)?;
-        let max_age = self.sessions.renew(&digest(token), now)?;
+        let max_age = self.pairing.renew(&digest(token), now)?;
         Some(self.set_cookie(token, max_age))
     }
 
@@ -846,32 +544,28 @@ impl App {
         )
     }
 
-    /// Lets in a request with a session cookie, or the key as a bearer
-    /// token.
-    fn authorize(&self, headers: &HeaderMap, ip: IpAddr) -> Result<(), Refusal> {
-        self.let_in(headers, ip).map(|_| ())
+    /// Lets in a request with a session cookie. The link's code lets nothing
+    /// in but its trade at `POST /api/session`.
+    fn authorize(&self, headers: &HeaderMap) -> Result<(), Refusal> {
+        self.let_in(headers).map(|_| ())
     }
 
-    /// Lets in a request as [`Self::authorize`] does, and says by what, meaning the
-    /// hash of its session cookie, or `None` for the key as a bearer token.
-    /// A stream keeps it, to end with the session.
-    fn let_in(&self, headers: &HeaderMap, ip: IpAddr) -> Result<Option<String>, Refusal> {
+    /// Lets in a request as [`Self::authorize`] does, and returns the hash of
+    /// its session cookie, which a stream keeps to end with the session.
+    fn let_in(&self, headers: &HeaderMap) -> Result<String, Refusal> {
         if cross_site(headers) {
             return Err(Refusal::CrossSite);
         }
-        if let Some(token) = self.session_at(headers, now_secs()) {
-            return Ok(Some(digest(token)));
-        }
-        match bearer(headers) {
-            Some(key) => self.check_key(ip, key).map(|()| None),
-            None => Err(Refusal::Unauthorized),
-        }
+        self.session_at(headers, now_secs())
+            .map(digest)
+            .ok_or(Refusal::Unauthorized)
     }
 
     /// A new session, opened at `now`, and its cookie.
+    #[cfg(test)]
     fn new_session(&self, now: u64) -> String {
         let token = super::random_token(32);
-        self.sessions.add(digest(&token), now);
+        self.pairing.add(digest(&token), now);
         token
     }
 
@@ -926,14 +620,6 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .map(|(_, value)| value.trim())
 }
 
-fn bearer(headers: &HeaderMap) -> Option<&str> {
-    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-    let (scheme, token) = value.trim().split_once(' ')?;
-    scheme
-        .eq_ignore_ascii_case("bearer")
-        .then_some(token.trim())
-}
-
 /// Whether a browser sent the request from another site's page (another
 /// port of this host counts, because cookies don't tell ports apart). Clients that
 /// aren't browsers send neither header.
@@ -963,16 +649,19 @@ fn cross_site(headers: &HeaderMap) -> bool {
 
 type Peer = ConnectInfo<SocketAddr>;
 
-/// `GET /api/session` gives 204 with a session (or the key), else 401. A session
-/// cookie is renewed.
-async fn session_check(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-) -> Response {
-    match app.authorize(&headers, peer.ip()) {
-        Ok(()) => renewed(&app, &headers, StatusCode::NO_CONTENT.into_response()),
-        Err(refusal) => refusal.into_response(),
+/// `GET /api/session` gives 204 with a session, whose cookie is renewed, 202
+/// while its device waits for the user to let it in, else 401.
+async fn session_check(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    if cross_site(&headers) {
+        return Refusal::CrossSite.into_response();
+    }
+    let standing = cookie(&headers, &app.cookie).map_or(Standing::Out, |token| {
+        app.pairing.standing(&digest(token), now_secs())
+    });
+    match standing {
+        Standing::In => renewed(&app, &headers, StatusCode::NO_CONTENT.into_response()),
+        Standing::Waiting => StatusCode::ACCEPTED.into_response(),
+        Standing::Out => Refusal::Unauthorized.into_response(),
     }
 }
 
@@ -992,7 +681,9 @@ struct KeyBody {
     key: String,
 }
 
-/// `POST /api/session` with `{"key": ...}` exchanges the key for a session cookie.
+/// `POST /api/session` with `{"key": ...}` trades the link's code for a
+/// session cookie, which waits until the user lets the device in (202). The
+/// code works once.
 async fn session_open(
     State(app): State<Arc<App>>,
     ConnectInfo(peer): Peer,
@@ -1005,11 +696,54 @@ async fn session_open(
     let Ok(body) = serde_json::from_slice::<KeyBody>(&body) else {
         return (StatusCode::BAD_REQUEST, error_body("send {\"key\": ...}")).into_response();
     };
-    if let Err(refusal) = app.check_key(peer.ip(), body.key.trim()) {
+    let token = super::random_token(32);
+    let agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    let (status, max_age) = match app.trade_code(peer.ip(), body.key.trim(), digest(&token), agent)
+    {
+        Ok(Standing::In) => (StatusCode::NO_CONTENT, SESSION_LIFETIME),
+        Ok(_) => (StatusCode::ACCEPTED, WAIT_LIFETIME),
+        Err(refusal) => return refusal.into_response(),
+    };
+    let cookie = app.set_cookie(&token, max_age.as_secs());
+    (status, [(header::SET_COOKIE, cookie)]).into_response()
+}
+
+#[derive(Deserialize)]
+struct DeviceAnswer {
+    id: u64,
+    allow: bool,
+}
+
+/// `POST /api/devices` with `{"id": N, "allow": true}` lets in the device
+/// that waits as request N, or with `false` turns it away. Only a device let
+/// in before can answer, so none answers for itself. 404 when no device
+/// waits by that number, and 409 from a page of another feed, since the
+/// numbers start again with Arko.
+async fn answer_device(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
-    let cookie = app.set_cookie(&app.new_session(now_secs()), SESSION_LIFETIME.as_secs());
-    (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
+    if other_feed(&app, &body) {
+        return not_this_feed();
+    }
+    let Ok(answer) = serde_json::from_slice::<DeviceAnswer>(&body) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            error_body("send {\"id\": N, \"allow\": true}"),
+        )
+            .into_response();
+    };
+    match app.pairing.answer(answer.id, answer.allow) {
+        Some(_) => StatusCode::NO_CONTENT.into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            error_body("no device waits by that number"),
+        )
+            .into_response(),
+    }
 }
 
 /// `GET /api/events` is the stream. It starts with `reset` (the history, the
@@ -1020,14 +754,9 @@ async fn session_open(
 /// highlighted), `status` and `ping` (an answer to `POST /api/ping`)
 /// events. An item's Markdown comes with its finished code blocks
 /// highlighted. A stream that falls behind starts over with a `reset`.
-async fn events(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-) -> Response {
-    // A stream let in by a session cookie ends when the session does, so it
-    // keeps what let it in, decided once.
-    let session = match app.let_in(&headers, peer.ip()) {
+async fn events(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    // A stream ends when its session does, so it keeps the session's hash.
+    let session = match app.let_in(&headers) {
         Ok(session) => session,
         Err(refusal) => return refusal.into_response(),
     };
@@ -1057,8 +786,8 @@ async fn events(
 
 struct Stream {
     app: Arc<App>,
-    /// The hash of the session cookie it was let in with, if any.
-    session: Option<String>,
+    /// The hash of the session cookie it was let in with.
+    session: String,
     updates: Following,
     closed: watch::Receiver<bool>,
     pings: watch::Receiver<u64>,
@@ -1253,9 +982,7 @@ impl Stream {
 
     /// Whether it was let in with a session cookie whose session ended.
     fn session_ended(&self) -> bool {
-        self.session
-            .as_deref()
-            .is_some_and(|hash| !self.app.sessions.is_alive(hash, now_secs()))
+        !self.app.pairing.is_alive(&self.session, now_secs())
     }
 
     /// Keeps the text of an item that may still stream (an agent's text or
@@ -1436,8 +1163,9 @@ fn other_feed(app: &App, body: &[u8]) -> bool {
         .is_some_and(|feed| feed != format!("{:016x}", app.feed.id()))
 }
 
-/// The 409 for a stop, a move to the background or a job's stop from a
-/// page of another feed, because its call and turn were another session's.
+/// The 409 for a stop, a move to the background, a job's stop or a device's
+/// answer from a page of another feed, because its call, turn or request
+/// were another session's.
 fn not_this_feed() -> Response {
     (
         StatusCode::CONFLICT,
@@ -1449,13 +1177,8 @@ fn not_this_feed() -> Response {
 /// `POST /api/message` with `{"text": ...}` acts as if typed at the prompt,
 /// answered with what became of it ([`send`]). `"files": [ID, ...]` names
 /// the uploads that go with it, which stay uploaded until it goes.
-async fn message(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn message(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Some(sent) = serde_json::from_slice::<MessageBody>(&body)
@@ -1570,13 +1293,8 @@ struct AnswerBody {
 /// `POST /api/answer` with `{"question": ID, "text": ...}` answers the
 /// agent's question, if it is still the one asked, answered with what
 /// became of it ([`send`]).
-async fn answer(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn answer(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Some((question, text)) = serde_json::from_slice::<AnswerBody>(&body)
@@ -1599,11 +1317,10 @@ async fn answer(
 /// stay open. It's answered with what became of them ([`send`]).
 async fn answer_questions(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Some(answers) = serde_json::from_slice::<crate::questions::Answers>(&body)
@@ -1629,11 +1346,10 @@ struct DismissBody {
 /// answered with what became of it ([`send`]).
 async fn dismiss_questions(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Some(ids) = serde_json::from_slice::<DismissBody>(&body)
@@ -1653,11 +1369,10 @@ async fn dismiss_questions(
 /// of it ([`send`]).
 async fn answer_approvals(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Some(answers) = serde_json::from_slice::<crate::approvals::ApprovalAnswers>(&body)
@@ -1684,17 +1399,13 @@ struct LinkOut {
 }
 
 /// `GET /api/links` gives the links to the page, best first, with their QR
-/// codes, for opening it on another device. They hold the key, as the
-/// links Arko prints do.
-async fn links(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+/// codes, for opening it on another device. They hold a new code, as the
+/// links Arko shows do.
+async fn links(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
-    let links: Vec<LinkOut> = super::links(app.addr, &app.key)
+    let links: Vec<LinkOut> = super::links(app.addr, &app.pairing.new_code())
         .0
         .into_iter()
         .map(|link| LinkOut {
@@ -1709,12 +1420,8 @@ async fn links(
 
 /// `GET /api/commands` gives the commands the page runs, each with its name,
 /// what may follow it and what it does, for the menu of the input.
-async fn commands(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn commands(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let commands: Vec<_> = crate::commands::on_page()
@@ -1752,13 +1459,8 @@ struct ChoicesBody {
 /// `/model` completes from OpenRouter's models when it starts with
 /// `openrouter:`. `"notes"` has a note for some words, by word, such as how a model
 /// billed per token is billed (`API, $5/$25`).
-async fn choices(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn choices(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Ok(body) = serde_json::from_slice::<ChoicesBody>(&body) else {
@@ -1807,12 +1509,8 @@ async fn choices(
 
 /// `POST /api/ping` makes every stream send a `ping`, so a page back from sleep
 /// learns whether its stream still comes through.
-async fn ping(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn ping(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     app.pings.send_modify(|count| *count += 1);
@@ -1821,13 +1519,8 @@ async fn ping(
 
 /// `POST /api/stop` stops the turn, as Ctrl-C does. One from a page of
 /// another feed gets a 409.
-async fn stop(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn stop(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     if other_feed(&app, &body) {
@@ -1846,13 +1539,8 @@ struct BackgroundBody {
 /// the background, or with `{}` the main agent's calls that can move. One
 /// from a page of another feed, whose item IDs were another session's, gets
 /// a 409.
-async fn background(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn background(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let raw = body;
@@ -1877,13 +1565,8 @@ struct StopJobBody {
 
 /// `POST /api/jobs/stop` with `{"job": ID}` stops that background job. One
 /// from a page of another feed gets a 409.
-async fn stop_job(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn stop_job(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     if other_feed(&app, &body) {
@@ -1901,11 +1584,10 @@ async fn stop_job(
 /// server's threads, which go on meanwhile.
 async fn result(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     UrlPath(id): UrlPath<String>,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Ok(id) = id.parse::<u64>() else {
@@ -1941,12 +1623,11 @@ async fn result(
 /// version, an ID's bytes never change, so a browser may keep them.
 async fn image(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     UrlPath(id): UrlPath<String>,
     RawQuery(query): RawQuery,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Some(image) = id.parse().ok().and_then(|id| app.images.get(id)) else {
@@ -1985,13 +1666,8 @@ struct UploadBody {
 /// is refused, before any of its bytes come, when it is over the size
 /// limit, when the disk lacks the room, or when the project can't take
 /// files.
-async fn upload_create(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn upload_create(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     if other_feed(&app, &body) {
@@ -2016,12 +1692,11 @@ async fn upload_create(
 /// on from.
 async fn upload_put(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     UrlPath(id): UrlPath<String>,
     body: axum::body::Body,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let offset = headers
@@ -2045,11 +1720,10 @@ async fn upload_put(
 /// writing it has stopped.
 async fn upload_state(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     UrlPath(id): UrlPath<String>,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     match app.uploads.state(&id).await {
@@ -2062,11 +1736,10 @@ async fn upload_state(
 /// file.
 async fn upload_remove(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     UrlPath(id): UrlPath<String>,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     match app.uploads.remove(&id).await {
@@ -2108,12 +1781,11 @@ fn upload_refused(refused: UploadRefused) -> Response {
 /// ([`super::uploads::UNSUPPORTED`]).
 async fn attachment(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     UrlPath(name): UrlPath<String>,
 ) -> Response {
     use std::io::{Read as _, Seek as _};
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let not_found = || (StatusCode::NOT_FOUND, error_body("no such file")).into_response();
@@ -2210,7 +1882,8 @@ fn encoded(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Confirm, Refusal};
+    use super::super::pairing::{MAX_SESSIONS, SESSION_CAP};
+    use super::super::{Confirm, DeviceRequest, Refusal};
     use super::*;
 
     /// The items of the session `ARKO_SCENARIO` names as the page gets
@@ -2269,6 +1942,20 @@ mod tests {
     fn page_has(text: &str) -> bool {
         WASM.windows(text.len())
             .any(|bytes| bytes == text.as_bytes())
+    }
+
+    /// The page asks to let a device in with the library's words, the ones
+    /// the terminal and an app show.
+    #[test]
+    fn the_pages_device_card_uses_the_librarys_words() {
+        for text in [
+            super::super::DEVICE_ALLOWS,
+            super::super::ALLOW_DEVICE,
+            super::super::DENY_DEVICE,
+            " asks to open the web page",
+        ] {
+            assert!(page_has(text), "{text}");
+        }
     }
 
     /// The words of the workers' settings on the page are the library's, the
@@ -2344,15 +2031,14 @@ mod tests {
         }
     }
 
-    /// An app on its own (no server), with its sessions kept in `file`.
-    fn bare_app(key: &str, file: Option<PathBuf>) -> App {
+    /// An app on its own (no server), letting in those `pairing` lets in.
+    fn bare_app(pairing: Arc<Pairing>) -> App {
         let (actions, _received) = mpsc::unbounded_channel();
         let (_stop, closed) = watch::channel(false);
         App {
             addr: "127.0.0.1:1".parse().unwrap(),
-            key: key.into(),
             cookie: "arko_remote_1".into(),
-            sessions: Store::open(file, key, now_secs()),
+            pairing,
             failures: Mutex::new(HashMap::new()),
             feed: Feed::new("main"),
             images: Images::default(),
@@ -2380,7 +2066,7 @@ mod tests {
     /// the key was traded for it, it ends however often it was renewed.
     #[test]
     fn a_session_lasts_12_hours_from_its_renewal_and_7_days_at_most() {
-        let app = bare_app(KEY, None);
+        let app = bare_app(Arc::default());
         let opened = now_secs();
         let token = app.new_session(opened);
         let headers = with_cookie(&token);
@@ -2406,7 +2092,7 @@ mod tests {
         assert!(set.contains(&format!("Max-Age={left}")), "{set}");
         assert!(app.session_at(&headers, opened + 7 * 24 * hour).is_none());
         assert!(
-            lock(&app.sessions.kept).sessions.is_empty(),
+            app.pairing.sessions().is_empty(),
             "an ended session is forgotten"
         );
         // Not renewed, it ends after 12 hours.
@@ -2415,45 +2101,29 @@ mod tests {
         assert!(app.session_at(&headers, opened + 12 * hour).is_none());
     }
 
-    /// The sessions are kept beside the key by their hashes, so a page
-    /// started again with the same key lets them in, and one with a new key
-    /// doesn't.
+    /// The sessions end with Arko. Nothing of them is kept in the session's
+    /// folder, so the next Arko lets none in.
     #[test]
-    fn sessions_outlast_a_restart_with_the_same_key_only() {
+    fn sessions_end_with_arko() {
         let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
-        let token = bare_app(KEY, Some(file.clone())).new_session(now_secs());
-        let text = std::fs::read_to_string(&file).unwrap();
-        assert!(!text.contains(&token) && !text.contains(KEY), "{text}");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
-        let again = bare_app(KEY, Some(file.clone()));
-        assert!(again.has_session(&with_cookie(&token)));
-        assert!(!again.has_session(&with_cookie("someone-elses")));
-        let other_key = bare_app("another-key-of-the-session-0123", Some(file.clone()));
-        assert!(!other_key.has_session(&with_cookie(&token)));
-        // A page on the same file with another key ends them in the first.
+        let app = bare_app(Arc::new(Pairing::open(temp.path())));
+        let token = app.new_session(now_secs());
+        assert!(app.has_session(&with_cookie(&token)));
+        assert!(!app.has_session(&with_cookie("someone-elses")));
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
+        let again = bare_app(Arc::new(Pairing::open(temp.path())));
         assert!(!again.has_session(&with_cookie(&token)));
     }
 
     #[test]
-    fn cookies_and_bearer_tokens_are_read() {
+    fn cookies_are_read() {
         let mut headers = HeaderMap::new();
         headers.insert(
             header::COOKIE,
             HeaderValue::from_static("a=b; arko_remote_1=tok; c=d"),
         );
-        headers.insert(
-            header::AUTHORIZATION,
-            HeaderValue::from_static("Bearer  k3y "),
-        );
         assert_eq!(cookie(&headers, "arko_remote_1"), Some("tok"));
         assert_eq!(cookie(&headers, "arko_remote_2"), None);
-        assert_eq!(bearer(&headers), Some("k3y"));
     }
 
     #[test]
@@ -2492,8 +2162,6 @@ mod tests {
 
     // ----- the server, in process -----
 
-    const KEY: &str = "Zm9yIHRlc3RzIG9ubHkgMDEyMzQ1";
-
     struct Still;
 
     impl Meter for Still {
@@ -2507,6 +2175,8 @@ mod tests {
 
     struct Served {
         server: Server,
+        /// What lets the page in.
+        pairing: Arc<Pairing>,
         actions: mpsc::UnboundedReceiver<Action>,
         base: String,
         http: reqwest::Client,
@@ -2551,21 +2221,22 @@ mod tests {
     ) -> Served {
         let (actions, received) = mpsc::unbounded_channel();
         let (temp, project) = project();
+        let pairing = Arc::<Pairing>::default();
         let server = Server::start(
             addr.parse().unwrap(),
-            KEY.into(),
+            pairing.clone(),
             info,
             feed.clone(),
             images,
             actions,
             meter,
-            None,
             project,
         )
         .unwrap();
         Served {
             base: format!("http://{}", server.addr()),
             server,
+            pairing,
             actions: received,
             http: arko_ai::http_client(),
             project: temp,
@@ -2635,13 +2306,19 @@ mod tests {
             action
         }
 
-        /// Trades the key for a session cookie, as `name=value`.
+        /// The body that trades the link's code.
+        fn code(&self) -> String {
+            serde_json::json!({ "key": self.pairing.code() }).to_string()
+        }
+
+        /// Trades the link's code for a session cookie, as `name=value`,
+        /// and lets its device in, as the user would.
         async fn login(&self) -> String {
-            let response = self
-                .post("/api/session", None, &format!(r#"{{"key": "{KEY}"}}"#))
-                .await;
-            assert_eq!(response.status(), StatusCode::NO_CONTENT);
+            let response = self.post("/api/session", None, &self.code()).await;
+            assert_eq!(response.status(), StatusCode::ACCEPTED);
             let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+            let request = self.pairing.requests().pop().expect("the device waits");
+            self.pairing.answer(request.id, true).unwrap();
             cookie.split(';').next().unwrap().to_string()
         }
     }
@@ -2817,8 +2494,8 @@ mod tests {
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }
 
-    /// `GET /api/links` answers 401 without a session or the key, and
-    /// with one the page's links, best first, each with its kind and QR
+    /// `GET /api/links` answers 401 without a session, the key included,
+    /// and with one the page's links, best first, each with its kind and QR
     /// code, and from another site's page, 403.
     #[tokio::test]
     async fn the_links_with_their_qr_codes_need_a_session() {
@@ -2834,12 +2511,16 @@ mod tests {
         let links: Vec<serde_json::Value> = response.json().await.unwrap();
         let last = links.last().unwrap();
         assert_eq!(last["kind"], "loopback");
-        assert!(
-            last["url"]
-                .as_str()
-                .unwrap()
-                .ends_with(&format!("/#key={KEY}"))
-        );
+        // With a new code, the one now out.
+        let code = served.pairing.code();
+        for link in &links {
+            assert!(
+                link["url"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with(&format!("/#key={code}"))
+            );
+        }
         for link in &links {
             assert!(
                 link["qr_svg"].as_str().unwrap().starts_with("<svg"),
@@ -2853,11 +2534,11 @@ mod tests {
         let bearer = served
             .http
             .get(format!("{}/api/links", served.base))
-            .header(header::AUTHORIZATION, format!("Bearer {KEY}"))
+            .header(header::AUTHORIZATION, format!("Bearer {code}"))
             .send()
             .await
             .unwrap();
-        assert_eq!(bearer.status(), StatusCode::OK);
+        assert_eq!(bearer.status(), StatusCode::UNAUTHORIZED);
         let cross = served
             .http
             .get(format!("{}/api/links", served.base))
@@ -3493,10 +3174,9 @@ mod tests {
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         assert!(response.headers().get(header::SET_COOKIE).is_none());
 
-        let response = served
-            .post("/api/session", None, &format!(r#"{{"key": "{KEY}"}}"#))
-            .await;
-        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let code = served.code();
+        let response = served.post("/api/session", None, &code).await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
         let set = response.headers()[header::SET_COOKIE].to_str().unwrap();
         let port = served.server.addr().port();
         assert!(set.starts_with(&format!("arko_remote_{port}=")), "{set}");
@@ -3504,11 +3184,43 @@ mod tests {
             set.contains("HttpOnly") && set.contains("SameSite=Strict"),
             "{set}"
         );
-        // It lasts 12 hours, so a browser that drops the link's key, or the
-        // page, keeps it.
-        assert!(set.contains("Max-Age=43200"), "{set}");
-        assert!(!set.contains(KEY), "the cookie isn't the key");
+        // It waits 10 minutes at most for the user to let the device in.
+        assert!(set.contains("Max-Age=600"), "{set}");
+        assert!(!code.contains(set.split(';').next().unwrap()));
         let cookie = set.split(';').next().unwrap();
+        // The code works once.
+        let response = served.post("/api/session", None, &code).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(response.headers().get(header::SET_COOKIE).is_none());
+        // While it waits, the cookie gets nothing, its own request's answer
+        // included.
+        let response = served.get("/api/session", Some(cookie)).await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        assert!(response.headers().get(header::SET_COOKIE).is_none());
+        let request = served.pairing.requests().pop().unwrap();
+        for (path, body) in [
+            ("/api/message", r#"{"text": "/outside on"}"#.to_string()),
+            (
+                "/api/approvals",
+                r#"{"choices": [{"id": "a1", "approve": true}]}"#.to_string(),
+            ),
+            (
+                "/api/devices",
+                format!(r#"{{"id": {}, "allow": true}}"#, request.id),
+            ),
+        ] {
+            let response = served.post(path, Some(cookie), &body).await;
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
+        for path in ["/api/events", "/api/links", "/api/commands"] {
+            let response = served.get(path, Some(cookie)).await;
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
+        assert!(served.actions.try_recv().is_err());
+        assert_eq!(served.pairing.requests(), std::slice::from_ref(&request));
+        // Let in, it opens the page and lasts 12 hours, so a browser that
+        // closes the page keeps it.
+        served.pairing.answer(request.id, true).unwrap();
         let response = served.get("/api/session", Some(cookie)).await;
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
         // The page's check renews the cookie for another 12 hours.
@@ -3518,15 +3230,32 @@ mod tests {
             "{renewed}"
         );
 
-        // The key as a bearer token, for clients that aren't browsers.
-        let response = served
-            .http
-            .get(format!("{}/api/session", served.base))
-            .bearer_auth(KEY)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        // The code lets nothing in by itself, as a bearer token or anywhere
+        // but the trade.
+        let code = served.pairing.code();
+        for path in ["/api/session", "/api/events", "/api/links"] {
+            let response = served
+                .http
+                .get(format!("{}{path}", served.base))
+                .bearer_auth(&code)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
+        for path in ["/api/approvals", "/api/message", "/api/stop"] {
+            let response = served
+                .http
+                .post(format!("{}{path}", served.base))
+                .bearer_auth(&code)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(r#"{"text": "/outside on", "choices": []}"#)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
+        assert!(served.actions.try_recv().is_err());
 
         // Another site's page can't use the cookie.
         let response = served
@@ -3542,10 +3271,93 @@ mod tests {
         assert!(served.actions.try_recv().is_err());
     }
 
-    /// After three wrong keys, an address waits, longer after each other
-    /// one, even with the right key.
+    /// A device let in answers for another that waits, which then opens the
+    /// page or is turned away for good. The device is named by its browser
+    /// and where it asked from.
     #[tokio::test]
-    async fn wrong_keys_make_the_address_wait() {
+    async fn a_device_let_in_answers_for_a_new_one() {
+        let feed = Feed::new("main");
+        let served = &serve(&feed);
+        let phone = served.login().await;
+        let ask = |agent: &'static str| {
+            let body = served.code();
+            async move {
+                let response = served
+                    .http
+                    .post(format!("{}/api/session", served.base))
+                    .header(header::USER_AGENT, agent)
+                    .body(body)
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::ACCEPTED);
+                let set = response.headers()[header::SET_COOKIE].to_str().unwrap();
+                set.split(';').next().unwrap().to_string()
+            }
+        };
+        let laptop =
+            ask("Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0").await;
+        let script = ask("curl/8.5.0").await;
+        let waiting = served.pairing.requests();
+        assert_eq!(
+            waiting.iter().map(DeviceRequest::named).collect::<Vec<_>>(),
+            ["Firefox on Linux (this computer)", "curl (this computer)"]
+        );
+        let answer = |id: u64, allow: bool, cookie: &str| {
+            let body = serde_json::json!({ "id": id, "allow": allow }).to_string();
+            let cookie = cookie.to_string();
+            async move {
+                served
+                    .post("/api/devices", Some(&cookie), &body)
+                    .await
+                    .status()
+            }
+        };
+        // A page of another feed (Arko restarted since, and numbers its
+        // requests from 1 again) answers nothing.
+        let stale =
+            serde_json::json!({ "id": waiting[0].id, "allow": true, "feed": "0000000000000001" });
+        let response = served
+            .post("/api/devices", Some(&phone), &stale.to_string())
+            .await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(served.pairing.requests().len(), 2);
+        assert_eq!(
+            answer(waiting[0].id, true, &phone).await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            answer(waiting[1].id, false, &phone).await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            answer(waiting[1].id, true, &phone).await,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            served.get("/api/session", Some(&laptop)).await.status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            served.get("/api/session", Some(&script)).await.status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let cross = served
+            .http
+            .post(format!("{}/api/devices", served.base))
+            .header(header::COOKIE, &phone)
+            .header("sec-fetch-site", "cross-site")
+            .body(r#"{"id": 9, "allow": true}"#)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cross.status(), StatusCode::FORBIDDEN);
+    }
+
+    /// After three wrong codes, an address waits, longer after each other
+    /// one, even with the right code.
+    #[tokio::test]
+    async fn wrong_codes_make_the_address_wait() {
         let feed = Feed::new("main");
         let served = serve(&feed);
         for _ in 0..FREE_FAILURES {
@@ -3554,20 +3366,9 @@ mod tests {
                 .await;
             assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         }
-        let response = served
-            .post("/api/session", None, &format!(r#"{{"key": "{KEY}"}}"#))
-            .await;
+        let response = served.post("/api/session", None, &served.code()).await;
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
         assert!(response.headers().get(header::RETRY_AFTER).is_some());
-        // A wrong bearer token counts too.
-        let response = served
-            .http
-            .get(format!("{}/api/events", served.base))
-            .bearer_auth("wrong")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
         tokio::time::sleep(Duration::from_millis(1100)).await;
         served.login().await;
     }
@@ -4458,9 +4259,8 @@ mod tests {
         }
     }
 
-    /// A stopped server ends its streams, and when it keeps its sessions in
-    /// no file, its cookies don't open the next one, even on the same port
-    /// with the same key.
+    /// A stopped server ends its streams, and its cookies don't open the next
+    /// server of another session, even on the same port.
     #[tokio::test]
     async fn stopping_ends_the_streams_and_the_sessions() {
         let feed = Feed::new("main");
@@ -4493,75 +4293,14 @@ mod tests {
         again.login().await;
     }
 
-    /// A server on `feed` that keeps its sessions in `file`.
-    fn serve_keeping(feed: &Feed, file: PathBuf) -> Served {
-        let (actions, received) = mpsc::unbounded_channel();
-        let (temp, project) = project();
-        let server = Server::start(
-            "127.0.0.1:0".parse().unwrap(),
-            KEY.into(),
-            Info::default(),
-            feed.clone(),
-            Images::default(),
-            actions,
-            Arc::new(Still),
-            Some(file),
-            project,
-        )
-        .unwrap();
-        Served {
-            base: format!("http://{}", server.addr()),
-            server,
-            actions: received,
-            http: arko_ai::http_client(),
-            project: temp,
-        }
-    }
-
-    /// Changes the session with the cookie hash `hash` in `store`.
-    fn change(store: &Store, hash: &str, edit: impl FnOnce(&mut PageSession)) {
-        let mut kept = lock(&store.kept);
-        edit(
-            kept.sessions
-                .iter_mut()
-                .find(|session| session.hash == hash)
-                .unwrap(),
-        );
-    }
-
-    /// A session record with the cookie hash of `token`.
-    fn record(token: &str, opened: u64, renewed: u64) -> PageSession {
-        PageSession {
-            renewed,
-            ..PageSession::new(digest(token), opened)
-        }
-    }
-
-    fn write_kept(file: &Path, sessions: Vec<PageSession>) {
-        let kept = SessionsFile {
-            key: digest(KEY),
-            sessions,
-        };
-        std::fs::write(file, serde_json::to_string(&kept).unwrap()).unwrap();
-    }
-
-    fn writes(app: &App) -> usize {
-        app.sessions
-            .writes
-            .load(std::sync::atomic::Ordering::Relaxed)
-    }
-
     /// A stream let in with a session cookie sends nothing once its session
     /// ends, whether it was idle too long, reached its 7 days or was evicted,
     /// and the page asks for the key again.
     #[tokio::test]
     async fn a_stream_sends_nothing_once_its_session_ends() {
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
         let feed = Feed::new("main");
-        let served = serve_keeping(&feed, file.clone());
-        // The server's own store, as another server on the file shares it.
-        let store = Store::open(Some(file), KEY, now_secs());
+        let served = serve(&feed);
+        let pairing = served.pairing.clone();
         for ending in ["idle", "capped", "evicted"] {
             let cookie = served.login().await;
             let hash = digest(cookie.split_once('=').unwrap().1);
@@ -4571,16 +4310,16 @@ mod tests {
             let now = now_secs();
             match ending {
                 // A quiet stream sees it on its status tick.
-                "idle" => change(&store, &hash, |session| {
+                "idle" => pairing.change(&hash, |session| {
                     session.opened = now - SESSION_LIFETIME.as_secs();
                     session.renewed = session.opened;
                 }),
-                "capped" => change(&store, &hash, |session| {
+                "capped" => pairing.change(&hash, |session| {
                     session.opened = now - SESSION_CAP.as_secs();
                 }),
                 _ => {
                     for _ in 0..MAX_SESSIONS {
-                        store.add(digest(&super::super::random_token(32)), now);
+                        pairing.add(digest(&super::super::random_token(32)), now);
                     }
                 }
             }
@@ -4603,14 +4342,12 @@ mod tests {
     }
 
     /// The stream sets the session cookie again, with the login's
-    /// attributes, for 12 hours or what is left of the 7 days. Requests let
-    /// in without a session, or not at all, get no cookie.
+    /// attributes, for 12 hours or what is left of the 7 days. Requests
+    /// without a session get no cookie.
     #[tokio::test]
     async fn the_stream_renews_the_session_cookie_and_others_get_none() {
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
         let feed = Feed::new("main");
-        let served = serve_keeping(&feed, file.clone());
+        let served = serve(&feed);
         let cookie = served.login().await;
         let set_cookie = |response: &reqwest::Response| {
             response
@@ -4632,9 +4369,8 @@ mod tests {
         drop(stream);
 
         // 1000 seconds before its 7 days end, it lasts only those.
-        let store = Store::open(Some(file), KEY, now_secs());
         let hash = digest(cookie.split_once('=').unwrap().1);
-        change(&store, &hash, |session| {
+        served.pairing.change(&hash, |session| {
             session.opened = now_secs() + 1000 - SESSION_CAP.as_secs();
         });
         let stream = served.get("/api/events", Some(&cookie)).await;
@@ -4656,28 +4392,81 @@ mod tests {
                 assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
                 assert_eq!(set_cookie(&response), None, "{path} {sent:?}");
             }
-            let response = served
-                .http
-                .get(format!("{}{path}", served.base))
-                .bearer_auth(KEY)
-                .send()
-                .await
-                .unwrap();
-            assert!(response.status().is_success(), "{path}");
-            assert_eq!(set_cookie(&response), None, "{path} with the key");
         }
         served.server.stop().await;
     }
 
-    /// Two servers on one sessions file, as while the page moves to another
-    /// port, share their sessions. One's logins, renewals and evictions are
-    /// the other's, and the file keeps what both did.
-    #[test]
-    fn servers_on_one_file_share_their_sessions() {
+    /// A cookie whose hash a program wrote in the session's folder, in the
+    /// file older versions kept, lets nothing in when the page starts.
+    #[tokio::test]
+    async fn a_cookie_planted_in_the_sessions_folder_lets_nothing_in() {
         let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
-        let one = bare_app(KEY, Some(file.clone()));
-        let other = bare_app(KEY, Some(file.clone()));
+        let now = now_secs();
+        let planted = serde_json::json!({
+            "version": 2,
+            "sessions": [{"hash": digest("planted-cookie"), "opened": now, "renewed": now}],
+        });
+        std::fs::write(
+            temp.path().join("remote-sessions.json"),
+            planted.to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            temp.path().join("remote.key"),
+            "planted-key-0123456789abcdef",
+        )
+        .unwrap();
+        let (actions, mut received) = mpsc::unbounded_channel();
+        let (_project_dir, project) = project();
+        let server = Server::start(
+            "127.0.0.1:0".parse().unwrap(),
+            Arc::new(Pairing::open(temp.path())),
+            Info::default(),
+            Feed::new("main"),
+            Images::default(),
+            actions,
+            Arc::new(Still),
+            project,
+        )
+        .unwrap();
+        let base = format!("http://{}", server.addr());
+        let cookie = format!("arko_remote_{}=planted-cookie", server.addr().port());
+        let http = arko_ai::http_client();
+        for (path, body) in [
+            (
+                "/api/approvals",
+                r#"{"choices": [{"id": "a1", "approve": true}]}"#,
+            ),
+            ("/api/message", r#"{"text": "/outside on"}"#),
+        ] {
+            let response = http
+                .post(format!("{base}{path}"))
+                .header(header::COOKIE, &cookie)
+                .body(body)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
+        let response = http
+            .post(format!("{base}/api/session"))
+            .body(r#"{"key": "planted-key-0123456789abcdef"}"#)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(received.try_recv().is_err());
+        server.stop().await;
+    }
+
+    /// Two servers of one session, as while the page moves to another port,
+    /// share their sessions. One's logins, renewals and evictions are the
+    /// other's.
+    #[test]
+    fn servers_of_one_session_share_their_sessions() {
+        let pairing = Arc::<Pairing>::default();
+        let one = bare_app(pairing.clone());
+        let other = bare_app(pairing);
         let now = now_secs();
         let hour = 3600;
         let token = one.new_session(now);
@@ -4692,18 +4481,13 @@ mod tests {
             other.new_session(later + second);
         }
         assert!(one.session_at(&headers, later + 100).is_none());
-        drop((one, other));
-        // Started again, it stays evicted.
-        let kept = kept_sessions(&file, &digest(KEY), later + 100);
-        assert_eq!(kept.len(), MAX_SESSIONS);
-        assert!(!kept.iter().any(|session| session.hash == digest(&token)));
     }
 
-    /// A clock set back further than a few minutes ends the sessions in use
-    /// and those kept, rather than letting them last longer.
+    /// A clock set back further than a few minutes ends the sessions in use,
+    /// rather than letting them last longer.
     #[test]
     fn sessions_from_the_future_end() {
-        let app = bare_app(KEY, None);
+        let app = bare_app(Arc::default());
         let now = now_secs();
         let token = app.new_session(now);
         let headers = with_cookie(&token);
@@ -4714,70 +4498,13 @@ mod tests {
         // An hour back, it ends, and stays ended.
         assert!(app.renew_at(&headers, now - 3600).is_none());
         assert!(app.session_at(&headers, now).is_none());
-
-        // In the file, times in the future, or a renewal before the session
-        // opened, aren't loaded, nor is a record that isn't a hash.
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
-        write_kept(
-            &file,
-            vec![
-                record("good", now - 100, now - 10),
-                record("skewed", now - 100, now + 60),
-                record("future", now, now + 3600),
-                record("opened-in-the-future", now + 3600, now + 3600),
-                record("renewed-before-it-opened", now - 10, now - 100),
-                PageSession::new("not-a-hash".into(), now),
-            ],
-        );
-        let kept: Vec<String> = kept_sessions(&file, &digest(KEY), now)
-            .into_iter()
-            .map(|session| session.hash)
-            .collect();
-        assert_eq!(kept, [digest("good"), digest("skewed")]);
-    }
-
-    /// A file holding more than 64 sessions keeps the 64 opened last, and a
-    /// file too large keeps none.
-    #[test]
-    fn a_file_keeps_64_sessions_at_most() {
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
-        let now = now_secs();
-        let tokens: Vec<String> = (0..70).map(|index| format!("token-{index}")).collect();
-        // Newest first, as a file written by hand may be.
-        write_kept(
-            &file,
-            tokens
-                .iter()
-                .enumerate()
-                .rev()
-                .map(|(index, token)| record(token, now - 100 + index as u64, now))
-                .collect(),
-        );
-        let kept: Vec<String> = kept_sessions(&file, &digest(KEY), now)
-            .into_iter()
-            .map(|session| session.hash)
-            .collect();
-        let newest: Vec<String> = tokens[6..].iter().map(|token| digest(token)).collect();
-        assert_eq!(kept, newest);
-
-        let many = (0..3000)
-            .map(|index| record(&format!("token-{index}"), now, now))
-            .collect();
-        write_kept(&file, many);
-        assert!(std::fs::metadata(&file).unwrap().len() > MAX_SESSIONS_FILE);
-        assert!(kept_sessions(&file, &digest(KEY), now).is_empty());
     }
 
     /// A new session in a full list takes the place of ended ones first, and
-    /// of the one opened first only when all are alive. A restart keeps the
-    /// same.
+    /// of the one opened first only when all are alive.
     #[test]
     fn a_new_session_ends_ended_ones_before_live_ones() {
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
-        let app = bare_app(KEY, Some(file.clone()));
+        let app = bare_app(Arc::default());
         let hour = 3600;
         let now = now_secs();
         let start = now - 13 * hour;
@@ -4794,72 +4521,27 @@ mod tests {
         for token in [&first, &newest] {
             assert!(app.session_at(&with_cookie(token), now).is_some());
         }
-        assert_eq!(lock(&app.sessions.kept).sessions.len(), 2);
-        drop(app);
-        let app = bare_app(KEY, Some(file.clone()));
-        assert!(app.session_at(&with_cookie(&first), now).is_some());
+        assert_eq!(app.pairing.sessions().len(), 2);
 
         // All alive, the 65th ends the one opened first.
         for second in 1..MAX_SESSIONS as u64 - 1 {
             app.new_session(now + second);
         }
-        assert_eq!(lock(&app.sessions.kept).sessions.len(), MAX_SESSIONS);
+        assert_eq!(app.pairing.sessions().len(), MAX_SESSIONS);
         app.new_session(now + 100);
-        assert_eq!(lock(&app.sessions.kept).sessions.len(), MAX_SESSIONS);
+        assert_eq!(app.pairing.sessions().len(), MAX_SESSIONS);
         assert!(app.session_at(&with_cookie(&first), now + 100).is_none());
         assert!(app.session_at(&with_cookie(&newest), now + 100).is_some());
-        drop(app);
-        let kept = kept_sessions(&file, &digest(KEY), now + 100);
-        assert_eq!(kept.len(), MAX_SESSIONS);
-        assert!(!kept.iter().any(|session| session.hash == digest(&first)));
     }
 
-    /// Checks and renewals write the file only once its renewal is five
-    /// minutes old, and the session lasts from its last renewal meanwhile.
-    #[test]
-    fn renewals_write_the_file_every_five_minutes_at_most() {
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
-        let app = bare_app(KEY, Some(file.clone()));
-        let now = now_secs();
-        let token = app.new_session(now);
-        let headers = with_cookie(&token);
-        assert_eq!(writes(&app), 1);
-        for second in 0..10 {
-            assert!(app.session_at(&headers, now + second).is_some());
-            assert!(app.renew_at(&headers, now + second).is_some());
-            assert!(app.renew_at(&headers, now + second).is_some());
-        }
-        assert_eq!(writes(&app), 1);
-        // It lasts from its renewal at 9 seconds, kept in memory.
-        let lifetime = SESSION_LIFETIME.as_secs();
-        assert!(app.session_at(&headers, now + 9 + lifetime - 1).is_some());
-        assert_eq!(writes(&app), 1);
-        assert!(app.renew_at(&headers, now + SAVE_RENEWAL_AFTER).is_some());
-        assert_eq!(writes(&app), 2);
-        assert!(
-            app.renew_at(&headers, now + SAVE_RENEWAL_AFTER + 60)
-                .is_some()
-        );
-        assert_eq!(writes(&app), 2);
-        let kept = kept_sessions(&file, &digest(KEY), now + SAVE_RENEWAL_AFTER);
-        assert_eq!(kept[0].renewed, now + SAVE_RENEWAL_AFTER);
-    }
-
-    /// `/remote off` ends the sessions of a page this process still serves,
-    /// which keeps them nowhere from then on.
+    /// `/remote off` ends the sessions of a page this process still serves.
     #[test]
     fn turning_the_page_off_ends_the_sessions_in_use() {
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
-        let app = bare_app(KEY, Some(file.clone()));
+        let app = bare_app(Arc::default());
         let now = now_secs();
         let token = app.new_session(now);
-        assert_eq!(crate::remote::forget_sessions(temp.path()), Ok(None));
-        assert!(!file.exists());
+        app.pairing.forget();
         assert!(app.session_at(&with_cookie(&token), now).is_none());
-        app.new_session(now);
-        assert!(!file.exists());
     }
 
     /// The upload routes and the files' downloads need the key, and refuse

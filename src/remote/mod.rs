@@ -10,9 +10,9 @@
 //! (and what Arko says of the turns), and the [`Action`]s the page sends
 //! come out of a channel, which Arko reads as it reads the terminal.
 //!
-//! Access needs the session's key, which Arko shows only in its console.
-//! The key goes in the link's fragment, which browsers don't send, and the
-//! page trades it for a session cookie. The page is served without TLS.
+//! Access needs a link Arko shows, whose code goes in its fragment, which
+//! browsers don't send. The page trades the code for a session cookie, once
+//! ([`Pairing`]). The page is served without TLS.
 
 #[cfg(test)]
 pub(crate) mod code_runs;
@@ -24,6 +24,7 @@ mod history;
 mod links;
 #[cfg(not(feature = "remote"))]
 mod no_server;
+mod pairing;
 // Without the server, its code highlighting's names and hashes go unused.
 #[cfg_attr(not(feature = "remote"), allow(dead_code))]
 pub(crate) mod protocol;
@@ -42,7 +43,7 @@ pub mod spacing;
 mod uploads;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use base64::Engine;
@@ -73,8 +74,10 @@ pub use links::Kind as LinkKind;
 pub use links::{HOST_VARIABLE, Interface, Link};
 #[cfg(not(feature = "remote"))]
 pub use no_server::Server;
+pub use pairing::{CODE_LIFETIME, Pairing, WAIT_LIFETIME};
 pub use protocol::{
-    Confirm, FileLine, Partial, Refusal, RefusalKind, Verdict, duration, noun, plural,
+    ALLOW_DEVICE, Confirm, DENY_DEVICE, DEVICE_ALLOWS, DeviceRequest, FileLine, LINK_WORKS_ONCE,
+    Partial, Refusal, RefusalKind, Verdict, duration, noun, plural,
 };
 pub(crate) use render::duration_words;
 pub(crate) use render::outcome as call_outcome;
@@ -114,9 +117,6 @@ impl Action {
 /// The port served on when none is given, or another free one when it is
 /// taken.
 pub const DEFAULT_PORT: u16 = 8765;
-
-/// The file, in the session's folder, that keeps its key.
-pub const KEY_FILE: &str = "remote.key";
 
 /// What the page asks of the session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -268,6 +268,10 @@ pub struct Reading {
     /// The requests in the approval tray, which wait for the user, in the
     /// order they came. See [`crate::approvals`].
     pub approvals: Vec<crate::approvals::ApprovalRequest>,
+    /// The devices that opened a link to the web page and wait for the user
+    /// to let them in, oldest first ([`Pairing::answer`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub devices: Vec<DeviceRequest>,
     /// The session's conversations with the main agent, newest first, for
     /// the full-screen view's `/resume` picker. (The page lists them with
     /// `/resume`.)
@@ -495,11 +499,22 @@ pub struct AgentStatus {
 
 /// The web page while it is served, with its address, its links as they
 /// were when it started (best first), and what to tell the user about them.
+/// The links hold the code out now ([`Pairing::code`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Page {
     pub addr: SocketAddr,
     pub links: Vec<Link>,
     pub note: Option<String>,
+}
+
+impl Page {
+    /// The page with `code` in its links.
+    pub fn with_code(mut self, code: &str) -> Self {
+        for link in &mut self.links {
+            *link = link.with_code(code);
+        }
+        self
+    }
 }
 
 /// One of the session's conversations with the main agent.
@@ -734,106 +749,6 @@ pub fn random_token(bytes: usize) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buffer)
 }
 
-/// The file beside the session's key that keeps the page's sessions, so they
-/// outlast a restart of the page or of Arko. `/remote off` and a new key end
-/// them.
-pub const SESSIONS_FILE: &str = "remote-sessions.json";
-
-/// The key's random bytes, 192 bits.
-const KEY_BYTES: usize = 24;
-
-/// Whether `key` looks like a key Arko made.
-fn is_key(key: &str) -> bool {
-    key.len() >= 22
-        && key
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-}
-
-/// The session's key, from `path`, else a new one saved there (readable by
-/// the user only).
-pub fn session_key(path: &Path) -> Result<String, String> {
-    if let Ok(text) = std::fs::read_to_string(path) {
-        let key = text.trim();
-        if is_key(key) {
-            return Ok(key.to_string());
-        }
-    }
-    new_key(path)
-}
-
-/// Ends the page sessions kept in the session's folder `dir`, also in a page
-/// this process serves. When the file can't be deleted, it is emptied, and
-/// when that fails too, the session gets a new key, which ends them because
-/// they go with the key they were opened with. Returns what to tell the user
-/// when the key changed, or the error when the sessions couldn't be ended.
-pub fn forget_sessions(dir: &Path) -> Result<Option<String>, String> {
-    let path = dir.join(SESSIONS_FILE);
-    #[cfg(feature = "remote")]
-    server::end_sessions_kept_in(&path);
-    let error = match std::fs::remove_file(&path) {
-        Ok(()) => return Ok(None),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => error,
-    };
-    if write_private_replacing(&path, "{}").is_ok() {
-        return Ok(None);
-    }
-    match new_key(&dir.join(KEY_FILE)) {
-        Ok(_) => Ok(Some(format!(
-            "Couldn't delete the web page's saved sessions ({error}), so the session has a new key, which ends them and the old links."
-        ))),
-        Err(key_error) => Err(format!(
-            "Couldn't end the web page's saved sessions ({error}), and {key_error}. Delete {} to end them.",
-            path.display()
-        )),
-    }
-}
-
-/// A new key for the session, saved at `path` in place of the old one.
-pub fn new_key(path: &Path) -> Result<String, String> {
-    let key = random_token(KEY_BYTES);
-    let _ = std::fs::remove_file(path);
-    // The page's sessions went with the old key.
-    let sessions = path.with_file_name(SESSIONS_FILE);
-    #[cfg(feature = "remote")]
-    server::end_sessions_kept_in(&sessions);
-    let _ = std::fs::remove_file(&sessions);
-    write_private(path, &key)
-        .map_err(|error| format!("could not save the key in {} ({error})", path.display()))?;
-    Ok(key)
-}
-
-/// Writes `text` to `path` in place of what it held, readable by the user
-/// only, to a file of its own beside it first, then renamed over it.
-pub(crate) fn write_private_replacing(path: &Path, text: &str) -> std::io::Result<()> {
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(format!(".{}.tmp", random_token(9)));
-    let temporary = std::path::PathBuf::from(temporary);
-    write_private(&temporary, text).inspect_err(|error| {
-        if error.kind() != std::io::ErrorKind::AlreadyExists {
-            let _ = std::fs::remove_file(&temporary);
-        }
-    })?;
-    std::fs::rename(&temporary, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temporary);
-    })
-}
-
-fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()
-}
-
 /// Where to serve, an address with a port or without one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Bind {
@@ -907,31 +822,28 @@ pub fn parse_bind(text: &str) -> Result<Bind, String> {
 /// port, or on another free one when that one is taken. `earlier`, the
 /// port of the page served before, is tried first when `bind` names no
 /// port, so that the pages open on it reconnect. The page shows the images
-/// of `feed`'s items from `images`. The page's sessions are kept in
-/// `sessions_file` when there is one, so they outlast a restart.
+/// of `feed`'s items from `images`, and lets in those `pairing` lets in.
 #[allow(clippy::too_many_arguments)]
 pub fn start(
     bind: Bind,
     earlier: Option<u16>,
-    key: String,
+    pairing: Arc<Pairing>,
     info: Info,
     feed: Feed,
     images: crate::images::Images,
     actions: mpsc::UnboundedSender<Action>,
     meter: Arc<dyn Meter>,
-    sessions_file: Option<PathBuf>,
     project: Project,
 ) -> Result<Server, String> {
     start_with(
         (bind, false),
         earlier,
-        key,
+        pairing,
         info,
         feed,
         images,
         actions,
         meter,
-        sessions_file,
         project,
     )
 }
@@ -942,25 +854,23 @@ pub fn start(
 pub(crate) fn start_preferred(
     bind: Bind,
     earlier: Option<u16>,
-    key: String,
+    pairing: Arc<Pairing>,
     info: Info,
     feed: Feed,
     images: crate::images::Images,
     actions: mpsc::UnboundedSender<Action>,
     meter: Arc<dyn Meter>,
-    sessions_file: Option<PathBuf>,
     project: Project,
 ) -> Result<Server, String> {
     start_with(
         (bind, true),
         earlier,
-        key,
+        pairing,
         info,
         feed,
         images,
         actions,
         meter,
-        sessions_file,
         project,
     )
 }
@@ -969,25 +879,23 @@ pub(crate) fn start_preferred(
 fn start_with(
     (bind, fallback): (Bind, bool),
     earlier: Option<u16>,
-    key: String,
+    pairing: Arc<Pairing>,
     info: Info,
     feed: Feed,
     images: crate::images::Images,
     actions: mpsc::UnboundedSender<Action>,
     meter: Arc<dyn Meter>,
-    sessions_file: Option<PathBuf>,
     project: Project,
 ) -> Result<Server, String> {
     let start = |port: u16| {
         Server::start(
             SocketAddr::new(bind.ip, port),
-            key.clone(),
+            pairing.clone(),
             info.clone(),
             feed.clone(),
             images.clone(),
             actions.clone(),
             meter.clone(),
-            sessions_file.clone(),
             project.clone(),
         )
     };
@@ -1028,15 +936,15 @@ fn start_with(
     })
 }
 
-/// The links to a server on `addr`, with `key` in their fragments, best
+/// The links to a server on `addr`, with `code` in their fragments, best
 /// first. When it listens on every interface, there is a link for each
 /// interface's address, and the one `ARKO_REMOTE_HOST` names comes first.
 /// The second value is what to tell the user when that variable names none
 /// of them.
-pub fn links(addr: SocketAddr, key: &str) -> (Vec<Link>, Option<String>) {
+pub fn links(addr: SocketAddr, code: &str) -> (Vec<Link>, Option<String>) {
     ranked_links(
         addr,
-        key,
+        code,
         links::interfaces(),
         crate::credentials::var(HOST_VARIABLE),
     )
@@ -1237,75 +1145,5 @@ mod tests {
         let last = all.last().unwrap();
         assert_eq!(last.url, "http://127.0.0.1:9000/#key=abc");
         assert!(all.iter().all(|link| link.url.ends_with(":9000/#key=abc")));
-    }
-
-    /// A session keeps its key, which only its owner can read, until a
-    /// new one replaces it.
-    #[test]
-    fn the_key_is_kept_in_the_session() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join(KEY_FILE);
-        let key = session_key(&path).unwrap();
-        assert!(is_key(&key) && key.len() >= 32, "{key}");
-        assert_eq!(session_key(&path).unwrap(), key);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
-        // A new key ends the page's sessions kept beside it.
-        let sessions = temp.path().join(SESSIONS_FILE);
-        std::fs::write(&sessions, "{}").unwrap();
-        let fresh = new_key(&path).unwrap();
-        assert_ne!(fresh, key);
-        assert_eq!(session_key(&path).unwrap(), fresh);
-        assert!(!sessions.exists());
-        std::fs::write(&path, "short").unwrap();
-        assert_ne!(session_key(&path).unwrap(), "short");
-    }
-
-    /// `/remote off` deletes the saved sessions. When it can't, the session
-    /// gets a new key, which ends them, and when that fails too, it says so.
-    #[test]
-    fn the_saved_sessions_end_or_the_key_changes() {
-        let temp = tempfile::tempdir().unwrap();
-        let key_path = temp.path().join(KEY_FILE);
-        let key = session_key(&key_path).unwrap();
-        let sessions = temp.path().join(SESSIONS_FILE);
-        std::fs::write(&sessions, "{}").unwrap();
-        assert_eq!(forget_sessions(temp.path()), Ok(None));
-        assert!(!sessions.exists());
-        assert_eq!(forget_sessions(temp.path()), Ok(None), "none were saved");
-        assert_eq!(session_key(&key_path).unwrap(), key);
-
-        // A folder in the file's place can't be deleted or replaced.
-        std::fs::create_dir(&sessions).unwrap();
-        std::fs::write(sessions.join("inside"), "").unwrap();
-        let said = forget_sessions(temp.path()).unwrap().unwrap();
-        assert!(
-            said.starts_with("Couldn't delete the web page's saved sessions (")
-                && said.ends_with(
-                    "), so the session has a new key, which ends them and the old links."
-                ),
-            "{said}"
-        );
-        assert_ne!(session_key(&key_path).unwrap(), key);
-        let names: Vec<_> = std::fs::read_dir(temp.path())
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect();
-        assert_eq!(names.len(), 2, "no file is left behind: {names:?}");
-
-        // Nor can a folder in the key's place.
-        std::fs::remove_file(&key_path).unwrap();
-        std::fs::create_dir(&key_path).unwrap();
-        std::fs::write(key_path.join("inside"), "").unwrap();
-        let error = forget_sessions(temp.path()).unwrap_err();
-        assert!(
-            error.starts_with("Couldn't end the web page's saved sessions (")
-                && error.ends_with(&format!("Delete {} to end them.", sessions.display())),
-            "{error}"
-        );
     }
 }

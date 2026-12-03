@@ -29,8 +29,8 @@ models, and on your Claude or Google AI plan through Claude Code or Antigravity.
 - [Code mode](docs/code-mode.md) (`--tools both`), where the agent runs JavaScript that calls its
   tools, in a process of its own with limits on its memory and time, and `--tools code`, where it
   reaches its file tools, shell and index searches only that way
-- A web page for following a session and taking part from a browser, such as a phone's
-  (`--remote`)
+- A [web page](docs/web-page.md) for following a session and taking part from a browser, such as
+  a phone's (`--remote`), which a device opens with a link that works once and you let it in
 - [Dictation](docs/dictation.md) into the message box (`/dictate`, Ctrl+R), recognized on your
   computer
 - Any model on OpenRouter, from a list you can filter, with [routing settings](docs/openrouter.md)

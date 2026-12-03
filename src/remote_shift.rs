@@ -115,7 +115,7 @@ fn start(root: &Path) -> Session {
     let (actions, received) = mpsc::unbounded_channel();
     let server = Server::start(
         "127.0.0.1:0".parse().unwrap(),
-        KEY.into(),
+        Arc::new(crate::remote::Pairing::for_browsers(KEY)),
         Info {
             model: "claude-opus".into(),
             workspace: "/home/ada/proj".into(),
@@ -126,7 +126,6 @@ fn start(root: &Path) -> Session {
         Images::default(),
         actions,
         still.clone(),
-        None,
         crate::remote::Project {
             workspace: root.join("work"),
             root: root.join("root"),

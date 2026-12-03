@@ -361,12 +361,15 @@ pub fn Lock() -> impl IntoView {
         <section class="lock">
             <img src="/icon.svg" alt="" class="lock-icon" width="72" height="72" />
             <h1>"Arko"</h1>
-            <p>{move || page.locked.get()}</p>
-            <form autocomplete="off" on:submit=open>
-                <label for="key">"Or paste the key"</label>
-                <input id="key" node_ref=key type="password" autocapitalize="off" spellcheck="false" />
-                <button class="btn primary" type="submit">"Open"</button>
-            </form>
+            <p role="status">{move || page.locked.get()}</p>
+            // (A device that waits has nothing to paste.)
+            <Show when=move || page.locked.get() != Some(app::WAITING)>
+                <form autocomplete="off" on:submit=open>
+                    <label for="key">"Or paste the key"</label>
+                    <input id="key" node_ref=key type="password" autocapitalize="off" spellcheck="false" />
+                    <button class="btn primary" type="submit">"Open"</button>
+                </form>
+            </Show>
         </section>
     }
 }
@@ -406,10 +409,15 @@ mod tests {
             assert!(html.ends_with(">Retry now</button></div></div>"), "{html}");
             page.locked.set(Some("That key didn’t work."));
             let html = view! { <Lock /> }.to_html();
-            assert!(html.ends_with("</form></section>"), "{html}");
+            assert!(html.contains("</form>"), "{html}");
             for request in ["GET", "POST", "/api"] {
                 assert!(!html.contains(request), "{html}");
             }
+            // A device that waits to be let in has no key to paste.
+            page.locked.set(Some(crate::app::WAITING));
+            let html = view! { <Lock /> }.to_html();
+            assert!(html.contains(crate::app::WAITING), "{html}");
+            assert!(!html.contains("<form"), "{html}");
         });
     }
 }

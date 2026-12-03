@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### The web page
+
+- A device that opens the page waits until you let it in, with Enter in the Web page window,
+  `/remote allow` at the line prompt, or Allow in an app or on a device already let in. At the
+  computer, pairing a phone is `/remote`, a scan and Enter. A link that leaked now shows up as a
+  request you didn't expect, rather than letting someone in. See
+  [docs/web-page.md](docs/web-page.md).
+- A link works once, for 10 minutes, and showing the links makes a new one. The link's code lives
+  only in Arko's memory. Arko used to keep the session's key in `remote.key` in the session's
+  folder, where any program running as you could read it, the agents' commands included, and use it
+  to answer approvals or turn outside access on.
+- Nothing that lets a device in is written to disk, so after Arko starts again each device opens
+  a new link and is let in again. Opening a session deletes the `remote.key` and
+  `remote-sessions.json` an older version left, so each browser pairs once after the update.
+- The key no longer works as an `Authorization: Bearer` token. Only a session cookie of a device
+  let in reaches the page's API.
+- While the full-screen view or an app shows the session, the transcript says where the page is
+  served and leaves its links out, since the page's clients read the transcript too.
+
 ### Waiting
 
 - The main agent waits for its workers and jobs with `wait_for_agents` and `terminal_control wait`
@@ -69,6 +88,14 @@
   as a client that doesn't wrap shows them. A client that wraps shows `content::shown_rows` of its
   rows and counts the rest from the whole, with the words of `content::more_lines`.
   `content::door` and `content::PREVIEW_LINE_CHARS` are gone.
+- `remote::Pairing` holds the link's code, the devices that wait and the sessions let in.
+  `Seam::pairing` answers a request (`Pairing::answer`), and `Reading::devices` lists the requests,
+  with the words to show them in (`DeviceRequest::asks`, `DEVICE_ALLOWS`, `ALLOW_DEVICE`,
+  `DENY_DEVICE`, `LINK_WORKS_ONCE`). `remote::start` and `Server::start` take a pairing in place of
+  the key and the sessions file. `remote::session_key`, `remote::new_key`,
+  `remote::forget_sessions`, `remote::KEY_FILE` and `remote::SESSIONS_FILE` are gone.
+  `Request::ShareWebPage` replies links with a new code, and `Reading::page` has the links with the
+  code out now.
 
 ## 0.24.1 (2026-11-25)
 

@@ -220,13 +220,9 @@ async fn outside_access_changed_on_the_page_has_one_reply() {
         .await;
         assert!(remote::Meter::read(gauges.as_ref()).settings.outside);
         actions.send(Action::message("/outside on")).unwrap();
-        actions
-            .send(Action::message("/outside sideways"))
-            .unwrap();
+        actions.send(Action::message("/outside sideways")).unwrap();
         actions.send(Action::message("/outside")).unwrap();
-        actions
-            .send(Action::message("/outside off"))
-            .unwrap();
+        actions.send(Action::message("/outside off")).unwrap();
         until(|| {
             says(
                 &feed,
@@ -249,7 +245,9 @@ async fn outside_access_changed_on_the_page_has_one_reply() {
     let warnings = snapshot.items.iter().filter(|item| {
         item.kind == remote::Kind::Output
             && item.level == Some(Level::Warn)
-            && item.text.starts_with("Outside access is on, so the agents may delete")
+            && item
+                .text
+                .starts_with("Outside access is on, so the agents may delete")
     });
     assert_eq!(warnings.count(), 1);
     assert!(texts(&harness.feed, "notice").is_empty());
@@ -893,13 +891,33 @@ async fn scoped_handover_sizes_use_the_model_route_and_require_workers() {
     );
     output(&mut harness, "/handover-at neon 500k");
     output(&mut harness, "/handover-at agy:neon 350k");
-    assert_eq!(output(&mut harness, "/handover-at gemini-4-neon"), "Workers on neon hand over at 500k tokens of input.");
-    assert_eq!(output(&mut harness, "/handover-at agy:neon"), "Workers on agy:neon hand over at 350k tokens of input.");
-    assert_eq!(harness.session.load_settings().unwrap().worker_sizes.models.len(), 2);
+    assert_eq!(
+        output(&mut harness, "/handover-at gemini-4-neon"),
+        "Workers on neon hand over at 500k tokens of input."
+    );
+    assert_eq!(
+        output(&mut harness, "/handover-at agy:neon"),
+        "Workers on agy:neon hand over at 350k tokens of input."
+    );
+    assert_eq!(
+        harness
+            .session
+            .load_settings()
+            .unwrap()
+            .worker_sizes
+            .models
+            .len(),
+        2
+    );
     output(&mut harness, "/handover-at luna 90k");
-    assert!(output(&mut harness, "/handover-at 300k").contains("Other workers now hand over at 300k tokens of input."));
+    assert!(
+        output(&mut harness, "/handover-at 300k")
+            .contains("Other workers now hand over at 300k tokens of input.")
+    );
     harness.settings.max_workers = 0;
-    assert!(output(&mut harness, "/handover-at r1 300k").starts_with("This session has no workers"));
+    assert!(
+        output(&mut harness, "/handover-at r1 300k").starts_with("This session has no workers")
+    );
     assert!(output(&mut harness, "/handover-at lots").contains("isn't a number of tokens"));
 }
 
@@ -912,8 +930,14 @@ async fn a_lone_handover_argument_can_suggest_a_model() {
         texts(&harness.feed, "output").last().unwrap().clone()
     };
     assert!(output(&mut harness, "/handover-at noen 500k").contains("Did you mean neon?"));
-    assert_eq!(output(&mut harness, "/handover-at noen"), "`noen` isn't a number of tokens or a model. Did you mean neon?");
-    assert_eq!(output(&mut harness, "/handover-at lots"), "`lots` isn't a number of tokens, such as 200000, 200k or 1.2M.");
+    assert_eq!(
+        output(&mut harness, "/handover-at noen"),
+        "`noen` isn't a number of tokens or a model. Did you mean neon?"
+    );
+    assert_eq!(
+        output(&mut harness, "/handover-at lots"),
+        "`lots` isn't a number of tokens, such as 200000, 200k or 1.2M."
+    );
     assert!(output(&mut harness, "/handover-at 5k").contains("too small"));
     assert!(!output(&mut harness, "/handover-at main noen").contains("Did you mean"));
 }
@@ -936,11 +960,23 @@ async fn setting_the_handover_size_on_the_page_has_one_reply() {
 async fn an_openrouter_workers_handover_size_ignores_slug_case() {
     let temp = tempfile::tempdir().unwrap();
     let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
-    harness.live_command("/handover-at openrouter:Anthropic/Claude-Opus-5.5 80k", Source::Terminal);
-    harness.live_command("/handover-at openrouter:anthropic/claude-opus-5.5", Source::Terminal);
-    assert_eq!(texts(&harness.feed, "output").last().unwrap(), "Workers on openrouter:anthropic/claude-opus-5.5 hand over at 80k tokens of input.");
+    harness.live_command(
+        "/handover-at openrouter:Anthropic/Claude-Opus-5.5 80k",
+        Source::Terminal,
+    );
+    harness.live_command(
+        "/handover-at openrouter:anthropic/claude-opus-5.5",
+        Source::Terminal,
+    );
+    assert_eq!(
+        texts(&harness.feed, "output").last().unwrap(),
+        "Workers on openrouter:anthropic/claude-opus-5.5 hand over at 80k tokens of input."
+    );
     let model = resolve_model("openrouter:ANTHROPIC/CLAUDE-OPUS-5.5").unwrap();
-    assert_eq!(harness.handover.new_worker_at(&model, Some(100_000)), Some(80_000));
+    assert_eq!(
+        harness.handover.new_worker_at(&model, Some(100_000)),
+        Some(80_000)
+    );
 }
 
 #[tokio::test]
@@ -954,7 +990,9 @@ async fn setting_scoped_handover_sizes_on_the_page_shows_the_effective_sizes() {
         "output",
         "Workers on neon hand over at 500k tokens of input."
     ));
-    let end = harness.turn(Prompt::User("How many files?".into()), &mut inputs).await;
+    let end = harness
+        .turn(Prompt::User("How many files?".into()), &mut inputs)
+        .await;
     assert!(matches!(end, TurnEnd::Answered));
     harness.live_command("/handover-at r1 60k", Source::Web);
     let answer = |harness: &Harness| texts(&harness.feed, "output").pop().unwrap();
@@ -1279,8 +1317,7 @@ async fn remote_qr_draws_the_code_or_says_why_not() {
         })
         .await;
     let addr = harness.remote.as_ref().unwrap().addr();
-    let key = std::fs::read_to_string(harness.session.dir.join(remote::KEY_FILE)).unwrap();
-    let (links, _) = remote::links(addr, key.trim());
+    let (links, _) = remote::links(addr, &harness.gauges.pairing.code());
     let code = shown(&mut harness, "");
     match links.iter().find(|link| !link.loopback) {
         // This machine has a network, so the code of its best link.
@@ -1362,10 +1399,11 @@ async fn the_web_page_answers_approvals_as_it_moves_to_another_port() {
     harness.stop_remote().await;
 }
 
-/// The page's sessions are kept in the session's folder, so a page started
-/// again lets a browser in without the key, and `/remote off` ends them.
+/// The page's sessions outlast the page, so a page started again on
+/// another port lets a browser in without a link, and `/remote off` ends
+/// them.
 #[tokio::test]
-async fn the_pages_sessions_outlast_a_restart_and_end_when_it_is_turned_off() {
+async fn the_pages_sessions_outlast_the_page_and_end_when_it_is_turned_off() {
     let temp = tempfile::tempdir().unwrap();
     let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
     let local = remote::Bind {
@@ -1374,15 +1412,18 @@ async fn the_pages_sessions_outlast_a_restart_and_end_when_it_is_turned_off() {
     };
     harness.start_remote(local).await;
     let base = format!("http://{}", harness.remote.as_ref().unwrap().addr());
-    let key = std::fs::read_to_string(harness.session.dir.join(remote::KEY_FILE)).unwrap();
+    let code = harness.gauges.pairing.code();
     let http = arko_ai::http_client();
     let opened = http
         .post(format!("{base}/api/session"))
         .header("content-type", "application/json")
-        .body(format!(r#"{{"key": "{}"}}"#, key.trim()))
+        .body(format!(r#"{{"key": "{code}"}}"#))
         .send()
         .await
         .unwrap();
+    assert_eq!(opened.status(), 202);
+    let pairing = &harness.gauges.pairing;
+    pairing.answer(pairing.requests()[0].id, true).unwrap();
     let cookie = opened.headers()["set-cookie"]
         .to_str()
         .unwrap()
@@ -1390,8 +1431,8 @@ async fn the_pages_sessions_outlast_a_restart_and_end_when_it_is_turned_off() {
         .next()
         .unwrap()
         .to_string();
-    // Arko starts the page again, as when the session is resumed. The
-    // cookie for the old port is still good on the new one's name.
+    // The page starts again, on another port. The cookie for the old port
+    // is still good on the new one's name.
     harness.stop_remote().await;
     harness.start_remote(local).await;
     let base = format!("http://{}", harness.remote.as_ref().unwrap().addr());
@@ -1412,7 +1453,6 @@ async fn the_pages_sessions_outlast_a_restart_and_end_when_it_is_turned_off() {
     assert_eq!(checked(base.clone(), again.clone()).await, 204);
     // Turned off and on, the page lets it in no more.
     harness.stop_page().await;
-    assert!(!harness.session.dir.join(remote::SESSIONS_FILE).exists());
     harness.start_remote(local).await;
     let base = format!("http://{}", harness.remote.as_ref().unwrap().addr());
     let port = harness.remote.as_ref().unwrap().addr().port();
@@ -1421,11 +1461,135 @@ async fn the_pages_sessions_outlast_a_restart_and_end_when_it_is_turned_off() {
     harness.stop_remote().await;
 }
 
-/// `/remote off` ends the page's saved sessions also when the page isn't
-/// on, as in a session resumed without it, and when they can't be deleted,
-/// the session gets a new key, which ends them.
+/// A device that opens a link waits until `/remote allow` lets it in or
+/// `/remote deny` turns it away. With several waiting, each is answered
+/// by its number.
 #[tokio::test]
-async fn remote_off_ends_the_saved_sessions_when_the_page_isnt_on() {
+async fn remote_allow_and_deny_answer_the_devices_that_wait() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+    harness
+        .start_remote(remote::Bind {
+            ip: std::net::Ipv4Addr::LOCALHOST.into(),
+            port: Some(0),
+        })
+        .await;
+    let base = format!("http://{}", harness.remote.as_ref().unwrap().addr());
+    let http = arko_ai::http_client();
+    let opens = |harness: &Harness, agent: &str| {
+        let request = http
+            .post(format!("{base}/api/session"))
+            .header("user-agent", agent)
+            .body(serde_json::json!({ "key": harness.gauges.pairing.code() }).to_string());
+        async move {
+            let response = request.send().await.unwrap();
+            assert_eq!(response.status(), 202);
+            let cookie = response.headers()["set-cookie"].to_str().unwrap();
+            cookie.split(';').next().unwrap().to_string()
+        }
+    };
+    let standing = |cookie: String| {
+        let request = http
+            .get(format!("{base}/api/session"))
+            .header("cookie", cookie);
+        async move { request.send().await.unwrap().status().as_u16() }
+    };
+    let says = |harness: &mut Harness, command: &str| {
+        harness.mirrored(|harness| harness.answer_device(command));
+        texts(&harness.feed, "output")
+            .last()
+            .cloned()
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        says(&mut harness, "allow"),
+        "No device asks to open the web page."
+    );
+    let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1";
+    let phone = opens(&harness, iphone).await;
+    assert_eq!(standing(phone.clone()).await, 202);
+    harness.mirrored(|harness| harness.answer_device("allow"));
+    assert_eq!(standing(phone).await, 204);
+    assert!(
+        texts(&harness.feed, "notice")
+            .contains(&"Safari on iPhone (this computer) can open the web page.".to_string())
+    );
+
+    let laptop = opens(
+        &harness,
+        "Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0",
+    )
+    .await;
+    let script = opens(&harness, "curl/8.5.0").await;
+    assert_eq!(
+        says(&mut harness, "allow"),
+        "2 devices ask to open the web page. /remote allow N lets one in, and /remote deny N turns it away.\n  2  Firefox on Linux (this computer)\n  3  curl (this computer)"
+    );
+    assert_eq!(
+        says(&mut harness, "deny 3"),
+        "Turned away curl (this computer)."
+    );
+    assert_eq!(standing(script).await, 401);
+    harness.mirrored(|harness| harness.answer_device("allow 2"));
+    assert_eq!(standing(laptop).await, 204);
+    assert_eq!(
+        says(&mut harness, "allow 9"),
+        "No device asks as request 9."
+    );
+    assert_eq!(
+        says(&mut harness, "deny x"),
+        "`x` isn't a request's number."
+    );
+    harness.stop_remote().await;
+}
+
+/// While the full-screen view shows the transcript, which the page's clients
+/// read too, the page's links stay out of it. It says where the page is
+/// served, and the view shows the links.
+#[tokio::test]
+async fn the_full_screen_transcript_keeps_the_links_code_out() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+    harness.output.to_feed(harness.feed.clone());
+    harness
+        .start_remote(remote::Bind {
+            ip: std::net::Ipv4Addr::LOCALHOST.into(),
+            port: Some(0),
+        })
+        .await;
+    let mut codes = vec![harness.gauges.pairing.code()];
+    for command in ["/remote", "/remote qr", "/remote qr lo"] {
+        harness.remote_command(command).await;
+        codes.push(harness.gauges.pairing.code());
+    }
+    let said: Vec<String> = harness
+        .feed
+        .subscribe()
+        .0
+        .items
+        .into_iter()
+        .map(|item| item.text)
+        .collect();
+    for text in &said {
+        assert!(!text.contains("#key="), "{text}");
+        for code in &codes {
+            assert!(!text.contains(code.as_str()), "{text}");
+        }
+    }
+    let addr = harness.remote.as_ref().unwrap().addr();
+    assert!(
+        said.iter().any(|text| text
+            == &format!(
+                "The web page is served at these addresses.\n  http://{addr}/\n/remote shows its links."
+            )),
+        "{said:?}"
+    );
+    harness.stop_remote().await;
+}
+
+/// `/remote off` ends the page's sessions also when the page isn't on.
+#[tokio::test]
+async fn remote_off_ends_the_sessions_when_the_page_isnt_on() {
     let temp = tempfile::tempdir().unwrap();
     let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
     let local = remote::Bind {
@@ -1434,26 +1598,23 @@ async fn remote_off_ends_the_saved_sessions_when_the_page_isnt_on() {
     };
     harness.start_remote(local).await;
     let addr = harness.remote.as_ref().unwrap().addr();
-    let key_path = harness.session.dir.join(remote::KEY_FILE);
-    let key = std::fs::read_to_string(&key_path).unwrap();
+    let code = harness.gauges.pairing.code();
     let http = arko_ai::http_client();
     let opened = http
         .post(format!("http://{addr}/api/session"))
         .header("content-type", "application/json")
-        .body(format!(r#"{{"key": "{}"}}"#, key.trim()))
+        .body(format!(r#"{{"key": "{code}"}}"#))
         .send()
         .await
         .unwrap();
-    assert_eq!(opened.status(), 204);
+    assert_eq!(opened.status(), 202);
+    let pairing = &harness.gauges.pairing;
+    pairing.answer(pairing.requests()[0].id, true).unwrap();
     let token = opened.headers()["set-cookie"].to_str().unwrap();
     let token = token.split(';').next().unwrap().split_once('=').unwrap().1;
     let token = token.to_string();
     harness.stop_remote().await;
-    let saved = harness.session.dir.join(remote::SESSIONS_FILE);
-    assert!(saved.exists());
-
     harness.remote_command("/remote off").await;
-    assert!(!saved.exists());
     harness.start_remote(local).await;
     let addr = harness.remote.as_ref().unwrap().addr();
     let checked = http
@@ -1464,20 +1625,6 @@ async fn remote_off_ends_the_saved_sessions_when_the_page_isnt_on() {
         .unwrap();
     assert_eq!(checked.status(), 401);
     harness.stop_remote().await;
-
-    // A folder in the file's place can't be deleted.
-    std::fs::create_dir(&saved).unwrap();
-    harness.remote_command("/remote off").await;
-    assert_ne!(std::fs::read_to_string(&key_path).unwrap(), key);
-    assert!(
-        says(
-            &harness.feed,
-            "notice",
-            "Couldn't delete the web page's saved sessions"
-        ),
-        "{:?}",
-        texts(&harness.feed, "notice")
-    );
 }
 
 /// Agents in Claude Code are offered Arko's tools only, so outside access
@@ -1565,7 +1712,13 @@ async fn outside_access_reaches_agents_in_claude_code() {
 fn in_claude_code(
     temp: &Path,
     script: serde_json::Value,
-) -> (Harness, Inputs, mpsc::UnboundedSender<Input>, Managers, PathBuf) {
+) -> (
+    Harness,
+    Inputs,
+    mpsc::UnboundedSender<Input>,
+    Managers,
+    PathBuf,
+) {
     let fake = temp.join("fake");
     std::fs::create_dir_all(&fake).unwrap();
     std::fs::write(fake.join("script.json"), script.to_string()).unwrap();
@@ -1710,9 +1863,9 @@ async fn a_main_agent_in_claude_code_compacts_at_the_handover_size() {
     assert!(!says(&harness.feed, "notice", "handed over"));
     let calls = call_outcomes(&harness.feed);
     assert!(
-        calls
-            .iter()
-            .any(|(text, outcome)| text.contains("echo two") && outcome == "held for the compaction"),
+        calls.iter().any(
+            |(text, outcome)| text.contains("echo two") && outcome == "held for the compaction"
+        ),
         "{calls:#?}"
     );
     let sent = sent_to_claude_code(&fake);
@@ -1721,7 +1874,10 @@ async fn a_main_agent_in_claude_code_compacts_at_the_handover_size() {
     assert!(sent[2].contains("echo two"), "{}", sent[2]);
     // One Claude Code conversation throughout.
     let (log, _) = fake_log(&fake);
-    assert_eq!(log.iter().filter(|entry| entry["event"] == "argv").count(), 1);
+    assert_eq!(
+        log.iter().filter(|entry| entry["event"] == "argv").count(),
+        1
+    );
     harness.crew.as_ref().unwrap().shutdown().await;
     managers.shutdown().await;
 }
@@ -1873,8 +2029,14 @@ async fn a_main_agent_in_claude_code_shows_its_thinking_and_text_beside_its_call
             restored,
             [
                 (remote::Kind::Text, "Listing the files.".to_string()),
-                (remote::Kind::Text, "Halfway: the files are listed.".to_string()),
-                (remote::Kind::Reply, "Done: the workspace is listed.".to_string()),
+                (
+                    remote::Kind::Text,
+                    "Halfway: the files are listed.".to_string()
+                ),
+                (
+                    remote::Kind::Reply,
+                    "Done: the workspace is listed.".to_string()
+                ),
             ],
             "{text_replies}"
         );
@@ -1929,7 +2091,10 @@ async fn a_main_agent_in_claude_code_with_text_replies_answers_with_message_user
         .iter()
         .map(|tool| tool["name"].as_str().unwrap().to_string())
         .collect();
-    assert!(served.contains(&message::MESSAGE_USER.to_string()), "{served:?}");
+    assert!(
+        served.contains(&message::MESSAGE_USER.to_string()),
+        "{served:?}"
+    );
     assert!(!served.contains(&"complete_task".to_string()), "{served:?}");
     let prompt = after(&argv, "--system-prompt").unwrap();
     assert!(prompt.contains("answer it with `message_user` and carry on with your work"));
@@ -2198,9 +2363,17 @@ async fn a_message_to_a_running_worker_reaches_it_at_its_next_step() {
                     complete("m3", "All done.")
                 } else if body.contains("call_m1") {
                     let n = body.matches("call_m2").count();
-                    tool_call(&format!("m2_{n}"), crew::WAIT_FOR_AGENTS, serde_json::json!({"timeout_seconds": 20}))
+                    tool_call(
+                        &format!("m2_{n}"),
+                        crew::WAIT_FOR_AGENTS,
+                        serde_json::json!({"timeout_seconds": 20}),
+                    )
                 } else {
-                    tool_call("m1", crew::START_AGENT, serde_json::json!({"agent": WORKER, "task": "Indent it."}))
+                    tool_call(
+                        "m1",
+                        crew::START_AGENT,
+                        serde_json::json!({"agent": WORKER, "task": "Indent it."}),
+                    )
                 }
             })
         }
@@ -2252,7 +2425,10 @@ async fn a_message_to_a_running_worker_reaches_it_at_its_next_step() {
         "Shows the user a message now, without stopping your work."
     );
     let described = description_of(&worker_asks, crate::message::MESSAGE_USER);
-    assert!(described.contains("who wrote to you directly"), "{described}");
+    assert!(
+        described.contains("who wrote to you directly"),
+        "{described}"
+    );
     assert!(described.contains("your lead never sees it"), "{described}");
     // Its answer went through.
     let answered = body(&bodies, "call_w2", "");
@@ -2291,7 +2467,12 @@ async fn a_message_to_a_running_worker_reaches_it_at_its_next_step() {
     let read: crate::remote::protocol::ItemData =
         serde_json::from_value(serde_json::to_value(answer).unwrap()).unwrap();
     assert_eq!(
-        (read.agent.as_str(), read.kind, read.from, read.text.as_str()),
+        (
+            read.agent.as_str(),
+            read.kind,
+            read.from,
+            read.text.as_str()
+        ),
         ("r1", remote::Kind::Message, None, "Tabs it is.")
     );
     // The line prompt prints the answer under r1's name, and not the text.
@@ -2326,7 +2507,11 @@ async fn a_message_to_a_finished_worker_continues_it_and_its_lead_hears_of_it() 
                 } else if body.contains("call_m1") {
                     complete("m2", "Started r1.")
                 } else {
-                    tool_call("m1", crew::START_AGENT, serde_json::json!({"agent": WORKER, "task": "Write the code."}))
+                    tool_call(
+                        "m1",
+                        crew::START_AGENT,
+                        serde_json::json!({"agent": WORKER, "task": "Write the code."}),
+                    )
                 }
             })
         }
@@ -2551,7 +2736,11 @@ async fn the_workers_size_reaches_a_running_worker() {
                         hold.notified().await;
                     }
                     // A first request well under the size, then one over it.
-                    let (id, input) = if first { ("w1", 10_000) } else { ("w2", 150_000) };
+                    let (id, input) = if first {
+                        ("w1", 10_000)
+                    } else {
+                        ("w2", 150_000)
+                    };
                     let before = crate::mock_model::with_input(
                         tool_call(id, SHELL_TOOL, serde_json::json!({"command": "echo hi"})),
                         input,
@@ -2560,7 +2749,11 @@ async fn the_workers_size_reaches_a_running_worker() {
                 } else if body.contains("call_m1") {
                     complete("m2", "Started r1.")
                 } else {
-                    tool_call("m1", crew::START_AGENT, serde_json::json!({"agent": WORKER, "task": "Read it."}))
+                    tool_call(
+                        "m1",
+                        crew::START_AGENT,
+                        serde_json::json!({"agent": WORKER, "task": "Read it."}),
+                    )
                 }
             })
         }
@@ -3754,8 +3947,13 @@ async fn a_long_list_of_kept_notes_comes_back_whole_after_a_compaction() {
     }
     // The list posted again comes after the terminal update.
     let hooked = hooked.join("\n");
-    let update = hooked.find("Terminal update:").expect("the terminal update");
-    assert!(hooked[update..].contains(about), "the list after the update");
+    let update = hooked
+        .find("Terminal update:")
+        .expect("the terminal update");
+    assert!(
+        hooked[update..].contains(about),
+        "the list after the update"
+    );
     harness.crew.as_ref().unwrap().shutdown().await;
     managers.shutdown().await;
 }

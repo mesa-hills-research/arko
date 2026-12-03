@@ -355,6 +355,7 @@ fn be_the_view(dir: &Path) -> ! {
         show_thinking: false,
         banner: harness.header(None),
         keys: harness.keys.clone(),
+        pairing: harness.gauges.pairing.clone(),
         quit_asks,
     };
     let screen = super::start(setup, &harness.output).expect("the view opens");

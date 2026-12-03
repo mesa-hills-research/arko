@@ -1224,6 +1224,9 @@ a.chip-link { cursor: pointer; }
   box-shadow: var(--shadow);
 }
 .tray-title { flex: none; margin: 0; font-size: 14px; font-weight: 600; }
+/* A device that waits to be let in, in a card of the tray's look. */
+.device-asks { margin: 0; font-size: 14px; font-weight: 600; }
+.device-allows { margin: 0; color: var(--muted); font-size: 13px; }
 .tray-list { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-height: 0; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
 .tray-line { display: flex; align-items: center; gap: 6px; }
 .tray-check { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }

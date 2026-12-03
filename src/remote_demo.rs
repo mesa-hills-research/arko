@@ -441,6 +441,10 @@ async fn remote_page_demo() {
         background: managers.background.clone(),
         feed: Some(harness.feed.clone()),
         page: std::sync::Mutex::default(),
+        // One code for every browser the demo's scripts open.
+        pairing: Arc::new(crate::remote::Pairing::for_browsers(
+            "ZGVtbyBvZiB0aGUgd2ViIHBhZ2UgMDE",
+        )),
         changed: Default::default(),
         title: Default::default(),
         published: Default::default(),
@@ -491,8 +495,8 @@ async fn remote_page_demo() {
             port: Some(port),
         })
         .await;
-    let key = std::fs::read_to_string(harness.session.dir.join(remote::KEY_FILE)).unwrap();
-    println!("DEMO http://127.0.0.1:{port}/#key={}", key.trim());
+    let code = harness.gauges.pairing.code();
+    println!("DEMO http://127.0.0.1:{port}/#key={code}");
     // Lines added to the file `ARKO_DEMO_INPUT` are typed at the prompt.
     if let Ok(path) = std::env::var("ARKO_DEMO_INPUT") {
         let sender = sender.clone();

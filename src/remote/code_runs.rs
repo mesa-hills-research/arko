@@ -617,7 +617,7 @@ mod tests {
         let (actions, _received) = tokio::sync::mpsc::unbounded_channel();
         let server = crate::remote::Server::start(
             "127.0.0.1:0".parse().unwrap(),
-            KEY.into(),
+            std::sync::Arc::new(crate::remote::Pairing::for_browsers(KEY)),
             crate::remote::Info {
                 model: "claude-opus".into(),
                 workspace: "/home/ada/proj".into(),
@@ -628,7 +628,6 @@ mod tests {
             Images::default(),
             actions,
             std::sync::Arc::new(Still),
-            None,
             crate::remote::Project {
                 workspace: root.path().join("work"),
                 root: root.path().join("root"),

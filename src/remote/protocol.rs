@@ -1166,6 +1166,44 @@ impl Detail {
     }
 }
 
+/// A device that opened a link to the web page and waits for the user to
+/// let it in. Until then its cookie gets nothing, and every front end asks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceRequest {
+    /// Its number in the session, which `/remote allow` and `/remote deny`
+    /// take.
+    pub id: u64,
+    /// The browser and what it runs on, as its User-Agent says, in words
+    /// of Arko's own ("Safari on iPhone").
+    pub device: String,
+    /// Where it asked from, an address, or "this computer".
+    pub from: String,
+}
+
+impl DeviceRequest {
+    /// The device and where it asked from, "Safari on iPhone (192.168.1.23)".
+    pub fn named(&self) -> String {
+        format!("{} ({})", self.device, self.from)
+    }
+
+    /// The request, as every front end words it.
+    pub fn asks(&self) -> String {
+        format!("{} asks to open the web page", self.named())
+    }
+}
+
+/// What every front end says of a link to the web page, with the links.
+pub const LINK_WORKS_ONCE: &str =
+    "The link works once, for 10 minutes, and you allow the device it opens on.";
+
+/// What letting a device in allows, as every front end says it under the
+/// request.
+pub const DEVICE_ALLOWS: &str = "Allowed, it can follow this session and act in it.";
+/// The button that lets the device in.
+pub const ALLOW_DEVICE: &str = "Allow";
+/// The button that turns it away.
+pub const DENY_DEVICE: &str = "Deny";
+
 /// The longest words the message box may send with an answer, in bytes.
 pub const MAX_APPROVAL_WORDS: usize = 16 * 1024;
 
@@ -1913,6 +1951,9 @@ pub struct StatusData {
     /// The requests in the approval tray, in the order they came.
     #[serde(deserialize_with = "lenient")]
     pub approvals: Vec<ApprovalRequest>,
+    /// The devices that wait for the user to let them in, oldest first.
+    #[serde(deserialize_with = "lenient")]
+    pub devices: Vec<DeviceRequest>,
 }
 
 /// The session's settings a client may change, with commands.

@@ -83,7 +83,8 @@ pub struct Info {
     pub workspace: String,
     /// The handover size the session started with, until the status says.
     pub handover_at: usize,
-    /// The session's folder, where the web page's key is there.
+    /// The session's folder, which a snapshot of the screen names.
+    #[cfg_attr(not(feature = "dbg-snapshot"), allow(dead_code))]
     pub session_dir: PathBuf,
     /// Where the view's choices are remembered.
     pub prefs: Option<PathBuf>,
@@ -111,6 +112,8 @@ pub enum Effect {
     AddKey { key: &'static Key, value: Secret },
     /// The session removes `key`, which Arko saved.
     RemoveKey(&'static Key),
+    /// The device that waits as request `id` is let in, or turned away.
+    AnswerDevice { id: u64, allow: bool },
     /// A change to OpenRouter's settings in Arko's folder `root` is made on
     /// a thread of its own (it may wait for another change), and the result
     /// comes to [`App::openrouter_done`].
@@ -388,6 +391,8 @@ pub struct App {
     pub panel: super::questions::Panel,
     /// The approval tray.
     pub tray: super::approvals::Tray,
+    /// The newest device request the bell rang for.
+    pub devices_rung: u64,
     pub menu: Menu,
     pub overlay: Option<Overlay>,
     /// A word in the status line for a moment, like "Copied", ...
@@ -531,6 +536,7 @@ impl App {
             stopping: false,
             panel: Default::default(),
             tray: Default::default(),
+            devices_rung: 0,
             menu: Menu::default(),
             overlay: None,
             hint: None,
@@ -593,7 +599,11 @@ impl App {
         }
         let questions = reading.questions != self.reading.questions;
         let approvals = reading.approvals != self.reading.approvals;
+        let devices = reading.devices != self.reading.devices;
         self.reading = reading;
+        if devices {
+            self.devices_changed();
+        }
         if approvals {
             self.approvals_changed();
         }
@@ -1735,7 +1745,8 @@ impl App {
                 ("/remote", _) => {
                     // The page starts (or stops) in the session. Its links
                     // show in an overlay that stays (`qr IFACE` is that one's).
-                    if !matches!(rest, "off" | "new-key") {
+                    let word = rest.split_whitespace().next();
+                    if !matches!(word, Some("off" | "new-key" | "allow" | "deny")) {
                         let interface = rest.strip_prefix("qr").map(str::trim);
                         let link = interface
                             .filter(|name| !name.is_empty())
@@ -1748,6 +1759,7 @@ impl App {
                         self.overlay = Some(Overlay::Remote {
                             link,
                             since: Instant::now(),
+                            asked: self.asked_now(),
                         });
                     }
                     false
@@ -1908,17 +1920,22 @@ impl App {
                 }),
                 _ => Some(Overlay::Help { scroll }),
             },
-            Overlay::Remote { link, since } => match key.code {
+            Overlay::Remote { link, since, asked } if !self.devices().is_empty() => {
+                self.request_key(key, close, (link, since, asked))
+            }
+            Overlay::Remote { link, since, asked } => match key.code {
                 _ if close => None,
                 KeyCode::Left => Some(Overlay::Remote {
                     link: link.saturating_sub(1),
                     since,
+                    asked,
                 }),
                 KeyCode::Right => Some(Overlay::Remote {
                     link: link + 1,
                     since,
+                    asked,
                 }),
-                _ => Some(Overlay::Remote { link, since }),
+                _ => Some(Overlay::Remote { link, since, asked }),
             },
             Overlay::Settings { row, picker } => self.settings_key(key, row, picker, close),
             Overlay::Model(mut picker) => match picker.key(key, close) {
@@ -5002,6 +5019,7 @@ pub(super) mod tests {
         app.overlay = Some(Overlay::Remote {
             link: 0,
             since: Instant::now(),
+            asked: None,
         });
         assert!(app.waits_for_page());
         let mut reading = app.reading.clone();

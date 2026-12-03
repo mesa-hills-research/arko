@@ -1910,18 +1910,16 @@ impl Harness {
     }
 
     /// `/remote` starts the page (on the address given, else where it was
-    /// last, else 127.0.0.1), or shows its links again. `/remote off` stops
-    /// it, and `/remote new-key` makes a new key, which ends the page's
-    /// sessions.
+    /// last, else 127.0.0.1), or shows its links again, with a new code.
+    /// `/remote off` stops it, and `/remote new-key` ends the links and the
+    /// page's sessions.
     pub(crate) async fn remote_command(&mut self, command: &str) {
         let argument = command.strip_prefix("/remote").unwrap_or_default().trim();
         match argument {
             "" if self.remote.is_some() => {
                 if let Some(addr) = self.remote.as_ref().map(remote::Server::addr) {
-                    match self.remote_key(false) {
-                        Ok(key) => self.announce_remote(addr, &key),
-                        Err(error) => self.say(Level::Error, &ui::sentence(&error)),
-                    }
+                    let code = self.gauges.pairing.new_code();
+                    self.announce_remote(addr, &code);
                 }
             }
             "" | "on" => {
@@ -1929,24 +1927,28 @@ impl Harness {
                 self.start_remote(bind).await;
             }
             qr if qr == "qr" || qr.starts_with("qr ") => self.remote_qr(qr[2..].trim()),
+            answer
+                if ["allow", "deny"]
+                    .iter()
+                    .any(|word| answer.split_whitespace().next() == Some(*word)) =>
+            {
+                self.answer_device(answer)
+            }
             "off" => {
-                let was_on = self.remote.is_some();
-                // Its saved sessions end also when it isn't on.
-                let ended = self.stop_page().await;
-                let text = match (was_on, ended) {
-                    (false, _) => "The web page isn't on.",
-                    (true, true) => {
-                        "The web page is off, and its links and sessions no longer work. /remote starts it again."
-                    }
-                    (true, false) => "The web page is off. /remote starts it again.",
+                let text = if self.remote.is_some() {
+                    "The web page is off, and its links and sessions no longer work. /remote starts it again."
+                } else {
+                    "The web page isn't on."
                 };
+                // Its sessions end also when it isn't on.
+                self.stop_page().await;
                 self.output.line(&self.output.dim(text));
             }
             "new-key" => match self.new_page_key().await {
                 Err(error) => self.say(Level::Error, &ui::sentence(&error)),
                 Ok(None) => self
                     .output
-                    .line("The session has a new key. /remote starts the web page with it."),
+                    .line("The web page's sessions ended. /remote starts it with a new link."),
                 Ok(Some(_)) => {}
             },
             other => match remote::parse_bind(other) {
@@ -1960,48 +1962,62 @@ impl Harness {
         }
     }
 
-    /// The session's key (a new one when `new`).
-    pub(crate) fn remote_key(&self, new: bool) -> Result<String, String> {
-        let path = self.session.dir.join(remote::KEY_FILE);
-        if new {
-            remote::new_key(&path)
-        } else {
-            remote::session_key(&path)
+    /// `/remote allow [N]` lets in the device that waits as request N, or the
+    /// only one waiting, and `/remote deny [N]` turns it away.
+    pub(crate) fn answer_device(&self, argument: &str) {
+        let out = &self.output;
+        let mut words = argument.split_whitespace();
+        let allow = words.next() == Some("allow");
+        let waiting = self.gauges.pairing.requests();
+        let id = match (words.next(), waiting.as_slice()) {
+            (Some(number), _) => match number.parse::<u64>() {
+                Ok(id) => id,
+                Err(_) => {
+                    out.line(&out.error(&format!("`{number}` isn't a request's number.")));
+                    return;
+                }
+            },
+            (None, [request]) => request.id,
+            (None, []) => {
+                out.line("No device asks to open the web page.");
+                return;
+            }
+            (None, more) => {
+                out.line(&device_requests(more));
+                return;
+            }
+        };
+        match self.gauges.pairing.answer(id, allow) {
+            // (The transcript says so, and the line prompt here.)
+            Some(request) if allow => {
+                out.echo(&format!("{} can open the web page.", request.named()));
+            }
+            Some(request) => out.line(&format!("Turned away {}.", request.named())),
+            None => out.line(&out.error(&format!("No device asks as request {id}."))),
         }
     }
 
-    /// Tells the web page's clients it is stopping and ends its saved
-    /// sessions, even if the page is off. Returns whether the sessions ended
-    /// and tells the clients if they didn't.
-    pub(crate) async fn stop_page(&mut self) -> bool {
+    /// Tells the web page's clients it is stopping and ends its sessions,
+    /// even if the page is off.
+    pub(crate) async fn stop_page(&mut self) {
         if self.remote.is_some() {
             self.feed
                 .notice(Level::Warn, "The web page was turned off.");
             self.stop_remote().await;
         }
-        match remote::forget_sessions(&self.session.dir) {
-            Ok(None) => true,
-            Ok(Some(new_key)) => {
-                self.feed.notice(Level::Warn, &new_key);
-                true
-            }
-            Err(error) => {
-                self.feed.notice(Level::Error, &error);
-                false
-            }
-        }
+        self.gauges.pairing.forget();
     }
 
-    /// Gives the page a new key and tells its clients the old links no
-    /// longer work. A running page keeps its port.
+    /// Ends the page's links and sessions, and tells its clients the old
+    /// links no longer work. A running page keeps its port, with a new code.
     pub(crate) async fn new_page_key(&mut self) -> Result<Option<remote::Page>, String> {
-        self.remote_key(true)?;
+        self.gauges.pairing.forget();
         match self.remote_bind.filter(|_| self.remote.is_some()) {
             // On the same port, so the old links are dead.
             Some((bind, _)) => {
                 self.feed.notice(
                     Level::Warn,
-                    "The session's key was changed, so the old links no longer work.",
+                    "The web page has a new key, so the old links and sessions no longer work.",
                 );
                 self.serve_page(bind).await.map(Some)
             }
@@ -2049,7 +2065,6 @@ impl Harness {
         bind: remote::Bind,
         fallback: bool,
     ) -> Result<remote::Page, String> {
-        let key = self.remote_key(false)?;
         // A page served before is served on its port again, if it is free.
         let earlier = self.remote_bind.map(|(_, port)| port);
         let served = self.remote.as_ref().map(remote::Server::addr);
@@ -2066,7 +2081,7 @@ impl Harness {
             start(
                 bind,
                 earlier,
-                key.clone(),
+                harness.gauges.pairing.clone(),
                 remote::Info {
                     model: harness.settings.describe(&harness.settings.main),
                     workspace: harness.settings.workspace.display().to_string(),
@@ -2077,7 +2092,6 @@ impl Harness {
                 harness.images.clone(),
                 harness.remote_actions.clone(),
                 harness.gauges.clone(),
-                Some(harness.session.dir.join(remote::SESSIONS_FILE)),
                 remote::Project {
                     workspace: harness.settings.workspace.clone(),
                     root: harness.root.clone(),
@@ -2098,7 +2112,7 @@ impl Harness {
                         };
                         match start(self, again, None) {
                             Ok(server) => {
-                                self.show_page(&server, &key);
+                                self.show_page(&server);
                                 self.remote = Some(server);
                             }
                             Err(_) => {
@@ -2113,8 +2127,11 @@ impl Harness {
             _ => (start(self, bind, earlier)?, self.remote.take()),
         };
         self.remote_bind = Some((bind, server.addr().port()));
-        let page = self.show_page(&server, &key);
-        self.announce_remote(server.addr(), &key);
+        // A new code before the status has the page, so no reading of it
+        // shows a code about to give way.
+        let code = self.gauges.pairing.new_code();
+        self.show_page(&server);
+        let page = self.announce_remote(server.addr(), &code);
         self.remote = Some(server);
         if let Some(replaced) = replaced {
             replaced.stop().await;
@@ -2122,52 +2139,62 @@ impl Harness {
         Ok(page)
     }
 
-    /// The page `server` serves with `key`, in the status (before its links
-    /// are said, so a view that waits for the page finds it as they come).
-    fn show_page(&self, server: &remote::Server, key: &str) -> remote::Page {
-        let (links, note) = remote::links(server.addr(), key);
+    /// The page `server` serves, in the status (before its links are said,
+    /// so a view that waits for the page finds it as they come). The status
+    /// gives its links the code out when it's read.
+    fn show_page(&self, server: &remote::Server) {
+        let (links, note) = remote::links(server.addr(), "");
         let page = remote::Page {
             addr: server.addr(),
             links,
             note,
         };
-        *lock(&self.gauges.page) = Some(page.clone());
+        *lock(&self.gauges.page) = Some(page);
         self.gauges.touch();
         // The user can answer approvals there.
         self.asker.approvals.set_page_served(true);
-        page
     }
 
-    /// Stops the web page, and its streams end. Its saved sessions outlast
-    /// it, for when it starts again (see [`Self::stop_page`]).
+    /// Stops the web page, and its streams end, and so does its link's code.
+    /// Its saved sessions outlast it, for when it starts again (see
+    /// [`Self::stop_page`]).
     pub(crate) async fn stop_remote(&mut self) {
         if let Some(server) = self.remote.take() {
             lock(&self.gauges.page).take();
+            self.gauges.pairing.end_code();
             self.gauges.touch();
             self.asker.approvals.set_page_served(false);
             server.stop().await;
         }
     }
 
-    /// Prints the links to the page (with the key, which is never logged), best
-    /// first, and a QR code of the first that other devices can open.
-    pub(crate) fn announce_remote(&self, addr: std::net::SocketAddr, key: &str) {
+    /// Prints the links to the page with `code`, a new one, best first, and
+    /// a QR code of the first that other devices can open, and returns the
+    /// page with them.
+    pub(crate) fn announce_remote(&self, addr: std::net::SocketAddr, code: &str) -> remote::Page {
         let out = &self.output;
-        let (links, note) = remote::links(addr, key);
-        if self.shows_page_links {
-            // The page's clients read the transcript too, with where it serves,
-            // without the key.
+        let (links, note) = remote::links(addr, code);
+        let page = remote::Page {
+            addr,
+            links: links.clone(),
+            note: note.clone(),
+        };
+        // The transcript, which the page's clients read too, says where the
+        // page is served, without the code, where a full-screen view or an
+        // app shows the links itself.
+        if self.shows_page_links || !out.at_line_prompt() {
             let mut lines = vec!["The web page is served at these addresses.".to_string()];
             lines.extend(links.iter().map(|link| {
                 let address = link.url.split('#').next().unwrap_or_default();
                 format!("  {address}")
             }));
-            lines.push(format!(
-                "Its links, with the session's key, are in {}.",
-                self.app_name
-            ));
+            lines.push(if self.shows_page_links {
+                format!("Its links are in {}.", self.app_name)
+            } else {
+                "/remote shows its links.".to_string()
+            });
             out.line(&lines.join("\n"));
-            return;
+            return page;
         }
         let mut lines = Vec::new();
         for (n, link) in links.iter().enumerate() {
@@ -2195,9 +2222,10 @@ impl Harness {
                 "Only this machine can open it. For a phone, use /remote 0.0.0.0 (the network's devices, Tailscale's too) or an SSH tunnel.",
             ));
         }
-        out.line(&out.warn(
-            "The link holds the session's key, so whoever has it can follow this session and act in it. The page isn't encrypted, so on a network you don't trust, use an SSH tunnel or Tailscale. /remote off stops the page.",
-        ));
+        out.line(&out.warn(&format!(
+            "{} The page isn't encrypted, so on a network you don't trust, use an SSH tunnel or Tailscale. /remote off stops the page.",
+            remote::LINK_WORKS_ONCE
+        )));
         let others = links.iter().filter(|link| !link.loopback).count();
         if glyphs::symbols() != glyphs::Symbols::Ascii
             && let Some(link) = links.iter().find(|link| !link.loopback)
@@ -2212,6 +2240,7 @@ impl Harness {
             // (The full-screen view shows it in an overlay that stays.)
             out.echo(&code.join("\n"));
         }
+        page
     }
 
     /// `/remote qr [INTERFACE]` shows the QR code of the page's first link that
@@ -2224,7 +2253,8 @@ impl Harness {
             return;
         };
         // The page's clients read the transcript too, and the link and its
-        // code hold the key.
+        // QR code hold the link's code. An app shows them itself, and the
+        // full-screen view in the overlay `/remote qr` opens there.
         if self.shows_page_links {
             out.line(&format!(
                 "The web page's links and QR codes are in {}.",
@@ -2232,14 +2262,10 @@ impl Harness {
             ));
             return;
         }
-        let key = match self.remote_key(false) {
-            Ok(key) => key,
-            Err(error) => {
-                out.line(&out.error(&ui::sentence(&error)));
-                return;
-            }
-        };
-        let (links, note) = remote::links(addr, &key);
+        if !out.at_line_prompt() {
+            return;
+        }
+        let (links, note) = remote::links(addr, &self.gauges.pairing.code());
         if interface.is_empty()
             && let Some(note) = note
         {
@@ -5798,6 +5824,57 @@ pub(crate) fn is_remote_command(text: &str) -> bool {
     text == "/remote" || text.starts_with("/remote ")
 }
 
+/// What the line prompt says of the devices that ask to open the web page,
+/// with how to answer.
+pub(crate) fn device_requests(requests: &[remote::DeviceRequest]) -> String {
+    if let [request] = requests {
+        return format!(
+            "{}. /remote allow lets it in, and /remote deny turns it away.",
+            request.asks()
+        );
+    }
+    let mut lines = vec![format!(
+        "{} devices ask to open the web page. /remote allow N lets one in, and /remote deny N turns it away.",
+        requests.len()
+    )];
+    lines.extend(
+        requests
+            .iter()
+            .map(|request| format!("  {}  {}", request.id, request.named())),
+    );
+    lines.join("\n")
+}
+
+/// Prints at the line prompt each device that asks to open the web page, as
+/// it asks. The full-screen view and an app show them from the status.
+pub(crate) fn follow_devices(
+    pairing: Arc<remote::Pairing>,
+    output: Arc<Output>,
+) -> tokio::task::JoinHandle<()> {
+    let mut changes = pairing.changes();
+    tokio::spawn(async move {
+        let mut told = 0;
+        loop {
+            let waiting = pairing.requests();
+            let newest = waiting.iter().map(|request| request.id).max();
+            if let Some(newest) = newest.filter(|newest| *newest > told) {
+                told = newest;
+                if output.at_line_prompt() {
+                    let output = output.clone();
+                    // (A write to the terminal may wait.)
+                    let _ = tokio::task::spawn_blocking(move || {
+                        output.line(&output.warn(&device_requests(&waiting)));
+                    })
+                    .await;
+                }
+            }
+            if changes.changed().await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
 /// The link `/remote qr` shows, meaning the first other devices can open, or the
 /// one on `interface` (a name or an address). `Err` with what to tell the
 /// user when there is none, of a server on `addr`.
@@ -6220,6 +6297,22 @@ pub(crate) mod tests {
     mod question_messages {
         use super::*;
         include!("question_message_tests.rs");
+    }
+
+    /// An agent that reads every file it can and calls the web page's API
+    /// can't approve its own request, in its own file.
+    #[cfg(unix)]
+    mod approval_attack {
+        use super::*;
+        include!("approval_attack_tests.rs");
+    }
+
+    /// The web page's codes and cookies reach nothing an agent reads, in its
+    /// own file.
+    #[cfg(unix)]
+    mod remote_secrets {
+        use super::*;
+        include!("remote_secrets_tests.rs");
     }
 
     /// What the model is sent, measured (an ignored test), in its own file.
@@ -7576,6 +7669,7 @@ pub(crate) mod tests {
             background: background.clone(),
             feed: Some(feed.clone()),
             page: Mutex::default(),
+            pairing: Arc::new(remote::Pairing::open(&session.dir).with_feed(feed.clone())),
             changed: Default::default(),
             title: Default::default(),
             published: Default::default(),
@@ -11471,19 +11565,83 @@ pub(crate) mod tests {
             })
             .await;
         let addr = harness.remote.as_ref().expect("the page is on").addr();
-        let key = std::fs::read_to_string(harness.session.dir.join(remote::KEY_FILE)).unwrap();
+        let code = harness.gauges.pairing.code();
         let http = arko_ai::http_client();
         let base = format!("http://{addr}");
         let response = http
             .post(format!("{base}/api/session"))
-            .body(serde_json::json!({ "key": key.trim() }).to_string())
+            .body(serde_json::json!({ "key": code }).to_string())
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), 204);
+        assert_eq!(response.status(), 202);
         let cookie = response.headers()["set-cookie"].to_str().unwrap();
         let cookie = cookie.split(';').next().unwrap().to_string();
+        // The user lets the device in.
+        let pairing = &harness.gauges.pairing;
+        let request = pairing.requests().pop().expect("the device waits");
+        pairing.answer(request.id, true).unwrap();
         (http, base, cookie)
+    }
+
+    /// The line prompt says each device that asks to open the web page as it
+    /// asks, with how to answer. A full-screen view or an app shows them from
+    /// the status instead.
+    #[tokio::test]
+    async fn the_line_prompt_says_which_devices_ask() {
+        struct Printed(Arc<std::sync::Mutex<Vec<String>>>);
+        impl ui::Printer for Printed {
+            fn print(&mut self, text: String) -> Result<(), ()> {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .extend(text.lines().map(str::to_string));
+                Ok(())
+            }
+        }
+        let lines: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let output = Arc::new(Output::new(Some(Box::new(Printed(lines.clone()))), false));
+        let pairing = Arc::new(remote::Pairing::default());
+        let follower = follow_devices(pairing.clone(), output.clone());
+        let lan: std::net::IpAddr = "192.168.1.23".parse().unwrap();
+        let printed = |count: usize| {
+            let lines = lines.clone();
+            async move {
+                tokio::time::timeout(Duration::from_secs(5), async {
+                    while lines.lock().unwrap().len() < count {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                })
+                .await
+                .expect("the line prompt says it");
+                lines.lock().unwrap().clone()
+            }
+        };
+        let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) Safari/604.1";
+        let ask = |hash: &str, agent: &str| {
+            let now = std::time::Instant::now();
+            let code = pairing.code();
+            pairing.admit(&code, hash.repeat(64), agent, lan, now);
+        };
+        ask("a", iphone);
+        assert_eq!(
+            printed(1).await,
+            [
+                "Safari on iPhone (192.168.1.23) asks to open the web page. /remote allow lets it in, and /remote deny turns it away."
+            ]
+        );
+        // A second device lists both.
+        ask("b", "curl/8.5.0");
+        let lines = printed(4).await;
+        assert_eq!(
+            lines[1..],
+            [
+                "2 devices ask to open the web page. /remote allow N lets one in, and /remote deny N turns it away.",
+                "  1  Safari on iPhone (192.168.1.23)",
+                "  2  curl (192.168.1.23)",
+            ]
+        );
+        follower.abort();
     }
 
     /// The page's history, as (kind, text, delivery).

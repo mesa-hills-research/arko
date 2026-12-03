@@ -75,8 +75,11 @@ pub(crate) struct Gauges {
     /// What the clients show of the session, whose items name the calls
     /// that can move.
     pub(crate) feed: Option<remote::Feed>,
-    /// The web page, while it is served.
+    /// The web page, while it is served. Its links get the code out when the
+    /// status is read.
     pub(crate) page: Mutex<Option<remote::Page>>,
+    /// The web page's link code and the sessions it let in.
+    pub(crate) pairing: Arc<remote::Pairing>,
     /// The session's name, as the harness last published it.
     pub(crate) title: Mutex<String>,
     /// Rings when something the status shows changed ([`touch`](Self::touch)).
@@ -135,6 +138,10 @@ impl Gauges {
             .background
             .manager()
             .map(|jobs| jobs.watch_foreground_calls());
+        // The page's links change with their code, and the devices waiting
+        // come and go, also as a code or a wait expires.
+        let pairing = self.pairing.clone();
+        let mut codes = pairing.changes();
         tokio::spawn(async move {
             let mut working = false;
             loop {
@@ -155,9 +162,19 @@ impl Gauges {
                         std::future::pending::<()>().await;
                     }
                 };
+                let served = lock(&this.page).is_some();
+                let expires = pairing.next_expiry().filter(|_| served);
+                let expiry = async {
+                    match expires {
+                        Some(at) => tokio::time::sleep_until(at.into()).await,
+                        None => std::future::pending().await,
+                    }
+                };
                 tokio::select! {
                     () = this.changed.notified() => {}
                     () = moves => {}
+                    _ = codes.changed() => {}
+                    () = expiry => {}
                     update = updates.recv() => {
                         if let Err(broadcast::error::RecvError::Closed) = update {
                             break;
@@ -308,6 +325,8 @@ impl remote::Meter for Gauges {
         let conversations = lock(&self.conversations).clone();
         let page = lock(&self.page).clone();
         let title = lock(&self.title).clone();
+        let page = page.map(|page| page.with_code(&self.pairing.code()));
+        let devices = self.pairing.requests();
         // What new workers hand over at, on their model (as the workflow
         // has them until the crew is told).
         reading("reading the workers' sizes");
@@ -463,6 +482,7 @@ impl remote::Meter for Gauges {
             conversations,
             questions,
             approvals,
+            devices,
             page,
             title,
             context_window: stats.context_window,
@@ -664,6 +684,7 @@ mod tests {
             background: Arc::default(),
             feed: Some(feed.clone()),
             page: Mutex::default(),
+            pairing: Arc::default(),
             changed: Default::default(),
             title: Default::default(),
             published: Default::default(),
