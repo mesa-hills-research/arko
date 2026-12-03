@@ -3531,6 +3531,9 @@ impl Indexes {
         let Some(build_guard) = lock_unless_stopped(&entry.build_lock, stop.as_deref()) else {
             return Err(stopped(stop.as_deref()));
         };
+        // Read again with the lock held, since a creation before this one may
+        // have built the index meanwhile.
+        let existing = store::load_manifest(&layout.dir).ok();
         // A watcher with the old settings stops, and it restarts with the new
         // ones. It waits for the lock watching its stop, so it ends once the
         // build is done.
@@ -3603,7 +3606,7 @@ impl Indexes {
                 kind == Kind::Docs,
                 self.timing.force_polling,
             );
-            match opened {
+            let built = match opened {
                 Ok(mut changes) => {
                     let last = monitor::drain(changes.as_mut());
                     let built = self.build_locked(&entry, &manifest, Caller::Interactive);
@@ -3629,7 +3632,14 @@ impl Indexes {
                     notes.push(format!("the watcher failed ({error})"));
                     self.build_locked(&entry, &manifest, Caller::Interactive)
                 }
+            };
+            // A first build that failed leaves nothing, removed while the
+            // lock is held, so a creation after it keeps what it builds. (The
+            // entry stays, since another creation may wait on it.)
+            if built.is_err() && existing.is_none() {
+                let _ = std::fs::remove_dir_all(&layout.dir);
             }
+            built
         };
         if let Some(thread) = old_watcher {
             let _ = thread.join();
@@ -3637,10 +3647,7 @@ impl Indexes {
         let record = match built {
             Ok(record) => record,
             Err(error) => {
-                // (Its entry stays, since another creation may wait on it.)
-                if existing.is_none() {
-                    let _ = std::fs::remove_dir_all(&layout.dir);
-                } else {
+                if existing.is_some() {
                     // Its published generation stays, and so does watching it.
                     self.watch_again(&entry, &manifest);
                 }

@@ -580,3 +580,70 @@ fn a_build_stopped_once_admitted_runs_to_its_end() {
         );
     }
 }
+
+/// A first build that fails removes what it left while it holds the build
+/// lock, so a creation after it, which publishes while the failed one still
+/// waits for its old watcher to end, keeps its index.
+#[test]
+fn a_failed_first_build_leaves_a_later_creations_index() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let _entered = runtime.enter();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("proj");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("lib.rs"), "pub fn first() {}\n").unwrap();
+    let indexes = open_indexes(&temp.path().join("data"), &root);
+    let layout = Layout::new(
+        indexes
+            .indexes_dir()
+            .join(store::index_id(&root, Kind::Code)),
+    );
+    let entry = indexes.entry(&layout);
+    std::fs::create_dir_all(&layout.dir).unwrap();
+    // The first build can't make its state folder.
+    std::fs::write(layout.state(), "not a folder").unwrap();
+    // A watcher that ends only when told, so the failed creation waits for
+    // it after its build.
+    let (end, ended) = std::sync::mpsc::channel::<()>();
+    let watching = Arc::new(AtomicBool::new(false));
+    *lock(&entry.watcher) = Some(WatchThread {
+        stop: watching.clone(),
+        thread: std::thread::spawn(move || {
+            let _ = ended.recv();
+        }),
+    });
+    let first = std::thread::spawn({
+        let (indexes, root) = (indexes.clone(), root.clone());
+        move || indexes.create_blocking(&first_index(&root))
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !watching.load(Ordering::SeqCst) {
+        assert!(
+            Instant::now() < deadline,
+            "the creation never stopped the watcher"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    loop {
+        if entry.build_lock.try_lock().is_ok() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the failed creation kept the lock"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let _ = std::fs::remove_file(layout.state());
+    let later = indexes.create_blocking(&CreateArgs {
+        name: Some("later".into()),
+        ..first_index(&root)
+    });
+    end.send(()).unwrap();
+    let failed = first.join().unwrap();
+    let kept = index2::status(&layout.state()).is_ok();
+    runtime.block_on(indexes.shutdown());
+    assert!(failed.is_err());
+    assert!(later.is_ok(), "{:?}", later.err());
+    assert!(kept, "the failed creation removed the later one's index");
+}
