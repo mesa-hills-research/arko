@@ -876,7 +876,12 @@ async fn wait_until_in(page: Page) {
         if WAITS.with(|waits| waits.get()) != wait {
             return;
         }
-        match request("GET", "/api/session", None).await {
+        let answer = request("GET", "/api/session", None).await;
+        // (A new link, or a lock, while it asked.)
+        if WAITS.with(|waits| waits.get()) != wait {
+            return;
+        }
+        match answer {
             Some((204, _)) => {
                 page.locked.set(None);
                 return connect(page);

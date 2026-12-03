@@ -20,6 +20,8 @@ pub fn Devices() -> impl IntoView {
     let sending = RwSignal::new(false);
     Effect::new(move |_| {
         let Some(id) = first.with(|first| first.as_ref().map(|request| request.id)) else {
+            // (A request that comes later, with this one's number, waits too.)
+            ready.set(None);
             return;
         };
         if ready.get_untracked() == Some(id) {

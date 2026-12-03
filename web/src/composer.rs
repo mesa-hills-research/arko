@@ -605,12 +605,15 @@ pub fn Composer() -> impl IntoView {
                     </div>
                 })}
                 <crate::questions::Replying />
-                <crate::devices::Devices />
                 // Each feed's requests in a tray of their own, whose IDs
-                // the last one gave too.
+                // the last one gave too, and its devices in a card of their
+                // own, numbered from 1 again.
                 {move || {
                     page.feeds.track();
-                    view! { <crate::approvals::Tray draft=draft switch=switch /> }
+                    view! {
+                        <crate::devices::Devices />
+                        <crate::approvals::Tray draft=draft switch=switch />
+                    }
                 }}
                 <Show when=move || page.worker.get().is_none()>
                     <crate::attach::Chips />
