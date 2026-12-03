@@ -1054,8 +1054,30 @@ pub fn key_states() -> Vec<KeyState> {
 /// they are now. What this process reads otherwise ([`use_env`]) stays as
 /// it is. It may wait for the keyring, so call it off a UI thread.
 pub fn key_states_in(root: &Path) -> Vec<KeyState> {
+    keys_in(root).states
+}
+
+/// The API keys of an Arko folder and the keyring's state, from one read of
+/// the keyring.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeysRead {
+    /// Every API key's state, in the keys menu's order.
+    pub states: Vec<KeyState>,
+    /// Why the keyring can't be used, when it can't ([`keyring_note`]).
+    pub keyring: Option<KeyringNote>,
+}
+
+/// The API keys for the sessions of Arko's folder `root`, as
+/// [`key_states_in`] gives them, and the keyring's state, as
+/// [`keyring_note_in`] gives it, from one read of the keyring, so a keyring
+/// that asks to be unlocked asks once. It may wait for the keyring, so call
+/// it off a UI thread.
+pub fn keys_in(root: &Path) -> KeysRead {
     crate::keyring::load(root, true);
-    crate::context::with_env(Env::for_folder_in(None, true, Some(root)), key_states)
+    crate::context::with_env(Env::for_folder_in(None, true, Some(root)), || KeysRead {
+        states: key_states(),
+        keyring: keyring_note(),
+    })
 }
 
 /// `key`'s state now.
@@ -1489,8 +1511,7 @@ pub struct KeyringNote {
 /// says it, with the keyring read again. It may wait for the keyring, so
 /// call it off a UI thread.
 pub fn keyring_note_in(root: &Path) -> Option<KeyringNote> {
-    crate::keyring::load(root, true);
-    crate::context::with_env(Env::for_folder_in(None, true, Some(root)), keyring_note)
+    keys_in(root).keyring
 }
 
 /// Why the keyring of the session's Arko folder can't be used, when it
@@ -2614,6 +2635,48 @@ mod tests {
                 .map(String::as_str),
             Some("AIzaGemini9876543210")
         );
+    }
+
+    /// An app's read of the keys and the keyring's state calls the keyring
+    /// once for each key, and a keyring that stays locked once in all, so
+    /// it asks to be unlocked at most once.
+    #[test]
+    fn one_read_of_the_keys_asks_the_keyring_once() {
+        struct Counting(crate::keyring::Memory, std::sync::atomic::AtomicUsize);
+        impl crate::keyring::Store for Counting {
+            fn get(&self, account: &str) -> Result<Option<String>, crate::keyring::Problem> {
+                self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                self.0.get(account)
+            }
+            fn set(
+                &self,
+                account: &str,
+                label: &str,
+                value: &str,
+            ) -> Result<(), crate::keyring::Problem> {
+                self.0.set(account, label, value)
+            }
+            fn delete(&self, account: &str) -> Result<(), crate::keyring::Problem> {
+                self.0.delete(account)
+            }
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("arko");
+        let store = Arc::new(Counting(
+            crate::keyring::Memory::failing(crate::keyring::Problem::Failed("it's locked".into())),
+            std::sync::atomic::AtomicUsize::new(0),
+        ));
+        crate::keyring::use_store(&root, store.clone());
+        let calls = || store.1.swap(0, std::sync::atomic::Ordering::SeqCst);
+        let read = keys_in(&root);
+        assert!(read.keyring.is_some_and(|note| !note.unreachable));
+        assert_eq!(read.states.len(), KEYS.len());
+        assert_eq!(calls(), 1, "one prompt");
+        // Unlocked, one call for each key.
+        store.0.fail(None);
+        let read = keys_in(&root);
+        assert_eq!(read.keyring, None);
+        assert_eq!(calls(), KEYS.len());
     }
 
     /// A key added is saved in the keyring, and nowhere else. Removed, it
