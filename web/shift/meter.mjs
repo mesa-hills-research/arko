@@ -1130,6 +1130,15 @@ class Run {
         rows = 0;
       }
     } else if (taller > 0) {
+      // (Reading, a taller view gives back what shorter ones took while
+      // the reader followed as earlier lines at its top where it would
+      // leave blank below the end, every line coming down alike.)
+      const down = rows > 0 ? downAlike(before, after) : null;
+      const pinned = after.endRaw !== null && Math.round(blankBelow(after)) === 0;
+      if (down !== null && (pinned || after.start) && down <= this.owed + 1) {
+        this.meter.tally(this.meter.allowed, key("a taller view gives back to a reader")).add(rows);
+        rows = 0;
+      }
       this.owed = Math.max(0, this.owed - taller * after.dpr);
     }
     if (sideways > rows) {
@@ -2525,6 +2534,28 @@ async function pixelCases(cdp, agent) {
       return frames ? `"Working…" stood under the new card for ${frames} of 6 frames before the status came` : null;
     }, view);
   }
+  // The answer panel opens over a reader who scrolled up a little, a row
+  // comes, and the question is settled elsewhere. The panel's height comes
+  // back as earlier lines at the top rather than blank below the end, and
+  // the reader reads on.
+  await play(1, 'a panel that closes while reading leaves no blank below the end', async (run) => {
+    await run.metrics(380, 700);
+    await run.fill();
+    await run.feed({ do: 'ask', id: 'q1', text: `${run.some(4, 4)}?`, choices: ['Yes', 'No'], waits: false });
+    await run.settle(null);
+    if (!(await run.evaluate(`!!document.querySelector('section.answers:not(.ended)')`))) return 'the answer panel didn\'t open';
+    const up = await run.roll(-48, 0);
+    if (up.choice !== 'read') return `not reading after a scroll up (${up.choice})`;
+    await run.feed({ do: 'notice', text: run.words(4) });
+    await run.settle(null);
+    await run.feed({ do: 'answered', id: 'q1', text: 'Yes' });
+    await run.settle(null);
+    const after = await run.look();
+    if (await run.evaluate(`!!document.querySelector('section.answers')`)) return 'the panel stayed';
+    const blank = Math.round(blankBelow(after));
+    if (blank > 0) return `${blank} device px of blank below the end`;
+    return after.choice === 'read' ? null : `the reader's choice went ${after.choice}`;
+  });
   for (const ratio of RATIOS) {
     await play(ratio, 'three scrolls up of 0.4 in one gesture', async (run) => {
       const a = await run.fill();

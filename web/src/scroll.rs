@@ -1204,6 +1204,7 @@ impl State {
                 let follows = self.choice == Choice::Follow && self.hold.is_none() && painted.shows;
                 if painted.height > 0.0 && exact(by) != 0.0 {
                     let blank = (painted.top + painted.height - geometry.end).max(0.0);
+                    let lent = self.owed;
                     let (up, owed) = resized(
                         by * geometry.ratio,
                         blank * geometry.ratio,
@@ -1224,6 +1225,17 @@ impl State {
                     }
                     if up < 0.0 {
                         top += up / geometry.ratio;
+                    }
+                    // Reading, a taller view (a panel below that closed)
+                    // gives back what shorter ones took while the reader
+                    // followed as earlier lines at its top, rather than
+                    // blank below the end while lines are hidden above, the
+                    // lines being read coming down by as much, and the
+                    // reader reads on.
+                    if by > 0.0 && self.choice == Choice::Read && self.hold.is_none() {
+                        let back = (lent - owed) / geometry.ratio;
+                        let blank = (top + geometry.height - geometry.end).max(0.0);
+                        top -= blank.min(back).min(top);
                     }
                 }
                 // Closing brings a follower back even if output came while
