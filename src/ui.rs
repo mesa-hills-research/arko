@@ -1245,7 +1245,7 @@ impl EventPrinter {
                     self.output.echo(
                         &self
                             .output
-                            .dim("  (the response broke off, so what it said is said again)"),
+                            .dim("  (the response broke off and starts again)"),
                     );
                 }
                 self.printed_since_request = (false, false);
@@ -1322,9 +1322,8 @@ impl EventPrinter {
                 self.forget_cache(event.agent_run_id);
                 // The report's last line has no newline after it.
                 self.flush();
-                self.output.echo(&self.output.dim(
-                    "  ⟳ handed over, and the agent continues in a fresh conversation from its report",
-                ));
+                self.output
+                    .echo(&self.output.dim("  ⟳ handed over to a fresh conversation"));
             }
             AgentEvent::ConversationCompacted {
                 input_tokens,

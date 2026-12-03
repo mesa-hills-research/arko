@@ -3099,8 +3099,7 @@ impl Feed {
             }
             AgentEvent::ConversationHandedOver { .. } if main => {
                 self.forget_messages(&mut state);
-                let text =
-                    "handed over, and the agent continues in a fresh conversation from its report";
+                let text = "handed over to a fresh conversation";
                 self.push(&mut state, notice(text.into(), Level::Info));
             }
             AgentEvent::ConversationCompacted {
