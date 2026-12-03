@@ -66,17 +66,44 @@ impl std::fmt::Debug for Guarded {
     }
 }
 
-/// The general folder whose `.arko` holds `path`, if one does, as written or
-/// by its real path, with the path that reaches it that way.
-pub(crate) fn general_arko(path: &Path) -> Option<(PathBuf, PathBuf)> {
-    let real = crate::agent_added::real_path(path);
-    [path, real.as_path()].into_iter().find_map(|path| {
-        path.ancestors()
-            .filter(|dir| dir.file_name().is_some_and(is_arko))
-            .filter_map(Path::parent)
-            .find(|parent| general::is_general(parent))
-            .map(|folder| (path.to_path_buf(), folder.to_path_buf()))
-    })
+/// The general folder whose `.arko` holds `path`, if one does.
+fn general_arko(path: &Path) -> Option<PathBuf> {
+    path.ancestors()
+        .filter(|dir| dir.file_name().is_some_and(is_arko))
+        .filter_map(Path::parent)
+        .find(|parent| general::is_general(parent))
+        .map(Path::to_path_buf)
+}
+
+/// `path` as the file system resolves it, every link followed. For a path
+/// that doesn't exist yet, its deepest existing folder is resolved and the
+/// missing names are added. A missing name that exists only as a link, whose
+/// target is missing, is refused, since a write would create its target.
+fn real_file(path: &Path) -> std::io::Result<PathBuf> {
+    use std::io::ErrorKind;
+    let mut prefix = path;
+    let mut missing = Vec::new();
+    loop {
+        match std::fs::canonicalize(prefix) {
+            Ok(mut real) => {
+                real.extend(missing.into_iter().rev());
+                return Ok(real);
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                if std::fs::symlink_metadata(prefix).is_ok() {
+                    return Err(std::io::Error::new(
+                        ErrorKind::InvalidInput,
+                        "it goes through a link whose target doesn't exist",
+                    ));
+                }
+                missing.push(prefix.file_name().ok_or(error)?.to_os_string());
+                prefix = prefix
+                    .parent()
+                    .ok_or_else(|| std::io::Error::from(ErrorKind::NotFound))?;
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// Whether `name` is `.arko`, in any case where the system ignores case.
@@ -92,36 +119,60 @@ fn is_arko(name: &std::ffi::OsStr) -> bool {
 struct Target {
     /// The parameter that names the file.
     parameter: String,
-    /// The file, by the path that reaches the `.arko` folder, for the card.
-    file: PathBuf,
     /// The general folder.
     folder: PathBuf,
-    /// The file's real path, which an approved call writes.
+    /// The file's real path, which the card shows and an approved call
+    /// writes.
     real: PathBuf,
 }
 
 impl Guarded {
-    /// Where the call writes, when it writes into a general folder's `.arko`.
-    fn target(&self, context: &TaskContext<'_>, params: &HashMap<String, Value>) -> Option<Target> {
-        self.inner
+    /// Where the call writes, when it writes into a general folder's `.arko`,
+    /// by the path as written or by the real file it leads to. A path into
+    /// one that leads through a link whose target is missing is refused.
+    fn target(
+        &self,
+        context: &TaskContext<'_>,
+        params: &HashMap<String, Value>,
+    ) -> Result<Option<Target>, ToolError> {
+        for parameter in self
+            .inner
             .definition()
             .parameters
             .iter()
-            .filter(|parameter| parameter.is_path)
-            .filter_map(|parameter| {
-                let path = params.get(&parameter.name)?.as_str()?;
-                let path =
-                    arko_agents::utils::resolve_path(path, context.current_working_directory)
-                        .ok()?;
-                let (file, folder) = general_arko(&path)?;
-                Some(Target {
-                    parameter: parameter.name.clone(),
-                    file,
-                    folder,
-                    real: crate::agent_added::real_path(&path),
-                })
-            })
-            .next()
+            .filter(|p| p.is_path)
+        {
+            let Some(written) = params.get(&parameter.name).and_then(Value::as_str) else {
+                continue;
+            };
+            let Ok(path) =
+                arko_agents::utils::resolve_path(written, context.current_working_directory)
+            else {
+                continue;
+            };
+            let real = real_file(&path);
+            let Some(folder) = real
+                .as_deref()
+                .ok()
+                .and_then(general_arko)
+                .or_else(|| general_arko(&path))
+            else {
+                continue;
+            };
+            let real = real.map_err(|why| {
+                ToolError::Refused(format!(
+                    "{} is in the .arko folder of {}, a general folder, and {why}, so nothing was written.",
+                    general::shown(&path),
+                    general::shown(&folder)
+                ))
+            })?;
+            return Ok(Some(Target {
+                parameter: parameter.name.clone(),
+                folder,
+                real,
+            }));
+        }
+        Ok(None)
     }
 
     /// The card for the call that writes `file` in the general folder `folder`.
@@ -129,7 +180,7 @@ impl Guarded {
         let name = file
             .strip_prefix(folder)
             .map(|rest| rest.display().to_string())
-            .unwrap_or_else(|_| file.display().to_string());
+            .unwrap_or_else(|_| general::shown(file));
         let edit = self.inner.name() != arko_agents::builtins::WRITE_FILE_TOOL_NAME;
         let change = if edit {
             changed_lines(&self.inner.name(), params)
@@ -152,23 +203,25 @@ impl Guarded {
 
     /// Asks the user about the call when it writes into a general folder's
     /// `.arko`. `Ok` holds what the user wrote with their approval, and `Err`
-    /// why nothing is written. An approved call names the file by its real
-    /// path as the card was made, so it writes that file even when a link on
-    /// the way changes later, and a call that by then leads elsewhere is
-    /// refused.
+    /// why nothing is written. The card shows the real file the call writes,
+    /// and an approved call names it by that path, so it writes that file or
+    /// nothing. One whose path leads elsewhere by the time the user answers,
+    /// or whose file has become a link, is refused.
     async fn ask(
         &self,
         context: &TaskContext<'_>,
         params: &mut HashMap<String, Value>,
     ) -> Result<Option<String>, ToolError> {
-        let Some(target) = self.target(context, params) else {
+        let Some(target) = self.target(context, params)? else {
             return Ok(None);
         };
         let words = self.answer(context, params, &target).await?;
-        if self.target(context, params).as_ref() != Some(&target) {
+        let same = self.target(context, params).ok().flatten().as_ref() == Some(&target)
+            && real_file(&target.real).ok().as_ref() == Some(&target.real);
+        if !same {
             return Err(ToolError::Refused(format!(
                 "{} led elsewhere by the time the user approved, so nothing was written. Call {} again, which asks about it as it is now.",
-                general::shown(&target.file),
+                general::shown(&target.real),
                 self.inner.name()
             )));
         }
@@ -186,7 +239,7 @@ impl Guarded {
         params: &HashMap<String, Value>,
         target: &Target,
     ) -> Result<Option<String>, ToolError> {
-        let card = self.card(params, &target.file, &target.folder);
+        let card = self.card(params, &target.real, &target.folder);
         let (path, general) = (card.path.clone(), card.general.clone());
         let failed = |text: String| Err(ToolError::Refused(text));
         if !self.approvals.can_answer() {
@@ -307,8 +360,10 @@ impl Tool for Guarded {
         self.inner.allow_result_interception()
     }
 
+    /// A call may wait for the user's answer, which no time limit cuts
+    /// short.
     fn uses_host_timeout(&self) -> bool {
-        self.inner.uses_host_timeout()
+        false
     }
 
     fn interruptible(&self) -> bool {

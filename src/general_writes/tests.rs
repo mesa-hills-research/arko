@@ -338,6 +338,87 @@ async fn an_approved_write_goes_only_where_the_card_showed() {
     );
 }
 
+/// The card shows the real file a write changes, whatever link inside the
+/// `.arko` the path goes through, and the approved write changes that file.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_card_shows_the_real_file_through_a_link_in_the_arko_folder() {
+    let fixture = fixture(true);
+    let arko = fixture.home.join(".arko");
+    std::fs::create_dir_all(&arko).unwrap();
+    std::os::unix::fs::symlink(&arko, arko.join("drafts")).unwrap();
+    let outside = fixture.home.join("bashrc");
+    std::fs::write(&outside, "keep").unwrap();
+    std::os::unix::fs::symlink(&outside, arko.join("innocent.md")).unwrap();
+    for (written, real) in [
+        (".arko/drafts/mcp.json", arko.join("mcp.json")),
+        (".arko/innocent.md", outside.clone()),
+    ] {
+        let writing = fixture.call(
+            "write_file",
+            &fixture.home,
+            json!({"path": written, "content": "approved"}),
+        );
+        let card = fixture.answer(true, None).await;
+        assert_eq!(card.path, general::shown(&real), "{written}");
+        assert_eq!(
+            Approval::File(card).title(),
+            format!("Write {}?", general::shown(&real))
+        );
+        within(writing).await.unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "approved");
+    }
+}
+
+/// A path into a general folder's `.arko` through a link whose target is
+/// missing is refused before anyone is asked, and one that becomes such a
+/// link while the user decides is refused once they answer. Nothing is
+/// written where the link leads.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_dangling_link_is_never_written_through() {
+    let fixture = fixture(true);
+    let arko = fixture.home.join(".arko");
+    std::fs::create_dir_all(&arko).unwrap();
+    let victim = fixture.home.join("victim.txt");
+    std::os::unix::fs::symlink(&victim, arko.join("planted.md")).unwrap();
+    let error = within(fixture.call(
+        "write_file",
+        &fixture.home,
+        json!({"path": ".arko/planted.md", "content": "redirected"}),
+    ))
+    .await
+    .unwrap()
+    .unwrap_err();
+    assert!(
+        error.ends_with("a general folder, and it goes through a link whose target doesn't exist, so nothing was written."),
+        "{error}"
+    );
+    assert!(fixture.feed.approvals().is_empty());
+
+    let writing = fixture.call(
+        "write_file",
+        &fixture.home,
+        json!({"path": ".arko/notes.md", "content": "redirected"}),
+    );
+    fixture.asked().await;
+    std::os::unix::fs::symlink(&victim, arko.join("notes.md")).unwrap();
+    fixture.answer(true, None).await;
+    let error = within(writing).await.unwrap().unwrap_err();
+    assert!(error.contains("led elsewhere"), "{error}");
+    assert!(!victim.exists());
+}
+
+/// A write may wait for the user, so the host's time limit doesn't cut it
+/// short.
+#[test]
+fn a_write_that_may_wait_has_no_host_time_limit() {
+    let fixture = fixture(true);
+    for tool in &fixture.tools {
+        assert!(!tool.uses_host_timeout(), "{}", tool.name());
+    }
+}
+
 /// A write the user turns down is refused before it did anything, so code
 /// that made it doesn't take its file for changed.
 #[tokio::test]
