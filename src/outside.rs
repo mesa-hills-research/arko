@@ -151,8 +151,9 @@ impl Outside {
     /// Where run `run` works, and the session's working directory when its
     /// writes may reach that too (see [`places`]).
     fn places_of(&self, run: Option<Uuid>) -> (PathBuf, Option<PathBuf>) {
-        let records = crate::lock(&self.workflow)
-            .upgrade()
+        // (The lock is let go before the workflow is asked.)
+        let workflow = crate::lock(&self.workflow).upgrade();
+        let records = workflow
             .map(|workflow| workflow.subagents())
             .unwrap_or_default();
         places(&records, run, &self.workspace)
@@ -282,47 +283,21 @@ pub fn command_guard() -> CommandGuard {
 }
 
 /// Whether a worker may start in `path`, named by its lead working in
-/// `directory`, while outside access is off. It may in the lead's directory
-/// or in the session's (`session`), unless a link leads out of them.
+/// `directory`, while outside access is off. It may where the command guard
+/// lets it change files ([`CommandGuard::check_workspace`]), in the lead's
+/// directory or the session's (`session`) but not in `~/.ssh`, unless a
+/// link leads out of the lead's.
 fn may_start_in(path: &str, directory: &Path, session: Option<&Path>) -> HookResult {
-    let dir = directory.display();
-    let reason = match leaves(path, directory) {
-        None => return HookResult::Continue,
-        Some(Leaves::Maybe(reason)) => Some(reason),
-        Some(Leaves::Outside) => None,
-    };
-    let reason = match (reason, session) {
-        (None, Some(session)) => {
-            // (A `~` path is judged as written, as the tool may expand it.)
-            let trimmed = path.trim();
-            let absolute = if trimmed.starts_with('~') {
-                trimmed.to_string()
-            } else {
-                directory.join(trimmed).display().to_string()
-            };
-            match leaves(&absolute, session) {
-                None => return HookResult::Continue,
-                Some(Leaves::Maybe(reason)) => Some(reason),
-                Some(Leaves::Outside) => None,
-            }
-        }
-        (reason, _) => reason,
-    };
-    let place = match session {
-        Some(session) => format!(
-            "your working directory `{dir}` and the session's `{}`",
-            session.display()
-        ),
-        None => format!("your working directory `{dir}`"),
-    };
-    HookResult::Reject(match reason {
-        None => format!(
-            "Refused: the workspace `{path}` is outside {place}. Give the worker a workspace inside it, or say why the task needs that one. {HINT}"
-        ),
-        Some(reason) => format!(
-            "Refused: the workspace `{path}` may lead outside {place} ({reason}). Give the worker a workspace inside it, or say why the task needs that one. {HINT}"
-        ),
-    })
+    if let Some(Leaves::Maybe(reason)) = leaves(path, directory) {
+        return HookResult::Reject(format!(
+            "Refused: the workspace `{path}` may lead outside your working directory `{}` ({reason}). Give the worker a workspace inside it, or say why the task needs that one. {HINT}",
+            directory.display()
+        ));
+    }
+    match command_guard().check_workspace(START_AGENT, path, directory, session) {
+        Ok(()) => HookResult::Continue,
+        Err(refusal) => HookResult::Reject(refusal.message),
+    }
 }
 
 /// What the user is told in a session whose file tools don't follow the
@@ -571,6 +546,34 @@ mod tests {
         assert_eq!(write(".bashrc"), None);
         #[cfg(unix)]
         assert!(write("/etc/arko-probe.conf").is_some());
+    }
+
+    /// Started in the home directory with outside access off, a worker
+    /// can't be started in a hidden folder of it, as nothing there may
+    /// change, but may in the home directory itself or a project.
+    #[cfg(unix)]
+    #[test]
+    fn workers_start_only_where_files_may_change() {
+        let Some(home) = std::env::home_dir() else {
+            return;
+        };
+        let outside = Arc::new(Outside::new(false, Vec::new(), home.clone()));
+        for workspace in [".ssh", ".cargo", "~/.ssh"] {
+            let reason = start_in(&outside, workspace.into())
+                .unwrap_or_else(|| panic!("`{workspace}` was let through"));
+            assert!(reason.contains("would start a worker in"), "{reason}");
+            assert!(reason.contains("/outside on"), "{reason}");
+        }
+        for workspace in [".", "Desktop/app"] {
+            assert_eq!(start_in(&outside, workspace.into()), None, "{workspace}");
+        }
+        // A worker in a project can't either.
+        let project = home.join("Desktop/app");
+        assert!(refused(may_start_in("../../.ssh", &project, Some(&home))).is_some());
+        assert_eq!(
+            refused(may_start_in("../other", &project, Some(&home))),
+            None
+        );
     }
 
     /// With outside access off, a worker writes in its workspace and in the

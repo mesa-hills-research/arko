@@ -480,16 +480,16 @@ async fn workers_started_before_and_after_a_change_follow_it() {
     let temp = tempfile::tempdir().unwrap();
     let outside = OutsideDir::new();
     let target = outside.0.join("outside.txt");
-    let elsewhere = temp.path().join("elsewhere");
+    let elsewhere = outside.0.join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
     let bodies: Bodies = Arc::default();
     let hold = Arc::new(Notify::new());
     let server = ModelServer::start(Arc::new({
         let (bodies, hold) = (bodies.clone(), hold.clone());
-        let target = target.display().to_string();
+        let (target, place) = (target.display().to_string(), elsewhere.display().to_string());
         move |_, body: String| {
             bodies.lock().unwrap().push(body.clone());
-            let (hold, target) = (hold.clone(), target.clone());
+            let (hold, target, place) = (hold.clone(), target.clone(), place.clone());
             Box::pin(async move {
                 if body.contains("You are agent run r1") {
                     if body.contains("call_w1") {
@@ -506,14 +506,14 @@ async fn workers_started_before_and_after_a_change_follow_it() {
                     let n = body.matches("call_m5").count();
                     tool_call(&format!("m5_{n}"), crew::WAIT_FOR_AGENTS, serde_json::json!({"timeout_seconds": 20}))
                 } else if body.contains("Wrote it.") {
-                    tool_call("m4", crew::START_AGENT, serde_json::json!({"agent": WORKER, "task": "Second.", "workspace": "../elsewhere"}))
+                    tool_call("m4", crew::START_AGENT, serde_json::json!({"agent": WORKER, "task": "Second.", "workspace": place}))
                 } else if body.contains("call_m2") {
                     let n = body.matches("call_m3").count();
                     tool_call(&format!("m3_{n}"), crew::WAIT_FOR_AGENTS, serde_json::json!({"timeout_seconds": 20}))
                 } else if body.contains("call_m1") {
                     tool_call("m2", crew::START_AGENT, serde_json::json!({"agent": WORKER, "task": "Write outside."}))
                 } else {
-                    tool_call("m1", crew::START_AGENT, serde_json::json!({"agent": WORKER, "task": "Write outside.", "workspace": "../elsewhere"}))
+                    tool_call("m1", crew::START_AGENT, serde_json::json!({"agent": WORKER, "task": "Write outside.", "workspace": place}))
                 }
             })
         }
@@ -554,7 +554,7 @@ async fn workers_started_before_and_after_a_change_follow_it() {
     assert_eq!(summary(&harness), "All done.");
     // Off, so the workspace outside was refused.
     let refusal = body(&bodies, "call_m1", "call_m2");
-    assert!(refusal.contains("Refused: the workspace"), "{refusal}");
+    assert!(refusal.contains("would start a worker in"), "{refusal}");
     // r1 started before the change, wrote after it, and was told.
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "x");
     let r1 = body(&bodies, "call_w1", "");

@@ -23,6 +23,8 @@
 - A worker's file writes may reach the session's working directory, not only its own workspace,
   and so may the workspaces of the workers it starts. A worker in an isolated workspace keeps to
   it. Commands a worker runs are still judged against its own workspace.
+- A worker starts only where the file tools may write: in temporary directories too, and not in
+  the home directory's hidden folders, such as `~/.ssh`, where it could otherwise change anything.
 - Refusals say why, and end with `/outside on`. A path inside the working directory is no longer
   called outside it.
 - The command guard reads the path `$(mktemp -d /tmp/x.XXXX)` names, checks where `mv` moves
