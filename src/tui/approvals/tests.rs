@@ -770,6 +770,55 @@ fn a_rows_option_goes_with_its_approval() {
     );
 }
 
+/// A profile saved for a project that is a general folder says
+/// "general folder" in the warning style in its row, why on its first line,
+/// and offers to save it for this session only, which O turns on.
+#[test]
+fn a_save_in_a_general_folder_offers_this_session_only() {
+    let approval = Approval::Profile(ProfileApproval {
+        name: "reviewer".into(),
+        model: "sol".into(),
+        effort: Some("high".into()),
+        scope: "this project".into(),
+        description: "Reviews each commit".into(),
+        folder: ".arko/profiles in ~, or in this session's folder".into(),
+        general: Some("~".into()),
+        ..ProfileApproval::default()
+    });
+    let mut app = with(vec![request("a1", approval)]);
+    let rows = screen(&mut app, 80, 30);
+    assert!(
+        rows.lines()
+            .any(|line| line == "   profile  reviewer  general folder  sol high"),
+        "{rows}"
+    );
+    alt_a(&mut app);
+    press(&mut app, KeyCode::Char('v'));
+    let rows = screen(&mut app, 80, 30);
+    let start = rows
+        .lines()
+        .position(|line| line.contains("Save the worker profile"))
+        .unwrap_or_else(|| panic!("{rows}"));
+    assert_eq!(
+        rows.lines().skip(start).take(8).collect::<Vec<_>>(),
+        [
+            "      Save the worker profile reviewer for every session started in ~, or only",
+            "      for this session?",
+            "      ~ is a general folder, not a project.",
+            "      Runs on sol at high effort.",
+            "      Reviews each commit",
+            "      Saved in .arko/profiles in ~, or in this session's folder.",
+            "      It has no instructions.",
+            "      [ ] Only for this session",
+        ],
+        "{rows}"
+    );
+    press(&mut app, KeyCode::Char('o'));
+    assert!(screen(&mut app, 80, 30).contains("[x] Only for this session"));
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(choices(&sent(&mut app)[0]), [("a1", true, true)]);
+}
+
 /// Alt+A and Esc give the keys back to the message box, and other letters
 /// are kept from it while the tray has them. A request that joins the tray
 /// starts checked, and the tray goes once its requests are answered

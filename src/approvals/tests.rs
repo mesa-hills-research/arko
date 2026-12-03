@@ -35,6 +35,7 @@ fn skill() -> SkillApproval {
                 text: None,
             },
         ],
+        general: None,
     }
 }
 
@@ -58,6 +59,7 @@ fn server() -> ServerApproval {
         shared: None,
         replaces: None,
         why: "Read and file this repository's issues.".into(),
+        general: None,
     }
 }
 
@@ -310,6 +312,143 @@ fn a_profile_says_its_mode_cache_and_nesting() {
     );
 }
 
+/// A save for a project that is a general folder says so in its row, its
+/// question and its first line, in the warning style, and names the folder
+/// where the details named this project's. A profile offers to save it for
+/// this session only.
+#[test]
+fn a_save_in_a_general_folder_says_so() {
+    let profile = Approval::Profile(ProfileApproval {
+        name: "judge".into(),
+        model: "sol".into(),
+        effort: Some("high".into()),
+        scope: "this project".into(),
+        description: "Judges renders".into(),
+        folder: ".arko/profiles in ~, or in this session's folder".into(),
+        general: Some("~".into()),
+        ..ProfileApproval::default()
+    });
+    assert_eq!(
+        (profile.scope(), profile.every_project(), profile.general()),
+        ("general folder", true, Some("~"))
+    );
+    assert_eq!(
+        profile.title(),
+        "Save the worker profile judge for every session started in ~, or only for this session?"
+    );
+    assert_eq!(profile.option().as_deref(), Some("Only for this session"));
+    assert_eq!(
+        lines(&profile),
+        [
+            (
+                Look::Warning,
+                "~ is a general folder, not a project.".to_string()
+            ),
+            (Look::Text, "Runs on sol at high effort.".to_string()),
+            (Look::Text, "Judges renders".to_string()),
+            (
+                Look::Text,
+                "Saved in .arko/profiles in ~, or in this session's folder.".to_string()
+            ),
+            (Look::Text, "It has no instructions.".to_string()),
+        ]
+    );
+
+    let mut own = skill();
+    own.scope = Scope::Project;
+    own.general = Some("~/Desktop".into());
+    let new = Approval::Skill(own.clone());
+    assert_eq!((new.scope(), new.every_project()), ("general folder", true));
+    assert_eq!(
+        new.title(),
+        "Save the skill release-notes for every session started in ~/Desktop?"
+    );
+    assert_eq!(new.option(), None);
+    assert_eq!(
+        lines(&new)[0],
+        (
+            Look::Warning,
+            "~/Desktop is a general folder, not a project.".to_string()
+        )
+    );
+    own.update = Some(SkillUpdate {
+        saved: "26 Oct".into(),
+        diff: "-a\n+b".into(),
+        ..SkillUpdate::default()
+    });
+    assert_eq!(
+        Approval::Skill(own).title(),
+        "Update the skill release-notes for every session started in ~/Desktop?"
+    );
+
+    let mut added = server();
+    added.general = Some("/".into());
+    let added = Approval::McpServer(added);
+    assert_eq!(
+        (added.scope(), added.every_project()),
+        ("general folder", true)
+    );
+    assert_eq!(
+        added.title(),
+        "Add the MCP server github for every session started in /?"
+    );
+    let shown = lines(&added);
+    assert_eq!(
+        shown[0],
+        (
+            Look::Warning,
+            "/ is a general folder, not a project.".to_string()
+        )
+    );
+    assert!(
+        shown.contains(&(
+            Look::Text,
+            "Kept in .arko/mcp.json in /, which git ignores.".to_string()
+        )),
+        "{shown:?}"
+    );
+
+    // For every project, the folder the session started in doesn't matter.
+    let mut everywhere = server();
+    everywhere.scope = Scope::User;
+    everywhere.general = Some("~".into());
+    let everywhere = Approval::McpServer(everywhere);
+    assert_eq!(everywhere.general(), None);
+    assert_eq!(everywhere.scope(), "every project");
+    assert_eq!(
+        everywhere.title(),
+        "Add the MCP server github for every project?"
+    );
+    assert_ne!(lines(&everywhere)[0].0, Look::Warning);
+}
+
+/// The line prompt shows the question, the folder's line and how to save
+/// for this session only.
+#[test]
+fn the_line_prompt_offers_this_session_only() {
+    let profile = Approval::Profile(ProfileApproval {
+        name: "judge".into(),
+        model: "sol".into(),
+        scope: "this project".into(),
+        description: "Judges renders".into(),
+        general: Some("~".into()),
+        ..ProfileApproval::default()
+    });
+    assert_eq!(
+        line_prompt_lines(&profile, 1),
+        [
+            "  ? Arko asks for your approval",
+            "    Save the worker profile judge for every session started in ~, or only for this session?",
+            "    ~ is a general folder, not a project.",
+            "    Runs on sol.",
+            "    Judges renders",
+            "    It has no instructions.",
+            "    /approve 1+ approves it with “Only for this session”.",
+            "  (Type /approve or /reject. Words you add after go to the agent.)",
+        ]
+    );
+}
+
 /// The tray's words (its heading, and the approve button by how many are
 /// selected).
 #[test]
@@ -367,8 +506,14 @@ fn requests_and_answers_cross_the_wire() {
             fast: true,
             cache: Some("5m".into()),
             nested: true,
+            general: Some("~".into()),
         }),
         Approval::Skill(skill()),
+        Approval::Skill(SkillApproval {
+            scope: Scope::Project,
+            general: Some("~/Desktop".into()),
+            ..skill()
+        }),
         Approval::Skill(SkillApproval {
             auto_load: true,
             ..skill()
@@ -383,11 +528,14 @@ fn requests_and_answers_cross_the_wire() {
             task: "Review".into(),
         }),
     ];
-    for (approval, kind) in
-        kinds
-            .into_iter()
-            .zip(["profile", "skill", "skill", "mcp_server", "worker_billing"])
-    {
+    for (approval, kind) in kinds.into_iter().zip([
+        "profile",
+        "skill",
+        "skill",
+        "skill",
+        "mcp_server",
+        "worker_billing",
+    ]) {
         let request = ApprovalRequest {
             id: "a1".into(),
             batch: 1,

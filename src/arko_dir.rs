@@ -27,6 +27,7 @@ use std::path::{Path, PathBuf};
 use crate::profiles::{Preferences, reason_of};
 
 pub(crate) mod folder;
+pub mod general;
 
 pub(crate) use folder::Folder;
 

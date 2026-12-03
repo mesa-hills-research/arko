@@ -862,6 +862,105 @@ async fn user_scope_asks_and_project_scope_asks_only_with_review_on() {
     );
 }
 
+/// In a project that is a general folder, a skill for the project asks with
+/// Review project skills off, and so does its update, each card naming the
+/// folder. A skill for every project asks as it does anywhere.
+#[tokio::test]
+async fn a_skill_for_a_general_folder_asks() {
+    let fixture = quiet();
+    crate::arko_dir::general::tests::mark(&fixture.workspace);
+    let folder = crate::arko_dir::general::shown(&fixture.workspace);
+    let draft = write_skill(&fixture.drafts(), "notes", "", &[]);
+    let source = draft.display().to_string();
+    let result = fixture.add(params("notes", &source)).await.unwrap();
+    assert!(
+        result.starts_with(&format!(
+            "Saved the skill notes for every session started in {folder}."
+        )),
+        "{result}"
+    );
+    assert_eq!(fixture.cards().len(), 1);
+    let card = &fixture.cards()[0];
+    assert_eq!(card.general.as_deref(), Some(folder.as_str()));
+    assert_eq!(
+        title(card),
+        format!("Save the skill notes for every session started in {folder}?")
+    );
+    assert!(fixture.project().join("notes/SKILL.md").is_file());
+    assert_eq!(
+        fixture.notices(),
+        [format!(
+            "The main agent saved the skill notes for every session started in {folder}."
+        )]
+    );
+
+    std::fs::write(draft.join("more.md"), "More.").unwrap();
+    fixture.edit(params("notes", &source)).await.unwrap();
+    assert_eq!(fixture.cards().len(), 2);
+    assert_eq!(
+        title(&fixture.cards()[1]),
+        format!("Update the skill notes for every session started in {folder}?")
+    );
+
+    let wide = write_skill(&fixture.drafts(), "wide", "", &[]);
+    fixture
+        .add(with(
+            params("wide", &wide.display().to_string()),
+            "scope",
+            json!("user"),
+        ))
+        .await
+        .unwrap();
+    let card = &fixture.cards()[2];
+    assert_eq!(
+        Approval::Skill(card.clone()).general(),
+        None,
+        "{:?}",
+        card.general
+    );
+    assert_eq!(title(card), "Save the skill wide for every project?");
+}
+
+/// A skill for a general folder turned down isn't saved, and the agent is
+/// told what it would have reached. With no one to ask, it is refused
+/// before anything is read.
+#[tokio::test]
+async fn a_skill_for_a_general_folder_turned_down_or_unasked_isnt_saved() {
+    let fixture = fixture(false, Answer::Unanswered, Vec::new());
+    crate::arko_dir::general::tests::mark(&fixture.workspace);
+    let folder = crate::arko_dir::general::shown(&fixture.workspace);
+    let draft = write_skill(&fixture.drafts(), "notes", "", &[]);
+    let source = draft.display().to_string();
+    let error = fixture.add(params("notes", &source)).await.unwrap_err();
+    assert_eq!(
+        error,
+        format!(
+            "{folder} is a general folder, so a skill saved for it reaches every session started there, and no one can approve that in this session. Tell the user what it would hold."
+        )
+    );
+    fixture.nothing_saved();
+    assert!(!fixture.workspace.join(".arko").exists());
+
+    let turned_down = fixture.context_with(
+        &fixture.workspace,
+        Arc::new(Approve {
+            can: true,
+            answer: Answer::Rejected { words: None },
+            cards: Mutex::default(),
+        }),
+    );
+    let result = Fixture::add_in(turned_down, params("notes", &source))
+        .await
+        .unwrap();
+    assert_eq!(
+        result,
+        format!(
+            "The user chose not to save the skill notes for every session started in {folder}, so don't ask again unless they want it."
+        )
+    );
+    fixture.nothing_saved();
+}
+
 /// With no one to ask, a skill for every project and a downloaded skill are
 /// refused before anything is read, a project skill is refused while the
 /// user reviews them, and saved otherwise.

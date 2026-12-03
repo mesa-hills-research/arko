@@ -77,6 +77,10 @@ chrono = { version = "0.4.38", features = ["serde"] }
 clap = { version = "4.5", features = ["derive"], optional = true }
 # The microphone, for dictation (ALSA on Linux, CoreAudio, WASAPI).
 cpal = { version = "0.15.3", optional = true }
+# The user's standard folders, by the system's own lookup (XDG user dirs on
+# Linux, Known Folders on Windows), for telling a general folder from a
+# project.
+dirs = "6.0.0"
 dotenvy = "0.15.7"
 env_logger = "0.10"
 # OpenRouter's model list comes gzipped.

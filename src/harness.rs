@@ -977,6 +977,14 @@ impl Harness {
                 builder.resume_only_agent_tool(MAIN, tool)
             };
         }
+        // The file tools ask before they write into a general folder's
+        // `.arko`. Each stands in for the built-in tool of its name, for the
+        // runs whose configuration lists that, so no tool list changes.
+        let guarded = crate::general_writes::guard(&self.asker.approvals);
+        for tool in &guarded {
+            registered.insert(tool.name());
+            builder = builder.resume_only_agent_tool(MAIN, tool.clone());
+        }
         builder = builder.user_input_handler(self.asker.clone());
         let legacy = self.settings.max_workers > 0
             && saved
@@ -1017,6 +1025,9 @@ impl Harness {
             }
             modes.worker.note(&self.run_code);
             builder = builder.resume_only_agent_tool(WORKER, self.run_code.clone());
+            for tool in &guarded {
+                builder = builder.resume_only_agent_tool(WORKER, tool.clone());
+            }
             // A worker answers the user who writes to it (a worker saved
             // before workers had it isn't offered it).
             let message: Arc<dyn Tool> = Arc::new(message::MessageUser { worker: true });
@@ -1432,7 +1443,12 @@ impl Harness {
         // workflow before saving, are posted now.
         self.settle_answer_notes();
         let out = &self.output;
+        // A session started in a general folder says so as it starts.
+        let general = self.general_folder_notice();
         if new {
+            if let Some(notice) = &general {
+                self.say(Level::Warn, notice);
+            }
             out.echo(&out.dim(
                 "Type a message (end a line with \\ to continue it). While the agent works, what you type adds to its task, and Ctrl-C stops the turn. /help lists the commands.",
             ));
@@ -1480,6 +1496,22 @@ impl Harness {
         } else {
             self.say(Level::Info, "Resumed.");
         }
+        if let Some(notice) = &general {
+            self.say(Level::Warn, notice);
+        }
+    }
+
+    /// What a session whose agents work in a general folder, such as the
+    /// home folder, says as it starts, or nothing in a project.
+    pub(crate) fn general_folder_notice(&self) -> Option<String> {
+        let workspace = &self.settings.workspace;
+        (self.settings.mode == Mode::Agent && crate::arko_dir::general::is_general(workspace))
+            .then(|| {
+                format!(
+                    "{} is a general folder, not a project. What agents save for this project applies to every session started here, and the safety checks protect less. Consider starting Arko in the folder you're working on.",
+                    crate::arko_dir::general::shown(workspace)
+                )
+            })
     }
 
     /// When the main agent and new workers hand over (or compact).
@@ -6045,6 +6077,12 @@ pub(crate) mod tests {
     mod live {
         use super::*;
         include!("live_tests.rs");
+    }
+
+    /// Sessions started in a general folder, in their own file.
+    mod general_folder_sessions {
+        use super::*;
+        include!("general_writes/session_tests.rs");
     }
 
     /// Sessions that run code, in their own file.

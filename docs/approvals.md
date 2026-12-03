@@ -13,6 +13,11 @@ example, are answered at once.
 | Saving a [skill](skills.md#skills-the-agent-saves) | For every project, from a download, and with `auto_load: true`, always. Otherwise, for the project, only with `review-skills` on |
 | Saving a [worker profile](worker-profiles.md#what-the-main-agent-can-do) | For every project, or in a project folder that git doesn't ignore |
 | Starting a worker on a model billed per token | Under [worker billing](worker-profiles.md#worker-billing) `ask`, the default |
+| Writing a file into a general folder's `.arko` with `write_file`, `edit_file` or `apply_diff` | Always |
+
+In a [general folder](arko-folder.md#general-folders), such as your home folder, a profile, skill
+or server for the project always asks too, whatever the switches say, since every session started
+there would get it.
 
 `/extensions` shows three switches, and `/extensions ask-mcp off` changes one. They are also in
 `/settings` and on the web page.
@@ -28,9 +33,10 @@ add.
 
 ## What a request shows
 
-Each request is a row with its kind (profile, skill, update, server or worker), its name, where it
-applies and a short summary. A request for every project shows "every project" in the warning
-colour. A skill that would load into every new conversation says so in its summary and its
+Each request is a row with its kind (profile, skill, update, server, worker or file), its name,
+where it applies and a short summary. A request for every project shows "every project" in the
+warning colour, and one for a general folder "general folder", with its first line saying which
+folder. A skill that would load into every new conversation says so in its summary and its
 question. A row opens to its details.
 
 | Kind | Details |
@@ -40,6 +46,10 @@ question. A row opens to its details.
 | Update | As for a skill, with what the update changes, the files it adds, removes and changes and `SKILL.md`'s changed lines in a box |
 | Server | Its command, the variables it needs and which aren't set, whether workers get it, where it is kept, whether sessions share one copy, and the agent's reason |
 | Worker | The model's price, what your sessions were billed per token today and the worker's task, with the option "Allow MODEL for this session", which Approve covers when you turn it on |
+| File | The file, and the text a write puts in it or the lines an edit changes, in a box |
+
+A profile for a general folder has the option "Only for this session", which saves it for the
+session instead when you turn it on.
 
 With several requests each row has a box, and all start checked. Approve approves the rows checked and
 rejects the others in the same answer ("Approve 2, reject 1"), and Reject all rejects them all.
@@ -101,7 +111,8 @@ The tray isn't kept with the session. A tool that runs again after a resume asks
 
 The status's `approvals` (`Reading::approvals`) lists the requests in the order they came, each with
 its id (`a1`, `a2`, ...), its `batch` and its `approval`, tagged by `kind` (`profile`, `skill`,
-`mcp_server` or `worker_billing`). The types are in `arko::approvals`. `Approval::title`,
+`mcp_server`, `worker_billing`, `remove_index` or `file`). A profile, skill, server or file for a
+general folder has the folder in `general`, and `Approval::general` gives it. The types are in `arko::approvals`. `Approval::title`,
 `kind_word`, `name`, `scope`, `summary`, `details` and `option` give the words every front end
 shows, and `every_project` says when a row's scope stands out, and `approvals_heading`, `approve_label` and `reject_label` those of the tray's heading and
 buttons. `ShownApprovals` keeps the half-second rule and `MessageSwitch` the Include message switch,
