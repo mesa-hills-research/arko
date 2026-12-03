@@ -2359,7 +2359,7 @@ async function pixelCases(cdp, agent) {
     if (requests !== 1) return `held ${requests} requests, not 1`;
     return follows(fetching) && excessBlank(fetching) === 0 ? null : `fetching left ${fetching.end - fetching.bottom} px below the view`;
   });
-  await play(1, 'a visible door opens at the top when its preview is above the view', async (run) => {
+  await play(1, 'a visible door keeps its place as it opens with its preview above the view', async (run) => {
     await run.metrics(1000, 700);
     await run.fill(24);
     const { call } = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: 'src/example.rs' } });
@@ -2397,9 +2397,10 @@ async function pixelCases(cdp, agent) {
     for (let at = 0; at < 100 && !(await run.evaluate(door)).text.startsWith('↑'); at++) await run.settle(null);
     await run.settle(null);
     const after = await run.look();
-    if (!(await run.evaluate(door)).text.startsWith('↑')) return 'the door did not open';
-    return !follows(after) && after.scrollTop === before.scrollTop && after.marker === 'end'
-      ? null : `opening scrolled ${after.scrollTop - before.scrollTop} px, marker ${after.marker}`;
+    const opened = await run.evaluate(door);
+    if (!opened.text.startsWith('↑')) return 'the door did not open';
+    const moved = Math.round(opened.bottom - visible.bottom);
+    return moved === 0 && follows(after) ? null : `opening moved the door ${moved} px, ${after.choice}, following ${after.following}`;
   });
   for (const view of ['messages', 'quiet']) {
     await play(1, `closing a child within a capped fold keeps its place (${view})`, async (run) => {
@@ -2733,15 +2734,14 @@ async function pixelCases(cdp, agent) {
       });
     }
     // Hold back a command's full output as a slow connection would. The
-    // door opens on either side of the frame its output arrives in. While
-    // following, the lines above the door go up to keep the end in view.
-    // Closing keeps those lines in place where they show, and keeps the
-    // door in place when they are above the view. The closed door counts
-    // the lines it opens once the full output has arrived.
+    // door opens on either side of the frame its output arrives in, and
+    // keeps its place as it opens, the lines above it going up, and as it
+    // closes. The view follows on. The closed door counts the lines it
+    // opens once the full output has arrived.
     for (const [order, long] of [['after', false], ['before', false], ['after', true]]) {
       const name = long
-        ? 'a long door opened at the end while following and closed from its end keeps its lines, then the door, in place'
-        : `a door opened at the end while following grows as output does, its whole coming ${order} the click's frame`;
+        ? 'a long door opened at the end while following and closed from its end keeps its place'
+        : `a door opened at the end while following keeps its place, its whole coming ${order} the click's frame`;
       await play(ratio, name, async (run) => {
         await run.feed({ do: 'user', text: `Please ${run.words(6)}` });
         for (let at = 0; at < 12; at++) await run.feed({ do: 'text', text: `${run.some(12, 8)}\n\n` });
@@ -2793,15 +2793,12 @@ async function pixelCases(cdp, agent) {
           }
           return null;
         };
-        // (A follower's door grows as output does. The lines above it go up
-        // alike, with the end on the bottom edge, or by less, the door's
-        // place no higher than the top edge, where what it opened goes on
-        // below it.)
-        const up = upAlike(before, opened, shut.top);
+        // (The door keeps its place, the lines above it going up alike, and
+        // the view follows on.)
         const pinned = follows(opened) && Math.round(blankBelow(opened)) === 0;
-        if (up === null && !long) return 'opening: the lines above it didn\'t go up alike';
-        if (!long && !pinned) return `opening: ${opened.choice}, following ${opened.following}, blank ${Math.round(blankBelow(opened))}`;
-        if (long && opened.end <= opened.bottom) return `opening the long door: the end at ${opened.end} against ${opened.bottom}`;
+        if (Math.round(open.top - shut.top) !== 0) return `opening moved the door ${Math.round(open.top - shut.top)}`;
+        if (!long && upAlike(before, opened, shut.top) === null) return 'opening: the lines above it didn\'t go up alike';
+        if (!pinned) return `opening: ${opened.choice}, following ${opened.following}, blank ${Math.round(blankBelow(opened))}`;
         // The reader scrolls to the door below and closes it.
         if (open.below > -20) await run.roll((open.below + 20) * ratio, 400);
         const reached = await run.evaluate(door);
@@ -2812,17 +2809,12 @@ async function pixelCases(cdp, agent) {
         const closed = await run.look();
         const again = await run.evaluate(door);
         if (!/^… [\d,]+ more lines$/.test(again.label) || again.lines !== shut.lines) return `the door didn't close ("${again.label}", ${again.lines} lines)`;
-        if (long) {
-          if (Math.round(again.top - reached.top) !== 0) return `closing moved the door ${Math.round(again.top - reached.top)}`;
-          const below = still(ready, closed, reached.top, Infinity);
-          return below ? `closing: ${below}` : null;
-        }
-        // (Its lines keep their place, or where closing would leave blank
-        // below the end, they come down by it with every line above.)
+        // (It keeps its place, and so does what's below it.)
+        if (Math.round(again.top - reached.top) !== 0) return `closing moved the door ${Math.round(again.top - reached.top)}`;
         const left = Math.round(blankBelow(closed));
         if (left > 0) return `closing left ${left} device px of blank below the end`;
-        const back = still(ready, closed, -Infinity, reached.top);
-        return back && closedDown(ready, closed, reached.top) === null ? `closing: ${back}` : null;
+        const below = still(ready, closed, reached.top, Infinity);
+        return below ? `closing: ${below}` : null;
       });
     }
     // A follower opens a fold that takes the end off the screen, and goes

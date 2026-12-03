@@ -283,20 +283,19 @@ struct Top {
 
 /// A line that keeps its place as what the reader opened or closed lays
 /// out (a click, [`door_toggles`]), by its element and its row, how far
-/// its top is below its row's and below the view's top. A content's door
-/// after it, by its place among its row's doors and how far it is below the
-/// view's top, keeps its own place instead where the line's would put it
-/// above the view, as when a long content closes from its end. A fold that
-/// `closes` and would leave blank below the end with lines hidden above
-/// brings the end down to the bottom edge instead, every line with it. A
-/// fold that opens where the frame `follows` grows as output does.
+/// its top is below its row's and below the view's top. A content's door,
+/// the line itself then, is also known by its place among its row's doors,
+/// where the page draws it anew. A fold that `closes` and would leave blank
+/// below the end with lines hidden above brings the end down to the bottom
+/// edge instead, every line with it. A fold that opens where the frame
+/// `follows` grows as output does.
 struct Clicked {
     line: Element,
     fold: Option<FoldKey>,
     row: Option<String>,
     inner: f64,
     offset: f64,
-    door: Option<(u32, f64)>,
+    door: Option<u32>,
     closes: bool,
     follows: bool,
 }
@@ -1243,8 +1242,8 @@ impl State {
                 }
                 // A fold a follower opened grows as output does. Every line
                 // above it goes up by what it opened, so the end stays on the
-                // bottom edge, but the line clicked (a door's place, for a
-                // door) no higher than the top edge, and nothing it opened is
+                // bottom edge, but the line clicked (a content's door, for
+                // a door) no higher than the top edge, and nothing it opened is
                 // new.
                 if let Some(clicked) = clicked
                     .as_ref()
@@ -1316,43 +1315,21 @@ impl State {
         }
     }
 
-    /// Where the line the reader clicked is now in the content, or for a
-    /// door, where the door was below the content's first lines.
+    /// Where the line the reader clicked is now in the content.
     fn clicked_line(&self, geometry: &Geometry, clicked: &Clicked) -> Option<f64> {
-        let line = if clicked.line.is_connected() {
-            geometry.at(&clicked.line)
-        } else {
-            let row = row_of(self.rows.as_ref()?, clicked.row.as_deref()?)?;
-            geometry.at(&row) + clicked.inner
-        };
-        Some(
-            line + clicked
-                .door
-                .map_or(0.0, |(_, offset)| offset - clicked.offset),
-        )
+        if clicked.line.is_connected() {
+            return Some(geometry.at(&clicked.line));
+        }
+        let row = row_of(self.rows.as_ref()?, clicked.row.as_deref()?)?;
+        match clicked.door {
+            Some(index) => Some(geometry.at(&row.get_elements_by_class_name("door").item(index)?)),
+            None => Some(geometry.at(&row) + clicked.inner),
+        }
     }
 
-    /// Where the line the reader clicked puts the view, or its door, where
-    /// the line would put the door above the view's top.
+    /// Where the line the reader clicked puts the view.
     fn clicked_at(&self, geometry: &Geometry, clicked: &Clicked) -> Option<f64> {
-        let row = clicked
-            .row
-            .as_deref()
-            .and_then(|key| row_of(self.rows.as_ref()?, key));
-        let line = if clicked.line.is_connected() {
-            geometry.at(&clicked.line)
-        } else {
-            geometry.at(row.as_ref()?) + clicked.inner
-        };
-        let top = line - clicked.offset;
-        let door = row.zip(clicked.door).and_then(|(row, (index, offset))| {
-            let door = row.get_elements_by_class_name("door").item(index)?;
-            Some((geometry.at(&door), offset))
-        });
-        Some(match door {
-            Some((at, offset)) if at < top => at - offset,
-            _ => top,
-        })
+        Some(self.clicked_line(geometry, clicked)? - clicked.offset)
     }
 
     /// The reader's own scroll, `delta` CSS px (down is more), which the
@@ -1390,9 +1367,10 @@ impl State {
         self.kept = None;
     }
 
-    /// `line`, and the door after it, keep their places at the next frame,
-    /// where the line shows, as a fold opens or, where it `closes`, as it
-    /// closes. It's an action of the reader's, which lets go of the block
+    /// `line` keeps its place at the next frame, where it shows, as a fold
+    /// opens or, where it `closes`, as it closes. A content's `door` keeps
+    /// its own place instead, where it shows, so the rest comes in or goes
+    /// above it. It's an action of the reader's, which lets go of the block
     /// they left for another view.
     fn keep(&mut self, line: Element, door: Option<&Element>, closes: bool) {
         self.kept = None;
@@ -1404,33 +1382,21 @@ impl State {
                 && geometry.bottom_of(element) > geometry.top
                 && geometry.at(element) < geometry.top + geometry.height
         };
-        let (line, door) = if shows(&line) {
-            (line, door)
-        } else if let Some(control) = door.filter(|control| shows(control)) {
-            // The preview is above the view. Closing holds the door in
-            // place. Opening puts the new lines where the door was.
-            if closes {
-                (control.clone(), None)
-            } else if line.is_connected() {
-                (line, Some(control))
-            } else {
-                return;
-            }
-        } else {
-            return;
+        let line = match door {
+            Some(control) if shows(control) => control.clone(),
+            None if shows(&line) => line,
+            _ => return,
         };
         let at = geometry.at(&line);
         let row = line.closest("[data-row]").ok().flatten();
-        let door = row.as_ref().zip(door).and_then(|(row, door)| {
+        let door = row.as_ref().filter(|_| line.class_list().contains("door")).and_then(|row| {
             let doors = row.get_elements_by_class_name("door");
-            let index = (0..doors.length()).find(|at| doors.item(*at).as_ref() == Some(door))?;
-            Some((index, geometry.at(door) - geometry.top))
+            (0..doors.length()).find(|at| doors.item(*at).as_ref() == Some(&line))
         });
         let key = row.as_ref().and_then(|row| row.get_attribute("data-row"));
-        let fold = if door.is_some() || line.class_list().contains("door") {
-            None
-        } else {
-            key.clone().map(|key| FoldKey::of(&line, key))
+        let fold = match door.is_some() || line.class_list().contains("door") {
+            true => None,
+            false => key.clone().map(|key| FoldKey::of(&line, key)),
         };
         self.clicked = Some(Clicked {
             fold,
@@ -1651,12 +1617,12 @@ fn closes_fold(line: &Element) -> bool {
     line.get_attribute("aria-expanded").as_deref() == Some("true")
 }
 
-/// A content's door opens or, where it `closes`, closes now, and the
-/// content's first lines, `lines`, keep their place at the next frame, also
-/// when its whole came a while after the click. Closing from its end keeps
-/// the door in its place instead, where none of the first lines would show.
-/// Lines off the screen keep nothing, and the top line keeps its place as
-/// for any change.
+/// A content's door opens or, where it `closes`, closes now, and keeps its
+/// place at the next frame, also when its whole came a while after the
+/// click, so the rest comes in or goes above it and the content's end shows
+/// with the control that closes it. A door off the screen keeps nothing,
+/// and the top line keeps its place as for any change. (`lines` are the
+/// content's lines above it.)
 pub fn door_toggles(lines: &Element, door: &Element, closes: bool) {
     STATE.with(|state| state.borrow_mut().keep(lines.clone(), Some(door), closes));
     changed();
