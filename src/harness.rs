@@ -6035,6 +6035,12 @@ pub(crate) mod tests {
         include!("live_tests.rs");
     }
 
+    /// Sessions started in a general folder, in their own file.
+    mod general_folder_sessions {
+        use super::*;
+        include!("general_writes/session_tests.rs");
+    }
+
     /// Sessions that run code, in their own file.
     #[cfg(feature = "code-mode")]
     mod code_mode_sessions {
