@@ -45,13 +45,13 @@ pub const RUN_CODE: &str = "run_code";
 /// The argument that starts this program as the code runner.
 pub const RUNNER_ARGUMENT: &str = "code-runner";
 
-/// The tools code may call, and no others. The first four only read. Jobs
-/// that outlive a run, workers, questions, messages, skills, notes and MCP
-/// servers stay direct calls. (A run calls only those its agent has, so
-/// sessions saved while the agents edited with `apply_diff` call that, and
-/// new ones `edit_file`.) Under [`Tools::Code`] the agents reach these
-/// only from code.
-pub const CALLABLE: [&str; 8] = [
+/// The tools an agent under [`Tools::Code`] reaches only from code, those
+/// that read, search, write files or run commands. The first four only
+/// read. Code calls these and every other tool its agent has, but for
+/// `complete_task` and `handover_report`, which end the agent's turn or
+/// task. (Sessions saved while the agents edited with `apply_diff` have
+/// that, and new ones `edit_file`.)
+pub const CODE_ONLY: [&str; 8] = [
     arko_agents::builtins::READ_FILE_TOOL_NAME,
     arko_agents::builtins::LIST_FILES_TOOL_NAME,
     crate::index::SEARCH_TOOL_NAME,
@@ -62,7 +62,7 @@ pub const CALLABLE: [&str; 8] = [
     arko_agents::builtins::APPLY_DIFF_TOOL_NAME,
 ];
 
-/// The definitions of arko_agents' file tools of [`CALLABLE`], which the
+/// The definitions of arko_agents' file tools of [`CODE_ONLY`], which the
 /// runtime registers itself, for [`RunCodeTool::new`] beside the session's
 /// own tools.
 pub fn file_tool_definitions() -> Vec<arko_agents::ToolDefinition> {
@@ -261,7 +261,7 @@ pub enum Tools {
     Classic,
     /// Their tools and `run_code`, which calls them from JavaScript.
     Both,
-    /// `run_code`, and their tools less those of [`CALLABLE`], which they
+    /// `run_code`, and their tools less those of [`CODE_ONLY`], which they
     /// reach only from code.
     Code,
 }
@@ -296,7 +296,7 @@ impl Tools {
         matches!(self, Tools::Both | Tools::Code)
     }
 
-    /// The agents reach the tools of [`CALLABLE`] only from code.
+    /// The agents reach the tools of [`CODE_ONLY`] only from code.
     pub fn calls_only_from_code(self) -> bool {
         self == Tools::Code
     }
@@ -306,11 +306,12 @@ impl Tools {
 mod tests {
     use super::*;
 
-    /// Code calls only tools that read, write files or run commands.
+    /// Under `--tools code` only the tools that read, search, write files
+    /// or run commands move into code.
     #[test]
-    fn code_calls_only_the_eight_tools() {
+    fn under_code_only_eight_tools_move_into_code() {
         assert_eq!(
-            CALLABLE,
+            CODE_ONLY,
             [
                 "read_file",
                 "list_files",

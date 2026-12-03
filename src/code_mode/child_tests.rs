@@ -181,7 +181,7 @@ impl Gate for FakeGate {
                 start(NestedState::Ran { failed: true });
                 NestedOutcome::Failed("no space left on device".into())
             }
-            "block" | "shell" => {
+            "block" | "shell" | "wait_for_agents" => {
                 start(NestedState::Running);
                 let guard = Dropped(self.dropped.clone());
                 self.blocked.store(true, Ordering::SeqCst);
@@ -251,6 +251,7 @@ async fn run_with(code: &str, limits: Limits, gate: &FakeGate, timeout: Duration
         gate,
         timeout,
         &StopSignal::never(),
+        &arko_agents::ContextSignal::never(),
     )
     .await
 }
@@ -366,6 +367,7 @@ async fn a_tool_the_run_wasnt_given_is_refused() {
         &gate,
         Duration::from_secs(60),
         &StopSignal::never(),
+        &arko_agents::ContextSignal::never(),
     )
     .await;
     assert_eq!(returned(&ran), "undefined {}");
@@ -382,6 +384,7 @@ async fn a_tool_the_run_wasnt_given_is_refused() {
         &gate,
         Duration::from_secs(60),
         &StopSignal::never(),
+        &arko_agents::ContextSignal::never(),
     )
     .await;
     assert!(
@@ -524,6 +527,7 @@ async fn a_stop_kills_the_child_while_it_loops_and_while_a_call_runs() {
                     gate.as_ref(),
                     Duration::from_secs(60),
                     &signal,
+                    &arko_agents::ContextSignal::never(),
                 )
                 .await
             }
@@ -569,6 +573,7 @@ async fn a_stop_kills_the_child_while_it_loops_and_while_a_call_runs() {
                 gate.as_ref(),
                 Duration::from_secs(60),
                 &StopSignal::never(),
+                &arko_agents::ContextSignal::never(),
             )
             .await
         }
@@ -609,6 +614,7 @@ async fn the_runner_runs_under_its_os_limits() {
                 gate.as_ref(),
                 Duration::from_secs(60),
                 &StopSignal::never(),
+                &arko_agents::ContextSignal::never(),
             )
             .await
         }
@@ -750,6 +756,7 @@ async fn a_runner_that_dies_during_a_call_drops_the_call() {
         &gate,
         Duration::from_secs(60),
         &StopSignal::never(),
+        &arko_agents::ContextSignal::never(),
     )
     .await;
     match &ran.outcome {
@@ -779,6 +786,7 @@ async fn a_broken_frame_during_a_call_ends_the_run() {
         &gate,
         Duration::from_secs(60),
         &StopSignal::never(),
+        &arko_agents::ContextSignal::never(),
     )
     .await;
     assert!(
@@ -806,6 +814,7 @@ async fn a_forged_done_with_the_largest_counts_reads_cleanly() {
         &FakeGate::default(),
         Duration::from_secs(60),
         &StopSignal::never(),
+        &arko_agents::ContextSignal::never(),
     )
     .await;
     let shown = read(&ran, "").unwrap();
@@ -836,6 +845,7 @@ async fn a_broken_frame_while_an_answer_waits_to_be_written_ends_the_run() {
         &FakeGate::default(),
         Duration::from_secs(60),
         &StopSignal::never(),
+        &arko_agents::ContextSignal::never(),
     )
     .await;
     assert!(
@@ -880,6 +890,7 @@ async fn a_program_that_isnt_a_runner_is_a_clean_error() {
         &FakeGate::default(),
         Duration::from_secs(60),
         &StopSignal::never(),
+        &arko_agents::ContextSignal::never(),
     )
     .await;
     assert!(
@@ -897,6 +908,7 @@ async fn a_program_that_isnt_a_runner_is_a_clean_error() {
         &FakeGate::default(),
         Duration::from_secs(60),
         &StopSignal::never(),
+        &arko_agents::ContextSignal::never(),
     )
     .await;
     assert!(
@@ -1026,4 +1038,45 @@ async fn start_time() {
         "a run of `return 1` in a child, 20 runs: median {:?}, fastest {:?}, slowest {:?}",
         times[10], times[0], times[19]
     );
+}
+
+/// Context for the model ends a call in code that only waits, as it ends a
+/// direct one, and the code goes on with the words that say so. A command
+/// isn't one, and runs on.
+#[tokio::test]
+async fn context_for_the_model_ends_a_wait_in_code() {
+    for (tool, ends) in [("wait_for_agents", true), ("shell", false)] {
+        let gate = FakeGate::default();
+        let source = arko_agents::ContextSource::new();
+        let signal = source.signal();
+        let runner = Runner::this_program().unwrap();
+        let never = StopSignal::never();
+        let mut given = start(&format!("return await tools.{tool}({{}});"), limits());
+        given.tools.push("wait_for_agents".into());
+        let run = super::run(
+            &runner,
+            given,
+            &gate,
+            Duration::from_secs(60),
+            &never,
+            &signal,
+        );
+        tokio::pin!(run);
+        tokio::select! {
+            ran = &mut run => panic!("{tool}: the run ended first: {:?}", ran.outcome),
+            () = until_blocked(&gate) => {}
+        }
+        source.notify();
+        let ended = tokio::time::timeout(Duration::from_secs(2), &mut run).await;
+        if ends {
+            let ran = ended.expect("the wait ended");
+            assert_eq!(returned(&ran), super::CONTEXT_ENDED_WAIT);
+            assert!(gate.dropped.load(Ordering::SeqCst));
+        } else {
+            assert!(ended.is_err(), "{tool} ended with the context");
+            gate.release.notify_one();
+            let ran = run.await;
+            assert_eq!(returned(&ran), "released");
+        }
+    }
 }

@@ -572,7 +572,7 @@ fn tool_config(tools: Vec<String>, setting: crate::code_mode::Tools) -> AgentToo
 
 /// The tool mode of an agent's saved configuration.
 pub(crate) fn tools_of(config: &AgentConfig) -> crate::code_mode::Tools {
-    use crate::code_mode::{CALLABLE, RUN_CODE, Tools};
+    use crate::code_mode::{CODE_ONLY, RUN_CODE, Tools};
     let tools = &config.tool_config;
     if !tools
         .available_tool_names
@@ -580,7 +580,7 @@ pub(crate) fn tools_of(config: &AgentConfig) -> crate::code_mode::Tools {
         .any(|name| name == RUN_CODE)
     {
         Tools::Classic
-    } else if CALLABLE.iter().any(|name| tools.is_nested_only(name)) {
+    } else if CODE_ONLY.iter().any(|name| tools.is_nested_only(name)) {
         Tools::Code
     } else {
         Tools::Both
@@ -588,11 +588,11 @@ pub(crate) fn tools_of(config: &AgentConfig) -> crate::code_mode::Tools {
 }
 
 fn set_tool_names(config: &mut AgentToolConfig, setting: crate::code_mode::Tools) {
-    use crate::code_mode::{CALLABLE, RUN_CODE};
+    use crate::code_mode::{CODE_ONLY, RUN_CODE};
     let mut offered = std::mem::take(&mut config.available_tool_names);
     if !setting.calls_only_from_code() {
         config.nested_only_tool_names.retain(|name| {
-            if CALLABLE.contains(&name.as_str()) {
+            if CODE_ONLY.contains(&name.as_str()) {
                 offered.push(name.clone());
                 false
             } else {
@@ -601,7 +601,7 @@ fn set_tool_names(config: &mut AgentToolConfig, setting: crate::code_mode::Tools
         });
     }
     offered.retain(|name| {
-        if setting.calls_only_from_code() && CALLABLE.contains(&name.as_str()) {
+        if setting.calls_only_from_code() && CODE_ONLY.contains(&name.as_str()) {
             config.nested_only_tool_names.push(name.clone());
             false
         } else {
@@ -931,7 +931,7 @@ fn code_instruction_position(instructions: &str) -> Option<usize> {
 }
 
 fn code_only_instructions(has: impl Fn(&str) -> bool) -> String {
-    let names: Vec<String> = crate::code_mode::CALLABLE
+    let names: Vec<String> = crate::code_mode::CODE_ONLY
         .iter()
         .filter(|name| has(name))
         .map(|name| format!("`{name}`"))
@@ -2605,7 +2605,7 @@ mod tests {
     /// which their instructions say. The other settings reach none that way.
     #[test]
     fn under_code_the_agents_reach_the_tools_code_calls_only_from_code() {
-        use crate::code_mode::{CALLABLE, RUN_CODE, Tools};
+        use crate::code_mode::{CODE_ONLY, RUN_CODE, Tools};
         let opus = model("opus", false);
         let settings = |tools| AgentSettings {
             tools,
@@ -2619,14 +2619,14 @@ mod tests {
             assert!(config.validate().is_ok());
             let mut nested_only = tools.nested_only_tool_names.clone();
             nested_only.sort();
-            let mut expected: Vec<String> = CALLABLE
+            let mut expected: Vec<String> = CODE_ONLY
                 .iter()
                 .filter(|name| **name != APPLY_DIFF_TOOL_NAME)
                 .map(|name| name.to_string())
                 .collect();
             expected.sort();
             assert_eq!(nested_only, expected);
-            for name in CALLABLE {
+            for name in CODE_ONLY {
                 assert!(
                     !tools.available_tool_names.iter().any(|tool| tool == name),
                     "{name}"
@@ -2675,7 +2675,7 @@ mod tests {
     /// those with paths may take any path, where outside access decides.
     #[test]
     fn no_tool_code_calls_needs_approval() {
-        use crate::code_mode::{CALLABLE, Tools};
+        use crate::code_mode::{CODE_ONLY, Tools};
         let opus = model("opus", false);
         let definitions = crate::code_mode::arko_definitions();
         for tools in Tools::ALL {
@@ -2689,12 +2689,12 @@ mod tests {
                 worker_config(&settings).unwrap(),
             ] {
                 let tools = &config.tool_config;
-                // (Those of CALLABLE the agent has, offered or from code.)
+                // (Those of CODE_ONLY the agent has, offered or from code.)
                 let has = |name: &str| {
                     tools.available_tool_names.iter().any(|tool| tool == name)
                         || tools.is_nested_only(name)
                 };
-                for name in CALLABLE.iter().filter(|name| has(name)) {
+                for name in CODE_ONLY.iter().filter(|name| has(name)) {
                     assert!(
                         definitions
                             .iter()
@@ -2703,7 +2703,7 @@ mod tests {
                     );
                 }
                 for definition in definitions.iter().filter(|definition| {
-                    CALLABLE.contains(&definition.name.as_str()) && has(&definition.name)
+                    CODE_ONLY.contains(&definition.name.as_str()) && has(&definition.name)
                 }) {
                     assert!(tools.auto_approves(&definition.name), "{}", definition.name);
                     if definition

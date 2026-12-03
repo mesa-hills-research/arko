@@ -14,67 +14,40 @@ use serde_json::Value;
 use super::{COMPUTE_SECONDS, HEAP_BYTES, MAX_CALLS, MAX_CODE_BYTES, MAX_RESULT_CHARS, RUN_CODE};
 use crate::shell::{DEFAULT_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS};
 
-/// `run_code`, which calls the tools of [`super::CALLABLE`] the session
-/// has.
+/// `run_code`, which calls every tool its agent has but those that end the
+/// agent's turn or task.
 #[derive(Debug)]
 pub struct RunCodeTool {
-    /// Their definitions, in `CALLABLE`'s order.
-    callable: Vec<ToolDefinition>,
+    /// The definitions of the tools of [`super::CODE_ONLY`] the session has,
+    /// in that order, which an agent under `--tools code` is told here.
+    code_only: Vec<ToolDefinition>,
 }
 
 impl RunCodeTool {
     /// `run_code` for a session whose tools have `definitions`. It calls
-    /// those of [`super::CALLABLE`], and describes the ones an agent
-    /// reaches only from code.
+    /// every tool of the calling agent, and describes those of
+    /// [`super::CODE_ONLY`] to an agent that reaches them only from code.
     pub fn new(definitions: impl IntoIterator<Item = ToolDefinition>) -> Self {
         let order = |name: &str| {
-            super::CALLABLE
+            super::CODE_ONLY
                 .iter()
-                .position(|callable| *callable == name)
+                .position(|code_only| *code_only == name)
         };
-        let mut callable: Vec<ToolDefinition> = definitions
+        let mut code_only: Vec<ToolDefinition> = definitions
             .into_iter()
             .filter(|definition| order(&definition.name).is_some())
             .collect();
-        callable.sort_by_key(|definition| order(&definition.name));
-        callable.dedup_by(|a, b| a.name == b.name);
-        Self { callable }
-    }
-
-    /// The names of the tools it calls.
-    fn names(&self) -> impl Iterator<Item = &str> {
-        self.callable
-            .iter()
-            .map(|definition| definition.name.as_str())
+        code_only.sort_by_key(|definition| order(&definition.name));
+        code_only.dedup_by(|a, b| a.name == b.name);
+        Self { code_only }
     }
 
     /// The description, the only place that teaches the model the API.
-    /// An agent has one of the two editing tools, so they're named as one.
     fn description(&self) -> String {
-        use arko_agents::builtins::{APPLY_DIFF_TOOL_NAME, EDIT_FILE_TOOL_NAME};
-        let mut names: Vec<String> = self
-            .names()
-            .filter(|name| *name != APPLY_DIFF_TOOL_NAME)
-            .map(String::from)
-            .collect();
-        if self.names().any(|name| name == APPLY_DIFF_TOOL_NAME) {
-            match names.iter().position(|name| name == EDIT_FILE_TOOL_NAME) {
-                Some(at) => {
-                    names[at] = format!(
-                        "whichever of {EDIT_FILE_TOOL_NAME} and {APPLY_DIFF_TOOL_NAME} you have"
-                    );
-                }
-                None => names.push(APPLY_DIFF_TOOL_NAME.to_string()),
-            }
-        }
-        let names = match names.as_slice() {
-            [] => "none".to_string(),
-            [one] => one.clone(),
-            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-        };
         format!(
             "Runs JavaScript that calls your tools and returns only what the code returns. Use it when a step would otherwise take many calls or put a large result in front of you, such as the same call over many files, a result to count or filter before you read it, or calls that feed each other. For one read, one edit or one command, call the tool itself.\n\n\
-             The code is the body of an async function. `await tools.read_file({{ path }})` calls a tool with the arguments it takes as a tool, and gives its result as text. The tools it can call are {names}. A call that fails or is refused throws an Error with the tool's message. `return` what you need (objects come back as JSON), and `console.log` adds lines above it. The result is cut at {} characters.\n\n\
+             The code is the body of an async function. `await tools.read_file({{ path }})` calls a tool with the arguments it takes as a tool, and gives its result as text. {CALLS} A call that fails or is refused throws an Error with the tool's message. `return` what you need (objects come back as JSON), and `console.log` adds lines above it. The result is cut at {} characters.\n\n\
+             {WAITS}\n\n\
              The code has no files, network, imports or timers of its own, and TypeScript syntax is an error. A run may take timeout_seconds, compute for {COMPUTE_SECONDS} seconds, hold {} MB and make {MAX_CALLS} tool calls.",
             thousands(MAX_RESULT_CHARS),
             HEAP_BYTES / (1024 * 1024),
@@ -89,7 +62,8 @@ impl RunCodeTool {
         let declarations: Vec<String> = declared.iter().map(declaration).collect();
         format!(
             "Runs JavaScript that calls your tools and returns only what the code returns. The tools declared below are reachable only from here, so use it for every read, edit, search and command, whether it takes one call or many.\n\n\
-             The code is the body of an async function. `await tools.read_file({{ path }})` calls a tool with the arguments declared for it, and gives its result as text. A call that fails or is refused throws an Error with the tool's message. `return` what you need (objects come back as JSON), and `console.log` adds lines above it. The result is cut at {} characters.\n\n\
+             The code is the body of an async function. `await tools.read_file({{ path }})` calls a tool with the arguments declared for it, and gives its result as text. {CALLS_TOO} A call that fails or is refused throws an Error with the tool's message. `return` what you need (objects come back as JSON), and `console.log` adds lines above it. The result is cut at {} characters.\n\n\
+             {WAITS}\n\n\
              The code has no files, network, imports or timers of its own, and TypeScript syntax is an error, so leave the declarations' types out of it. A run may take timeout_seconds, compute for {COMPUTE_SECONDS} seconds, hold {} MB and make {MAX_CALLS} tool calls.\n\n\
              ```ts\n{}\n```",
             thousands(MAX_RESULT_CHARS),
@@ -98,6 +72,15 @@ impl RunCodeTool {
         )
     }
 }
+
+/// Which tools code calls.
+const CALLS: &str = "It can call every tool you have but complete_task and handover_report, which end your turn or task.";
+
+/// Which tools code calls, besides those declared for it.
+const CALLS_TOO: &str = "It can also call your other tools, with the arguments they take, but complete_task and handover_report, which end your turn or task.";
+
+/// How calls that wait behave in code, in both descriptions.
+const WAITS: &str = "A call that waits, such as wait_for_agents, terminal_control's wait or ask_user, waits within timeout_seconds, and ask_user gives the user's answer. A message or note that reaches you ends a wait_for_agents or a terminal wait early, and you read it once the run ends.";
 
 /// `definition` as a TypeScript declaration of the function code calls,
 /// with its whole description and each parameter's, which is all the model
@@ -212,7 +195,7 @@ impl Tool for RunCodeTool {
     /// keeps its description when the session takes another.
     fn offered_definition(&self, tool_config: &AgentToolConfig) -> ToolDefinition {
         let declared: Vec<ToolDefinition> = self
-            .callable
+            .code_only
             .iter()
             .filter(|definition| tool_config.is_nested_only(&definition.name))
             .map(|definition| tool_config.offered_tool_definition(definition.clone()))
@@ -255,7 +238,7 @@ impl Tool for RunCodeTool {
             });
         }
         let timeout = timeout_seconds(&params)?;
-        run(self, context, code, timeout).await
+        run(context, code, timeout).await
     }
 }
 
@@ -278,7 +261,7 @@ fn timeout_seconds(params: &HashMap<String, Value>) -> Result<u64, ToolError> {
 }
 
 #[cfg(not(feature = "code-mode"))]
-async fn run(_: &RunCodeTool, _: &TaskContext<'_>, _: &str, _: u64) -> Result<String, ToolError> {
+async fn run(_: &TaskContext<'_>, _: &str, _: u64) -> Result<String, ToolError> {
     Err(ToolError::ExecutionFailed(
         "This build of Arko has no code mode, so run_code can't run. Call the tools directly where you have them. Where you reach them only from code (--tools code), tell the user that this needs an Arko built with code mode, or a conversation started with --tools classic or both."
             .into(),
@@ -286,12 +269,7 @@ async fn run(_: &RunCodeTool, _: &TaskContext<'_>, _: &str, _: u64) -> Result<St
 }
 
 #[cfg(feature = "code-mode")]
-async fn run(
-    tool: &RunCodeTool,
-    context: &TaskContext<'_>,
-    code: &str,
-    timeout: u64,
-) -> Result<String, ToolError> {
+async fn run(context: &TaskContext<'_>, code: &str, timeout: u64) -> Result<String, ToolError> {
     use super::child::{self, Runner};
     use super::protocol::{Limits, Start};
     let failed = |text: String| ToolError::ExecutionFailed(text);
@@ -305,11 +283,7 @@ async fn run(
     })?;
     let start = Start {
         code: code.to_string(),
-        tools: tool
-            .names()
-            .filter(|name| nested.may_call(name))
-            .map(String::from)
-            .collect(),
+        tools: nested.tool_names(),
         limits: Limits {
             compute_ms: super::COMPUTE_SECONDS * 1000,
             heap_bytes: HEAP_BYTES,
@@ -326,6 +300,7 @@ async fn run(
         nested,
         std::time::Duration::from_secs(timeout),
         &context.stop,
+        &context.context_arrived,
     )
     .await;
     log::info!(
