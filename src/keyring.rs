@@ -404,26 +404,29 @@ mod platform {
     /// that restarted.
     static CONNECTION: Mutex<Option<SecretService<'static>>> = Mutex::new(None);
 
-    /// Runs `work` on the connection, made first if there is none.
-    fn with<T>(
-        work: impl FnOnce(&SecretService<'static>) -> Result<T, Error>,
-    ) -> Result<T, Problem> {
+    /// Runs `work` on the connection, made first if there is none. When
+    /// one made before fails (the keyring restarted, or stopped), a new one
+    /// is made and `work` runs once more on it.
+    fn with<T>(work: impl Fn(&SecretService<'static>) -> Result<T, Error>) -> Result<T, Problem> {
         let mut connection = lock(&CONNECTION);
-        if connection.is_none() {
-            let made = SecretService::connect(EncryptionType::Dh)
-                .map_err(|error| Problem::Unreachable(error.to_string()))?;
-            *connection = Some(made);
+        let mut reused = connection.is_some();
+        loop {
+            let service = match connection.take() {
+                Some(service) => service,
+                None => SecretService::connect(EncryptionType::Dh)
+                    .map_err(|error| Problem::Unreachable(error.to_string()))?,
+            };
+            let done = work(&service);
+            match &done {
+                Err(error) if !matches!(error, Error::Locked | Error::Prompt | Error::NoResult) => {
+                    if std::mem::take(&mut reused) {
+                        continue;
+                    }
+                }
+                _ => *connection = Some(service),
+            }
+            return done.map_err(failed);
         }
-        let Some(service) = connection.as_ref() else {
-            return Err(Problem::Unreachable("no connection".into()));
-        };
-        let done = work(service);
-        if let Err(error) = &done
-            && !matches!(error, Error::Locked | Error::Prompt | Error::NoResult)
-        {
-            *connection = None;
-        }
-        done.map_err(failed)
     }
 
     fn attributes(account: &str) -> HashMap<&str, &str> {
