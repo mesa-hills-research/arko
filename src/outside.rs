@@ -98,9 +98,9 @@ impl Outside {
     }
 
     /// The `PreToolExecution` hook that judges the file tools' writes as the
-    /// command guard judges a command's (see [`CommandGuard::check_write`]),
-    /// and refuses, while outside access is off, workers started in a
-    /// directory outside the caller's and the session's.
+    /// command guard judges a command's ([`CommandGuard::check_write`]), and
+    /// the workspaces of the workers the agents start as writes inside them
+    /// ([`CommandGuard::check_workspace`]).
     pub fn hook(self: &Arc<Self>) -> HookCallback {
         let outside = Arc::downgrade(self);
         Arc::new(move |hook| match outside.upgrade() {
@@ -117,16 +117,13 @@ impl Outside {
         let on = self.is_on();
         let (directory, session) = self.places_of(hook.agent_run_id);
         if tool == START_AGENT {
-            if on {
-                return HookResult::Continue;
-            }
             // As the tool reads it, which takes a number as its digits.
             let path = match params.get(WORKSPACE_PARAM) {
                 Some(Value::String(path)) => path.clone(),
                 Some(Value::Number(number)) => number.to_string(),
                 _ => return HookResult::Continue,
             };
-            return may_start_in(&path, &directory, session.as_deref());
+            return may_start_in(&path, on, &directory, session.as_deref());
         }
         // (`apply_diff` for sessions saved while the agents edited with it.)
         let definition = match tool {
@@ -286,18 +283,23 @@ pub fn command_guard() -> CommandGuard {
 }
 
 /// Whether a worker may start in `path`, named by its lead working in
-/// `directory`, while outside access is off. It may where the command guard
-/// lets it change files ([`CommandGuard::check_workspace`]), in the lead's
-/// directory or the session's (`session`) but not in `~/.ssh`, unless a
-/// link leads out of the lead's.
-fn may_start_in(path: &str, directory: &Path, session: Option<&Path>) -> HookResult {
-    if let Some(Leaves::Maybe(reason)) = leaves(path, directory) {
+/// `directory`, with outside access `on`. It may where the command guard
+/// lets it change files ([`CommandGuard::check_workspace`]). With outside
+/// access off, that is in the lead's directory or the session's
+/// (`session`) but not in `~/.ssh`, unless a link leads out of the lead's.
+/// On, it is anywhere but a protected place.
+fn may_start_in(path: &str, on: bool, directory: &Path, session: Option<&Path>) -> HookResult {
+    if !on && let Some(Leaves::Maybe(reason)) = leaves(path, directory) {
         return HookResult::Reject(format!(
             "Refused: the workspace `{path}` may lead outside your working directory `{}` ({reason}). Give the worker a workspace inside it, or say why the task needs that one. {HINT}",
             directory.display()
         ));
     }
-    match command_guard().check_workspace(START_AGENT, path, directory, session) {
+    let guard = CommandGuard {
+        allow_outside_workspace: on,
+        ..command_guard()
+    };
+    match guard.check_workspace(START_AGENT, path, directory, session) {
         Ok(()) => HookResult::Continue,
         Err(refusal) => HookResult::Reject(refusal.message),
     }
@@ -590,11 +592,21 @@ mod tests {
         for workspace in [".", "Desktop/app"] {
             assert_eq!(start_in(&outside, workspace.into()), None, "{workspace}");
         }
+        // Outside access lets it start there, but never in a protected
+        // place.
+        outside.set(true);
+        assert_eq!(start_in(&outside, ".ssh".into()), None);
+        for workspace in ["/etc", "/"] {
+            assert!(
+                start_in(&outside, workspace.into()).is_some(),
+                "{workspace}"
+            );
+        }
         // A worker in a project can't either.
         let project = home.join("Desktop/app");
-        assert!(refused(may_start_in("../../.ssh", &project, Some(&home))).is_some());
+        assert!(refused(may_start_in("../../.ssh", false, &project, Some(&home))).is_some());
         assert_eq!(
-            refused(may_start_in("../other", &project, Some(&home))),
+            refused(may_start_in("../other", false, &project, Some(&home))),
             None
         );
     }
@@ -622,9 +634,12 @@ mod tests {
             "{reason}"
         );
         // And it may start its own workers there.
-        assert_eq!(refused(may_start_in("../b", &own, Some(&session))), None);
-        let reason =
-            refused(may_start_in("../b", &own, None)).expect("a workspace outside was let through");
+        assert_eq!(
+            refused(may_start_in("../b", false, &own, Some(&session))),
+            None
+        );
+        let reason = refused(may_start_in("../b", false, &own, None))
+            .expect("a workspace outside was let through");
         assert!(reason.contains("/outside on"), "{reason}");
     }
 
