@@ -4652,14 +4652,11 @@ impl Harness {
             }
             Err(error) => {
                 // In the row of the error that ended it, where that shows,
-                // and printed after its line.
+                // which the line output printed as it came.
                 let (said, in_its_row) = self.feed.turn_failed(&error.to_string());
-                let line = if in_its_row {
-                    "The turn failed."
-                } else {
-                    &said
-                };
-                self.echo_line(Level::Error, line);
+                if !in_its_row {
+                    self.echo_line(Level::Error, &said);
+                }
                 self.keep_unread(unread_notes(&notes, &workflow), false);
                 self.recover_after_error(&workflow);
                 self.tell_stopped_jobs_again(told_stopped_jobs);

@@ -770,13 +770,16 @@ pub async fn print_events(
             },
             request = control.recv() => match request {
                 Some(Control::Flush(done)) => {
+                    printer.flush_held();
                     printer.flush();
                     let _ = done.send(());
                 }
                 None => break,
             },
+            () = tokio::time::sleep(HOLD), if printer.held.is_some() => printer.flush_held(),
         }
     }
+    printer.flush_held();
     printer.flush();
 }
 
@@ -836,6 +839,29 @@ struct EventPrinter {
     /// The text of each run's latest usage limit, which the error that
     /// waits for its reset doesn't repeat either.
     limited: HashMap<Uuid, String>,
+    /// A line about a failed request, held for [`HOLD`] or until the next
+    /// event, which may say more of the same failure.
+    held: Option<Held>,
+}
+
+/// How long a line about a failed request waits for the event that may say
+/// more of its failure (its retry, or the error that waits for a usage
+/// limit's reset), which come together.
+const HOLD: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// A line about a failed request, held so that the failure prints in one
+/// line ([`EventPrinter::joined`]).
+struct Held {
+    run: Uuid,
+    /// The worker it's about, as its line names it ("r2: ").
+    who: String,
+    /// The text it came with, which an error about the same failure carries.
+    came: String,
+    /// What the line says.
+    words: String,
+    /// It's a usage limit's, which resets then (Unix milliseconds), not an
+    /// error's.
+    limit: Option<Option<u64>>,
 }
 
 impl EventPrinter {
@@ -863,6 +889,67 @@ impl EventPrinter {
             subagent_request: false,
             warned: HashMap::new(),
             limited: HashMap::new(),
+            held: None,
+        }
+    }
+
+    /// Prints the line held, if any.
+    fn flush_held(&mut self) {
+        let Some(held) = self.held.take() else {
+            return;
+        };
+        match held.limit {
+            Some(_) => {
+                let line = format!("  … {}{}", held.who, held.words);
+                self.output.echo(&self.output.warn(&line));
+            }
+            None => {
+                let line = format!("  ! {}{}", held.who, held.words);
+                self.output.echo(&self.output.error(&line));
+            }
+        }
+    }
+
+    /// Prints `held` with `event` in one line where the event says more of
+    /// its failure, a retry after an error or the error that waits for a
+    /// usage limit's reset, and returns whether it did.
+    fn joined(&mut self, held: &Held, event: &WorkflowEvent) -> bool {
+        if event.agent_run_id != held.run {
+            return false;
+        }
+        match (&event.event, held.limit) {
+            (
+                AgentEvent::RetryScheduled {
+                    attempt,
+                    delay_ms,
+                    max_attempts,
+                    ..
+                },
+                None,
+            ) => {
+                let retry = remote::retry_words(*attempt, *delay_ms, *max_attempts);
+                let line = format!("  … {}{}", held.who, remote::retried(&held.words, &retry));
+                self.output.echo(&self.output.warn(&line));
+                true
+            }
+            (
+                AgentEvent::ErrorEncountered {
+                    error_message,
+                    tool_call_id: None,
+                    ..
+                },
+                Some(resets),
+            ) if error_message.contains(&held.came) => {
+                if event.agent_name == MAIN {
+                    self.flush();
+                }
+                let words = remote::error_words(&crate::providers::explain_error(error_message));
+                let words = remote::with_reset(&words, resets);
+                let line = format!("  ! {}{}", held.who, cut(&words, 400));
+                self.output.echo(&self.output.error(&line));
+                true
+            }
+            _ => false,
         }
     }
 
@@ -922,6 +1009,15 @@ impl EventPrinter {
     fn event(&mut self, event: WorkflowEvent) {
         let main = event.agent_name == MAIN;
         let at = event.timestamp.timestamp_millis();
+        // A line held prints now, with this event where it says more of the
+        // same failure.
+        if let Some(held) = self.held.take() {
+            if self.joined(&held, &event) {
+                return;
+            }
+            self.held = Some(held);
+            self.flush_held();
+        }
         // A failure's warning and its error come before the next request.
         if matches!(
             event.event,
@@ -1011,6 +1107,7 @@ impl EventPrinter {
             AgentEvent::ErrorEncountered {
                 error_message,
                 tool_call_id,
+                requires_approval_to_retry,
                 ..
             } => {
                 if main {
@@ -1029,9 +1126,18 @@ impl EventPrinter {
                     let message = crate::providers::explain_error(&error_message);
                     let message = self.unrepeated(event.agent_run_id, &message);
                     let message = remote::error_words(&message);
+                    // (A retry may follow one that doesn't wait for the user.)
                     if !message.is_empty() {
-                        let line = format!("  ! {who}{}", cut(&message, 400));
-                        self.output.echo(&self.output.error(&line));
+                        self.held = Some(Held {
+                            run: event.agent_run_id,
+                            who,
+                            came: error_message,
+                            words: cut(&message, 400),
+                            limit: None,
+                        });
+                        if requires_approval_to_retry {
+                            self.flush_held();
+                        }
                     }
                 }
             }
@@ -1081,13 +1187,13 @@ impl EventPrinter {
                 attempt,
                 delay_ms,
                 rate_limit,
+                max_attempts,
                 ..
             } => {
                 let why = if rate_limit { "rate limited, " } else { "" };
-                self.output.echo(&self.output.warn(&format!(
-                    "  … {why}retrying in {:.0} s (attempt {attempt})",
-                    delay_ms as f64 / 1000.0
-                )));
+                let retry = remote::retry_words(attempt, delay_ms, max_attempts);
+                self.output
+                    .echo(&self.output.warn(&format!("  … {why}{retry}")));
             }
             AgentEvent::UsageLimitReached {
                 error_message,
@@ -1096,11 +1202,24 @@ impl EventPrinter {
             } => {
                 let why = self.unrepeated(event.agent_run_id, &error_message);
                 let why = remote::with_reset(&remote::error_words(&why), resets_at_unix_ms);
-                let line = match why.is_empty() {
-                    true => "  … usage limit reached".to_string(),
-                    false => format!("  … usage limit reached ({})", cut(&why, 300)),
+                let words = match why.is_empty() {
+                    true => "usage limit reached".to_string(),
+                    false => format!("usage limit reached ({})", cut(&why, 300)),
                 };
-                self.output.echo(&self.output.warn(&line));
+                let who = if main {
+                    String::new()
+                } else {
+                    format!("{}: ", self.worker(event.agent_run_id))
+                };
+                // (The error that waits for its reset says it in red with
+                // the reset, where one follows.)
+                self.held = Some(Held {
+                    run: event.agent_run_id,
+                    who,
+                    came: error_message.clone(),
+                    words,
+                    limit: Some(resets_at_unix_ms),
+                });
                 self.limited.insert(event.agent_run_id, error_message);
             }
             AgentEvent::OutputTokenLimitReached { output_tokens, .. } if main => {
@@ -3019,11 +3138,12 @@ mod tests {
         assert_eq!(without_warning("build failed:", note), "build failed:");
     }
 
-    /// A failed request prints its error once, without the wrappers in
-    /// front of it, and the error that waits for a usage limit's reset
-    /// leaves out the limit's reason, which its line said.
+    /// A failed request prints once, in one line, without the wrappers in
+    /// front of its error. Its retry goes on its line, as does the error
+    /// that waits for a usage limit's reset, which says when it resets. An
+    /// error nothing more follows prints as it is.
     #[tokio::test]
-    async fn a_failed_requests_error_prints_once_in_its_own_words() {
+    async fn a_failed_request_prints_once_in_one_line() {
         let printed = Printed::default();
         let output = Arc::new(Output::new(Some(Box::new(printed.clone())), false));
         let mut printer = EventPrinter::new(output, Arc::default(), false, None);
@@ -3040,24 +3160,42 @@ mod tests {
             tool_call_id: None,
             error_kind: None,
         };
-        printer.event(event(failed(
-            r#"LLM error (attempt 1/10): Provider error (status Some(500), code None): OpenAI request failed: {"error":{"message":"The server had an error"}}"#.into(),
-        )));
-        let limit = "Individual quota reached. Resets in 1h35m.";
+        let server = r#"Provider error (status Some(500), code None): OpenAI request failed: {"error":{"message":"The server had an error"}}"#;
+        printer.event(event(failed(format!("The request failed. {server}"))));
+        printer.event(event(AgentEvent::RetryScheduled {
+            attempt: 1,
+            delay_ms: 2000,
+            elapsed_ms: 0,
+            rate_limit: false,
+            max_attempts: Some(10),
+        }));
+        let limit = "Individual quota reached.";
+        let resets = chrono::Utc::now().timestamp_millis() + 3_600_000;
         printer.event(event(AgentEvent::UsageLimitReached {
-            resets_at_unix_ms: None,
+            resets_at_unix_ms: Some(resets as u64),
             waiting_until_unix_ms: None,
             error_message: limit.into(),
         }));
+        printer.event(event(failed(limit.into())));
         printer.event(event(failed(format!(
-            "Usage limit reached (resets in about 2 h). Waiting 2 h before retrying. {limit}"
+            "Gave up after 10 attempts. {server}"
         ))));
+        printer.flush_held();
+        let at = {
+            use chrono::TimeZone as _;
+            let at = chrono::Local.timestamp_millis_opt(resets).unwrap();
+            match at.date_naive() == chrono::Local::now().date_naive() {
+                true => at.format("%H:%M").to_string(),
+                false => at.format("%b %-d %H:%M").to_string(),
+            }
+        };
         assert_eq!(
             *printed.0.lock().unwrap(),
             [
-                "  ! The server had an error",
-                "  … usage limit reached (Individual quota reached. Resets in 1h35m.)",
-                "  ! Usage limit reached (resets in about 2 h). Waiting 2 h before retrying.",
+                "  … The request failed. The server had an error. Retrying in 2 s (attempt 1 of 10)"
+                    .to_string(),
+                format!("  ! {limit} Resets at {at}."),
+                "  ! Gave up after 10 attempts. The server had an error".to_string(),
             ]
         );
     }

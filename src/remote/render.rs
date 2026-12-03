@@ -2421,6 +2421,26 @@ pub fn with_reset(words: &str, at: Option<u64>) -> String {
     }
 }
 
+/// What a retry says, "retrying in 2 s (attempt 1 of 10)", the attempts'
+/// limit where they're counted.
+pub fn retry_words(attempt: u32, delay_ms: u64, max_attempts: Option<u32>) -> String {
+    let of = max_attempts.map_or_else(String::new, |max| format!(" of {max}"));
+    format!(
+        "retrying in {:.0} s (attempt {attempt}{of})",
+        delay_ms as f64 / 1000.0
+    )
+}
+
+/// An error's `words`, and its `retry` as a sentence after them.
+pub fn retried(words: &str, retry: &str) -> String {
+    let words = words.trim_end();
+    let retry = crate::ui::sentence(retry);
+    match words.ends_with(['.', '!', '?']) {
+        true => format!("{words} {retry}"),
+        false => format!("{words}. {retry}"),
+    }
+}
+
 /// The message of a provider's error body after its label ("OpenAI request
 /// failed: {"error":{"message":"…"}}"), where the body is JSON and has one.
 /// Words of Arko's own before the label keep the whole.

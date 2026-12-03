@@ -78,7 +78,7 @@ pub use protocol::{
 };
 pub(crate) use render::duration_words;
 pub(crate) use render::outcome as call_outcome;
-pub(crate) use render::{error_words, with_reset};
+pub(crate) use render::{error_words, retried, retry_words, with_reset};
 #[cfg(feature = "remote")]
 pub use server::Server;
 

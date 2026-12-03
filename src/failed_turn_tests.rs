@@ -14,6 +14,10 @@ fn refused() -> String {
     )
 }
 
+/// What the agent's runtime says of a request no retry gets past.
+const MUST_CHANGE: &str =
+    "Retrying won't fix this. The request, a credential or the configuration must change.";
+
 /// The feed's notices of `agent`, as (level, text).
 fn notices(feed: &remote::Feed, agent: &str) -> Vec<(Option<remote::Level>, String)> {
     feed.subscribe()
@@ -45,7 +49,7 @@ async fn a_failed_turn_shows_its_error_once() {
         [
             (
                 Some(remote::Level::Error),
-                "The turn failed. The request failed".to_string()
+                format!("The turn failed. {MUST_CHANGE} The request failed")
             ),
             (
                 Some(remote::Level::Info),
@@ -87,7 +91,7 @@ async fn a_retried_request_shows_in_one_row() {
     let (level, text) = &notices[0];
     assert_eq!(*level, Some(remote::Level::Warn));
     assert!(
-        text.starts_with("Rate limit reached for requests. Retrying in ")
+        text.starts_with("Rate limited. Rate limit reached for requests. Retrying in ")
             && text.ends_with(" s (attempt 1)"),
         "{text}"
     );
@@ -154,7 +158,7 @@ async fn a_worker_s_events_after_its_end_leave_its_failure_as_it_is() {
     .await;
     let failed = (
         Some(remote::Level::Error),
-        "failed (Incorrect API key provided)".to_string(),
+        format!("failed ({MUST_CHANGE} Incorrect API key provided)"),
     );
     assert_eq!(notices(&feed, "r1"), std::slice::from_ref(&failed));
     while let Some(event) = events.try_recv() {
@@ -164,7 +168,7 @@ async fn a_worker_s_events_after_its_end_leave_its_failure_as_it_is() {
     }
     let retried = (
         Some(remote::Level::Warn),
-        "Rate limit reached for requests. Retrying in 1 s (attempt 1)".to_string(),
+        "Rate limited. Rate limit reached for requests. Retrying in 1 s (attempt 1)".to_string(),
     );
     assert_eq!(notices(&feed, "r1"), [failed, retried]);
     harness.crew.as_ref().unwrap().shutdown().await;
@@ -209,7 +213,7 @@ async fn a_failed_worker_shows_its_error_once() {
         notices(&harness.feed, "r1"),
         [(
             Some(remote::Level::Error),
-            "failed (The request failed)".to_string()
+            format!("failed ({MUST_CHANGE} The request failed)")
         )]
     );
     let worker = harness
@@ -218,6 +222,9 @@ async fn a_failed_worker_shows_its_error_once() {
         .into_iter()
         .find(|worker| worker.id == "r1")
         .unwrap();
-    assert_eq!(worker.last.as_deref(), Some("The request failed"));
+    assert_eq!(
+        worker.last.as_deref(),
+        Some(format!("{MUST_CHANGE} The request failed").as_str())
+    );
     harness.crew.as_ref().unwrap().shutdown().await;
 }

@@ -3002,22 +3002,16 @@ impl Feed {
                 attempt,
                 delay_ms,
                 rate_limit,
+                max_attempts,
                 ..
             } => {
-                let retry = format!(
-                    "retrying in {:.0} s (attempt {attempt})",
-                    *delay_ms as f64 / 1000.0
-                );
+                let retry = render::retry_words(*attempt, *delay_ms, *max_attempts);
                 // The error's row says it's retried, and a retry with no
                 // error before it has a row of its own.
                 let row = state.failures.get(&agent).map(|failure| failure.item);
                 let retried = row.and_then(|id| {
                     state.lane(&agent).0.change(id, |item| {
-                        let said = item.text.trim_end();
-                        item.text = match said.ends_with(['.', '!', '?']) {
-                            true => format!("{said} {}", crate::ui::sentence(&retry)),
-                            false => format!("{said}. {}", crate::ui::sentence(&retry)),
-                        };
+                        item.text = render::retried(&item.text, &retry);
                         item.level = Some(Level::Warn);
                     })
                 });
@@ -7718,6 +7712,7 @@ mod tests {
             delay_ms: 2000,
             elapsed_ms: 100,
             rate_limit: false,
+            max_attempts: Some(10),
         };
         let started = || AgentEvent::ModelRequestStarted {
             model: "gpt-6-luna".into(),
@@ -7755,7 +7750,7 @@ mod tests {
             [
                 row(
                     Level::Warn,
-                    "The request failed. Retrying in 2 s (attempt 1)"
+                    "The request failed. Retrying in 2 s (attempt 1 of 10)"
                 ),
                 row(Level::Error, "The turn failed. The request failed"),
             ]
@@ -7771,7 +7766,7 @@ mod tests {
         assert_eq!(
             changed,
             [
-                "The request failed. Retrying in 2 s (attempt 1)",
+                "The request failed. Retrying in 2 s (attempt 1 of 10)",
                 "The turn failed. The request failed"
             ]
         );
@@ -7865,7 +7860,7 @@ mod tests {
             shown(&feed)[5..],
             [row(
                 Level::Warn,
-                "Claude Code's request failed (overloaded_error, status 529). Retrying in 2 s (attempt 1)"
+                "Claude Code's request failed (overloaded_error, status 529). Retrying in 2 s (attempt 1 of 10)"
             )]
         );
 
@@ -7874,7 +7869,7 @@ mod tests {
         feed.event(&event("main", retry), None);
         assert_eq!(
             shown(&feed)[6..],
-            [row(Level::Warn, "retrying in 2 s (attempt 1)")]
+            [row(Level::Warn, "retrying in 2 s (attempt 1 of 10)")]
         );
     }
 
@@ -7969,6 +7964,7 @@ mod tests {
             delay_ms: 1000,
             elapsed_ms: 10,
             rate_limit: true,
+            max_attempts: None,
         };
         feed.worker("r4", "Fix", WorkerChange::Started);
         feed.worker("r4", "Fix", WorkerChange::Failed { error: &error });
