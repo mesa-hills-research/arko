@@ -243,94 +243,223 @@ pub(crate) fn use_store(root: &Path, store: Arc<dyn Store>) {
 #[cfg_attr(all(not(test), feature = "testing"), allow(dead_code))]
 struct System;
 
+impl Store for System {
+    fn get(&self, account: &str) -> Result<Option<String>, Problem> {
+        platform::get(account)
+    }
+
+    fn set(&self, account: &str, label: &str, value: &str) -> Result<(), Problem> {
+        platform::set(account, label, value)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), Problem> {
+        platform::delete(account)
+    }
+}
+
+/// The Keychain and Credential Manager, through keyring-core's stores.
+#[cfg(any(target_os = "macos", windows))]
 #[cfg_attr(all(not(test), feature = "testing"), allow(dead_code))]
-impl System {
+mod platform {
+    use std::sync::Arc;
+
+    use super::{Problem, SERVICE};
+
     /// The platform's store, made at the first call. One that can't be made
     /// means there is no keyring here.
     fn store() -> Result<Arc<keyring_core::CredentialStore>, Problem> {
         static STORE: std::sync::OnceLock<Result<Arc<keyring_core::CredentialStore>, String>> =
             std::sync::OnceLock::new();
         STORE
-            .get_or_init(|| platform_store().map_err(|error| error.to_string()))
+            .get_or_init(|| made().map_err(|error| error.to_string()))
             .clone()
             .map_err(Problem::Unreachable)
     }
 
+    #[cfg(target_os = "macos")]
+    fn made() -> keyring_core::Result<Arc<keyring_core::CredentialStore>> {
+        Ok(apple_native_keyring_store::keychain::Store::new()?)
+    }
+
+    #[cfg(windows)]
+    fn made() -> keyring_core::Result<Arc<keyring_core::CredentialStore>> {
+        Ok(windows_native_keyring_store::Store::new()?)
+    }
+
     fn entry(account: &str) -> Result<keyring_core::Entry, Problem> {
-        let store = Self::store()?;
-        let label = label(account);
+        let store = store()?;
         let mut modifiers = std::collections::HashMap::new();
         if cfg!(windows) {
             // On this computer only, as Arko's folder is, rather than in a
             // roaming profile.
             modifiers.insert("persistence", "Local");
-        } else if !cfg!(target_os = "macos") {
-            modifiers.insert("label", label.as_str());
         }
         keyring_core::Entry::new_in_store_with_modifiers(&store, SERVICE, account, &modifiers)
             .map_err(failed)
     }
-}
 
-impl Store for System {
-    fn get(&self, account: &str) -> Result<Option<String>, Problem> {
-        match Self::entry(account)?.get_password() {
+    pub(super) fn get(account: &str) -> Result<Option<String>, Problem> {
+        match entry(account)?.get_password() {
             Ok(value) => Ok(Some(value)),
             Err(keyring_core::Error::NoEntry) => Ok(None),
             Err(error) => Err(failed(error)),
         }
     }
 
-    fn set(&self, account: &str, _label: &str, value: &str) -> Result<(), Problem> {
-        Self::entry(account)?.set_password(value).map_err(failed)
+    pub(super) fn set(account: &str, _label: &str, value: &str) -> Result<(), Problem> {
+        entry(account)?.set_password(value).map_err(failed)
     }
 
-    fn delete(&self, account: &str) -> Result<(), Problem> {
-        match Self::entry(account)?.delete_credential() {
+    pub(super) fn delete(account: &str) -> Result<(), Problem> {
+        match entry(account)?.delete_credential() {
             Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
             Err(error) => Err(failed(error)),
         }
     }
+
+    /// A store's error, as the reason a call failed.
+    fn failed(error: keyring_core::Error) -> Problem {
+        match error {
+            keyring_core::Error::NoStorageAccess(_) => {
+                Problem::Failed("it's locked, or access was refused".into())
+            }
+            keyring_core::Error::NoDefaultStore => Problem::Unreachable(error.to_string()),
+            error => Problem::Failed(error.to_string()),
+        }
+    }
 }
 
-#[cfg(target_os = "macos")]
-#[cfg_attr(all(not(test), feature = "testing"), allow(dead_code))]
-fn platform_store() -> keyring_core::Result<Arc<keyring_core::CredentialStore>> {
-    Ok(apple_native_keyring_store::keychain::Store::new()?)
-}
-
-#[cfg(windows)]
-#[cfg_attr(all(not(test), feature = "testing"), allow(dead_code))]
-fn platform_store() -> keyring_core::Result<Arc<keyring_core::CredentialStore>> {
-    Ok(windows_native_keyring_store::Store::new()?)
-}
-
+/// The Secret Service, over D-Bus. Each key is an item of the default
+/// collection (the login keyring) with the attributes `service` and
+/// `username`, as `secret-tool` looks them up.
 #[cfg(all(
     unix,
     not(any(target_os = "macos", target_os = "ios", target_os = "android"))
 ))]
 #[cfg_attr(all(not(test), feature = "testing"), allow(dead_code))]
-fn platform_store() -> keyring_core::Result<Arc<keyring_core::CredentialStore>> {
-    Ok(zbus_secret_service_keyring_store::Store::new()?)
+mod platform {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    use secret_service::blocking::{Item, SecretService};
+    use secret_service::{EncryptionType, Error};
+
+    use super::{Problem, SERVICE};
+    use crate::lock;
+
+    /// The connection, once one is made. One that fails is made again at
+    /// the next call, after a keyring that wasn't running starts, or one
+    /// that restarted.
+    static CONNECTION: Mutex<Option<SecretService<'static>>> = Mutex::new(None);
+
+    /// Runs `work` on the connection, made first if there is none.
+    fn with<T>(
+        work: impl FnOnce(&SecretService<'static>) -> Result<T, Error>,
+    ) -> Result<T, Problem> {
+        let mut connection = lock(&CONNECTION);
+        if connection.is_none() {
+            let made = SecretService::connect(EncryptionType::Dh)
+                .map_err(|error| Problem::Unreachable(error.to_string()))?;
+            *connection = Some(made);
+        }
+        let Some(service) = connection.as_ref() else {
+            return Err(Problem::Unreachable("no connection".into()));
+        };
+        let done = work(service);
+        if let Err(error) = &done
+            && !matches!(error, Error::Locked | Error::Prompt | Error::NoResult)
+        {
+            *connection = None;
+        }
+        done.map_err(failed)
+    }
+
+    fn attributes(account: &str) -> HashMap<&str, &str> {
+        HashMap::from([("service", SERVICE), ("username", account)])
+    }
+
+    /// The items of `account`, unlocked (which may ask the user).
+    fn items<'a>(service: &'a SecretService<'a>, account: &str) -> Result<Vec<Item<'a>>, Error> {
+        let found = service.search_items(attributes(account))?;
+        if !found.locked.is_empty() {
+            service.unlock_all(&found.locked.iter().collect::<Vec<_>>())?;
+        }
+        Ok(found.unlocked.into_iter().chain(found.locked).collect())
+    }
+
+    pub(super) fn get(account: &str) -> Result<Option<String>, Problem> {
+        let secret = with(|service| match items(service, account)?.first() {
+            Some(item) => item.get_secret().map(Some),
+            None => Ok(None),
+        })?;
+        secret
+            .map(|bytes| {
+                String::from_utf8(bytes).map_err(|_| Problem::Failed("it holds no text".into()))
+            })
+            .transpose()
+    }
+
+    pub(super) fn set(account: &str, label: &str, value: &str) -> Result<(), Problem> {
+        with(|service| {
+            let found = items(service, account)?;
+            if let Some(item) = found.first() {
+                return item.set_secret(value.as_bytes(), "text/plain");
+            }
+            let collection = service.get_default_collection()?;
+            collection.ensure_unlocked()?;
+            collection
+                .create_item(
+                    label,
+                    attributes(account),
+                    value.as_bytes(),
+                    true,
+                    "text/plain",
+                )
+                .map(|_| ())
+        })
+    }
+
+    pub(super) fn delete(account: &str) -> Result<(), Problem> {
+        with(|service| {
+            for item in items(service, account)? {
+                item.delete()?;
+            }
+            Ok(())
+        })
+    }
+
+    /// The Secret Service's error, as the reason a call failed.
+    fn failed(error: Error) -> Problem {
+        match error {
+            Error::Locked | Error::Prompt | Error::NoResult => {
+                Problem::Failed("it's locked, or access was refused".into())
+            }
+            Error::Unavailable => Problem::Unreachable(error.to_string()),
+            error => Problem::Failed(error.to_string()),
+        }
+    }
 }
 
+/// Elsewhere there is no keyring Arko can use.
 #[cfg(any(target_os = "ios", target_os = "android", not(any(unix, windows))))]
 #[cfg_attr(all(not(test), feature = "testing"), allow(dead_code))]
-fn platform_store() -> keyring_core::Result<Arc<keyring_core::CredentialStore>> {
-    Err(keyring_core::Error::NotSupportedByStore(
-        "this system has no keyring Arko can use".into(),
-    ))
-}
+mod platform {
+    use super::Problem;
 
-/// A keyring's error, as the reason a call failed.
-#[cfg_attr(all(not(test), feature = "testing"), allow(dead_code))]
-fn failed(error: keyring_core::Error) -> Problem {
-    match error {
-        keyring_core::Error::NoStorageAccess(_) => {
-            Problem::Failed("it's locked, or access was refused".into())
-        }
-        keyring_core::Error::NoDefaultStore => Problem::Unreachable(error.to_string()),
-        error => Problem::Failed(error.to_string()),
+    fn none() -> Problem {
+        Problem::Unreachable("this system has no keyring Arko can use".into())
+    }
+
+    pub(super) fn get(_account: &str) -> Result<Option<String>, Problem> {
+        Err(none())
+    }
+
+    pub(super) fn set(_account: &str, _label: &str, _value: &str) -> Result<(), Problem> {
+        Err(none())
+    }
+
+    pub(super) fn delete(_account: &str) -> Result<(), Problem> {
+        Err(none())
     }
 }
 
