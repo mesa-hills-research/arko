@@ -1495,7 +1495,10 @@ pub fn approval_in(
         description: one_line(&profile.description),
         limits: profile.limits(),
         folder: match &general {
-            Some(folder) => format!("{}/{} in {folder}", PROJECT_FOLDER[0], PROJECT_FOLDER[1]),
+            Some(folder) => format!(
+                "{}/{} in {folder}, or in this session's folder",
+                PROJECT_FOLDER[0], PROJECT_FOLDER[1]
+            ),
             None => saved_in(place),
         },
         instructions: profile.instructions.trim().to_string(),

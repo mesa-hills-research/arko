@@ -845,6 +845,10 @@ impl Scope {
 /// folder.
 pub const GENERAL_FOLDER: &str = "general folder";
 
+/// The option that saves a profile for the session rather than for a
+/// general folder.
+const ONLY_THIS_SESSION: &str = "Only for this session";
+
 /// Who a save for the project reaches, as a phrase that follows "for",
 /// meaning `this project`, or every session started in `general`, a general
 /// folder.
@@ -1375,13 +1379,16 @@ impl Approval {
     pub fn title(&self) -> String {
         let general = self.general();
         match self {
+            // (The option picks between the two, so the question offers both.)
+            Approval::Profile(profile) if general.is_some() => format!(
+                "Save the worker profile {} for {}, or {}?",
+                profile.name,
+                project_reach(general),
+                ONLY_THIS_SESSION.to_lowercase()
+            ),
             Approval::Profile(profile) => format!(
                 "Save the worker profile {} for {}?",
-                profile.name,
-                match general {
-                    Some(_) => project_reach(general),
-                    None => profile.scope.clone(),
-                }
+                profile.name, profile.scope
             ),
             Approval::Skill(skill) => format!(
                 "{} the skill {} for {}{}?",
@@ -1426,9 +1433,7 @@ impl Approval {
                 Some(format!("Allow {} for this session", billing.model))
             }
             // (A profile is the one save that has a session of its own.)
-            Approval::Profile(_) if self.general().is_some() => {
-                Some("This session only".to_string())
-            }
+            Approval::Profile(_) if self.general().is_some() => Some(ONLY_THIS_SESSION.to_string()),
             _ => None,
         }
     }

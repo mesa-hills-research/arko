@@ -781,7 +781,7 @@ fn a_save_in_a_general_folder_offers_this_session_only() {
         effort: Some("high".into()),
         scope: "this project".into(),
         description: "Reviews each commit".into(),
-        folder: ".arko/profiles in ~".into(),
+        folder: ".arko/profiles in ~, or in this session's folder".into(),
         general: Some("~".into()),
         ..ProfileApproval::default()
     });
@@ -800,20 +800,21 @@ fn a_save_in_a_general_folder_offers_this_session_only() {
         .position(|line| line.contains("Save the worker profile"))
         .unwrap_or_else(|| panic!("{rows}"));
     assert_eq!(
-        rows.lines().skip(start).take(7).collect::<Vec<_>>(),
+        rows.lines().skip(start).take(8).collect::<Vec<_>>(),
         [
-            "      Save the worker profile reviewer for every session started in ~?",
+            "      Save the worker profile reviewer for every session started in ~, or only",
+            "      for this session?",
             "      ~ is a general folder, not a project.",
             "      Runs on sol at high effort.",
             "      Reviews each commit",
-            "      Saved in .arko/profiles in ~.",
+            "      Saved in .arko/profiles in ~, or in this session's folder.",
             "      It has no instructions.",
-            "      [ ] This session only",
+            "      [ ] Only for this session",
         ],
         "{rows}"
     );
     press(&mut app, KeyCode::Char('o'));
-    assert!(screen(&mut app, 80, 30).contains("[x] This session only"));
+    assert!(screen(&mut app, 80, 30).contains("[x] Only for this session"));
     press(&mut app, KeyCode::Enter);
     assert_eq!(choices(&sent(&mut app)[0]), [("a1", true, true)]);
 }

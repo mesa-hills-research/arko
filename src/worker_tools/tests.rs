@@ -647,7 +647,7 @@ async fn a_profile_with_no_scope_is_kept_with_the_project_and_asks_when_git_trac
 
 /// In a project that is a general folder, such as the home folder, a
 /// profile for the project waits for the user's approval even where git
-/// ignores it, and the card says why. "This session only" keeps it with the
+/// ignores it, and the card says why. "Only for this session" keeps it with the
 /// session, and a rejection says what the save would have reached.
 #[tokio::test]
 async fn a_profile_for_a_general_folder_asks_and_may_stay_with_the_session() {
@@ -680,10 +680,12 @@ async fn a_profile_for_a_general_folder_asks_and_may_stay_with_the_session() {
     let card = &request.approval;
     assert_eq!(
         card.title(),
-        format!("Save the worker profile reviewer for every session started in {shown_work}?")
+        format!(
+            "Save the worker profile reviewer for every session started in {shown_work}, or only for this session?"
+        )
     );
     assert_eq!(card.scope(), "general folder");
-    assert_eq!(card.option().as_deref(), Some("This session only"));
+    assert_eq!(card.option().as_deref(), Some("Only for this session"));
     assert_eq!(
         card.details()[0].text,
         format!("{shown_work} is a general folder, not a project.")

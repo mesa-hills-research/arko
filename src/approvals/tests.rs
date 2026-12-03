@@ -324,7 +324,7 @@ fn a_save_in_a_general_folder_says_so() {
         effort: Some("high".into()),
         scope: "this project".into(),
         description: "Judges renders".into(),
-        folder: ".arko/profiles in ~".into(),
+        folder: ".arko/profiles in ~, or in this session's folder".into(),
         general: Some("~".into()),
         ..ProfileApproval::default()
     });
@@ -334,9 +334,9 @@ fn a_save_in_a_general_folder_says_so() {
     );
     assert_eq!(
         profile.title(),
-        "Save the worker profile judge for every session started in ~?"
+        "Save the worker profile judge for every session started in ~, or only for this session?"
     );
-    assert_eq!(profile.option().as_deref(), Some("This session only"));
+    assert_eq!(profile.option().as_deref(), Some("Only for this session"));
     assert_eq!(
         lines(&profile),
         [
@@ -346,7 +346,10 @@ fn a_save_in_a_general_folder_says_so() {
             ),
             (Look::Text, "Runs on sol at high effort.".to_string()),
             (Look::Text, "Judges renders".to_string()),
-            (Look::Text, "Saved in .arko/profiles in ~.".to_string()),
+            (
+                Look::Text,
+                "Saved in .arko/profiles in ~, or in this session's folder.".to_string()
+            ),
             (Look::Text, "It has no instructions.".to_string()),
         ]
     );
@@ -435,12 +438,12 @@ fn the_line_prompt_offers_this_session_only() {
         line_prompt_lines(&profile, 1),
         [
             "  ? Arko asks for your approval",
-            "    Save the worker profile judge for every session started in ~?",
+            "    Save the worker profile judge for every session started in ~, or only for this session?",
             "    ~ is a general folder, not a project.",
             "    Runs on sol.",
             "    Judges renders",
             "    It has no instructions.",
-            "    /approve 1+ approves it with “This session only”.",
+            "    /approve 1+ approves it with “Only for this session”.",
             "  (Type /approve or /reject. Words you add after go to the agent.)",
         ]
     );

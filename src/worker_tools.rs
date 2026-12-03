@@ -661,7 +661,7 @@ impl Tool for SaveWorkerProfile {
             match answer {
                 Answer::Approved { words, option } => {
                     approved_with = words;
-                    // ("This session only", on a general folder's card.)
+                    // ("Only for this session", on a general folder's card.)
                     if option {
                         place = Place::Session;
                     }
