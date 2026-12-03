@@ -375,6 +375,7 @@ impl Changes {
         request: &AddServer,
         scope: Scope,
         replaced: Option<&ServerRecord>,
+        general: Option<String>,
     ) -> ServerApproval {
         let ignored = scope == Scope::Project
             && if crate::arko_dir::dir(&self.workspace).is_dir() {
@@ -406,7 +407,7 @@ impl Changes {
             shared: request.shared.then(String::new),
             replaces: replaced.map(day),
             why: request.why.trim().to_string(),
-            general: None,
+            general,
         }
     }
 
@@ -654,13 +655,28 @@ impl McpChanges for Changes {
         let target = normal(&self.target(scope));
         let found = self.check(&request, &target)?;
         let name = request.name.trim().to_string();
-        let asks = crate::extension_prefs::load(&self.root).ask_before_adding_mcp;
+        // A project that is a general folder reaches every session started
+        // there, so the user approves its servers whatever the setting.
+        let general = (scope == Scope::Project
+            && crate::arko_dir::general::is_general(&self.workspace))
+        .then(|| crate::arko_dir::general::shown(&self.workspace));
+        let reach = match &general {
+            Some(folder) => format!("every session started in {folder}"),
+            None => reach(scope).to_string(),
+        };
+        let asks =
+            general.is_some() || crate::extension_prefs::load(&self.root).ask_before_adding_mcp;
         let mut words = None;
         if asks {
             if !self.ask.can_answer() {
-                return Err("No one can approve an MCP server in this session.".into());
+                return Err(match &general {
+                    Some(folder) => format!(
+                        "{folder} is a general folder, so a server added for it reaches every session started there, and no one can approve that in this session."
+                    ),
+                    None => "No one can approve an MCP server in this session.".into(),
+                });
             }
-            let card = self.card(&request, scope, found.replaced.as_ref());
+            let card = self.card(&request, scope, found.replaced.as_ref(), general.clone());
             match self.ask.ask(context, card).await {
                 Answer::Approved { words: said, .. } => words = said,
                 Answer::Woken { note } => {
@@ -676,16 +692,14 @@ impl McpChanges for Changes {
                 }
                 Answer::Rejected { words: None } => {
                     return Ok(format!(
-                        "The user chose not to add {name} for {}, so don't ask again unless they want it.",
-                        reach(scope)
+                        "The user chose not to add {name} for {reach}, so don't ask again unless they want it."
                     ));
                 }
                 Answer::Rejected { words: Some(said) } => {
                     // What they wrote is only the agent's to read.
                     self.notice("Not added.");
                     return Ok(format!(
-                        "The user didn't add {name} for {} and wrote “{}”. If those words ask for changes to the server, make them and call add again, which shows them the changed server. If they don't (a new request, or words about something else), they are a message to you, not changes. Respond to it, call add again with the same server, and end with a short reminder that it is still waiting for their decision.",
-                        reach(scope),
+                        "The user didn't add {name} for {reach} and wrote “{}”. If those words ask for changes to the server, make them and call add again, which shows them the changed server. If they don't (a new request, or words about something else), they are a message to you, not changes. Respond to it, call add again with the same server, and end with a short reminder that it is still waiting for their decision.",
                         said.trim()
                     ));
                 }
@@ -710,12 +724,11 @@ impl McpChanges for Changes {
                 .map_err(|error| error.trim_end_matches('.').to_string()),
             Err(why) => Err(why),
         };
-        let mut result = format!("Added {name} for {}.", reach(scope));
+        let mut result = format!("Added {name} for {reach}.");
         match &started {
             Ok(facts) if facts.state == ServerState::Running => {
                 self.notice(&format!(
-                    "The main agent added the MCP server {name} for {}.",
-                    reach(scope)
+                    "The main agent added the MCP server {name} for {reach}."
                 ));
                 result.push_str(&match facts.tools {
                     Some(1) => " It started with 1 tool. List it with action tools.".to_string(),
