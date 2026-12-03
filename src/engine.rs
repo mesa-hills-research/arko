@@ -483,13 +483,14 @@ impl Engine {
             None => session::data_root()?,
         };
         // Keys an earlier Arko saved in its .env go to the keyring, which is
-        // read before anything asks for a key. Both may wait (for the user
-        // to unlock the keyring), so not on this task's thread.
+        // read afresh before anything asks for a key, for a key changed in
+        // the keyring's own tool. Both may wait (for the user to unlock the
+        // keyring), so not on this task's thread.
         let moved = {
             let root = root.clone();
             tokio::task::spawn_blocking(move || {
                 let said = credentials::move_to_keyring(&root);
-                crate::keyring::load(&root, false);
+                crate::keyring::load(&root, true);
                 said
             })
             .await
