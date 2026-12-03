@@ -127,9 +127,9 @@ fn a_start_with_no_choice_runs_the_session_s_worker_model_as_registered() {
             worker.model
         );
         chosen.model_names = None;
-        // And which built-in skills load automatically on its model, none
+        // And which built-in skills load automatically on its model, prose
         // without a choice.
-        assert_eq!(chosen.embedded_auto_load, Some(Vec::new()));
+        assert_eq!(chosen.embedded_auto_load, Some(vec!["prose".to_string()]));
         chosen.embedded_auto_load = None;
         assert_eq!(
             json(&chosen),
@@ -1455,7 +1455,7 @@ fn levels_are_counted_one_or_many() {
 fn a_worker_loads_the_built_in_skills_chosen_for_its_own_model() {
     let temp = tempfile::tempdir().unwrap();
     let (load, warnings) = crate::skill_load::LoadSettings::parse(
-        r#"{"prose": {"models": {"sol": "auto"}}, "ui-taste": {"models": {"gpt-6-luna": "auto"}}}"#,
+        r#"{"prose": {"load": "on_demand", "models": {"sol": "auto"}}, "ui-taste": {"models": {"gpt-6-luna": "auto"}}}"#,
     );
     assert!(warnings.is_empty(), "{warnings:?}");
     let mut basis = basis(temp.path(), luna());

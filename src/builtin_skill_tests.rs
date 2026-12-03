@@ -100,7 +100,7 @@ async fn the_built_in_skills_are_offered_and_load_by_name() {
     )
     .await;
     assert_eq!(bodies.len(), 2);
-    for name in ["prose", "ui-taste", "worker-choice"] {
+    for name in ["ui-taste", "worker-choice"] {
         assert!(bodies[0].contains(&format!("**{name}**")), "{name}");
     }
     assert!(
@@ -111,9 +111,11 @@ async fn the_built_in_skills_are_offered_and_load_by_name() {
     // (A description on folded lines reaches the agents whole.)
     assert!(bodies[0].contains("rendering of every state before any code."));
     assert!(bodies[0].contains("load_skill"));
-    // Built-in skills load on demand rather than being pre-loaded.
-    assert!(!bodies[0].contains("--- BEGIN SKILL: prose ---"));
-    assert!(!bodies[0].contains("# Prose"));
+    // Pre-loaded, the text is there from the start, and nothing offers it.
+    assert!(bodies[0].contains("--- BEGIN SKILL: prose ---"));
+    assert!(bodies[0].contains("# Prose"));
+    assert!(!bodies[0].contains("**prose**"));
+    // On demand, the text comes with the call.
     assert!(!bodies[0].contains("# Taste"));
     assert!(bodies[1].contains("--- BEGIN SKILL: ui-taste ---"));
     assert!(bodies[1].contains("# Taste"));
@@ -198,7 +200,7 @@ async fn a_not_found_answer_ends_with_a_note_on_active_skills() {
     assert_eq!(bodies.len(), 2);
     assert!(bodies[0].contains("--- BEGIN SKILL: always-on ---"));
     let answer = format!(
-        "Skill 'always-on' not found. Available skills:\\n- prose\\n- ui-taste\\n- worker-choice\\n\\n{NOTE}"
+        "Skill 'always-on' not found. Available skills:\\n- ui-taste\\n- worker-choice\\n\\n{NOTE}"
     );
     assert!(bodies[1].contains(&answer), "{}", bodies[1]);
     // A name that is no skill is told the same, with the skills to load.
@@ -494,8 +496,7 @@ async fn a_saved_conversation_resumes_after_the_built_in_skills_changed() {
         .rfind(|body| body.contains("Second."))
         .unwrap();
     assert!(resumed.contains("**ui-taste**"), "left out later");
-    assert!(resumed.contains("**prose**"));
-    assert!(resumed.contains("How to write anything someone reads"));
+    assert!(resumed.contains("# Prose"));
     assert!(!resumed.contains("Reworded for a later Arko."));
     assert!(!resumed.contains("New text."));
     harness.crew.as_ref().unwrap().shutdown().await;
@@ -713,7 +714,7 @@ async fn builtin_skills_sets_how_a_skill_loads_per_model() {
     );
     assert_eq!(
         say(&mut harness, "/builtin-skills prose default"),
-        "prose now loads as Arko does by default, on demand, on every model without a row of its own."
+        "prose now loads as Arko does by default, automatically, on every model without a row of its own."
     );
     assert_eq!(
         say(&mut harness, "/builtin-skills prose auto claude-*"),
@@ -753,12 +754,12 @@ async fn default_removes_a_row_the_file_has_under_an_alias() {
     let temp = tempfile::tempdir().unwrap();
     let (mut harness, _server) = quiet_session(temp.path()).await;
     let file = harness.root.join(crate::skill_load::FILE);
-    std::fs::write(&file, r#"{"prose":{"models":{"cc:opus":"auto"}}}"#).unwrap();
+    std::fs::write(&file, r#"{"prose":{"models":{"cc:opus":"on_demand"}}}"#).unwrap();
     harness.skill_load = crate::skill_load::LoadSettings::read(&harness.root).0;
     assert!(harness.live_command("/builtin-skills prose default cc:opus", Source::Terminal));
     assert_eq!(
         last_said(&harness.feed),
-        "prose has no row for claude-opus-5-5 on the Claude plan now, so it loads on demand there."
+        "prose has no row for claude-opus-5-5 on the Claude plan now, so it loads automatically there."
     );
     assert!(crate::skill_load::LoadSettings::read(&harness.root).0.skills.is_empty());
     harness.crew.as_ref().unwrap().shutdown().await;
@@ -836,8 +837,8 @@ async fn a_row_under_a_pattern_is_said_as_it_is() {
     let (mut harness, _server) = quiet_session(temp.path()).await;
     assert!(harness.live_command("/builtin-skills on", Source::Terminal));
     for command in [
-        "/builtin-skills prose auto claude-*",
-        "/builtin-skills prose on-demand opus",
+        "/builtin-skills prose on-demand claude-*",
+        "/builtin-skills prose auto opus",
         "/builtin-skills",
     ] {
         assert!(harness.live_command(command, Source::Terminal));
@@ -845,14 +846,14 @@ async fn a_row_under_a_pattern_is_said_as_it_is() {
     let listing = last_said(&harness.feed);
     assert!(
         listing.contains(
-            "prose loads on demand on models without a row, automatically on claude-* by API key and on demand on claude-opus-5-5 by API key."
+            "prose loads automatically on models without a row, on demand on claude-* by API key and automatically on claude-opus-5-5 by API key."
         ),
         "{listing}"
     );
     assert!(harness.live_command("/builtin-skills prose default opus", Source::Terminal));
     assert_eq!(
         last_said(&harness.feed),
-        "prose has no row for claude-opus-5-5 by API key now, so it loads automatically there."
+        "prose has no row for claude-opus-5-5 by API key now, so it loads on demand there."
     );
     assert!(harness.live_command("/builtin-skills prose default claude-*", Source::Terminal));
     assert_eq!(

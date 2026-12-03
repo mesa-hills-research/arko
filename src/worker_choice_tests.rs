@@ -1141,10 +1141,10 @@ async fn a_worker_is_told_that_a_skill_under_active_skills_is_loaded_already() {
     assert_eq!(
         results[0],
         format!(
-            "Skill 'always-on' not found. Available skills:\n- prose\n- ui-taste\n- worker-choice\n\n{note}"
+            "Skill 'always-on' not found. Available skills:\n- ui-taste\n- worker-choice\n\n{note}"
         )
     );
-    assert!(results[1].starts_with("Skill 'proze' not found. Available skills:\n- prose"));
+    assert!(results[1].starts_with("Skill 'proze' not found. Available skills:\n- ui-taste"));
     assert!(results[1].ends_with(&format!("\n\n{note}")), "{}", results[1]);
     assert!(results[2].starts_with("--- BEGIN SKILL: ui-taste ---"), "{}", results[2]);
     assert!(!results[2].contains(note));

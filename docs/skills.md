@@ -84,18 +84,19 @@ Arko has three skills built in, so no files are needed.
 | `ui-taste` | Anything a person sees in an interface, graphical or terminal, designed, built or reviewed against sixteen checks |
 | `worker-choice` | Choosing a worker's model, effort and billing, within what `/worker-billing` allows |
 
-By default the agents load them on demand like any other skill, and `/skills` lists them all as
-built in.
+By default, `prose` is in the agents' instructions, and they load the others on demand like any
+other skill. `/skills` lists them all as built in.
 
 A skill that is always in the instructions, under Active Skills, is loaded already, and `load_skill`
 doesn't load it again. When `load_skill` finds no skill of the name asked for, its answer ends with a
 note saying so, in case the name is one of those.
 
-### Load one automatically
+### Choose how one loads
 
-A built-in skill can load automatically instead, with its whole text in the agents' instructions
-from the start, for every model or for some. That costs its tokens in every conversation and every
-worker on those models. The choice is in `builtin-skills.json` in Arko's folder:
+A built-in skill can load automatically, with its whole text in the agents' instructions from the
+start, or on demand, for every model or for some. Loading automatically costs the skill's tokens in
+every conversation and every worker on those models. The choice is in `builtin-skills.json` in
+Arko's folder:
 
 ```json
 {

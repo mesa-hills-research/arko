@@ -35,7 +35,7 @@ pub(crate) const BUILTIN: [Builtin; 3] = [
     Builtin {
         name: "prose",
         text: include_str!("builtin_skills/prose/SKILL.md"),
-        pre_loaded: false,
+        pre_loaded: true,
     },
     Builtin {
         name: "ui-taste",
@@ -496,13 +496,13 @@ mod tests {
         }
     }
 
-    /// A built-in skill loads on demand unless the choice for the agent's
-    /// model loads it automatically, which puts its whole text in the
-    /// instructions. The skill's text is the same either way.
+    /// A built-in skill loads as the table says unless the choice for the
+    /// agent's model says otherwise. Loading automatically puts its whole text
+    /// in the instructions. The skill's text is the same either way.
     #[test]
     fn the_choice_for_the_agents_model_puts_a_skill_in_the_instructions() {
         let (load, warnings) = crate::skill_load::LoadSettings::parse(
-            r#"{"prose": {"models": {"opus": "auto", "cc:opus": "auto"}}, "ui-taste": {"load": "auto", "models": {"cc:*": "on_demand"}}}"#,
+            r#"{"prose": {"models": {"gemini-4-neon": "on_demand"}}, "ui-taste": {"load": "auto", "models": {"cc:*": "on_demand"}}}"#,
         );
         assert!(warnings.is_empty(), "{warnings:?}");
         let loads = |load: &crate::skill_load::LoadSettings, model: &str| {
@@ -552,8 +552,8 @@ mod tests {
             )
         );
         let (auto, on_demand) = loads(&crate::skill_load::NO_CHOICE, "opus");
-        assert!(auto.is_empty());
-        assert_eq!(on_demand, names());
+        assert_eq!(auto, ["prose"]);
+        assert_eq!(on_demand, ["ui-taste", "worker-choice"]);
     }
 
     /// `worker-choice` loads on demand and respects the session's worker
