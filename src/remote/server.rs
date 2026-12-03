@@ -4170,7 +4170,7 @@ mod tests {
             serde_json::json!({
                 "outcome": "refused",
                 "kind": "reporting",
-                "words": "The report is being written. Stopping skips it.",
+                "words": "Writing the report. Stopping skips it.",
                 "confirm": null,
             })
         );

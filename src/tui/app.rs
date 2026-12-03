@@ -3138,7 +3138,7 @@ pub(super) mod tests {
         assert_eq!(app.editor.text(), "Hello.");
         assert_eq!(
             app.hint.as_ref().map(|(text, _)| text.as_str()),
-            Some("The report is being written. Stopping skips it.")
+            Some("Writing the report. Stopping skips it.")
         );
         // A command goes.
         app.editor.take();

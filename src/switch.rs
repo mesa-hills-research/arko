@@ -53,10 +53,10 @@ pub(crate) enum Switch {
 /// Why a message isn't sent while the old model writes its report for a
 /// switch, as the page, apps and the full-screen view say it (they stop it
 /// their own way).
-pub(crate) const REPORTING: &str = "The report is being written. Stopping skips it.";
+pub(crate) const REPORTING: &str = "Writing the report. Stopping skips it.";
 
 /// [`REPORTING`] at the line prompt.
-pub(crate) const REPORTING_AT_PROMPT: &str = "The report is being written. Ctrl-C skips it.";
+pub(crate) const REPORTING_AT_PROMPT: &str = "Writing the report. Ctrl-C skips it.";
 
 /// The old model writes its report for a switch, as the session's feed
 /// says (`Activity::reporting`), from its start until this is dropped, meaning
