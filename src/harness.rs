@@ -2169,15 +2169,20 @@ impl Harness {
             links: links.clone(),
             note: note.clone(),
         };
-        if self.shows_page_links {
-            // The page's clients read the transcript too, with where it serves,
-            // without the key.
+        // The transcript, which the page's clients read too, says where the
+        // page is served, without the code, where a full-screen view or an
+        // app shows the links itself.
+        if self.shows_page_links || !out.at_line_prompt() {
             let mut lines = vec!["The web page is served at these addresses.".to_string()];
             lines.extend(links.iter().map(|link| {
                 let address = link.url.split('#').next().unwrap_or_default();
                 format!("  {address}")
             }));
-            lines.push(format!("Its links are in {}.", self.app_name));
+            lines.push(if self.shows_page_links {
+                format!("Its links are in {}.", self.app_name)
+            } else {
+                "/remote shows its links.".to_string()
+            });
             out.line(&lines.join("\n"));
             return page;
         }
@@ -2238,12 +2243,16 @@ impl Harness {
             return;
         };
         // The page's clients read the transcript too, and the link and its
-        // QR code hold the link's code.
+        // QR code hold the link's code. An app shows them itself, and the
+        // full-screen view in the overlay `/remote qr` opens there.
         if self.shows_page_links {
             out.line(&format!(
                 "The web page's links and QR codes are in {}.",
                 self.app_name
             ));
+            return;
+        }
+        if !out.at_line_prompt() {
             return;
         }
         let (links, note) = remote::links(addr, &self.gauges.pairing.code());
@@ -6266,6 +6275,14 @@ pub(crate) mod tests {
     mod question_messages {
         use super::*;
         include!("question_message_tests.rs");
+    }
+
+    /// The web page's codes and cookies reach nothing an agent reads, in its
+    /// own file.
+    #[cfg(unix)]
+    mod remote_secrets {
+        use super::*;
+        include!("remote_secrets_tests.rs");
     }
 
     /// What the model is sent, measured (an ignored test), in its own file.
