@@ -185,7 +185,7 @@ fn removed_from(source: &KeySource) -> &'static str {
 /// or removed outside them.
 fn share(root: &std::path::Path, key: &'static Key, value: Option<&str>) {
     credentials::announce(credentials::KeyChange {
-        root: root.to_path_buf(),
+        root: crate::keyring::identity(root),
         key,
         value: value.map(str::to_string),
         // (No session's keys.)
@@ -258,7 +258,8 @@ impl Keys {
         if self.shared.set(root.to_path_buf()).is_err() {
             return false;
         }
-        let root = root.to_path_buf();
+        // (The folder however its path is written.)
+        let root = crate::keyring::identity(root);
         self.share_logins(root.clone());
         let mut changes = credentials::changes();
         let keys = Arc::downgrade(self);
@@ -306,7 +307,7 @@ impl Keys {
     fn announce(&self, key: &'static Key, value: Option<&str>) {
         if let Some(root) = self.shared.get() {
             credentials::announce(credentials::KeyChange {
-                root: root.clone(),
+                root: crate::keyring::identity(root),
                 key,
                 value: value.map(str::to_string),
                 origin: self.id,

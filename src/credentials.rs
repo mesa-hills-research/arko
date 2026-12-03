@@ -116,9 +116,10 @@ const DOTENV_KEYS: [&str; 19] = [
 ];
 
 /// What was entered on the setup screen, in the keys menu or in an app's
-/// accounts in this run, by the Arko `.env` it was saved in. It comes
-/// before every other source for the sessions of that Arko folder.
-static ENTERED: Mutex<Vec<(PathBuf, &str, String)>> = Mutex::new(Vec::new());
+/// accounts in this run, by the Arko `.env` it went by ([`dotenv_id`]), and
+/// whether it was saved in the keyring. It comes before every other source
+/// for the sessions of that Arko folder.
+static ENTERED: Mutex<Vec<(PathBuf, &str, String, bool)>> = Mutex::new(Vec::new());
 
 /// The settings removed from an Arko `.env` in this run (with that file), so
 /// what it held as Arko started is no longer read.
@@ -127,12 +128,23 @@ static FORGOTTEN: Mutex<Vec<(PathBuf, &str)>> = Mutex::new(Vec::new());
 /// What the Arko `.env` at `dotenv` held as `name` is no longer read, since
 /// it was taken out.
 fn forget_file(dotenv: &Path, name: &'static str) {
+    let dotenv = dotenv_id(dotenv);
     let mut forgotten = FORGOTTEN.lock().unwrap();
     if !forgotten
         .iter()
-        .any(|(file, key)| file == dotenv && *key == name)
+        .any(|(file, key)| *file == dotenv && *key == name)
     {
-        forgotten.push((dotenv.to_path_buf(), name));
+        forgotten.push((dotenv, name));
+    }
+}
+
+/// The Arko `.env` at `dotenv` as one path however its folder is written
+/// (see [`crate::keyring::identity`]), which what was entered and removed
+/// in this run goes by.
+fn dotenv_id(dotenv: &Path) -> PathBuf {
+    match (dotenv.parent(), dotenv.file_name()) {
+        (Some(folder), Some(name)) => crate::keyring::identity(folder).join(name),
+        _ => dotenv.to_path_buf(),
     }
 }
 
@@ -177,10 +189,12 @@ fn lookup(name: &str) -> Option<(String, Source)> {
 pub struct Env {
     /// The settings in the files, each with the first file that sets it.
     files: Arc<HashMap<&'static str, (String, PathBuf)>>,
-    /// The `.env` in Arko's folder, where settings are saved, and what was
-    /// entered and removed in this run goes by. `None` when Arko's folder
-    /// isn't known.
+    /// The `.env` in Arko's folder, where settings are saved. `None` when
+    /// Arko's folder isn't known.
     arko: Option<PathBuf>,
+    /// The same as one path however it is written ([`dotenv_id`]), which
+    /// what was entered and removed in this run goes by.
+    arko_id: Option<PathBuf>,
 }
 
 /// The files and the settings each sets, without their values.
@@ -227,6 +241,11 @@ impl Env {
         Env::read(&dotenv_paths(folder, beside, arko.clone()), arko)
     }
 
+    /// Arko's `.env` as what was entered and removed in this run goes by.
+    fn arko_id(&self) -> Option<&Path> {
+        self.arko_id.as_deref()
+    }
+
     /// The settings in the files at `paths`, in order. The first that sets
     /// one is read. `arko` is Arko's own `.env`.
     fn read(paths: &[PathBuf], arko: Option<PathBuf>) -> Env {
@@ -238,6 +257,7 @@ impl Env {
         }
         Env {
             files: Arc::new(values),
+            arko_id: arko.as_deref().map(dotenv_id),
             arko,
         }
     }
@@ -266,24 +286,38 @@ impl Env {
 
     /// What was entered as `name` in this run, for Arko's folder.
     fn entered(&self, name: &str) -> Option<String> {
-        let arko = self.arko.as_ref()?;
+        let arko = self.arko_id()?;
         ENTERED
             .lock()
             .unwrap()
             .iter()
-            .find(|(file, key, _)| file == arko && *key == name)
-            .map(|(_, _, value)| value.clone())
+            .find(|(file, key, _, _)| file == arko && *key == name)
+            .map(|(_, _, value, _)| value.clone())
     }
 
-    /// `value` was entered as `name` (and saved in Arko's `.env`). It comes
-    /// first for this Arko folder's sessions from now on.
-    fn enter(&self, name: &'static str, value: String) {
-        let Some(arko) = &self.arko else {
+    /// Whether what was entered as `name` in this run was saved in the
+    /// keyring (else in Arko's `.env`).
+    fn entered_in_keyring(&self, name: &str) -> bool {
+        let Some(arko) = self.arko_id() else {
+            return false;
+        };
+        ENTERED
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(file, key, _, keyring)| file == arko && *key == name && *keyring)
+    }
+
+    /// `value` was entered as `name`, and saved in the keyring (`keyring`)
+    /// or in Arko's `.env`. It comes first for this Arko folder's sessions
+    /// from now on.
+    fn enter(&self, name: &'static str, value: String, keyring: bool) {
+        let Some(arko) = self.arko_id() else {
             return;
         };
         let mut entered = ENTERED.lock().unwrap();
-        entered.retain(|(file, key, _)| !(file == arko && *key == name));
-        entered.push((arko.clone(), name, value));
+        entered.retain(|(file, key, _, _)| !(file == arko && *key == name));
+        entered.push((arko.to_path_buf(), name, value, keyring));
         FORGOTTEN
             .lock()
             .unwrap()
@@ -293,14 +327,20 @@ impl Env {
     /// `name` was removed from Arko's `.env` (or the keyring). What it held,
     /// and what was entered as it, are no longer read.
     fn forget(&self, name: &'static str) {
-        let Some(arko) = &self.arko else {
+        let Some(arko) = self.arko_id() else {
             return;
         };
         ENTERED
             .lock()
             .unwrap()
-            .retain(|(file, key, _)| !(file == arko && *key == name));
-        forget_file(arko, name);
+            .retain(|(file, key, _, _)| !(file == arko && *key == name));
+        let mut forgotten = FORGOTTEN.lock().unwrap();
+        if !forgotten
+            .iter()
+            .any(|(file, key)| file == arko && *key == name)
+        {
+            forgotten.push((arko.to_path_buf(), name));
+        }
     }
 
     /// A setting's value, if one of the places this looks in sets it.
@@ -334,12 +374,14 @@ impl Env {
     /// removed from Arko's own `.env` in this run.
     fn file_entry(&self, name: &str) -> Option<(String, PathBuf)> {
         let (value, path) = self.files.get(name)?;
-        let forgotten = FORGOTTEN
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|(file, key)| file == path && *key == name);
-        if forgotten && self.arko.as_ref() == Some(path) {
+        if self.arko.as_ref() == Some(path)
+            && let Some(arko) = self.arko_id()
+            && FORGOTTEN
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(file, key)| file == arko && *key == name)
+        {
             return None;
         }
         Some((value.clone(), path.clone()))
@@ -409,7 +451,8 @@ pub fn use_env(env: Env) {
 /// open on the same Arko folder use too ([`changes`]).
 #[derive(Clone)]
 pub struct KeyChange {
-    /// Arko's folder, whose sessions it is for.
+    /// Arko's folder, whose sessions it is for, as
+    /// [`crate::keyring::identity`] writes it.
     pub root: PathBuf,
     pub key: &'static Key,
     /// The key added. `None` means removed, and each session goes by the next
@@ -453,7 +496,7 @@ fn entered(name: &str) -> Option<String> {
 /// (The setup screen's, because it enters what the user typed.)
 #[cfg(feature = "tui")]
 fn enter(name: &'static str, value: String) {
-    current().enter(name, value);
+    current().enter(name, value, false);
 }
 
 /// Arko's own `.env`, in the session's Arko folder, where the setup screen
@@ -701,7 +744,7 @@ fn checked_login(path: &Path) -> Result<PathBuf, String> {
 fn save_logins(env: &Env, paths: &[PathBuf]) -> Result<(), String> {
     let text = join_logins(paths)?;
     save(&env.arko_dotenv()?, CODEX_AUTH, &text)?;
-    env.enter(CODEX_AUTH, text);
+    env.enter(CODEX_AUTH, text, false);
     Ok(())
 }
 
@@ -875,7 +918,7 @@ pub fn login_changes() -> tokio::sync::broadcast::Receiver<PathBuf> {
 /// Tells the open sessions of Arko's folder `root` that its ChatGPT logins
 /// changed.
 pub(crate) fn announce_logins(root: &Path) {
-    let _ = login_sender().send(root.to_path_buf());
+    let _ = login_sender().send(crate::keyring::identity(root));
 }
 
 /// The ChatGPT login the sessions of Arko's folder `root` use, read from
@@ -1105,7 +1148,7 @@ pub fn key_state(key: &'static Key) -> KeyState {
             masked: Some(masked(&value, key.prefix)),
             variable,
             source: Some(match source {
-                Source::Entered if env.saved(variable).is_some() => KeySource::Keyring,
+                Source::Entered if env.entered_in_keyring(variable) => KeySource::Keyring,
                 Source::Entered => KeySource::Arko(arko.unwrap_or_default()),
                 Source::Keyring => KeySource::Keyring,
                 Source::Environment => KeySource::Environment,
@@ -1185,7 +1228,7 @@ pub struct Saved {
 pub fn save_key(key: &'static Key, value: &str) -> Result<Saved, String> {
     let env = current();
     let place = store_key(&env, key.name, value)?;
-    env.enter(key.name, value.to_string());
+    env.enter(key.name, value.to_string(), place == Place::Keyring);
     if let (Place::Keyring, Ok(dotenv)) = (&place, env.arko_dotenv()) {
         // (The copy taken out of it.)
         forget_file(&dotenv, key.name);
@@ -3214,6 +3257,45 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&dotenv).unwrap(), tangled);
             assert_eq!(store.entries().len(), 1, "the keyring's copy stays");
         }
+    }
+
+    /// What is entered and removed in this run goes by the folder however
+    /// its path is written, and a key entered says where it was saved even
+    /// once the keyring can't be read.
+    #[cfg(unix)]
+    #[test]
+    fn what_is_entered_and_removed_goes_by_the_folder_however_it_is_written() {
+        if !unset_here(&[VOYAGE_KEY]) {
+            return;
+        }
+        let (temp, root, store) = with_keyring(crate::keyring::Memory::default());
+        let alias = temp.path().join("alias");
+        std::os::unix::fs::symlink(&root, &alias).unwrap();
+        let real = Env::for_folder_in(None, false, Some(&root));
+        let added = crate::keys::add(
+            &alias,
+            &VOYAGE,
+            crate::keys::Secret::new("pa-entered0123456789abcd"),
+        );
+        assert!(
+            matches!(added, crate::keys::Outcome::Done { .. }),
+            "{added:?}"
+        );
+        assert_eq!(
+            real.lookup(VOYAGE_KEY),
+            Some(("pa-entered0123456789abcd".into(), Source::Entered))
+        );
+        store.fail(Some(crate::keyring::Problem::Failed("it's locked".into())));
+        crate::keyring::load(&root, true);
+        let state = crate::context::with_env(real.clone(), || key_state(&VOYAGE));
+        assert_eq!(state.source, Some(KeySource::Keyring));
+        store.fail(None);
+        let removed = crate::keys::remove(&alias, &VOYAGE);
+        assert!(
+            matches!(removed, crate::keys::Outcome::Done { .. }),
+            "{removed:?}"
+        );
+        assert_eq!(real.lookup(VOYAGE_KEY), None);
     }
 
     /// Removing a key takes it out of the keyring and of Arko's .env, so a
