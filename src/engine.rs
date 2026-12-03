@@ -487,10 +487,10 @@ impl Engine {
         // it), so not on this task's thread. Keys an earlier Arko kept in
         // its .env are named, for the user to add again.
         let old_keys = {
-            let root = root.clone();
+            let (root, keys_place) = (root.clone(), options.keys_place);
             tokio::task::spawn_blocking(move || {
                 crate::keyring::load(&root, true);
-                credentials::old_keys_notice(&root)
+                credentials::old_keys_notice(&root, keys_place)
             })
             .await
             .unwrap_or_default()

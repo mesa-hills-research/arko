@@ -1823,9 +1823,11 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
 
 /// What to say as a session starts when the `.env` in Arko's folder `root`
 /// still holds API keys, where an earlier Arko saved them. Arko reads keys
-/// from the environment and the keyring only, so they're named for the user
-/// to add with `/keys`.
-pub(crate) fn old_keys_notice(root: &Path) -> Option<String> {
+/// from the keyring and the environment only, so they're named, with where
+/// to add them. That is `keys_place` (where the front end adds keys, see
+/// [`Options::keys_place`](crate::Options::keys_place)), else `/keys`, or
+/// the environment where no keyring is reachable.
+pub(crate) fn old_keys_notice(root: &Path, keys_place: Option<&str>) -> Option<String> {
     let dotenv = root.join(".env");
     let text = std::fs::read_to_string(&dotenv).ok()?;
     let mut names: Vec<String> = Vec::new();
@@ -1834,13 +1836,23 @@ pub(crate) fn old_keys_notice(root: &Path) -> Option<String> {
             names.push(name);
         }
     }
-    (!names.is_empty()).then(|| {
-        format!(
-            "Arko no longer reads API keys from {} ({}). Add them with /keys, then take them out of the file.",
-            dotenv.display(),
-            names.join(", ")
-        )
-    })
+    if names.is_empty() {
+        return None;
+    }
+    let add = match crate::keyring::problem(root) {
+        Some(crate::keyring::Problem::Unreachable(_)) => {
+            "No keyring is reachable here, so set them in the environment".to_string()
+        }
+        _ => match keys_place {
+            Some(place) => format!("Add them in {place}"),
+            None => "Add them with /keys".to_string(),
+        },
+    };
+    Some(format!(
+        "Arko no longer reads API keys from {} ({}). {add}, then take them out of the file.",
+        dotenv.display(),
+        names.join(", ")
+    ))
 }
 
 #[cfg(feature = "tui")]
@@ -2799,22 +2811,40 @@ mod tests {
     /// starts, for the user to add with /keys, and aren't read.
     #[test]
     fn keys_left_in_arkos_env_are_named_and_not_read() {
-        let (_temp, root, _store) = with_keyring(crate::keyring::Memory::default());
-        assert_eq!(old_keys_notice(&root), None);
+        let (_temp, root, store) = with_keyring(crate::keyring::Memory::default());
+        assert_eq!(old_keys_notice(&root, None), None);
         let dotenv = root.join(".env");
         std::fs::write(
             &dotenv,
             "ARKO_THEME=dark\nexport ANTHROPIC_API_KEY=sk-ant-api03-old0123456789\nGOOGLE_API_KEY=\nVOYAGE_API_KEY='pa-old0123456789'\n",
         )
         .unwrap();
+        let notice = |place| {
+            old_keys_notice(&root, place)
+                .map(|notice| notice.replace(&dotenv.display().to_string(), "FILE"))
+        };
+        // Where keys are added at the terminal, in an app, and where no
+        // keyring is reachable.
         assert_eq!(
-            old_keys_notice(&root).as_deref(),
+            notice(None).as_deref(),
             Some(
-                format!(
-                    "Arko no longer reads API keys from {} (ANTHROPIC_API_KEY, VOYAGE_API_KEY). Add them with /keys, then take them out of the file.",
-                    dotenv.display()
-                )
-                .as_str()
+                "Arko no longer reads API keys from FILE (ANTHROPIC_API_KEY, VOYAGE_API_KEY). Add them with /keys, then take them out of the file."
+            )
+        );
+        assert_eq!(
+            notice(Some("Settings › Models & accounts")).as_deref(),
+            Some(
+                "Arko no longer reads API keys from FILE (ANTHROPIC_API_KEY, VOYAGE_API_KEY). Add them in Settings › Models & accounts, then take them out of the file."
+            )
+        );
+        store.fail(Some(crate::keyring::Problem::Unreachable(
+            "no Secret Service".into(),
+        )));
+        crate::keyring::load(&root, true);
+        assert_eq!(
+            notice(Some("Settings › Models & accounts")).as_deref(),
+            Some(
+                "Arko no longer reads API keys from FILE (ANTHROPIC_API_KEY, VOYAGE_API_KEY). No keyring is reachable here, so set them in the environment, then take them out of the file."
             )
         );
         if unset_here(&[ANTHROPIC_KEY]) {

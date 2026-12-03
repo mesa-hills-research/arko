@@ -165,6 +165,10 @@ pub struct Options {
     /// The app's display name. Arko names the app when it already has the
     /// session open or when it holds the web page's links.
     pub app_name: &'static str,
+    /// Where the user adds API keys in this front end, as a sentence names
+    /// it after "in" ("Settings › Models & accounts"), for what Arko says
+    /// about keys it no longer reads. `None` is `/keys`, as at the terminal.
+    pub keys_place: Option<&'static str>,
     /// The front end shows the web page's links itself. The transcript
     /// (which the page's clients get too) then says where the page is
     /// served, without the session's key, and where the links and their QR
@@ -256,6 +260,7 @@ impl Default for Options {
             title: None,
             app: "app",
             app_name: "an app",
+            keys_place: None,
             shows_page_links: false,
             source: remote::Source::App,
             mode: crate::session::Mode::Agent,

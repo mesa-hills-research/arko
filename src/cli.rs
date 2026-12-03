@@ -452,6 +452,7 @@ impl Args {
             title: self.prompt.as_deref().map(|prompt| ui::cut(prompt, 80)),
             app: "arko",
             app_name: "Arko in a terminal",
+            keys_place: None,
             shows_page_links: false,
             source: remote::Source::Terminal,
             mode: crate::session::Mode::Agent,
