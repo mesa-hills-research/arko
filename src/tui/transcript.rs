@@ -2504,15 +2504,15 @@ impl Transcript {
         own: bool,
     ) -> Option<usize> {
         match target {
-            // A long content folds at its door, its last line, where the
-            // keyboard goes as the mouse does. (A code run's code keeps the
-            // line below its surface's edge.)
+            // A content with a door at this width folds at its door, its
+            // last line, where the keyboard goes as the mouse does. (A code
+            // run's code keeps the line below its surface's edge.)
             Target::Block(key)
                 if key == block.key
                     && let Shown::Entry(index) = block.shown
                     && self.entries[index].item.kind == Kind::Result
-                    && self.entries[index].item.more.is_some()
-                    && self.entries[index].item.content != Some(ContentKind::Code) =>
+                    && self.entries[index].item.content != Some(ContentKind::Code)
+                    && self.folds(&self.entries[index].item, false) =>
             {
                 let after = self.run_lines(index, theme, width);
                 Some(

@@ -1177,6 +1177,44 @@ fn the_keyboard_keeps_a_long_doors_row_as_the_mouse_does() {
     }
 }
 
+/// A content whose lines wrap past the preview's rows has a door though its
+/// text came whole, and the keyboard comes in on that door too, which keeps
+/// its row as Enter opens and closes it.
+#[test]
+fn the_keyboard_comes_in_on_the_door_of_lines_that_wrap() {
+    let mut run = Run::sized(View::Full, 40, 18);
+    let mut call = run.s.command("example");
+    call.status = Some(CallStatus::Ok);
+    let call = run.s.add(call);
+    let text = (1..=10)
+        .map(|n| format!("Line{n} {}", "word ".repeat(28)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut result = run.s.item(Kind::Result, &text);
+    result.content = Some(ContentKind::Plain);
+    result.call = Some(call);
+    run.s.add(result);
+    run.output(2);
+    run.draw();
+    let door = run
+        .row_of("more lines")
+        .unwrap_or_else(|| panic!("the door\n{}", run.rows.join("\n")));
+    run.key(KeyCode::Char('g'), KeyModifiers::CONTROL);
+    run.draw();
+    assert_eq!(run.row_of("more lines"), Some(door), "Ctrl+G");
+    run.key(KeyCode::Enter, KeyModifiers::NONE);
+    run.draw();
+    assert_eq!(
+        run.row_of("↑ show the first lines only"),
+        Some(door),
+        "{}",
+        run.rows.join("\n")
+    );
+    run.key(KeyCode::Enter, KeyModifiers::NONE);
+    run.draw();
+    assert_eq!(run.row_of("more lines"), Some(door));
+}
+
 /// A double click on a tall thought's line opens and closes it and selects
 /// a word, and a follower follows on.
 #[test]
