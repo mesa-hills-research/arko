@@ -110,11 +110,11 @@ const DOTENV_KEYS: [&str; 13] = [
     crate::command_memory::SETTING,
 ];
 
-/// The ChatGPT logins chosen in this run (on the setup screen, with
-/// `/chatgpt` or in an app's accounts), by the Arko folder they were chosen
-/// for ([`crate::keyring::identity`]). They come before every other source
-/// for the sessions of that folder.
-static CHOSEN: Mutex<Vec<(PathBuf, Vec<PathBuf>)>> = Mutex::new(Vec::new());
+/// The Arko folders ([`crate::keyring::identity`]) whose ChatGPT logins
+/// were chosen in this run (on the setup screen, with `/chatgpt` or in an
+/// app's accounts). For their sessions, the logins kept in the folder
+/// ([`LOGINS_FILE`], read each time) come before every other source.
+static CHOSEN: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// The file in Arko's folder that keeps the ChatGPT logins chosen there,
 /// for later runs.
@@ -189,7 +189,7 @@ impl Env {
 
     /// As [`for_folder`](Self::for_folder), with Arko's folder `root` (an
     /// app's, or [`Options::root`](crate::Options::root)). Its `.env` is
-    /// read last, and keys are saved there.
+    /// read last, and its keys are those saved in the keyring for it.
     pub fn for_folder_in(folder: Option<&Path>, beside_binary: bool, root: Option<&Path>) -> Env {
         let program = beside_binary
             .then(|| std::env::current_exe().ok())
@@ -487,7 +487,11 @@ pub fn codex_auths(flag: Option<&Path>) -> Vec<PathBuf> {
 fn chosen_logins(flag: Option<&Path>) -> Option<(Vec<PathBuf>, LoginSource)> {
     let env = current();
     let root = env.root().map(crate::keyring::identity);
-    if let Some(paths) = root.as_deref().and_then(chosen_in_run) {
+    if let Some(paths) = root
+        .as_deref()
+        .filter(|root| CHOSEN.lock().unwrap().iter().any(|chosen| chosen == root))
+        .and_then(saved_logins)
+    {
         return Some((paths, LoginSource::Entered));
     }
     if let Some(flag) = flag {
@@ -499,16 +503,6 @@ fn chosen_logins(flag: Option<&Path>) -> Option<(Vec<PathBuf>, LoginSource)> {
     root.as_deref()
         .and_then(saved_logins)
         .map(|paths| (paths, LoginSource::Entered))
-}
-
-/// The ChatGPT logins chosen in this run for Arko's folder `root`.
-fn chosen_in_run(root: &Path) -> Option<Vec<PathBuf>> {
-    CHOSEN
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|(folder, _)| folder == root)
-        .map(|(_, paths)| paths.clone())
 }
 
 /// The ChatGPT logins saved in Arko's folder `root`, when there are some.
@@ -655,9 +649,9 @@ fn save_logins(root: &Path, paths: &[PathBuf]) -> Result<(), String> {
     written.map_err(|error| format!("could not save {} ({error})", file.display()))?;
     let root = crate::keyring::identity(root);
     let mut chosen = CHOSEN.lock().unwrap();
-    chosen.retain(|(folder, _)| *folder != root);
+    chosen.retain(|folder| *folder != root);
     if !paths.is_empty() {
-        chosen.push((root, paths.to_vec()));
+        chosen.push(root);
     }
     Ok(())
 }
@@ -2233,6 +2227,30 @@ mod tests {
             left,
             [LOGINS_FILE.to_string(), format!("{LOGINS_FILE}.lock")]
         );
+    }
+
+    /// A login another program adds to the list is seen at once, and kept
+    /// when this one changes the list after, also once this one chose
+    /// some in this run.
+    #[test]
+    fn a_login_another_program_adds_is_seen_and_kept() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("arko");
+        let [a, b, c] = ["a", "b", "c"].map(|name| {
+            let path = temp.path().join(name).join("auth.json");
+            write_login(&path, &format!("account-{name}"));
+            path
+        });
+        set_chatgpt_login(&root, &a).unwrap();
+        // Another program adds one, as it writes the file.
+        std::fs::write(
+            root.join(LOGINS_FILE),
+            serde_json::json!({ "logins": [&a, &b] }).to_string(),
+        )
+        .unwrap();
+        assert_eq!(login_files(&root), [a.clone(), b.clone()]);
+        add_chatgpt_login(&root, &c).unwrap();
+        assert_eq!(saved_logins(&root), Some(vec![a, b, c]));
     }
 
     /// A temporary file left by an earlier process with this one's ID is
