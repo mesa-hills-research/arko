@@ -1507,11 +1507,13 @@ pub struct KeyringNote {
     pub unreachable: bool,
 }
 
-/// [`keyring_note`] for Arko's folder `root`, as an app's accounts page
-/// says it, with the keyring read again. It may wait for the keyring, so
-/// call it off a UI thread.
+/// [`keyring_note`] for Arko's folder `root`, as the keyring was last read
+/// (as a session started there, say), or read now the first time. An app
+/// asks it before it offers to save a key. [`keys_in`] reads the keyring
+/// again. It may wait for the keyring, so call it off a UI thread.
 pub fn keyring_note_in(root: &Path) -> Option<KeyringNote> {
-    keys_in(root).keyring
+    crate::keyring::load(root, false);
+    crate::context::with_env(Env::for_folder_in(None, true, Some(root)), keyring_note)
 }
 
 /// Why the keyring of the session's Arko folder can't be used, when it
@@ -2804,6 +2806,9 @@ mod tests {
         let note = keyring_note_in(&root).unwrap();
         assert!(!note.unreachable, "{note:?}");
         store.fail(None);
+        // As last read, until read again.
+        assert!(keyring_note_in(&root).is_some());
+        assert!(keys_in(&root).keyring.is_none());
         assert!(keyring_note_in(&root).is_none());
     }
 
