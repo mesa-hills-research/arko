@@ -247,3 +247,106 @@ fn a_creation_stopped_while_it_waits_for_the_build_lock_changes_nothing() {
     assert!(built.is_err(), "a build ran after the stop");
     assert_eq!(manifest().name, "first");
 }
+
+/// What a creation of a code index of `root` named "first" takes, lexical.
+fn first_index(root: &std::path::Path) -> CreateArgs {
+    CreateArgs {
+        path: root.to_path_buf(),
+        cwd: root.to_path_buf(),
+        kind: Some(Kind::Code),
+        name: Some("first".into()),
+        include: Vec::new(),
+        exclude: Vec::new(),
+        monitor: false,
+        embed: Some(false),
+        max_embed_tokens: None,
+        lifetime: Some(Lifetime::Keep),
+        created_by_session: None,
+        created_by_run: None,
+        wait: false,
+        defer_embed: false,
+    }
+}
+
+/// A creation stopped while another creation of the same new index builds
+/// leaves that one's entry, and so its build lock, in place.
+#[test]
+fn a_stopped_creation_keeps_another_creations_entry() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let _entered = runtime.enter();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("proj");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("lib.rs"), "pub fn first() {}\n").unwrap();
+    let indexes = Indexes::open_with(
+        &temp.path().join("data"),
+        &root,
+        Backend::Hash,
+        false,
+        Timing::default(),
+        None,
+    )
+    .unwrap();
+    let id = store::index_id(&root.canonicalize().unwrap(), Kind::Code);
+    let layout = Layout::new(indexes.indexes_dir().join(id));
+    // The other creation has the lock and hasn't saved a manifest yet.
+    let other = indexes.entry(&layout);
+    let building = lock(&other.build_lock);
+    assert!(!layout.dir.exists());
+    let stop = Arc::new(StopSignal::new());
+    stop.stop("The call was stopped.");
+    let Err(error) = indexes.create_stopping_with(&first_index(&root), Some(stop)) else {
+        panic!("a stopped creation built the index");
+    };
+    let entry = indexes.entry(&layout);
+    let same = Arc::ptr_eq(&other, &entry);
+    let free = entry.build_lock.try_lock().is_ok();
+    drop(building);
+    runtime.block_on(indexes.shutdown());
+    assert!(error.contains("The call was stopped."), "{error}");
+    assert!(
+        same && !free,
+        "the stopped creation dropped the other's entry"
+    );
+}
+
+/// A creation that turns embedding off, stopped before it builds, leaves
+/// the index embedding and its embedding run going.
+#[test]
+fn a_stopped_creation_keeps_the_embedding_going() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let _entered = runtime.enter();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("proj");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("lib.rs"), "pub fn first() {}\n").unwrap();
+    let indexes = Indexes::open_with(
+        &temp.path().join("data"),
+        &root,
+        Backend::Hash,
+        false,
+        Timing::default(),
+        None,
+    )
+    .unwrap();
+    let first = indexes.create_blocking(&first_index(&root)).unwrap();
+    indexes
+        .update_manifest(&first.layout, |manifest| manifest.embed = true)
+        .unwrap();
+    let entry = indexes.entry(&first.layout);
+    let run = Arc::new(StopSignal::new());
+    lock(&entry.runs).push(run.clone());
+    let building = lock(&entry.build_lock);
+    let stop = Arc::new(StopSignal::new());
+    stop.stop("The call was stopped.");
+    let Err(error) = indexes.create_stopping_with(&first_index(&root), Some(stop)) else {
+        panic!("a stopped creation built the index");
+    };
+    let manifest = store::load_manifest(&first.layout.dir).unwrap();
+    let run_stopped = run.reason();
+    drop(building);
+    runtime.block_on(indexes.shutdown());
+    assert!(error.contains("The call was stopped."), "{error}");
+    assert!(manifest.embed);
+    assert_eq!(run_stopped, None);
+}

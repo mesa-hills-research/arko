@@ -3470,6 +3470,15 @@ impl Indexes {
         if let Some(thread) = self.stop_watch(&entry) {
             let _ = thread.join();
         }
+        // Another build of the index may run, and a stop that comes while
+        // this waits for it leaves the index as it was. (Its entry stays, since
+        // another creation may hold it.)
+        let Some(build_guard) = lock_unless_stopped(&entry.build_lock, stop.as_deref()) else {
+            if let Some(existing) = &existing {
+                self.watch_again(&entry, existing);
+            }
+            return Err(stopped(stop.as_deref()));
+        };
         if existing
             .as_ref()
             .is_some_and(|manifest| manifest.embed && !embed)
@@ -3478,17 +3487,6 @@ impl Indexes {
                 run.stop("the index no longer embeds");
             }
         }
-        // Another build of the index may run, and a stop that comes while
-        // this waits for it leaves the index as it was.
-        let Some(build_guard) = lock_unless_stopped(&entry.build_lock, stop.as_deref()) else {
-            match &existing {
-                None => {
-                    lock(&self.entries).remove(&id);
-                }
-                Some(existing) => self.watch_again(&entry, existing),
-            }
-            return Err(stopped(stop.as_deref()));
-        };
         let model = self.backend().model_for(kind);
         let active_day = self.active_day();
         let manifest = {
