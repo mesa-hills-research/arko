@@ -140,7 +140,7 @@ fn lookup(name: &str) -> Option<(String, Source)> {
 /// 5. The `.env` in Arko's folder, where keys are saved.
 ///
 /// The files are read once, as the `Env` is made.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Env {
     /// The settings in the files, each with the first file that sets it.
     files: Arc<HashMap<&'static str, (String, PathBuf)>>,
@@ -148,6 +148,22 @@ pub struct Env {
     /// entered and removed in this run goes by. `None` when Arko's folder
     /// isn't known.
     arko: Option<PathBuf>,
+}
+
+/// The files and the settings each sets, without their values.
+impl std::fmt::Debug for Env {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut names: Vec<(&str, &Path)> = self
+            .files
+            .iter()
+            .map(|(name, (_, path))| (*name, path.as_path()))
+            .collect();
+        names.sort();
+        f.debug_struct("Env")
+            .field("files", &names)
+            .field("arko", &self.arko)
+            .finish()
+    }
 }
 
 impl Env {
@@ -2426,5 +2442,20 @@ mod tests {
         assert!(sets("  export ANTHROPIC_API_KEY = x", ANTHROPIC_KEY));
         assert!(!sets("ANTHROPIC_API_KEY_OLD=x", ANTHROPIC_KEY));
         assert!(!sets("# ANTHROPIC_API_KEY=x", ANTHROPIC_KEY));
+    }
+
+    /// The settings' Debug shows which files set what, never a value.
+    #[test]
+    fn the_settings_debug_never_shows_a_value() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temp.path().join(".env"),
+            "ANTHROPIC_API_KEY=sk-ant-api03-hidden0123456789\n",
+        )
+        .unwrap();
+        let env = Env::for_folder_in(Some(temp.path()), false, None);
+        let shown = format!("{env:?}");
+        assert!(shown.contains("ANTHROPIC_API_KEY"), "{shown}");
+        assert!(!shown.contains("hidden"), "{shown}");
     }
 }
