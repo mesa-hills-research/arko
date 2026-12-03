@@ -665,6 +665,7 @@ pub(crate) async fn run(args: Args) -> Result<ExitCode, String> {
                         show_thinking: seam.show_thinking,
                         banner: seam.banner,
                         keys: seam.keys.clone(),
+                        pairing: seam.pairing.clone(),
                         quit_asks: seam.quit_asks,
                     },
                     &output,

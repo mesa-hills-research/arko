@@ -28,8 +28,13 @@ pub enum Overlay {
     Help { scroll: usize },
     /// The settings, where `row` is the one selected.
     Settings { row: usize, picker: Option<Picker> },
-    /// The web page's links as QR codes, where `link` is the one shown.
-    Remote { link: usize, since: Instant },
+    /// The web page's links as QR codes, where `link` is the one shown, or
+    /// in their place the first device that waits to be let in.
+    Remote {
+        link: usize,
+        since: Instant,
+        asked: super::devices::Asked,
+    },
     /// `/model`'s picker.
     Model(super::model_picker::ModelPicker),
     /// The API keys (`/keys`).
@@ -242,7 +247,10 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect, screen: Rect) {
             Some(picker) => theme_picker(frame, app, area, picker),
             None => settings(frame, app, area, *row),
         },
-        Overlay::Remote { link, since } => page(frame, app, area, *link, *since),
+        Overlay::Remote { .. } if !app.devices().is_empty() => {
+            super::devices::draw_request(frame, app, area)
+        }
+        Overlay::Remote { link, since, .. } => page(frame, app, area, *link, *since),
         Overlay::Model(picker) => super::model_picker::draw(frame, &app.theme, area, picker),
         Overlay::Keys(menu) => super::keys_menu::draw(frame, &app.theme, area, menu),
         Overlay::OpenRouter(menu) => super::openrouter_menu::draw(frame, &app.theme, area, menu),

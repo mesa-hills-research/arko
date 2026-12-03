@@ -292,6 +292,12 @@ fn states() -> Vec<State> {
         s("resume-picker", |app, _| resume(app)),
         s("page", |app, c| page(app, c, true)),
         s("page-starting", |app, c| page(app, c, false)),
+        // A device that opened a link waits for the user, in the overlay
+        // the links were shown in, or docked while it's closed.
+        s("page-device", |app, c| page_devices(app, c, 1, true)),
+        s("page-devices", |app, c| page_devices(app, c, 2, true)),
+        s("devices-dock", |app, c| page_devices(app, c, 1, false)),
+        s("devices-dock-two", |app, c| page_devices(app, c, 2, false)),
         s("download", |app, _| {
             backdrop(app);
             app.overlay = Some(Overlay::Download {
@@ -1499,7 +1505,33 @@ fn page(app: &mut App, ctx: &Ctx, running: bool) {
     app.overlay = Some(Overlay::Remote {
         link: 0,
         since: Instant::now(),
+        asked: None,
     });
+}
+
+/// The web page served, with `count` devices waiting, in the overlay when
+/// `open`, else docked.
+fn page_devices(app: &mut App, ctx: &Ctx, count: usize, open: bool) {
+    page(app, ctx, true);
+    let requests = [
+        ("Safari on iPhone", "192.168.1.23"),
+        ("Firefox on Linux", "this computer"),
+    ];
+    let mut reading = app.reading.clone();
+    reading.devices = requests
+        .iter()
+        .take(count)
+        .enumerate()
+        .map(|(n, (device, from))| crate::remote::DeviceRequest {
+            id: n as u64 + 1,
+            device: device.to_string(),
+            from: from.to_string(),
+        })
+        .collect();
+    app.set_reading(reading);
+    if !open {
+        app.overlay = None;
+    }
 }
 
 // ----- the answer panel and the approval tray -----

@@ -23,6 +23,7 @@ mod cache;
 mod clipboard;
 #[cfg(feature = "dbg-snapshot")]
 mod dbg_snapshot;
+mod devices;
 mod dictation;
 #[cfg(test)]
 mod following_tests;
@@ -105,6 +106,8 @@ pub struct Setup {
     pub banner: Banner,
     /// The API keys, which the keys menu adds and removes.
     pub keys: Arc<crate::keys::Keys>,
+    /// The web page's pairing, which lets in the devices that wait.
+    pub pairing: Arc<remote::Pairing>,
     /// The jobs in the background to ask about, because quitting would stop them.
     pub quit_asks: mpsc::UnboundedReceiver<ui::QuitAsk>,
 }
@@ -740,6 +743,10 @@ async fn run(
                         let outcome = setup.keys.add(key, value);
                         app.keys_done(key, outcome);
                         // The models it makes reachable, for `/model`'s picker.
+                        app.set_reading(setup.meter.read());
+                    }
+                    Effect::AnswerDevice { id, allow } => {
+                        setup.pairing.answer(id, allow);
                         app.set_reading(setup.meter.read());
                     }
                     Effect::RemoveKey(key) => {
@@ -1777,6 +1784,7 @@ mod tests {
         app.overlay = Some(overlay::Overlay::Remote {
             link: 0,
             since: Instant::now(),
+            asked: None,
         });
         draw(&mut terminal, &mut app);
         terminal.bell().unwrap();
