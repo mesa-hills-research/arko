@@ -31,6 +31,8 @@
   the folders near its top, which may be whole projects (`~/Desktop`, `~/Desktop/app`,
   `~/code/app`), or change its hidden files and folders, such as `~/.ssh`, `~/.cargo` and
   `~/.bashrc`. The same holds started on a drive or in the folder that holds them, such as `/mnt`.
+  Started in Desktop, Documents or another such folder, agents may change what's inside a project
+  there but not delete or move the project.
 - The file tools write where commands may. They now write in temporary directories, and they
   can't write the home directory's hidden files and folders, which they could before with outside
   access off. With outside access on they still can't write protected places, such as system

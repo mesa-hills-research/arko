@@ -275,9 +275,12 @@ pub const HINT: &str = "Only the user can allow it, with /outside on.";
 
 /// The command guard the session's terminal starts with, before outside
 /// access sets [`allow_outside_workspace`](CommandGuard::allow_outside_workspace).
+/// It knows this system's general folders ([`crate::arko_dir::general`]),
+/// such as Desktop, so started in one, commands keep the projects in it.
 pub fn command_guard() -> CommandGuard {
     CommandGuard {
         outside_hint: Some(HINT.to_string()),
+        general_folders: crate::arko_dir::general::system().general(),
         ..CommandGuard::default()
     }
 }
@@ -546,6 +549,26 @@ mod tests {
         assert_eq!(write(".bashrc"), None);
         #[cfg(unix)]
         assert!(write("/etc/arko-probe.conf").is_some());
+    }
+
+    /// Started in Desktop, a general folder, commands may change what's
+    /// inside a project there, but not delete the project.
+    #[test]
+    fn the_guard_knows_the_general_folders() {
+        let Some(home) = std::env::home_dir() else {
+            return;
+        };
+        let desktop = home.join("Desktop");
+        let guard = command_guard();
+        let dialect = arko_agents::terminal::ShellDialect::Posix;
+        assert!(guard.check("rm -rf app/target", dialect, &desktop).is_ok());
+        let refusal = guard.check("rm -rf app", dialect, &desktop).unwrap_err();
+        assert!(
+            refusal.message.contains("may be a whole project"),
+            "{}",
+            refusal.message
+        );
+        assert!(refusal.message.ends_with(HINT), "{}", refusal.message);
     }
 
     /// Started in the home directory with outside access off, a worker
