@@ -224,11 +224,12 @@ struct QuietCached {
 }
 
 /// A line held on a row of the screen at the next draw, so a fold opened or
-/// closed moves none of the lines above it. A fold closed that would leave
-/// blank rows below the end with rows hidden above brings the end down to
-/// the last row instead, every line with it, as it was before the fold
-/// opened. A fold a follower opened grows as output does, so the end stays
-/// on the last row ([`Transcript::opened_at_end`]).
+/// closed moves none of the lines above it, but a content's door, which
+/// keeps its own row as the rest comes in or goes above it. A fold closed
+/// that would leave blank rows below the end with rows hidden above brings
+/// the end down to the last row instead, every line with it, as it was
+/// before the fold opened. A fold a follower opened grows as output does, so
+/// the end stays on the last row ([`Transcript::opened_at_end`]).
 #[derive(Debug, Clone, Copy)]
 struct Pin {
     /// The row fold. A content door holds a line but does not own the cap.
@@ -255,34 +256,22 @@ impl Pin {
     /// What a fold toggled holds, from where its line was (`was`, on the
     /// area's row `row`) and where it is now (`now`). A call, a thinking or a
     /// row folds at its first line, which stays on its row. A content folds
-    /// at its last, the door to the rest or the line that closes it, and its
-    /// lines above that are the preview it shows either way. Opening holds the
-    /// preview's last line, so the rest comes below it. Closing holds the
-    /// preview's lines where any of them shows, else the door takes the row
-    /// clicked, so no line that stays on the screen moves, unless the close
-    /// would leave blank rows below the end ([`Pin`]). `closes` says the
-    /// fold closed.
+    /// at its last, the door to the rest or the line that closes it, which
+    /// stays on its row too, so the rest comes in or goes above it and the
+    /// next click there closes or opens it again. A close that would leave
+    /// blank rows below the end with rows hidden above brings the end down
+    /// instead ([`Pin`]). `closes` says the fold closed.
     fn held(fold: FoldId, was: Option<Fold>, now: Fold, row: i64, closes: bool) -> Self {
-        let door = was.filter(|was| was.block == now.block && was.line != now.line);
-        let at = |line: usize, row: i64| Self {
-            fold: door.is_none().then_some(fold),
+        // (A content's door is on another of its lines once it toggled.)
+        let door = was.is_some_and(|was| was.block == now.block && was.line != now.line);
+        Self {
+            fold: (!door).then_some(fold),
             key: now.block,
-            line,
+            line: now.line,
             row,
             closes,
             follows: false,
-        };
-        let Some(was) = door else {
-            return at(now.line, row);
-        };
-        if now.line > was.line {
-            return match was.line.checked_sub(1) {
-                Some(last) => at(last, row - 1),
-                None => at(now.line, row),
-            };
         }
-        let door = row - i64::try_from(was.line - now.line).unwrap_or(i64::MAX);
-        at(now.line, if door >= 1 { door } else { row })
     }
 }
 

@@ -1082,10 +1082,12 @@ fn closing_a_child_of_a_capped_row_keeps_reading_in_place() {
     assert_eq!(run.gap(), 0);
 }
 
-/// A close at a long output's door keeps the control in view even when
-/// more output arrived below it.
+/// A long output's door keeps its row as it opens and as it closes, for a
+/// follower too. Opened at the end, the view follows on, and output that
+/// comes after it takes it up as it takes any line. Closed from there, it
+/// keeps its row again, and the view follows on.
 #[test]
-fn closing_a_long_door_from_its_end_keeps_the_control_in_place() {
+fn a_long_door_keeps_its_row_as_it_opens_and_closes() {
     let mut run = Run::new(View::Full);
     let mut call = run.s.command("example");
     call.status = Some(CallStatus::Ok);
@@ -1103,25 +1105,23 @@ fn closing_a_long_door_from_its_end_keeps_the_control_in_place() {
     run.s.add(result);
     run.draw();
     assert!(run.following());
-    run.click(run.row_of("… 44 more lines").expect("the preview's door"));
-    run.draw();
-    assert!(!run.following() && !run.reading());
-    run.output(25);
-    run.draw();
-    let door = (0..25)
-        .find_map(|_| {
-            run.steps(MouseEventKind::ScrollDown, 1);
-            run.draw();
-            run.row_of("↑ show the first lines only")
-                .filter(|&y| y <= 18)
-        })
-        .expect("the door at the end of the whole output");
-    assert!(!run.following() && !run.reading());
-    assert!(run.marker().is_some());
+    let door = run.row_of("… 44 more lines").expect("the preview's door");
     run.click(door);
     run.draw();
+    run.check("opened");
+    assert_eq!(run.row_of("↑ show the first lines only"), Some(door));
+    assert!(run.row_of("Output line 60").is_some_and(|y| y + 1 == door));
+    assert!(run.following());
+    run.output(5);
+    run.draw();
+    let door = run
+        .row_of("↑ show the first lines only")
+        .expect("the door, five rows up");
+    run.click_in(6, door);
+    run.draw();
+    run.check("closed");
     assert_eq!(run.row_of("… 44 more lines"), Some(door));
-    assert!(!run.following() && run.marker().is_some());
+    assert!(run.following());
 }
 
 /// A double click on a tall thought's line opens and closes it and selects

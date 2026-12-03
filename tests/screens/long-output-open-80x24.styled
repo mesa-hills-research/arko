@@ -1,64 +1,61 @@
 size 80 24
 cursor 3 22 visible default
-text 0 "│    Compiling crate16 v0.1.0"
+text 0 "│    Compiling crate97 v0.1.0"
 style 0 0 2 fg=#9d9d9d bg=#131313
 style 0 2 80 fg=#dedede bg=#131313
-text 1 "│    Compiling crate17 v0.1.0"
+text 1 "│    Compiling crate98 v0.1.0"
 style 1 0 2 fg=#9d9d9d bg=#131313
 style 1 2 80 fg=#dedede bg=#131313
-text 2 "│    Compiling crate18 v0.1.0"
+text 2 "│    Compiling crate99 v0.1.0"
 style 2 0 2 fg=#9d9d9d bg=#131313
 style 2 2 80 fg=#dedede bg=#131313
-text 3 "│    Compiling crate19 v0.1.0"
+text 3 "│    Compiling crate100 v0.1.0"
 style 3 0 2 fg=#9d9d9d bg=#131313
 style 3 2 80 fg=#dedede bg=#131313
-text 4 "│    Compiling crate20 v0.1.0"
+text 4 "│    Compiling crate101 v0.1.0"
 style 4 0 2 fg=#9d9d9d bg=#131313
 style 4 2 80 fg=#dedede bg=#131313
-text 5 "│    Compiling crate21 v0.1.0"
+text 5 "│    Compiling crate102 v0.1.0"
 style 5 0 2 fg=#9d9d9d bg=#131313
 style 5 2 80 fg=#dedede bg=#131313
-text 6 "│    Compiling crate22 v0.1.0"
+text 6 "│    Compiling crate103 v0.1.0"
 style 6 0 2 fg=#9d9d9d bg=#131313
 style 6 2 80 fg=#dedede bg=#131313
-text 7 "│    Compiling crate23 v0.1.0"
+text 7 "│    Compiling crate104 v0.1.0"
 style 7 0 2 fg=#9d9d9d bg=#131313
 style 7 2 80 fg=#dedede bg=#131313
-text 8 "│    Compiling crate24 v0.1.0"
+text 8 "│    Compiling crate105 v0.1.0"
 style 8 0 2 fg=#9d9d9d bg=#131313
 style 8 2 80 fg=#dedede bg=#131313
-text 9 "│    Compiling crate25 v0.1.0"
+text 9 "│    Compiling crate106 v0.1.0"
 style 9 0 2 fg=#9d9d9d bg=#131313
 style 9 2 80 fg=#dedede bg=#131313
-text 10 "│    Compiling crate26 v0.1.0"
+text 10 "│    Compiling crate107 v0.1.0"
 style 10 0 2 fg=#9d9d9d bg=#131313
 style 10 2 80 fg=#dedede bg=#131313
-text 11 "│    Compiling crate27 v0.1.0"
+text 11 "│    Compiling crate108 v0.1.0"
 style 11 0 2 fg=#9d9d9d bg=#131313
 style 11 2 80 fg=#dedede bg=#131313
-text 12 "│    Compiling crate28 v0.1.0"
+text 12 "│    Compiling crate109 v0.1.0"
 style 12 0 2 fg=#9d9d9d bg=#131313
 style 12 2 80 fg=#dedede bg=#131313
-text 13 "│    Compiling crate29 v0.1.0"
+text 13 "│    Compiling crate110 v0.1.0"
 style 13 0 2 fg=#9d9d9d bg=#131313
 style 13 2 80 fg=#dedede bg=#131313
-text 14 "│    Compiling crate30 v0.1.0"
+text 14 "│    Compiling crate111 v0.1.0"
 style 14 0 2 fg=#9d9d9d bg=#131313
 style 14 2 80 fg=#dedede bg=#131313
-text 15 "│    Compiling crate31 v0.1.0"
+text 15 "│    Compiling crate112 v0.1.0"
 style 15 0 2 fg=#9d9d9d bg=#131313
 style 15 2 80 fg=#dedede bg=#131313
-text 16 "│    Compiling crate32 v0.1.0"
+text 16 "│    Compiling crate113 v0.1.0"
 style 16 0 2 fg=#9d9d9d bg=#131313
 style 16 2 80 fg=#dedede bg=#131313
-text 17 "│    Compiling crate33 v0.1.0"
-style 17 0 2 fg=#9d9d9d bg=#131313
-style 17 2 80 fg=#dedede bg=#131313
-text 18 "│    Compiling crate34 v0.1.0                                            ↓ end"
-style 18 0 2 fg=#9d9d9d bg=#131313
-style 18 2 72 fg=#dedede bg=#131313
-style 18 72 79 fg=#dedede bg=#232323
-style 18 79 80 fg=#dedede bg=#131313
+text 17 "│ ↑ show the first lines only"
+style 17 0 29 fg=#9d9d9d bg=#131313
+style 17 29 80 fg=#dedede bg=#131313
+text 18 ""
+style 18 0 80 fg=#dedede bg=#131313
 text 19 "────────────────────────────────────────────────────────────────────────────────"
 style 19 0 80 fg=#303030 bg=#131313
 text 20 ""

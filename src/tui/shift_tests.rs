@@ -6,9 +6,11 @@
 //! screen is found again in the next frame by its first word. Following, a
 //! line may move up, as what comes at the end pushes it, and never down.
 //! Scrolled up, no line moves. A fold the reader opens or closes, by the
-//! mouse or the keyboard, moves no line above it, up, down or along its row.
-//! That goes for a long content's "N more lines" too, which opens the rest
-//! below its preview and closes it again. Three moves are allowed. A fold
+//! mouse or the keyboard, moves no line above it, up, down or along its row,
+//! but for a long content's "N more lines", which keeps its row as it opens,
+//! as the line that closes it, and as it closes, so every line above it goes
+//! up by the rest that came in above it, or down by what went, or less where
+//! the start comes to the top row. Three more moves are allowed. A fold
 //! closed leaves no blank rows below the end while rows are hidden above, as
 //! when the reader opened it, scrolled down to read it and closed it, so
 //! there every line goes down by those rows and the end comes to the last
@@ -256,6 +258,10 @@ enum Allowed {
     /// after which the end is on the last row, or by fewer and no further
     /// than the top row, what it opened going on below the screen.
     Opened,
+    /// A content's door opened or closed and kept its row, and every line
+    /// above it went up by the rows it opened, or down by the rows it
+    /// closed, or by fewer where the transcript's start came to the top row.
+    DoorKept,
 }
 
 /// What the sessions measured.
@@ -423,6 +429,7 @@ impl Meter {
                 Allowed::Closed => "a fold closed brings the end to the last row",
                 Allowed::Shorter => "a follower's end gets shorter",
                 Allowed::Opened => "a follower's fold opens",
+                Allowed::DoorKept => "a door keeps its row",
             };
             let _ = writeln!(out, "| {kind} | {} | {} |", step.name(), cells.join(" | "));
         }
@@ -928,7 +935,8 @@ fn door_of(row: &str) -> Option<Step> {
     let text = row.trim_start_matches(['│', ' ']).trim_end();
     if text.starts_with("… ") && text.contains(" more ") {
         Some(Step::DoorOpens)
-    } else if text == "↑ show the first lines only" {
+    } else if text.starts_with("↑ show the first lines only") {
+        // (Where the marker sits on its row too.)
         Some(Step::DoorCloses)
     } else {
         None
@@ -1169,6 +1177,41 @@ impl<'m> Run<'m> {
                     .entry((Allowed::Opened, step, self.view))
                     .or_default()
                     .add(up as u32);
+                moved.rows = 0;
+                moved.line = None;
+            }
+            // A content's door opened keeps its row, and the rest comes in
+            // above it, every line above it going up by what it opened
+            // ([`Allowed::DoorKept`]).
+            if step == Step::DoorOpens
+                && let Some(row) = below
+                && moved.rows > 0
+                && let Some(up) = up_alike(&last.lines, &shot.lines, row)
+                && shot.measured.checked_sub(last.measured) == Some(up)
+            {
+                self.meter
+                    .allowed
+                    .entry((Allowed::DoorKept, step, self.view))
+                    .or_default()
+                    .add(up as u32);
+                moved.rows = 0;
+                moved.line = None;
+            }
+            // Closed, it keeps its row too, every line above it coming down
+            // by what it closed, or by fewer where the start then stands on
+            // the top row.
+            if step == Step::DoorCloses
+                && let Some(row) = below
+                && moved.rows > 0
+                && let Some(down) = down_alike(&last.lines, &shot.lines, row)
+                && let Some(shrank) = last.measured.checked_sub(shot.measured)
+                && (down == shrank || (down < shrank && shot.start))
+            {
+                self.meter
+                    .allowed
+                    .entry((Allowed::DoorKept, step, self.view))
+                    .or_default()
+                    .add(down as u32);
                 moved.rows = 0;
                 moved.line = None;
             }
@@ -2311,7 +2354,7 @@ fn no_line_moves_down_as_an_agent_works() {
         meter.cause_table()
     );
     let table = format!(
-        "{table}\nThe moves the test allows. A fold closed brings every line down by the blank rows it would leave below the end, so the end is on the last row. A follower's end that gets shorter brings every line down with it, so the end stays on the last row. \"Working…\" and a note waiting at the end go down as what comes above them takes their rows, into the blank rows below the end, and while the reader reads on past the bottom row, and up as what stood above them goes. Rows that came after an open call go down by the rows its content grows by above them as it comes, a command's output in Full and a code run's calls and its result in any view where the run is open. Each cell is frames · the most rows / all rows.\n\n{}",
+        "{table}\nThe moves the test allows. A long content's door keeps its row as it opens and closes, and every line above it goes up by what came in above it, or down by what went, or by less where the start comes to the top row. A fold closed brings every line down by the blank rows it would leave below the end, so the end is on the last row. A follower's end that gets shorter brings every line down with it, so the end stays on the last row. \"Working…\" and a note waiting at the end go down as what comes above them takes their rows, into the blank rows below the end, and while the reader reads on past the bottom row, and up as what stood above them goes. Rows that came after an open call go down by the rows its content grows by above them as it comes, a command's output in Full and a code run's calls and its result in any view where the run is open. Each cell is frames · the most rows / all rows.\n\n{}",
         meter.allowed_table()
     );
     if let Ok(path) = std::env::var("SHIFT_METER_OUT") {

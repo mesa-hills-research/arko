@@ -85,7 +85,9 @@ of single lines under it.
   line that wraps counting as each of its rows, and one line that says how many more there are
   ("… 97 more lines"), which opens the rest. That line is muted text on every surface. It never
   stands for one line, so content of 17 lines shows whole. A preview's code keeps the colours it
-  has in the whole.
+  has in the whole. Opened, that line keeps its place on screen as "↑ show the first lines
+  only", and the rest comes in above it, so the content's end shows with the control that closes
+  it. Closing keeps the line in place again.
 - A row never moves. It keeps its place, its calls and its height once shown, and opening it adds
   below it. A row's words change in place while calls join it, and only the last row of a run takes
   new calls.
@@ -203,8 +205,8 @@ of single lines under it.
   wherever the run is open, go in under the call, and rows that came after it go down by as many
   rows. A fold closed, by a follower or a reader, leaves no blank below the end while rows are
   hidden above. Every line comes down by the blank it would leave, so the end is on the last row,
-  as before the fold opened. A door closed from the end of long output keeps the control in place
-  when the output's first lines are above the view. Reading with the end in sight, an end that gets
+  as before the fold opened. A content's door keeps its place as it opens and closes, unless
+  the transcript's start would come below the top row. Reading with the end in sight, an end that gets
   shorter leaves blank rows below it, so the lines the reader went back to stay. A scroll down,
   End, Esc, the marker or sending follows and brings the end down to the last row, and another
   view brings it down while the reader reads on. A scroll down otherwise stops where the end
