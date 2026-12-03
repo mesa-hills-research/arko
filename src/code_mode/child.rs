@@ -108,17 +108,18 @@ pub enum Outcome {
     Broken(String),
 }
 
-/// The times a call may come back as it came before, quickly, with no new
-/// call between, before the run is taken to make no progress. Code that
-/// repeats a call and gets the same answer at once learns nothing new each
-/// time, so a loop around it never ends unless something bounds it. Ten lets
-/// a bounded retry or a short fixed loop pass, and stops an endless one
-/// (such as a message sent again and again) after eleven of its calls.
+/// The times one call may come back the same way, quickly, with nothing new
+/// between, before the run is taken to make no progress. Code that repeats
+/// a call and gets the same answer at once learns nothing new each time,
+/// so a loop around it never ends unless something bounds it. Ten lets a
+/// bounded retry or a short fixed loop pass, and stops an endless one (such
+/// as a message sent again and again) at its eleventh call.
 pub(super) const REPEATS: u32 = 10;
 
 /// How long a call takes to count as one that waited (a wait with a
-/// timeout, a command that sleeps), whose repeat is a poll with time
-/// between, which a run's own time limit bounds, not a spin.
+/// timeout, a command that sleeps). Time passed, so the loop around it is
+/// a poll, which the run's own time limit bounds, and the count starts
+/// again.
 pub(super) const WAITED: Duration = Duration::from_secs(1);
 
 /// A call as the progress check knows it, its tool and arguments.
@@ -145,45 +146,47 @@ pub struct Repeated {
     /// It failed, with `result` saying why.
     pub failed: bool,
     pub result: String,
-    /// The times it was made the same way, the first included.
+    /// The times it came the same way with nothing new between.
     pub times: u32,
 }
 
-/// Whether a run's calls still bring anything new. A call is a repeat when
-/// an earlier call of the run had its tool, arguments and result. A new
-/// call starts the count again. A quick repeat counts toward [`REPEATS`] of
-/// its own kind, and a slow one, which waited, counts for nothing.
+/// Whether a run's calls still bring anything new. Something new is a call
+/// whose tool, arguments and result no earlier call of the run had, or a
+/// call that waited. Each counts afresh the calls that follow it, each call
+/// by its tool, arguments and result, and one that comes more than
+/// [`REPEATS`] times stops the run.
 #[derive(Default)]
 struct Progress {
     /// Each call made, by its tool, arguments and result.
     seen: std::collections::HashSet<u64>,
-    /// The quick repeats since the last new call, by call.
-    repeats: HashMap<u64, u32>,
+    /// The times each call came since the last new one, by call.
+    times: HashMap<u64, u32>,
 }
 
 impl Progress {
     /// Counts `asked`, answered with `answer` after `took`. Returns the call
-    /// that repeated [`REPEATS`] times, once one did.
+    /// that came more than [`REPEATS`] times, once one did.
     fn after(&mut self, asked: Asked, answer: &Answer, took: Duration) -> Option<Repeated> {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         (&asked.tool, &asked.args, answer.ok, &answer.text).hash(&mut hasher);
         let call = hasher.finish();
-        if self.seen.insert(call) {
-            self.repeats.clear();
+        let new = self.seen.insert(call);
+        if new || took >= WAITED {
+            self.times.clear();
+            if new {
+                self.times.insert(call, 1);
+            }
             return None;
         }
-        if took >= WAITED {
-            return None;
-        }
-        let repeats = self.repeats.entry(call).or_default();
-        *repeats += 1;
-        (*repeats >= REPEATS).then(|| Repeated {
+        let times = self.times.entry(call).or_default();
+        *times += 1;
+        (*times > REPEATS).then(|| Repeated {
             tool: asked.tool,
             args: asked.args,
             failed: !answer.ok,
             result: answer.text.clone(),
-            times: REPEATS + 1,
+            times: *times,
         })
     }
 }

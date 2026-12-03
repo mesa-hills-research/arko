@@ -1107,8 +1107,8 @@ async fn a_cycle_that_never_changes_stops_the_run() {
         &gate,
     )
     .await;
-    assert_eq!(repeated(&ran).args, r#"{"send":"ping"}"#);
-    assert_eq!(gate.calls.load(Ordering::SeqCst), 21);
+    assert_eq!(repeated(&ran).args, r#"{"poll":1}"#);
+    assert_eq!(gate.calls.load(Ordering::SeqCst), 22);
 }
 
 /// Loops whose rounds bring something new never stop, however long they
@@ -1174,4 +1174,51 @@ fn a_repeat_that_waited_or_a_new_call_starts_nothing_and_ends_the_count() {
             "{round}"
         );
     }
+}
+
+/// A loop that waits between its quick checks is a poll, which runs on
+/// while time passes. Ten calls in a row of one seen long before pass, and
+/// the eleventh stops the run.
+#[test]
+fn a_wait_starts_the_count_again_and_eleven_in_a_row_stop() {
+    let answer = |text: &str| crate::code_mode::protocol::Answer {
+        id: 1,
+        ok: true,
+        text: text.into(),
+        refused: false,
+    };
+    let asked = |tool: &str| super::Asked {
+        tool: tool.into(),
+        args: "{}".into(),
+    };
+    let quick = Duration::from_millis(5);
+    let mut progress = super::Progress::default();
+    for round in 0..50 {
+        let check = progress.after(asked("terminal_status"), &answer("running"), quick);
+        assert!(check.is_none(), "round {round}");
+        let wait = progress.after(asked("terminal_control"), &answer("running"), super::WAITED);
+        assert!(wait.is_none(), "round {round}");
+    }
+    let mut progress = super::Progress::default();
+    assert!(
+        progress
+            .after(asked("check"), &answer("once"), quick)
+            .is_none()
+    );
+    for other in 0..20 {
+        let new = asked(&format!("other {other}"));
+        assert!(progress.after(new, &answer("new"), quick).is_none());
+    }
+    for time in 1..=10 {
+        assert!(
+            progress
+                .after(asked("check"), &answer("once"), quick)
+                .is_none(),
+            "call {time}"
+        );
+    }
+    let stopped = progress
+        .after(asked("check"), &answer("once"), quick)
+        .unwrap();
+    assert_eq!(stopped.times, 11);
 }
