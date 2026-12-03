@@ -68,11 +68,51 @@ pub(crate) trait Store: Send + Sync {
 
 /// The entry name of the key `name` for Arko's folder `root`.
 pub(crate) fn account(root: &Path, name: &str) -> String {
-    if crate::session::usual_root().as_deref() == Some(root) {
+    let root = identity(root);
+    if crate::session::usual_root().map(|usual| identity(&usual)) == Some(root.clone()) {
         name.to_string()
     } else {
         format!("{name} ({})", root.display())
     }
+}
+
+/// Arko's folder `root` as one path however it is written (relative, or
+/// through a link), so each folder has one set of keys. That is its
+/// absolute path with links resolved, as far as the folder is there, and
+/// the rest as given.
+pub(crate) fn identity(root: &Path) -> PathBuf {
+    let absolute = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
+    let mut there = absolute.as_path();
+    let mut rest = Vec::new();
+    loop {
+        if let Ok(real) = std::fs::canonicalize(there) {
+            let mut path = plain(real);
+            path.extend(rest.iter().rev());
+            return path;
+        }
+        match (there.parent(), there.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_os_string());
+                there = parent;
+            }
+            _ => return absolute,
+        }
+    }
+}
+
+/// `path` without the `\\?\` Windows puts before a resolved path on a
+/// drive, so it reads as the user writes it.
+fn plain(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let text = path.to_string_lossy();
+        if let Some(rest) = text.strip_prefix(r"\\?\")
+            && rest.as_bytes().get(1) == Some(&b':')
+        {
+            return PathBuf::from(rest);
+        }
+    }
+    path
 }
 
 /// What the system's tool shows for the entry `account`.
@@ -114,6 +154,7 @@ fn keep(root: &Path, read: Option<Read>) {
 /// that Arko saved for its folder `root`, read from the keyring the first
 /// time.
 pub(crate) fn value(root: &Path, name: &str) -> Option<String> {
+    let root = &identity(root);
     load(root, false);
     read_for(root)?.values.get(name).cloned()
 }
@@ -121,6 +162,7 @@ pub(crate) fn value(root: &Path, name: &str) -> Option<String> {
 /// Why the keyring of Arko's folder `root` couldn't be read, if it
 /// couldn't, read the first time.
 pub(crate) fn problem(root: &Path) -> Option<Problem> {
+    let root = &identity(root);
     load(root, false);
     read_for(root)?.problem
 }
@@ -128,6 +170,7 @@ pub(crate) fn problem(root: &Path) -> Option<Problem> {
 /// Reads the keys of Arko's folder `root` from the keyring, unless they were
 /// read before and not `fresh`.
 pub(crate) fn load(root: &Path, fresh: bool) {
+    let root = &identity(root);
     if !fresh && read_for(root).is_some() {
         return;
     }
@@ -163,6 +206,7 @@ fn read_all(store: &dyn Store, root: &Path) -> Read {
 /// Saves `value` as the key `name` of Arko's folder `root`, and reads it
 /// back, so a key that the keyring didn't keep fails here.
 pub(crate) fn save(root: &Path, name: &'static str, value: &str) -> Result<(), Problem> {
+    let root = &identity(root);
     let _calls = lock(&CALLS);
     let store = store_for(root);
     let account = account(root, name);
@@ -179,6 +223,7 @@ pub(crate) fn save(root: &Path, name: &'static str, value: &str) -> Result<(), P
 
 /// Removes the key `name` of Arko's folder `root`.
 pub(crate) fn delete(root: &Path, name: &'static str) -> Result<(), Problem> {
+    let root = &identity(root);
     let _calls = lock(&CALLS);
     let store = store_for(root);
     let account = account(root, name);
@@ -230,6 +275,7 @@ static STORES: Mutex<Vec<(PathBuf, Arc<dyn Store>)>> = Mutex::new(Vec::new());
 /// afresh.
 #[cfg(test)]
 pub(crate) fn use_store(root: &Path, store: Arc<dyn Store>) {
+    let root = &identity(root);
     {
         let mut stores = lock(&STORES);
         stores.retain(|(folder, _)| folder != root);
@@ -616,6 +662,41 @@ mod tests {
             format!("ANTHROPIC_API_KEY ({})", other.display())
         );
         assert_eq!(label("VOYAGE_API_KEY"), "Arko VOYAGE_API_KEY");
+    }
+
+    /// A folder written through a link, or with `..` in it, is the same
+    /// folder, with the same keys and entry names. One that isn't there yet
+    /// is named as it will be.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_has_one_set_of_keys_however_it_is_written() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("arko");
+        std::fs::create_dir_all(&root).unwrap();
+        let link = temp.path().join("linked");
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        let store = Arc::new(Memory::default());
+        use_store(&link, store.clone());
+        save(&link, "VOYAGE_API_KEY", "pa-through-link").unwrap();
+        let dotted = root.join("..").join("arko");
+        for written in [&root, &link, &dotted] {
+            assert_eq!(
+                value(written, "VOYAGE_API_KEY").as_deref(),
+                Some("pa-through-link"),
+                "{}",
+                written.display()
+            );
+            assert_eq!(
+                account(written, "VOYAGE_API_KEY"),
+                account(&root, "VOYAGE_API_KEY")
+            );
+        }
+        assert_eq!(store.entries().len(), 1);
+        let later = link.join("later");
+        let named = account(&later, "VOYAGE_API_KEY");
+        std::fs::create_dir_all(&later).unwrap();
+        assert_eq!(account(&later, "VOYAGE_API_KEY"), named);
+        assert_eq!(account(&root.join("later"), "VOYAGE_API_KEY"), named);
     }
 
     /// The system's keyring saves, reads and removes a key. It uses the
