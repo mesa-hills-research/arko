@@ -80,9 +80,10 @@ pub const API_BUDGET: &str = "ARKO_API_BUDGET";
 pub const VOYAGE_KEY: &str = "VOYAGE_API_KEY";
 /// The full-screen view's theme, by name.
 pub const THEME: &str = "ARKO_THEME";
-/// The API keys, which come from the environment or the keyring and never
-/// from a file. Arko saves the first five in the keyring, and reads a
-/// Gemini key's older name from the environment only.
+/// The API keys, which come from the keyring or the environment and never
+/// from a file ([`in_use`]). Arko saves all but GOOGLE_API_KEY in the
+/// keyring, a Gemini key's older name, which it reads from the environment
+/// only.
 pub(crate) const SECRETS: [&str; 6] = [
     ANTHROPIC_KEY,
     OPENAI_KEY,
@@ -138,9 +139,9 @@ fn lookup(name: &str) -> Option<(String, Source)> {
 }
 
 /// Where a session's settings and keys are looked up. An API key
-/// ([`SECRETS`]) comes from the process's environment, else from the
-/// keyring, where Arko saves keys. Any other setting comes from the first
-/// of these that sets it:
+/// ([`SECRETS`]) comes from the keyring, where Arko saves keys, else from
+/// the process's environment ([`in_use`]). Any other setting comes from the
+/// first of these that sets it:
 ///
 /// 1. The process's environment.
 /// 2. The nearest `.env` in the session's folder or a parent.
@@ -241,22 +242,26 @@ impl Env {
         self.lookup(name).map(|(value, _)| value)
     }
 
-    /// A setting and where it comes from.
+    /// A setting and where it comes from. A key is as [`in_use`] finds it,
+    /// and GOOGLE_API_KEY only as the environment sets it.
     pub fn lookup(&self, name: &str) -> Option<(String, Source)> {
-        let environment = || {
-            std::env::var(name)
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-                .map(|value| (value, Source::Environment))
-        };
-        if SECRETS.contains(&name) {
-            return environment()
-                .or_else(|| self.saved(name).map(|value| (value, Source::Keyring)));
+        if let Some(key) = KEYS.into_iter().find(|key| key.name == name) {
+            return in_use_with(key, &environment, &|name| self.saved(name)).map(|in_use| {
+                let source = match in_use.source {
+                    KeySource::Keyring => Source::Keyring,
+                    KeySource::Environment => Source::Environment,
+                };
+                (in_use.value, source)
+            });
         }
-        environment().or_else(|| {
-            self.file_entry(name)
-                .map(|(value, path)| (value, Source::DotEnv(path)))
-        })
+        if let Some(value) = environment(name) {
+            return Some((value, Source::Environment));
+        }
+        if SECRETS.contains(&name) {
+            return None;
+        }
+        self.file_entry(name)
+            .map(|(value, path)| (value, Source::DotEnv(path)))
     }
 
     /// The `.env` setting `name` with the file it came from.
@@ -1031,6 +1036,9 @@ pub struct KeyState {
     /// under its older name.
     pub variable: &'static str,
     pub source: Option<KeySource>,
+    /// A variable the environment sets too, which isn't used, since Arko
+    /// saved a key in the keyring.
+    pub unused: Option<&'static str>,
 }
 
 impl KeyState {
@@ -1063,16 +1071,14 @@ pub fn key_state(key: &'static Key) -> KeyState {
             masked: None,
             variable: key.name,
             source: None,
+            unused: None,
         },
-        Some((variable, value, source)) => KeyState {
+        Some(in_use) => KeyState {
             key,
-            masked: Some(masked(&value, key.prefix)),
-            variable,
-            source: Some(match source {
-                Source::Keyring => KeySource::Keyring,
-                // (A key comes from the environment or the keyring only.)
-                _ => KeySource::Environment,
-            }),
+            masked: Some(masked(&in_use.value, key.prefix)),
+            variable: in_use.variable,
+            source: Some(in_use.source),
+            unused: in_use.unused,
         },
     }
 }
@@ -1080,19 +1086,66 @@ pub fn key_state(key: &'static Key) -> KeyState {
 /// The value of `key` in use (for the session's model client and search
 /// indexes), if one is set.
 pub fn key_value(key: &Key) -> Option<String> {
-    in_use(key).map(|(_, value, _)| value)
+    in_use(key).map(|in_use| in_use.value)
 }
 
-/// The key in use for `key`, meaning the variable it is read as, its value and
-/// where it comes from. A Gemini key is read as GOOGLE_API_KEY first, as
-/// arko reads it, which only the environment sets.
-fn in_use(key: &Key) -> Option<(&'static str, String, Source)> {
-    if key.name == GEMINI_KEY
-        && let Some((value, source)) = lookup(GOOGLE_KEY)
-    {
-        return Some((GOOGLE_KEY, value, source));
+/// The key in use for one of [`KEYS`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct InUse {
+    /// The variable it is read as.
+    variable: &'static str,
+    value: String,
+    source: KeySource,
+    /// A variable the environment sets too, which isn't used.
+    unused: Option<&'static str>,
+}
+
+/// The key in use for `key`, as every part of Arko reads it ([`in_use_with`]).
+fn in_use(key: &Key) -> Option<InUse> {
+    let env = current();
+    in_use_with(key, &environment, &|name| env.saved(name))
+}
+
+/// The key in use for `key`, which is the one Arko saved in the keyring
+/// (`saved`), else the one the environment (`environment`) sets. A key saved
+/// in Arko is the choice for Arko, and a variable in the environment is
+/// often meant for other programs, so it serves where none is saved, such
+/// as on a server. A Gemini key is read from the environment as
+/// GOOGLE_API_KEY first, a name it is never saved under.
+fn in_use_with(
+    key: &Key,
+    environment: &dyn Fn(&str) -> Option<String>,
+    saved: &dyn Fn(&str) -> Option<String>,
+) -> Option<InUse> {
+    let names: &[&'static str] = if key.name == GEMINI_KEY {
+        &[GOOGLE_KEY, GEMINI_KEY]
+    } else {
+        std::slice::from_ref(&key.name)
+    };
+    let set = names
+        .iter()
+        .find_map(|name| environment(name).map(|value| (*name, value)));
+    match saved(key.name) {
+        Some(value) => Some(InUse {
+            variable: key.name,
+            value,
+            source: KeySource::Keyring,
+            unused: set.map(|(name, _)| name),
+        }),
+        None => set.map(|(variable, value)| InUse {
+            variable,
+            value,
+            source: KeySource::Environment,
+            unused: None,
+        }),
     }
-    lookup(key.name).map(|(value, source)| (key.name, value, source))
+}
+
+/// The environment's `name`, when it is set to something.
+fn environment(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
 }
 
 /// `value` as Arko shows a key, meaning its provider's `prefix` (when it starts with
@@ -1147,7 +1200,7 @@ pub fn save_key(key: &'static Key, value: &str) -> Result<Saved, String> {
         .root()
         .ok_or_else(|| "Arko's folder isn't known. Set ARKO_HOME".to_string())?;
     match crate::keyring::save(root, key.name, value) {
-        Ok(()) => Ok(saved_text(key.name)),
+        Ok(()) => Ok(saved_text(key, &environment)),
         Err(crate::keyring::Problem::Unreachable(_)) => Err(no_keyring(key.name)),
         Err(crate::keyring::Problem::Failed(why)) => Err(format!(
             "couldn't save the key in {} ({why}). Unlock it and try again, or set {} in the environment",
@@ -1252,8 +1305,8 @@ const MENU: [(Choice, &str); 8] = [
 ];
 
 /// The setup screen asks for what `need` names (anything with `None` or
-/// `Need::Any`), saves it in Arko's `.env` and uses it in this run. An error
-/// when the user quits.
+/// `Need::Any`), saves it (a key in the keyring, a ChatGPT login in Arko's
+/// folder) and uses it in this run. An error when the user quits.
 #[cfg(feature = "tui")]
 pub fn setup(need: Option<&Need>) -> Result<(), String> {
     let out = Output::new(None, false);
@@ -1272,9 +1325,11 @@ pub fn setup(need: Option<&Need>) -> Result<(), String> {
                 .map_or("none found".to_string(), |path| path.display().to_string());
             out.line(&format!("  ChatGPT login       {login}"));
             out.line(&format!("  OpenAI API key      {}", key(OPENAI_KEY)));
-            let gemini = match lookup(GOOGLE_KEY) {
-                Some((_, source)) => format!("set as GOOGLE_API_KEY ({})", describe(&source)),
-                None => key(GEMINI_KEY),
+            let gemini = match in_use(&GEMINI) {
+                Some(in_use) if in_use.variable == GOOGLE_KEY => {
+                    "set as GOOGLE_API_KEY (from the environment)".to_string()
+                }
+                _ => key(GEMINI_KEY),
             };
             out.line(&format!("  Gemini API key      {gemini}"));
             out.line(&format!("  OpenRouter API key  {}", key(OPENROUTER_KEY)));
@@ -1408,14 +1463,16 @@ fn cancelled() -> String {
 /// no keyring is reachable, it says to set the key in the environment.
 #[cfg(feature = "tui")]
 fn ask_key(out: &Output, editor: &mut Editor, key: &'static Key) -> Result<(), String> {
+    let note = keyring_note();
+    if note.as_ref().is_some_and(|note| note.unreachable) {
+        return Err(no_keyring(key.name));
+    }
     out.line(&out.dim(&format!(
         "Paste {} (from {}). The input is hidden, and an empty line quits.",
         key.what, key.from
     )));
-    match keyring_note() {
-        Some(note) if note.unreachable => return Err(no_keyring(key.name)),
-        Some(note) => out.line(&out.dim(&note.text)),
-        None => {}
+    if let Some(note) = note {
+        out.line(&out.dim(&note.text));
     }
     let value = ask_value(out, editor, key)?;
     if let Some(note) = prefix_note(&value, key) {
@@ -1699,24 +1756,14 @@ fn show_saved(out: &Output, saved: &Saved) {
     out.line("");
 }
 
-/// What saving the key `name` says, with what comes before it, which is
-/// the environment (for a Gemini key, under its older name too).
-fn saved_text(name: &str) -> Saved {
-    let names: &[&str] = if name == GEMINI_KEY {
-        &[GOOGLE_KEY, GEMINI_KEY]
-    } else {
-        &[name]
-    };
-    let before = names
-        .iter()
-        .find(|name| std::env::var(name).is_ok_and(|value| !value.trim().is_empty()));
+/// What saving `key` says, with the variable the environment sets too,
+/// which Arko doesn't use while a key is saved.
+fn saved_text(key: &Key, environment: &dyn Fn(&str) -> Option<String>) -> Saved {
+    let unused =
+        in_use_with(key, environment, &|_| Some(String::new())).and_then(|in_use| in_use.unused);
     Saved {
-        said: format!("Saved as {name} in {}.", crate::keyring::NAME),
-        note: before.map(|before| {
-            format!(
-                "{before} in your environment comes first in later runs, but this run uses what you entered."
-            )
-        }),
+        said: format!("Saved as {} in {}.", key.name, crate::keyring::NAME),
+        note: unused.map(|name| format!("Arko uses this key, not {name} in your environment.")),
     }
 }
 
@@ -2427,6 +2474,126 @@ mod tests {
         .unwrap();
         crate::keyring::load(&root, true);
         assert_eq!(env().lookup(CACHE_1H), None);
+    }
+
+    /// The key saved in the keyring comes before the environment's, which
+    /// serves where none is saved and is said not to be used where one is.
+    /// A Gemini key is read from the environment under its older name
+    /// first, and never asked of the keyring under it.
+    #[test]
+    fn the_keyring_comes_before_the_environment() {
+        let set = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(set, _)| *set == name)
+                    .map(|(_, value)| value.to_string())
+            }
+        };
+        let none = |_: &str| None;
+        let saved = set(&[(ANTHROPIC_KEY, "sk-ant-saved"), (GEMINI_KEY, "AIza-saved")]);
+        let environment = set(&[
+            (ANTHROPIC_KEY, "sk-ant-environment"),
+            (GOOGLE_KEY, "AIza-google"),
+            (GEMINI_KEY, "AIza-gemini"),
+            (OPENAI_KEY, "sk-environment"),
+        ]);
+        let in_use = |key: &Key, environment: &dyn Fn(&str) -> Option<String>| {
+            in_use_with(key, environment, &|name: &str| {
+                assert_ne!(name, GOOGLE_KEY, "never asked of the keyring");
+                saved(name)
+            })
+        };
+        assert_eq!(
+            in_use(&ANTHROPIC, &environment),
+            Some(InUse {
+                variable: ANTHROPIC_KEY,
+                value: "sk-ant-saved".into(),
+                source: KeySource::Keyring,
+                unused: Some(ANTHROPIC_KEY),
+            })
+        );
+        assert_eq!(
+            in_use(&ANTHROPIC, &none).map(|in_use| in_use.unused),
+            Some(None)
+        );
+        assert_eq!(
+            in_use(&OPENAI, &environment),
+            Some(InUse {
+                variable: OPENAI_KEY,
+                value: "sk-environment".into(),
+                source: KeySource::Environment,
+                unused: None,
+            })
+        );
+        assert_eq!(in_use(&OPENROUTER, &environment), None);
+        assert_eq!(
+            in_use(&GEMINI, &environment),
+            Some(InUse {
+                variable: GEMINI_KEY,
+                value: "AIza-saved".into(),
+                source: KeySource::Keyring,
+                unused: Some(GOOGLE_KEY),
+            })
+        );
+        let unsaved = in_use_with(&GEMINI, &environment, &none).unwrap();
+        assert_eq!(
+            (unsaved.variable, unsaved.value.as_str()),
+            (GOOGLE_KEY, "AIza-google")
+        );
+        // Saving one says the environment's isn't used.
+        assert_eq!(
+            saved_text(&ANTHROPIC, &environment).note.as_deref(),
+            Some("Arko uses this key, not ANTHROPIC_API_KEY in your environment.")
+        );
+        assert_eq!(saved_text(&OPENROUTER, &environment).note, None);
+    }
+
+    /// GOOGLE_API_KEY is never read from the keyring, nor saved there, and
+    /// the Gemini key saved is the one in use.
+    #[test]
+    fn a_gemini_key_is_saved_under_its_own_name_only() {
+        if !unset_here(&[GEMINI_KEY, GOOGLE_KEY]) {
+            return;
+        }
+        let (_temp, root, store) = with_keyring(crate::keyring::Memory::default());
+        crate::keyring::Store::set(
+            store.as_ref(),
+            &crate::keyring::account(&root, GOOGLE_KEY),
+            "",
+            "AIzaGoogle0123456789",
+        )
+        .unwrap();
+        crate::keyring::load(&root, true);
+        let gemini = || {
+            key_states_in(&root)
+                .into_iter()
+                .find(|state| state.key == &GEMINI)
+                .unwrap()
+        };
+        assert_eq!(gemini().source, None);
+        let env = Env::for_folder_in(None, false, Some(&root));
+        assert_eq!(env.lookup(GOOGLE_KEY), None);
+        let added = crate::keys::add(
+            &root,
+            &GEMINI,
+            crate::keys::Secret::new("AIzaGemini9876543210"),
+        );
+        assert!(
+            matches!(added, crate::keys::Outcome::Done { .. }),
+            "{added:?}"
+        );
+        assert_eq!(
+            (gemini().variable, gemini().masked.as_deref()),
+            (GEMINI_KEY, Some("AIza…3210"))
+        );
+        assert_eq!(
+            store
+                .entries()
+                .get(&crate::keyring::account(&root, GEMINI_KEY))
+                .map(String::as_str),
+            Some("AIzaGemini9876543210")
+        );
     }
 
     /// A key added is saved in the keyring, and nowhere else. Removed, it

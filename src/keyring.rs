@@ -153,9 +153,8 @@ fn keep(root: &Path, read: Option<Read>) {
     }
 }
 
-/// The value of the key `name` (one of [`crate::credentials::SECRETS`])
-/// that Arko saved for its folder `root`, read from the keyring the first
-/// time.
+/// The value of the key `name` (one of [`crate::credentials::KEYS`]) that
+/// Arko saved for its folder `root`, read from the keyring the first time.
 pub(crate) fn value(root: &Path, name: &str) -> Option<String> {
     let root = &identity(root);
     load(root, false);
@@ -192,7 +191,7 @@ pub(crate) fn load(root: &Path, fresh: bool) {
 /// so a keyring that stays locked asks once.
 fn read_all(store: &dyn Store, root: &Path) -> Read {
     let mut read = Read::default();
-    for name in crate::credentials::SECRETS {
+    for name in crate::credentials::KEYS.map(|key| key.name) {
         match store.get(&account(root, name)) {
             Ok(Some(value)) => {
                 read.values.insert(name, value);

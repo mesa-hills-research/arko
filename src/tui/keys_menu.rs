@@ -294,7 +294,13 @@ fn source_word(source: &KeySource) -> &'static str {
 fn detail(state: &KeyState) -> String {
     match &state.source {
         None => state.key.purpose.to_string(),
-        Some(KeySource::Keyring) => format!("Saved by Arko in {}.", crate::keyring::NAME),
+        Some(KeySource::Keyring) => match state.unused {
+            Some(unused) => format!(
+                "Saved by Arko in {}. {unused} in Arko's environment isn't used.",
+                crate::keyring::NAME
+            ),
+            None => format!("Saved by Arko in {}.", crate::keyring::NAME),
+        },
         Some(KeySource::Environment) => format!(
             "From {} in Arko's environment. Change it where it is set.",
             state.variable
@@ -485,6 +491,7 @@ pub(super) mod tests {
                     masked: masked.map(str::to_string),
                     variable,
                     source,
+                    unused: None,
                 }
             })
             .collect()
@@ -636,7 +643,9 @@ pub(super) mod tests {
             &credentials::OPENAI,
             keys::Outcome::Done {
                 said: "Arko saved the OpenAI API key. OpenAI models can be used now.".into(),
-                warnings: vec!["Note: OPENAI_API_KEY in your environment comes first in later runs. This run uses what you entered.".into()],
+                warnings: vec![
+                    "Arko uses this key, not OPENAI_API_KEY in your environment.".into(),
+                ],
             },
             states(),
             None,
@@ -645,7 +654,7 @@ pub(super) mod tests {
         let text = screen(&menu, &Theme::terminal()).join("\n");
         assert!(text.contains("Arko saved the OpenAI API key."), "{text}");
         assert!(
-            text.contains("Note: OPENAI_API_KEY in your environment"),
+            text.contains("Arko uses this key, not OPENAI_API_KEY in your environment."),
             "{text}"
         );
         assert_eq!(press(&mut menu, KeyCode::Esc), Action::Close);

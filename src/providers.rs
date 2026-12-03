@@ -1313,10 +1313,10 @@ impl LastModels {
     }
 }
 
-/// The Gemini API key, meaning GOOGLE_API_KEY, else GEMINI_API_KEY, as arko reads
-/// them.
+/// The Gemini API key, as every part of Arko reads it (the one saved in the
+/// keyring, else GOOGLE_API_KEY, else GEMINI_API_KEY in the environment).
 pub fn gemini_key() -> Option<String> {
-    credentials::var(credentials::GOOGLE_KEY).or_else(|| credentials::var(credentials::GEMINI_KEY))
+    credentials::key_value(&credentials::GEMINI)
 }
 
 /// Checks a new session's choices that depend on the OpenAI auth, meaning Fast

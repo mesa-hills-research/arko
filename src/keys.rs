@@ -753,7 +753,13 @@ pub fn list(states: &[KeyState], values: bool) -> Vec<String> {
         };
         let about = match &state.source {
             None => state.key.purpose.to_string(),
-            Some(KeySource::Keyring) => format!("saved in {}", crate::keyring::NAME),
+            Some(KeySource::Keyring) => match state.unused {
+                Some(unused) => format!(
+                    "saved in {} ({unused} in Arko's environment isn't used)",
+                    crate::keyring::NAME
+                ),
+                None => format!("saved in {}", crate::keyring::NAME),
+            },
             Some(source) => format!("from {}", credentials::source_text(source, state.variable)),
         };
         lines.push(format!("  {:<15}{shown:<16}{about}", state.key.provider));
@@ -1151,18 +1157,21 @@ mod tests {
                 masked: Some("sk-ant-…a1b2".into()),
                 variable: credentials::ANTHROPIC_KEY,
                 source: Some(KeySource::Keyring),
+                unused: None,
             },
             KeyState {
                 key: &credentials::GEMINI,
                 masked: Some("AIza…x9Yz".into()),
                 variable: credentials::GOOGLE_KEY,
                 source: Some(KeySource::Environment),
+                unused: None,
             },
             KeyState {
                 key: &credentials::VOYAGE,
                 masked: None,
                 variable: credentials::VOYAGE_KEY,
                 source: None,
+                unused: None,
             },
         ];
         let at_terminal = list(&states, true).join("\n");
@@ -1182,5 +1191,15 @@ mod tests {
             "Anthropic      set             saved in {}",
             crate::keyring::NAME
         )));
+        // A key saved, and one in the environment too, which isn't used.
+        let mut both = states[0].clone();
+        both.unused = Some(credentials::ANTHROPIC_KEY);
+        assert_eq!(
+            list(&[both], true)[1],
+            format!(
+                "  Anthropic      sk-ant-…a1b2    saved in {} (ANTHROPIC_API_KEY in Arko's environment isn't used)",
+                crate::keyring::NAME
+            )
+        );
     }
 }
