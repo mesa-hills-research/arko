@@ -93,6 +93,83 @@ async fn a_retried_request_shows_in_one_row() {
     );
 }
 
+/// A worker's end can reach the transcript before its own events do. What
+/// comes after it, a retry and the error that ended the run included,
+/// leaves the failure's row as it is and doesn't show its error again.
+#[tokio::test]
+async fn a_worker_s_events_after_its_end_leave_its_failure_as_it_is() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let asked = Arc::new(AtomicUsize::new(0));
+    let server = ModelServer::start(Arc::new(move |_, body: String| {
+        let asked = asked.clone();
+        Box::pin(async move {
+            if body.contains("You are agent run r1") {
+                let (status, body) = match asked.fetch_add(1, Ordering::SeqCst) {
+                    0 => (
+                        "429 Too Many Requests",
+                        r#"{"error":{"message":"Rate limit reached for requests","type":"rate_limit_exceeded","code":"rate_limit_exceeded"}}"#,
+                    ),
+                    _ => (
+                        "401 Unauthorized",
+                        r#"{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","code":"invalid_api_key"}}"#,
+                    ),
+                };
+                format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nRetry-After: 1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+            } else if body.contains("Started r1") {
+                complete("m2", "r1 is counting.")
+            } else {
+                tool_call(
+                    "m1",
+                    crew::START_AGENT,
+                    serde_json::json!({"agent": WORKER, "task": "Count the files."}),
+                )
+            }
+        })
+    }))
+    .await;
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
+    // The events reach the feed only once the worker has ended.
+    harness.open(false).unwrap();
+    let mut events = harness.workflow().subscribe_events_lossless();
+    let (_, printer) = harness.printer.take().unwrap();
+    printer.abort();
+    let _ = printer.await;
+    let end = tokio::time::timeout(
+        Duration::from_secs(30),
+        harness.turn(Prompt::User("How many files?".into()), &mut inputs),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(end, TurnEnd::Answered));
+    let feed = harness.feed.clone();
+    until(|| {
+        feed.workers()
+            .iter()
+            .any(|worker| worker.state == remote::WorkerState::Failed)
+    })
+    .await;
+    let failed = (
+        Some(remote::Level::Error),
+        "failed (Incorrect API key provided)".to_string(),
+    );
+    assert_eq!(notices(&feed, "r1"), std::slice::from_ref(&failed));
+    while let Some(event) = events.try_recv() {
+        if event.agent_name != MAIN {
+            feed.event(&event, Some("r1"));
+        }
+    }
+    let retried = (
+        Some(remote::Level::Warn),
+        "Rate limit reached for requests. Retrying in 1 s (attempt 1)".to_string(),
+    );
+    assert_eq!(notices(&feed, "r1"), [failed, retried]);
+    harness.crew.as_ref().unwrap().shutdown().await;
+}
+
 /// A worker whose request the provider refuses says so once in its own
 /// transcript, and its line says the provider's words.
 #[tokio::test]
