@@ -2426,6 +2426,11 @@ impl Feed {
             output,
             whole,
         );
+        // A message to the user from code reaches them as one from a call
+        // of the agent's does.
+        let message = (went_well && nested.tool == crate::message::MESSAGE_USER)
+            .then(|| render::call(&nested.tool, &nested.parameters, MAIN_AGENT))
+            .flatten();
         if went_well && let Some(act) = nested.act.take() {
             run.done.push(act);
         }
@@ -2451,6 +2456,9 @@ impl Feed {
         });
         if let Some(item) = changed {
             self.publish(state, Update::Change(item));
+        }
+        if let Some(message) = message {
+            self.push(state, message.agent(agent));
         }
     }
 

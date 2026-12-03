@@ -816,6 +816,9 @@ struct EventPrinter {
     running_runs: Vec<String>,
     /// Shell commands the main agent is running, by call ID.
     commands: HashMap<Uuid, String>,
+    /// The messages to the user that code is sending, by call ID, shown
+    /// once the call went through.
+    messages_from_code: HashMap<Uuid, HashMap<String, serde_json::Value>>,
     /// Who the lead of the worker whose event comes next is ("main", or the
     /// worker that started it), which its message to its lead names.
     lead: String,
@@ -853,6 +856,7 @@ impl EventPrinter {
             label,
             running_runs: Vec::new(),
             commands: HashMap::new(),
+            messages_from_code: HashMap::new(),
             lead: MAIN.to_string(),
             thinking_refused: false,
             request_start: (0, 0),
@@ -860,6 +864,36 @@ impl EventPrinter {
             subagent_request: false,
             warned: HashMap::new(),
         }
+    }
+
+    /// A message to the user from run `run` (`main` for the main agent),
+    /// sent by `message_user` with `parameters`, directly or from code. A
+    /// worker's is named as its other lines are.
+    fn message_to_user(
+        &mut self,
+        run: Uuid,
+        main: bool,
+        parameters: &HashMap<String, serde_json::Value>,
+    ) {
+        if main {
+            self.flush();
+            if let Some(line) = self.call_line(message::MESSAGE_USER, parameters) {
+                self.output.echo(&line);
+            }
+            return;
+        }
+        let worker = self.worker(run);
+        let message = parameters
+            .get(message::MESSAGE_PARAM)
+            .and_then(|value| value.as_str())
+            .unwrap_or_default()
+            .trim();
+        self.output.echo(&format!(
+            "{} {}\n  {}",
+            self.output.accent("✉"),
+            self.output.bold(&format!("{worker} to you")),
+            message.replace('\n', "\n  ")
+        ));
     }
 
     /// `message` without the text of the run's latest warning.
@@ -946,25 +980,34 @@ impl EventPrinter {
                         self.commands.insert(tool_call_id, tool_name);
                     }
                 } else if tool_name == message::MESSAGE_USER {
-                    // A worker's answer to the user, named as its other lines are.
-                    let worker = self.worker(event.agent_run_id);
-                    let message = parameters
-                        .get(message::MESSAGE_PARAM)
-                        .and_then(|value| value.as_str())
-                        .unwrap_or_default()
-                        .trim();
-                    self.output.echo(&format!(
-                        "{} {}\n  {}",
-                        self.output.accent("✉"),
-                        self.output.bold(&format!("{worker} to you")),
-                        message.replace('\n', "\n  ")
-                    ));
+                    self.message_to_user(event.agent_run_id, false, &parameters);
                 } else if tool_name != "complete_task" {
                     let worker = self.worker(event.agent_run_id);
                     let call =
                         brief_waiting_for(&tool_name, &parameters, &self.running_runs, &self.lead);
                     self.output
                         .echo(&self.output.dim(&format!("  ↳ {worker} {call}")));
+                }
+            }
+            AgentEvent::NestedToolCallStarted {
+                tool_call_id,
+                tool_name,
+                parameters,
+                ..
+            } if tool_name == message::MESSAGE_USER => {
+                self.messages_from_code.insert(tool_call_id, parameters);
+            }
+            // A message to the user from code shows as one from a call of
+            // the agent's does, once it went through.
+            AgentEvent::NestedToolCallFinished {
+                tool_call_id,
+                outcome,
+                ..
+            } => {
+                if let Some(parameters) = self.messages_from_code.remove(&tool_call_id)
+                    && outcome == arko_agents::NestedCallOutcome::Finished
+                {
+                    self.message_to_user(event.agent_run_id, main, &parameters);
                 }
             }
             AgentEvent::ToolResult {
@@ -2932,6 +2975,45 @@ mod tests {
                 "  ↳ r3 list workers",
             ]
         );
+    }
+
+    /// At the line prompt a message to the user from code prints as one
+    /// from a call of the agent's does, once the call went through, and
+    /// one that was refused doesn't.
+    #[tokio::test]
+    async fn a_message_from_code_prints_once_it_went_through() {
+        let printed = Printed::default();
+        let output = Arc::new(Output::new(Some(Box::new(printed.clone())), false));
+        let mut printer = EventPrinter::new(output, Arc::default(), false, None);
+        let event = |event: AgentEvent| WorkflowEvent {
+            timestamp: chrono::Utc::now(),
+            workflow_run_id: Uuid::nil(),
+            agent_name: MAIN.into(),
+            agent_run_id: Uuid::nil(),
+            event,
+        };
+        for (message, outcome) in [
+            ("Halfway there.", arko_agents::NestedCallOutcome::Finished),
+            ("Not this one.", arko_agents::NestedCallOutcome::Refused),
+        ] {
+            let id = Uuid::new_v4();
+            printer.event(event(AgentEvent::NestedToolCallStarted {
+                outer_tool_call_id: Uuid::nil(),
+                tool_call_id: id,
+                tool_name: message::MESSAGE_USER.into(),
+                parameters: [(message::MESSAGE_PARAM.to_string(), message.into())].into(),
+                parameters_bytes: 30,
+            }));
+            printer.event(event(AgentEvent::NestedToolCallFinished {
+                outer_tool_call_id: Uuid::nil(),
+                tool_call_id: id,
+                tool_name: message::MESSAGE_USER.into(),
+                outcome,
+                output: String::new(),
+                output_bytes: 0,
+            }));
+        }
+        assert_eq!(*printed.0.lock().unwrap(), ["✉ Halfway there."]);
     }
 
     /// Claude Code's message about a request that failed mid-response is

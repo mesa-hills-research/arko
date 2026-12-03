@@ -683,4 +683,55 @@ mod tests {
             assert!(item.act.as_ref().is_none_or(|act| act.calls.is_none()));
         }
     }
+
+    /// A message to the user from code reaches them as a message, as one
+    /// from a call of the agent's does, once the call went through. One
+    /// that was refused doesn't.
+    #[test]
+    fn a_message_from_code_reaches_the_user() {
+        let feed = Feed::new("main");
+        let send = |event: AgentEvent| feed.event(&workflow_event(event), None);
+        let outer = Uuid::new_v4();
+        send(AgentEvent::ToolCallFormatted {
+            tool_call_id: outer,
+            tool_name: RUN_CODE.into(),
+            parameters: HashMap::from([
+                (
+                    "code".to_string(),
+                    json!("await tools.message_user({ message })"),
+                ),
+                ("purpose".to_string(), json!("tell the user")),
+            ]),
+        });
+        for (message, outcome) in [
+            ("Halfway there.", NestedCallOutcome::Finished),
+            ("Not this one.", NestedCallOutcome::Refused),
+        ] {
+            let id = Uuid::new_v4();
+            send(AgentEvent::NestedToolCallStarted {
+                outer_tool_call_id: outer,
+                tool_call_id: id,
+                tool_name: "message_user".into(),
+                parameters: HashMap::from([("message".to_string(), json!(message))]),
+                parameters_bytes: 30,
+            });
+            send(AgentEvent::NestedToolCallFinished {
+                outer_tool_call_id: outer,
+                tool_call_id: id,
+                tool_name: "message_user".into(),
+                outcome,
+                output: "The user has your message. Carry on with your work.".into(),
+                output_bytes: 51,
+            });
+        }
+        let messages: Vec<String> = feed
+            .subscribe()
+            .0
+            .items
+            .into_iter()
+            .filter(|item| item.kind == Kind::Message)
+            .map(|item| item.text)
+            .collect();
+        assert_eq!(messages, ["Halfway there."]);
+    }
 }
