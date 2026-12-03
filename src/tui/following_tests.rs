@@ -1728,10 +1728,11 @@ fn a_scroll_down_from_reading_with_the_end_in_sight_brings_the_end_down() {
 }
 
 /// The answer panel opens, the reader scrolls up a notch, a row comes, and
-/// the question is settled elsewhere. As the panel goes, the rows it gives
-/// back show earlier rows at the top rather than blank below the end, the
-/// lines the reader reads coming down alike and staying on the screen, and
-/// the reader reads on.
+/// the question is settled elsewhere. As the panel goes, the rows it took
+/// while the reader followed show earlier rows at the top rather than blank
+/// below the end, the lines the reader reads coming down alike and staying
+/// on the screen, and the reader reads on. A reader's own blank below the
+/// end stays through a panel that opens and closes.
 #[test]
 fn a_panel_that_closes_while_reading_leaves_no_blank_below_the_end() {
     use crate::remote::Reading;
@@ -1762,6 +1763,17 @@ fn a_panel_that_closes_while_reading_leaves_no_blank_below_the_end() {
         before.join("\n"),
         after.join("\n")
     );
+    // A reader with blank below the end before the panel opened keeps it,
+    // and every line is back on its row.
+    let mut run = State::Rv.make(View::Full);
+    let before = run.rows.clone();
+    let gap = run.gap();
+    run.app().set_reading(super::app::tests::asking());
+    run.draw();
+    run.app().set_reading(Reading::default());
+    let after = run.draw();
+    check_moves(Moves::Same, &before, &after, None, "a reader's panel");
+    assert_eq!(run.gap(), gap);
 }
 
 /// A panel below the transcript opens and closes, and every line is back
