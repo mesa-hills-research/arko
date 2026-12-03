@@ -414,7 +414,7 @@ pub(super) mod words {
                 HEAP_BYTES / (1024 * 1024)
             ),
             Ended::ComputeLimit => format!(
-                "The code computed for {COMPUTE_SECONDS} seconds, the most a run may, and was stopped."
+                "The code computed for {COMPUTE_SECONDS} seconds, the most a run may, and was stopped. A loop whose condition never changes runs until then, so check that each loop ends."
             ),
             Ended::CallLimit => format!(
                 "The code made more than {MAX_CALLS} tool calls, the most a run may make, and was stopped."
@@ -452,6 +452,7 @@ pub(super) mod words {
                 "The code runner held more than {} MB, so Arko ended it.",
                 super::super::OS_MEMORY_BYTES / (1024 * 1024)
             ),
+            Outcome::NoProgress(repeated) => no_progress(repeated),
             Outcome::Broken(message) => message.clone(),
         };
         if let Some(changed) = changed(changes) {
@@ -460,6 +461,32 @@ pub(super) mod words {
         }
         text
     }
+
+    /// Why a run whose code made the same call over and over was stopped,
+    /// what the call was and how to write the loop so it ends.
+    fn no_progress(repeated: &super::super::child::Repeated) -> String {
+        let said = |text: &str| {
+            let text = text.trim();
+            match text.char_indices().nth(SHOWN_CHARS) {
+                Some((end, _)) => format!("{}…", &text[..end]),
+                None => text.to_string(),
+            }
+        };
+        let came = match repeated.failed {
+            true => "failed with",
+            false => "returned",
+        };
+        format!(
+            "The run was stopped, since the code made the same call {} times and got the same result each time, with no new call between them. The call was tools.{}({}), and it {came} \"{}\". A loop needs something that changes from one round to the next and a condition that ends it. Check the condition against that result, or bound the loop (for (let i = 0; i < 5; i++)). To wait for something, use a call that waits, such as wait_for_agents with timeout_seconds.",
+            repeated.times,
+            repeated.tool,
+            said(&repeated.args),
+            said(&repeated.result),
+        )
+    }
+
+    /// How much of a repeated call's arguments and result the error shows.
+    const SHOWN_CHARS: usize = 300;
 
     /// What the run had changed before it ended, when it changed anything.
     pub fn changed(changes: &Changes) -> Option<String> {
