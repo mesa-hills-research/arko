@@ -9,6 +9,26 @@
   end its waits. Workers are told the same, without `sleep`, and wait for a job or a monitor with
   `terminal_control wait` rather than `wait_for_agents`.
 
+### Outside access
+
+- Started in the home directory, agents may change what's inside its folders without outside
+  access, such as a project's build output, logs or `.gitignore`. They still can't delete or move
+  the folders near its top, which may be whole projects (`~/Desktop`, `~/Desktop/app`,
+  `~/code/app`), or change its hidden files and folders, such as `~/.ssh`, `~/.cargo` and
+  `~/.bashrc`. The same holds started on a drive or in the folder that holds them, such as `/mnt`.
+- The file tools write where commands may. They now write in temporary directories, and they
+  can't write the home directory's hidden files and folders, which they could before with outside
+  access off. With outside access on they still can't write protected places, such as system
+  directories.
+- A worker's file writes may reach the session's working directory, not only its own workspace,
+  and so may the workspaces of the workers it starts. A worker in an isolated workspace keeps to
+  it. Commands a worker runs are still judged against its own workspace.
+- Refusals say why, and end with `/outside on`. A path inside the working directory is no longer
+  called outside it.
+- The command guard reads the path `$(mktemp -d /tmp/x.XXXX)` names, checks where `mv` moves
+  things, and no longer refuses `mv "$(dirname "$f")/.new" "$f"` as protected with outside
+  access on.
+
 ### Built-in skills
 
 - A built-in skill can load automatically, its whole text in the instructions, for every model or

@@ -968,7 +968,7 @@ fn tool_instructions(settings: &AgentSettings, worker: bool) -> String {
         "{TOOLS_INTRO}{from_code}\
          Use `shell` for what you would do in a terminal: {uses}. Use the terminal tools only when `shell` doesn't fit: for servers, watchers, long builds you want to keep an eye on, and programs that ask questions. Cancel the jobs you start once you no longer need them. {waits}{monitors}\n\n\
          Change files with `edit_file` and `write_file` rather than with heredocs and scripts in the shell, which fail on long text. Put several changes to one file in one `edit_file` call with `edits`. Use the shell for mechanical changes across many files, such as a rename with `sed`.\n\n\
-         A command guard refuses commands that would delete, move or overwrite the filesystem root, the home directory, system directories or devices, and paths outside the working directory unless the user has turned on outside access. The file tools' writes follow the same rule. The user can turn outside access on and off at any time, and a note tells you when they do. A refusal is the guard working, not an obstacle: don't rephrase, split or encode the command to get past it. Do the work another way, or say what was refused and why you needed it.\n",
+         A command guard refuses commands that would delete, move or overwrite the filesystem root, the home directory, system directories or devices, and paths outside the working directory and temporary directories unless the user has turned on outside access. When the working directory is the home directory or another folder of many projects, it also refuses deleting or moving the folders near its top, which may be whole projects, and changing its hidden files and folders, such as `.ssh`. The file tools' writes follow the same rules. The user can turn outside access on and off at any time, and a note tells you when they do. A refusal is the guard working, not an obstacle: don't rephrase, split or encode the command to get past it. Do the work another way, or say what was refused and why you needed it.\n",
     );
     if !settings.index_tools.is_empty() {
         text.push_str("\n# Search indexes\n");
@@ -1868,8 +1868,13 @@ mod tests {
                     .any(|name| name == APPLY_DIFF_TOOL_NAME)
             );
             assert!(config.instructions.contains(
-                "paths outside the working directory unless the user has turned on outside access"
+                "paths outside the working directory and temporary directories unless the user has turned on outside access"
             ));
+            assert!(
+                config
+                    .instructions
+                    .contains("The file tools' writes follow the same rules.")
+            );
         }
     }
 
