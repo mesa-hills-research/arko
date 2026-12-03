@@ -5,7 +5,9 @@
 //! can't be written, meaning its name, a command rather than a URL, and environment
 //! variables by name only. A name another file sets up is refused, unless an
 //! agent added it in the same file, which the add then replaces. Then the
-//! user is asked, unless they turned off Ask before adding MCP servers. The
+//! user is asked, unless they turned off Ask before adding MCP servers and
+//! the project isn't a general folder
+//! ([`arko_dir::general`](crate::arko_dir::general)). The
 //! entry goes in the project's `.arko/mcp.json` (made through
 //! [`crate::arko_dir::ensure`]) or in Arko's `mcp.json`, in Claude Code's
 //! form, with each variable as `"NAME": "${NAME}"`, so its value comes from

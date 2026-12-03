@@ -102,7 +102,9 @@ project outside a git repository, or for every project, it waits for your OK in 
 [approval tray](approvals.md), which shows the whole profile and the folder it goes in. Reject with
 words in the message box sends them back to the agent, and the transcript says nothing was saved.
 The agent makes the changes they ask for, or replies when they are about something else, and asks
-again. The agent can't replace a profile you made.
+again. The agent can't replace a profile you made. In a
+[general folder](arko-folder.md#general-folders), such as your home folder, a profile for the
+project always asks, and "Only for this session" in its request saves it for the session instead.
 
 The approval guards what Arko writes for the agent. The agent's own file tools and shell can write
 a file in the project's `.arko/profiles` folder as they can write any file in the project, and

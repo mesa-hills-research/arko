@@ -16,8 +16,9 @@
 //! source after it was read isn't saved, and nothing reaches a skill folder
 //! before the user approves. A skill for every project, a downloaded
 //! skill, and one with `auto_load: true` (which loads into every new
-//! conversation) always ask. Any other project skill asks when the user
-//! turned on Review project skills. Files are written without the
+//! conversation) always ask, and so does a skill for a project that is a
+//! general folder ([`arko_dir::general`](crate::arko_dir::general)). Any
+//! other project skill asks when the user turned on Review project skills. Files are written without the
 //! executable bit, and nothing in a skill runs when it is saved.
 //!
 //! The user approves a save in the session's approval tray, whose card

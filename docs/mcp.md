@@ -85,6 +85,8 @@ needs isn't set, and the project's file is remembered as approved, so the next s
 without asking. A server runs with your
 permissions, outside the command guard, so read the command before you approve. You can let agents
 add servers without asking with `/extensions ask-mcp off` (see [Approvals](approvals.md#what-asks-first)).
+In a [general folder](arko-folder.md#general-folders), such as your home folder, a server for the
+project asks all the same.
 
 An add that names a server another file sets up is refused. An add that names a server the agent
 added before replaces it. The agent can remove only servers that agents added, and doesn't ask.
