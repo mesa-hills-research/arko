@@ -300,7 +300,6 @@ async fn run(context: &TaskContext<'_>, code: &str, timeout: u64) -> Result<Stri
         nested,
         std::time::Duration::from_secs(timeout),
         &context.stop,
-        &context.context_arrived,
     )
     .await;
     log::info!(

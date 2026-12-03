@@ -13,9 +13,7 @@ use std::time::{Duration, Instant};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use arko_agents::{
-    ContextSignal, NestedCalls, NestedOutcome, NestedRecord, NestedState, StopSignal,
-};
+use arko_agents::{NestedCalls, NestedOutcome, NestedRecord, NestedState, StopSignal};
 use async_trait::async_trait;
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
@@ -48,12 +46,6 @@ impl Gate for NestedCalls {
         NestedCalls::records(self)
     }
 }
-
-/// The tool whose `wait` action waits for a job or a monitor.
-const TERMINAL_CONTROL: &str = "terminal_control";
-
-/// What a call that waited answers when context for the model ended it.
-pub(super) const CONTEXT_ENDED_WAIT: &str = "Stopped waiting, since something for you arrived. You read it once this run ends, so end the run soon.";
 
 /// What the runner's error output is kept to, for a child that died.
 const STDERR_BYTES: usize = 4 * 1024;
@@ -190,23 +182,19 @@ impl Held {
 
 /// Runs `start` in a fresh child, its calls through `gate`, for at most
 /// `timeout`, until `stop` fires, and while the child's resident memory
-/// stays under `start.limits.os_memory_bytes`. `context_arrived` (the run's
-/// own call's) ends a call of the code's that only waits, once context the
-/// model should read arrives.
+/// stays under `start.limits.os_memory_bytes`.
 pub async fn run(
     runner: &Runner,
     start: Start,
     gate: &dyn Gate,
     timeout: Duration,
     stop: &StopSignal,
-    context_arrived: &ContextSignal,
 ) -> Run {
     let began = Instant::now();
     let deadline = tokio::time::Instant::now() + timeout;
     let held = Arc::new(Held::default());
     let mut session = Session {
         gate,
-        context_arrived: context_arrived.clone(),
         allowed: start.tools.clone(),
         calls: 0,
         refusals: 0,
@@ -230,7 +218,6 @@ pub async fn run(
 /// A run's count of its calls.
 struct Session<'a> {
     gate: &'a dyn Gate,
-    context_arrived: ContextSignal,
     allowed: Vec<String>,
     calls: u32,
     refusals: u32,
@@ -407,21 +394,7 @@ impl Session<'_> {
                 });
             }
         };
-        let outcome = match self.ends_with_context(&call.tool, &params) {
-            Some(arrived) => tokio::select! {
-                biased;
-                outcome = self.gate.call(&call.tool, params) => outcome,
-                // (The call is dropped, which stops it.)
-                () = arrived.arrived() => return Answered::Answer(Answer {
-                    id: call.id,
-                    ok: true,
-                    text: CONTEXT_ENDED_WAIT.into(),
-                    refused: false,
-                }),
-            },
-            None => self.gate.call(&call.tool, params).await,
-        };
-        match outcome {
+        match self.gate.call(&call.tool, params).await {
             NestedOutcome::Finished(output) => {
                 Answered::Answer(if output.text.len() > MAX_ANSWER_BYTES {
                     Answer {
@@ -455,24 +428,6 @@ impl Session<'_> {
                 tool: call.tool,
                 message,
             }),
-        }
-    }
-
-    /// What ends a call of `tool` with `params` early, for a call that only
-    /// waits, as it would end a direct call: context the model should read.
-    /// `wait_for_agents` takes the mail it waits for and the notes itself,
-    /// so other context ends it.
-    fn ends_with_context(
-        &self,
-        tool: &str,
-        params: &HashMap<String, Value>,
-    ) -> Option<ContextSignal> {
-        match tool {
-            crate::crew::WAIT_FOR_AGENTS => Some(self.context_arrived.without_updates()),
-            TERMINAL_CONTROL if params.get("action").and_then(Value::as_str) == Some("wait") => {
-                Some(self.context_arrived.clone())
-            }
-            _ => None,
         }
     }
 
