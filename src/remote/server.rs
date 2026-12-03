@@ -2,9 +2,9 @@
 //! (Server-Sent Events) and the actions (POST).
 //!
 //! The page is open to all, and everything under `/api/` but the key exchange
-//! needs a session cookie from that exchange, or the key itself as a bearer
-//! token. The key never travels in a URL, because the link's fragment, which
-//! browsers don't send, carries it to the page.
+//! needs a session cookie from that exchange. The key never travels in a URL,
+//! because the link's fragment, which browsers don't send, carries it to the
+//! page.
 
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
@@ -736,7 +736,6 @@ impl IntoResponse for Refusal {
         match self {
             Refusal::Unauthorized => (
                 StatusCode::UNAUTHORIZED,
-                [(header::WWW_AUTHENTICATE, "Bearer")],
                 error_body("open the link Arko printed, which holds the key"),
             )
                 .into_response(),
@@ -846,26 +845,22 @@ impl App {
         )
     }
 
-    /// Lets in a request with a session cookie, or the key as a bearer
-    /// token.
-    fn authorize(&self, headers: &HeaderMap, ip: IpAddr) -> Result<(), Refusal> {
-        self.let_in(headers, ip).map(|_| ())
+    /// Lets in a request with a session cookie. The key itself lets nothing
+    /// in but the trade at `POST /api/session`, so a client that holds it,
+    /// such as a script, can't act without trading it as a browser does.
+    fn authorize(&self, headers: &HeaderMap) -> Result<(), Refusal> {
+        self.let_in(headers).map(|_| ())
     }
 
-    /// Lets in a request as [`Self::authorize`] does, and says by what, meaning the
-    /// hash of its session cookie, or `None` for the key as a bearer token.
-    /// A stream keeps it, to end with the session.
-    fn let_in(&self, headers: &HeaderMap, ip: IpAddr) -> Result<Option<String>, Refusal> {
+    /// Lets in a request as [`Self::authorize`] does, and returns the hash of
+    /// its session cookie, which a stream keeps to end with the session.
+    fn let_in(&self, headers: &HeaderMap) -> Result<String, Refusal> {
         if cross_site(headers) {
             return Err(Refusal::CrossSite);
         }
-        if let Some(token) = self.session_at(headers, now_secs()) {
-            return Ok(Some(digest(token)));
-        }
-        match bearer(headers) {
-            Some(key) => self.check_key(ip, key).map(|()| None),
-            None => Err(Refusal::Unauthorized),
-        }
+        self.session_at(headers, now_secs())
+            .map(digest)
+            .ok_or(Refusal::Unauthorized)
     }
 
     /// A new session, opened at `now`, and its cookie.
@@ -926,14 +921,6 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .map(|(_, value)| value.trim())
 }
 
-fn bearer(headers: &HeaderMap) -> Option<&str> {
-    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-    let (scheme, token) = value.trim().split_once(' ')?;
-    scheme
-        .eq_ignore_ascii_case("bearer")
-        .then_some(token.trim())
-}
-
 /// Whether a browser sent the request from another site's page (another
 /// port of this host counts, because cookies don't tell ports apart). Clients that
 /// aren't browsers send neither header.
@@ -963,14 +950,10 @@ fn cross_site(headers: &HeaderMap) -> bool {
 
 type Peer = ConnectInfo<SocketAddr>;
 
-/// `GET /api/session` gives 204 with a session (or the key), else 401. A session
-/// cookie is renewed.
-async fn session_check(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-) -> Response {
-    match app.authorize(&headers, peer.ip()) {
+/// `GET /api/session` gives 204 with a session, else 401. The session's cookie
+/// is renewed.
+async fn session_check(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    match app.authorize(&headers) {
         Ok(()) => renewed(&app, &headers, StatusCode::NO_CONTENT.into_response()),
         Err(refusal) => refusal.into_response(),
     }
@@ -1020,14 +1003,9 @@ async fn session_open(
 /// highlighted), `status` and `ping` (an answer to `POST /api/ping`)
 /// events. An item's Markdown comes with its finished code blocks
 /// highlighted. A stream that falls behind starts over with a `reset`.
-async fn events(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-) -> Response {
-    // A stream let in by a session cookie ends when the session does, so it
-    // keeps what let it in, decided once.
-    let session = match app.let_in(&headers, peer.ip()) {
+async fn events(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    // A stream ends when its session does, so it keeps the session's hash.
+    let session = match app.let_in(&headers) {
         Ok(session) => session,
         Err(refusal) => return refusal.into_response(),
     };
@@ -1057,8 +1035,8 @@ async fn events(
 
 struct Stream {
     app: Arc<App>,
-    /// The hash of the session cookie it was let in with, if any.
-    session: Option<String>,
+    /// The hash of the session cookie it was let in with.
+    session: String,
     updates: Following,
     closed: watch::Receiver<bool>,
     pings: watch::Receiver<u64>,
@@ -1253,9 +1231,7 @@ impl Stream {
 
     /// Whether it was let in with a session cookie whose session ended.
     fn session_ended(&self) -> bool {
-        self.session
-            .as_deref()
-            .is_some_and(|hash| !self.app.sessions.is_alive(hash, now_secs()))
+        !self.app.sessions.is_alive(&self.session, now_secs())
     }
 
     /// Keeps the text of an item that may still stream (an agent's text or
@@ -1449,13 +1425,8 @@ fn not_this_feed() -> Response {
 /// `POST /api/message` with `{"text": ...}` acts as if typed at the prompt,
 /// answered with what became of it ([`send`]). `"files": [ID, ...]` names
 /// the uploads that go with it, which stay uploaded until it goes.
-async fn message(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn message(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Some(sent) = serde_json::from_slice::<MessageBody>(&body)
@@ -1570,13 +1541,8 @@ struct AnswerBody {
 /// `POST /api/answer` with `{"question": ID, "text": ...}` answers the
 /// agent's question, if it is still the one asked, answered with what
 /// became of it ([`send`]).
-async fn answer(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn answer(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Some((question, text)) = serde_json::from_slice::<AnswerBody>(&body)
@@ -1599,11 +1565,10 @@ async fn answer(
 /// stay open. It's answered with what became of them ([`send`]).
 async fn answer_questions(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Some(answers) = serde_json::from_slice::<crate::questions::Answers>(&body)
@@ -1629,11 +1594,10 @@ struct DismissBody {
 /// answered with what became of it ([`send`]).
 async fn dismiss_questions(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Some(ids) = serde_json::from_slice::<DismissBody>(&body)
@@ -1653,11 +1617,10 @@ async fn dismiss_questions(
 /// of it ([`send`]).
 async fn answer_approvals(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Some(answers) = serde_json::from_slice::<crate::approvals::ApprovalAnswers>(&body)
@@ -1686,12 +1649,8 @@ struct LinkOut {
 /// `GET /api/links` gives the links to the page, best first, with their QR
 /// codes, for opening it on another device. They hold the key, as the
 /// links Arko prints do.
-async fn links(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn links(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let links: Vec<LinkOut> = super::links(app.addr, &app.key)
@@ -1709,12 +1668,8 @@ async fn links(
 
 /// `GET /api/commands` gives the commands the page runs, each with its name,
 /// what may follow it and what it does, for the menu of the input.
-async fn commands(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn commands(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let commands: Vec<_> = crate::commands::on_page()
@@ -1752,13 +1707,8 @@ struct ChoicesBody {
 /// `/model` completes from OpenRouter's models when it starts with
 /// `openrouter:`. `"notes"` has a note for some words, by word, such as how a model
 /// billed per token is billed (`API, $5/$25`).
-async fn choices(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn choices(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Ok(body) = serde_json::from_slice::<ChoicesBody>(&body) else {
@@ -1807,12 +1757,8 @@ async fn choices(
 
 /// `POST /api/ping` makes every stream send a `ping`, so a page back from sleep
 /// learns whether its stream still comes through.
-async fn ping(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn ping(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     app.pings.send_modify(|count| *count += 1);
@@ -1821,13 +1767,8 @@ async fn ping(
 
 /// `POST /api/stop` stops the turn, as Ctrl-C does. One from a page of
 /// another feed gets a 409.
-async fn stop(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn stop(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     if other_feed(&app, &body) {
@@ -1846,13 +1787,8 @@ struct BackgroundBody {
 /// the background, or with `{}` the main agent's calls that can move. One
 /// from a page of another feed, whose item IDs were another session's, gets
 /// a 409.
-async fn background(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn background(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let raw = body;
@@ -1877,13 +1813,8 @@ struct StopJobBody {
 
 /// `POST /api/jobs/stop` with `{"job": ID}` stops that background job. One
 /// from a page of another feed gets a 409.
-async fn stop_job(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn stop_job(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     if other_feed(&app, &body) {
@@ -1901,11 +1832,10 @@ async fn stop_job(
 /// server's threads, which go on meanwhile.
 async fn result(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     UrlPath(id): UrlPath<String>,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Ok(id) = id.parse::<u64>() else {
@@ -1941,12 +1871,11 @@ async fn result(
 /// version, an ID's bytes never change, so a browser may keep them.
 async fn image(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     UrlPath(id): UrlPath<String>,
     RawQuery(query): RawQuery,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let Some(image) = id.parse().ok().and_then(|id| app.images.get(id)) else {
@@ -1985,13 +1914,8 @@ struct UploadBody {
 /// is refused, before any of its bytes come, when it is over the size
 /// limit, when the disk lacks the room, or when the project can't take
 /// files.
-async fn upload_create(
-    State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+async fn upload_create(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     if other_feed(&app, &body) {
@@ -2016,12 +1940,11 @@ async fn upload_create(
 /// on from.
 async fn upload_put(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     UrlPath(id): UrlPath<String>,
     body: axum::body::Body,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let offset = headers
@@ -2045,11 +1968,10 @@ async fn upload_put(
 /// writing it has stopped.
 async fn upload_state(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     UrlPath(id): UrlPath<String>,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     match app.uploads.state(&id).await {
@@ -2062,11 +1984,10 @@ async fn upload_state(
 /// file.
 async fn upload_remove(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     UrlPath(id): UrlPath<String>,
 ) -> Response {
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     match app.uploads.remove(&id).await {
@@ -2108,12 +2029,11 @@ fn upload_refused(refused: UploadRefused) -> Response {
 /// ([`super::uploads::UNSUPPORTED`]).
 async fn attachment(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): Peer,
     headers: HeaderMap,
     UrlPath(name): UrlPath<String>,
 ) -> Response {
     use std::io::{Read as _, Seek as _};
-    if let Err(refusal) = app.authorize(&headers, peer.ip()) {
+    if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
     }
     let not_found = || (StatusCode::NOT_FOUND, error_body("no such file")).into_response();
@@ -2441,19 +2361,14 @@ mod tests {
     }
 
     #[test]
-    fn cookies_and_bearer_tokens_are_read() {
+    fn cookies_are_read() {
         let mut headers = HeaderMap::new();
         headers.insert(
             header::COOKIE,
             HeaderValue::from_static("a=b; arko_remote_1=tok; c=d"),
         );
-        headers.insert(
-            header::AUTHORIZATION,
-            HeaderValue::from_static("Bearer  k3y "),
-        );
         assert_eq!(cookie(&headers, "arko_remote_1"), Some("tok"));
         assert_eq!(cookie(&headers, "arko_remote_2"), None);
-        assert_eq!(bearer(&headers), Some("k3y"));
     }
 
     #[test]
@@ -2817,8 +2732,8 @@ mod tests {
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }
 
-    /// `GET /api/links` answers 401 without a session or the key, and
-    /// with one the page's links, best first, each with its kind and QR
+    /// `GET /api/links` answers 401 without a session, the key included,
+    /// and with one the page's links, best first, each with its kind and QR
     /// code, and from another site's page, 403.
     #[tokio::test]
     async fn the_links_with_their_qr_codes_need_a_session() {
@@ -2857,7 +2772,7 @@ mod tests {
             .send()
             .await
             .unwrap();
-        assert_eq!(bearer.status(), StatusCode::OK);
+        assert_eq!(bearer.status(), StatusCode::UNAUTHORIZED);
         let cross = served
             .http
             .get(format!("{}/api/links", served.base))
@@ -3518,15 +3433,31 @@ mod tests {
             "{renewed}"
         );
 
-        // The key as a bearer token, for clients that aren't browsers.
-        let response = served
-            .http
-            .get(format!("{}/api/session", served.base))
-            .bearer_auth(KEY)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        // The key lets nothing in by itself, as a bearer token or anywhere
+        // but the trade.
+        for path in ["/api/session", "/api/events", "/api/links"] {
+            let response = served
+                .http
+                .get(format!("{}{path}", served.base))
+                .bearer_auth(KEY)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
+        for path in ["/api/approvals", "/api/message", "/api/stop"] {
+            let response = served
+                .http
+                .post(format!("{}{path}", served.base))
+                .bearer_auth(KEY)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(r#"{"text": "/outside on", "choices": []}"#)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
+        assert!(served.actions.try_recv().is_err());
 
         // Another site's page can't use the cookie.
         let response = served
@@ -3559,15 +3490,6 @@ mod tests {
             .await;
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
         assert!(response.headers().get(header::RETRY_AFTER).is_some());
-        // A wrong bearer token counts too.
-        let response = served
-            .http
-            .get(format!("{}/api/events", served.base))
-            .bearer_auth("wrong")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
         tokio::time::sleep(Duration::from_millis(1100)).await;
         served.login().await;
     }
@@ -4603,8 +4525,8 @@ mod tests {
     }
 
     /// The stream sets the session cookie again, with the login's
-    /// attributes, for 12 hours or what is left of the 7 days. Requests let
-    /// in without a session, or not at all, get no cookie.
+    /// attributes, for 12 hours or what is left of the 7 days. Requests
+    /// without a session get no cookie.
     #[tokio::test]
     async fn the_stream_renews_the_session_cookie_and_others_get_none() {
         let temp = tempfile::tempdir().unwrap();
@@ -4656,15 +4578,6 @@ mod tests {
                 assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
                 assert_eq!(set_cookie(&response), None, "{path} {sent:?}");
             }
-            let response = served
-                .http
-                .get(format!("{}{path}", served.base))
-                .bearer_auth(KEY)
-                .send()
-                .await
-                .unwrap();
-            assert!(response.status().is_success(), "{path}");
-            assert_eq!(set_cookie(&response), None, "{path} with the key");
         }
         served.server.stop().await;
     }
