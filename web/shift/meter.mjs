@@ -2788,6 +2788,30 @@ async function pixelCases(cdp, agent) {
         return moved === 0 ? null : `the lines went ${moved} from where the scroll took them`;
       });
     }
+    // The row at the top edge and the one after it go at once (the history
+    // lets go of its oldest rows, a row merges into the one above). The
+    // lines below them stay where they show.
+    await play(ratio, 'the rows at the top edge go, and the lines below them stay', async (run) => {
+      await run.feed({ do: 'user', text: `Please ${run.words(6)}` });
+      for (let at = 0; at < 40; at++) await run.feed({ do: 'notice', text: run.words(6) });
+      await run.settle(null);
+      await run.roll(-300 * ratio, 0);
+      const before = await run.look();
+      const gone = await run.evaluate(`(() => {
+        const log = document.getElementById('log').getBoundingClientRect();
+        const rows = [...document.querySelectorAll('#rows > .row')];
+        const at = rows.findIndex((row) => row.getBoundingClientRect().bottom > log.top + 1);
+        if (at < 0 || at + 2 >= rows.length) return false;
+        rows[at].remove();
+        rows[at + 1].remove();
+        return true;
+      })()`);
+      if (!gone) return 'no rows at the top edge';
+      await run.settle(null);
+      const after = await run.look();
+      const moved = Case.moved(before, after);
+      return moved === 0 ? null : `the lines moved ${moved}`;
+    });
     await play(ratio, 'a row above the screen grows by 37.5 while reading', async (run) => {
       await run.fill();
       const a = await run.roll(-300, 0);
