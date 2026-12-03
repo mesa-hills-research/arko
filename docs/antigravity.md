@@ -14,5 +14,8 @@ work too, such as `agy:gemini-4-neon`. A worker profile takes the same names.
 The CLI runs the model. Arko supplies the instructions, tools and approvals. Antigravity's project
 customizations do not run, so put project instructions in `AGENTS.md` for Arko to read.
 
+When the plan's quota runs out, the agent stops at the error and goes on once the quota resets.
+If neither agy nor the plan's usage says when, it waits for your next message.
+
 `/cost` shows how much of the plan's windows you have used. It also estimates what the session's
 calls would cost at API prices. The plan covers those calls.
