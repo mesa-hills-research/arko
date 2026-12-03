@@ -28,6 +28,11 @@
 
 ### Code mode
 
+- A tool's result reaches the code as it is, without a pass through JSON. A call that returns 8 MB
+  takes 23 ms where it took 33 ms, and the engine holds 8 MB of it instead of 16 MB.
+- On Sandbolt 0.2.0, ten million loop steps take 123 ms (126 ms before), a run starts in 2.5 ms
+  (2.6 ms) and making an 8 MB string takes 17.4 ms (17.8 ms). A JSON round trip of 100,000
+  objects takes 80 ms, up from 77 ms. Code has Temporal, with the ISO calendar, and still no Intl.
 - `/tools classic|both|code` changes the tools in a running conversation. The next message reads
   the whole conversation without the prompt cache. New workers get the new tools.
 - A code run's block shows its code without the blank lines it starts with and the white space it
@@ -61,6 +66,11 @@
   either way.
 - A double click on "… N more lines" selects a word and leaves the view where it was. It used to
   move the view up by the lines the first click opened.
+
+### Dependencies
+
+- Sandbolt 0.2.0 in place of 0.1.1, built without Intl, which would add about 13 MB to the
+  program.
 
 ### For apps
 
