@@ -59,6 +59,9 @@ pub struct Places {
     pub standard: Vec<PathBuf>,
     /// The temp folders.
     pub temp: Vec<PathBuf>,
+    /// These are folders on this computer's disks, so a folder that exists
+    /// is compared with them as the disk knows it rather than by its name.
+    pub on_disk: bool,
 }
 
 /// The folders in the home folder that count whatever the system's lookup
@@ -112,6 +115,7 @@ impl Places {
             home,
             standard,
             temp,
+            on_disk: true,
         }
         .with_real_paths()
     }
@@ -148,23 +152,62 @@ impl Places {
         folders
     }
 
-    /// Whether the folder `dir` is general here, as it is written. (The real
-    /// path of a folder that exists is asked by [`is_general`].)
+    /// Whether the folder `dir` is general here. Its shape is read as it is
+    /// written (the real path of a folder that exists is asked by
+    /// [`is_general`]). With folders [`on_disk`](Self::on_disk), a folder that
+    /// exists is one of the others only when it is the same folder on disk,
+    /// so a `desktop` beside `Desktop` on a volume where case counts is a
+    /// project. Otherwise it is compared by its name, in any case where the
+    /// system ignores case.
     pub fn is_general(&self, dir: &Path) -> bool {
         let key = key(dir, self.style);
-        by_shape(&key, self.style)
-            || self
-                .general()
+        if by_shape(&key, self.style) {
+            return true;
+        }
+        let folders = self.general();
+        match identity(dir).filter(|_| self.on_disk) {
+            Some(id) => folders
                 .iter()
-                .any(|folder| self::key(folder, self.style) == key)
+                .any(|folder| identity(folder).as_ref() == Some(&id)),
+            None => folders
+                .iter()
+                .any(|folder| self::key(folder, self.style) == key),
+        }
     }
+}
+
+/// The folder at `path` as the disk knows it, when it exists, meaning its device and
+/// inode on Unix, and its real path, in the case the disk keeps, elsewhere.
+fn identity(path: &Path) -> Option<Vec<u8>> {
+    let meta = std::fs::metadata(path)
+        .ok()
+        .filter(std::fs::Metadata::is_dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let mut id = meta.dev().to_le_bytes().to_vec();
+        id.extend(meta.ino().to_le_bytes());
+        Some(id)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        std::fs::canonicalize(path)
+            .ok()
+            .map(|real| real.as_os_str().as_encoded_bytes().to_vec())
+    }
+}
+
+/// This system's folders ([`Places::of_system`]), looked up once.
+pub fn system() -> &'static Places {
+    static PLACES: OnceLock<Places> = OnceLock::new();
+    PLACES.get_or_init(Places::of_system)
 }
 
 /// Whether `dir` is a general folder on this system, as written or by its
 /// real path.
 pub fn is_general(dir: &Path) -> bool {
-    static PLACES: OnceLock<Places> = OnceLock::new();
-    let places = PLACES.get_or_init(Places::of_system);
+    let places = system();
     #[cfg(test)]
     if tests::marked(dir) {
         return true;

@@ -47,6 +47,7 @@ fn linux_takes_its_drives_xdg_folders_and_the_usual_ones() {
             "/srv/data/Bilder",
         ]),
         temp: paths(&["/tmp", "/var/tmp"]),
+        on_disk: false,
     };
     let general_dirs = [
         "/",
@@ -110,6 +111,7 @@ fn the_folder_that_holds_a_home_elsewhere_is_a_project() {
         home: Some("/home/ada/sandbox".into()),
         standard: Vec::new(),
         temp: Vec::new(),
+        on_disk: false,
     };
     assert_eq!(
         general(
@@ -131,6 +133,7 @@ fn a_name_that_isnt_utf8_matches_only_itself() {
         home: Some("/home/ada".into()),
         standard: vec![raw(b"/home/ada/Bureau-\xff")],
         temp: Vec::new(),
+        on_disk: false,
     };
     assert!(places.is_general(&raw(b"/home/ada/Bureau-\xff")));
     assert!(places.is_general(&raw(b"/home/ada/Bureau-\xff/")));
@@ -152,6 +155,7 @@ fn macos_takes_its_volumes_and_ignores_case() {
             "/Users/ada/Library/Mobile Documents/com~apple~CloudDocs",
         ]),
         temp: paths(&["/var/folders/x1/abc/T", "/tmp", "/private/tmp"]),
+        on_disk: false,
     };
     let general_dirs = [
         "/",
@@ -198,6 +202,7 @@ fn windows_takes_every_drive_known_folders_and_onedrive() {
             r"C:\Users\ada\OneDrive",
         ]),
         temp: paths(&[r"C:\Users\ada\AppData\Local\Temp\"]),
+        on_disk: false,
     };
     let general_dirs = [
         r"C:\",
@@ -241,11 +246,45 @@ fn a_system_without_a_home_folder_has_the_others() {
         home: None,
         standard: Vec::new(),
         temp: paths(&["/tmp"]),
+        on_disk: false,
     };
     assert_eq!(
         general(&places, &["/", "/tmp", "/home", "/home/ada"]),
         ["/", "/tmp", "/home"]
     );
+}
+
+/// With the folders on disk, one that exists is general only as the same
+/// folder, so under macOS's rules a `desktop` beside `Desktop` (a volume
+/// where case counts, as every Linux disk is) is a project, and another
+/// spelling of a general folder is general. One that doesn't exist goes by
+/// its name.
+#[test]
+fn a_folder_on_disk_is_compared_as_the_disk_knows_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = std::fs::canonicalize(temp.path()).unwrap().join("ada");
+    for name in ["Desktop", "desktop", "Movies"] {
+        std::fs::create_dir_all(home.join(name)).unwrap();
+    }
+    let places = Places {
+        style: Style::Mac,
+        home: Some(home.clone()),
+        standard: vec![home.join("Movies")],
+        temp: Vec::new(),
+        on_disk: true,
+    };
+    assert!(places.is_general(&home.join("Desktop")));
+    assert!(!places.is_general(&home.join("desktop")));
+    assert!(places.is_general(&home.join("desktop").join("..").join("Movies")));
+    assert!(places.is_general(&home.join("Movies").join("..")));
+    // Not there, so by name, in any case.
+    assert!(places.is_general(&home.join("DOWNLOADS")));
+    assert!(!places.is_general(&home.join("Downloads").join("app")));
+    let by_name = Places {
+        on_disk: false,
+        ..places
+    };
+    assert!(by_name.is_general(&home.join("desktop")));
 }
 
 /// A folder a test marks is general to that test, as the home folder is.
@@ -300,6 +339,7 @@ fn links_count_by_where_they_lead() {
         home: Some(home.clone()),
         standard: Vec::new(),
         temp: Vec::new(),
+        on_disk: true,
     }
     .with_real_paths();
     assert!(places.is_general(&home.join("Desktop")));
