@@ -1766,13 +1766,15 @@ fn a_panel_that_closes_while_reading_leaves_no_blank_below_the_end() {
     // A reader before the panel opened, who scrolls down inside the shorter
     // view and still reads, gets no blank either.
     let mut run = Run::new(View::Full);
-    run.steps(MouseEventKind::ScrollUp, 2);
+    run.steps(MouseEventKind::ScrollUp, 1);
     run.draw();
     run.app().set_reading(super::app::tests::asking());
     run.draw();
     assert!(run.s.app.panel.open);
-    run.app().transcript.scroll(4);
-    run.draw();
+    for _ in 0..3 {
+        run.steps(MouseEventKind::ScrollDown, 1);
+        run.draw();
+    }
     assert!(run.reading());
     run.output(1);
     run.draw();
