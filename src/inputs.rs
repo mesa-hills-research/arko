@@ -406,6 +406,9 @@ struct WaitClaimInner {
     state: AtomicU8,
     registered: AtomicBool,
     notify: Notify,
+    /// The wait is a call's (code that asked), which takes the answer
+    /// itself, so it reaches the agent no other way.
+    in_call: bool,
 }
 
 const WAIT_OPEN: u8 = 0;
@@ -415,6 +418,14 @@ const WAIT_WOKEN: u8 = 2;
 impl WaitClaim {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    /// The claim of a call's wait, which takes the answer itself.
+    pub(crate) fn in_call() -> Self {
+        Self(Arc::new(WaitClaimInner {
+            in_call: true,
+            ..WaitClaimInner::default()
+        }))
     }
 
     /// `Harness` claims the wait before posting the answer note so
@@ -509,6 +520,15 @@ impl Answering {
         }
     }
 
+    /// Whether the wait is a call's (code that asked), which takes the
+    /// answer itself.
+    pub(crate) fn in_call(&self) -> bool {
+        match self {
+            Self::Text(_) => false,
+            Self::Claimed(_, claim) => claim.0.in_call,
+        }
+    }
+
     /// Sends `text` to the waiting caller. Returns whether it was delivered.
     pub(crate) fn send(self, text: String) -> bool {
         match self {
@@ -561,6 +581,7 @@ impl Asker {
         run: uuid::Uuid,
         asked: Vec<arko_agents::questions::AskedQuestion>,
         context_arrived: arko_agents::ContextSignal,
+        claim: WaitClaim,
     ) -> Result<String, String> {
         let Some(questions) = &self.questions else {
             return Ok(CANT_ASK.to_string());
@@ -581,7 +602,6 @@ impl Asker {
             return Ok(answered.await.unwrap_or_else(|_| NO_ANSWER.to_string()));
         }
         let ids: Vec<String> = asked.iter().map(|asked| asked.id.clone()).collect();
-        let claim = WaitClaim::new();
         let question = Question {
             run,
             asked,
@@ -644,8 +664,26 @@ pub(crate) const CANT_ASK: &str = "No one can answer questions in this session (
 impl UserInputHandler for Asker {
     async fn respond(&self, request: UserInputRequest) -> Result<String, String> {
         let asked = asked_of(&request);
-        self.put(request.agent_run_id, asked, request.context_arrived)
-            .await
+        self.put(
+            request.agent_run_id,
+            asked,
+            request.context_arrived,
+            WaitClaim::new(),
+        )
+        .await
+    }
+
+    /// Code waits for the answer, which it gets itself, as its call's
+    /// result, and which then reaches the agent no other way.
+    async fn respond_in_call(&self, request: UserInputRequest) -> Result<String, String> {
+        let asked = asked_of(&request);
+        self.put(
+            request.agent_run_id,
+            asked,
+            request.context_arrived,
+            WaitClaim::in_call(),
+        )
+        .await
     }
 
     /// The questions go to the user, and their answers reach the agent

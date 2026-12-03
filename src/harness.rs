@@ -9544,6 +9544,59 @@ pub(crate) mod tests {
         }]
     }
 
+    /// Code that asks and waits gets the answer itself, as its call's
+    /// result, and the agent gets no note of it, where a wait of the
+    /// agent's own gets WAIT_ANSWERED and the note follows.
+    #[tokio::test]
+    async fn a_wait_in_code_gets_the_answer_itself_and_no_note() {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+        let run = uuid::Uuid::new_v4();
+        harness.feed.questions_run(Some(run));
+        let notes_of = |harness: &Harness| {
+            harness
+                .workflow()
+                .notes()
+                .into_iter()
+                .filter(|posted| posted.note.run == Some(run))
+                .map(|posted| posted.note.text)
+                .collect::<Vec<_>>()
+        };
+        for (id, in_call) in [("q1", true), ("q2", false)] {
+            let (answer, mut answered) = tokio::sync::oneshot::channel();
+            let claim = if in_call {
+                crate::inputs::WaitClaim::in_call()
+            } else {
+                crate::inputs::WaitClaim::new()
+            };
+            harness.question_asked(Question {
+                run,
+                asked: one_question(id, "Tabs?"),
+                answer: Some(crate::inputs::Answering::Claimed(answer, claim)),
+            });
+            assert!(
+                harness
+                    .answer_questions(
+                        answers(vec![text_answer(id, "Tabs")]),
+                        &mut crate::sending::Reply::default()
+                    )
+                    .is_some()
+            );
+            let note = format!("The user answered {id}.\n{id} Tabs? Tabs");
+            if in_call {
+                assert_eq!(answered.try_recv().unwrap(), note);
+                assert!(harness.feed.queued_notes(run).is_empty());
+                assert!(notes_of(&harness).is_empty());
+            } else {
+                assert_eq!(
+                    answered.try_recv().unwrap(),
+                    crate::questions::WAIT_ANSWERED
+                );
+                assert_eq!(notes_of(&harness), [note]);
+            }
+        }
+    }
+
     /// The agent's question `id` of conversation `run`, asked without
     /// waiting, as the asker passes it on.
     fn ask_later(harness: &mut Harness, run: uuid::Uuid, id: &str, text: &str) {

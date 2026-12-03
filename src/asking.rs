@@ -203,6 +203,29 @@ impl Harness {
         self.waiting.push(Waiting { run, ids, answer });
     }
 
+    /// Answers `wait`, claimed for `pending`'s questions, with their note.
+    /// A call's wait (code that asked) gets the note itself, which then
+    /// goes to the agent no other way. Any other gets [`WAIT_ANSWERED`] once
+    /// the note is posted. Returns why a note couldn't be posted, if one
+    /// couldn't, and whether a wait took the answer.
+    fn deliver(&self, wait: Option<Answering>, pending: &Pending) -> (Option<String>, bool) {
+        match wait {
+            Some(wait) if wait.in_call() => {
+                let took = wait.send(pending.note.clone());
+                if took {
+                    self.feed.ack_notes(&[pending.id]);
+                }
+                // (A call gone meanwhile leaves the note to be posted.)
+                (self.post_kept_notes(pending.run).err(), took)
+            }
+            Some(wait) => {
+                let not_posted = self.post_kept_notes(pending.run).err();
+                (not_posted, wait.send(WAIT_ANSWERED.to_string()))
+            }
+            None => (self.post_kept_notes(pending.run).err(), false),
+        }
+    }
+
     /// Claims the live wait for any of `pending`'s questions before posting
     /// its answer note, so posting the note can't race with `context_arrived`.
     fn claim_agent_wait(&mut self, pending: &Pending) -> Option<Answering> {
@@ -363,14 +386,10 @@ impl Harness {
         // their note could be posted now.
         let not_posted = pending
             .as_ref()
-            .and_then(|pending| self.post_kept_notes(pending.run).err());
+            .and_then(|pending| self.deliver(wait, pending).0);
         let partial = self.partly(reply, dropped(&ids, &settled), not_posted);
         reply.accept_partly(Delivery::Answer, None, partial);
-        let pending = pending?;
-        if let Some(wait) = wait {
-            wait.send(WAIT_ANSWERED.to_string());
-        }
-        Some(pending.note)
+        Some(pending?.note)
     }
 
     /// The user dismisses the current conversation's questions `ids` ("Not
@@ -402,14 +421,10 @@ impl Harness {
             .and_then(|pending| self.claim_agent_wait(pending));
         let not_posted = pending
             .as_ref()
-            .and_then(|pending| self.post_kept_notes(pending.run).err());
+            .and_then(|pending| self.deliver(wait, pending).0);
         let partial = self.partly(reply, dropped(&ids, &settled), not_posted);
         reply.accept_partly(Delivery::Answer, None, partial);
-        let pending = pending?;
-        if let Some(wait) = wait {
-            wait.send(WAIT_ANSWERED.to_string());
-        }
-        Some(pending.note)
+        Some(pending?.note)
     }
 
     /// A message the user sends (to start a turn, or as a note) with the
@@ -444,10 +459,8 @@ impl Harness {
             };
         };
         let wait = self.claim_agent_wait(&pending);
-        let not_posted = self.post_kept_notes(pending.run).err();
-        if let Some(wait) = wait
-            && wait.send(WAIT_ANSWERED.to_string())
-        {
+        let (not_posted, took) = self.deliver(wait, &pending);
+        if took {
             return Replied::Answered { not_posted };
         }
         Replied::Noted {
