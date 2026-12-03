@@ -328,6 +328,32 @@ Type sizes are 12, 13, 14, 16, 18 and 20 px, with 16 px body text. The web page'
 Headings in a reply stay small. Markdown's levels 1 and 2 show at body size in bold. Times are
 12-hour in the local zone with its name ("Resets at 8:00 PM MDT"), with summer time named.
 
+### Ink
+
+Things align by their ink (the pixels actually drawn) rather than by their boxes. A line box holds
+leading above and below the letters, and a Lucide icon's 24-unit viewBox leaves space around its
+strokes, so boxes that line up can leave the shapes a pixel or two apart.
+
+- Align on the centre of the ink or on its bottom, which for text is the baseline. An icon beside a
+  label centres its strokes on the label's capitals, from cap height to baseline, or stands its
+  strokes on the baseline.
+- Padding runs from the ink. A label counts as its cap height down to its baseline, so a button
+  has as much space above its capitals as below its baseline, and an icon button measures from the
+  icon's strokes.
+- Something between two neighbours is centred in the space between their ink. The title in a
+  worker's header sits midway between the last letter of the worker ID and the strokes of the close
+  button's X.
+
+On the web page a label's box is trimmed to its ink with `text-box: trim-both cap alphabetic` (the
+`text-box-trim` and `text-box-edge` properties). Studio takes the same edges from GPUI's font
+metrics (`cap_height`, `ascent`, and `descent`). An icon's offsets come from where its strokes
+fall. Check alignment on screenshots at 1× and 2×, reading each edge from the drawn pixels. Edges
+and centres meant to match agree within 0.5 px.
+
+In the terminal the cell is the unit, and the terminal's font draws inside it, so things align by
+column and row. Padding is whole cells, and something between two neighbours has as many blank
+cells before it as after it, with any odd cell after it.
+
 ## Shape
 
 | Tier | Value | Used for |

@@ -19,7 +19,7 @@ always there, a status drawn over the label), so nothing moves when the state ch
 A tasteful, carefully designed interface is what sets a well-made project apart from a rushed one,
 so every check below is held to, not traded away for speed.
 
-Sixteen checks for anything a person sees. Apply them to a rendering of every state a thing can
+Seventeen checks for anything a person sees. Apply them to a rendering of every state a thing can
 reach (empty, loading, open, closed, failed, at its longest, at its narrowest, on each device it's
 for), before writing code and again when reviewing it.
 
@@ -43,17 +43,23 @@ for), before writing code and again when reviewing it.
 9. Fewest words, sentence case, no final period on labels, and no label that repeats its
    surroundings.
 10. Aligned to the pixel and the column. Equal gaps are equal, and like elements share an edge.
-11. It looks right on every device it's for, at their widths and pixel densities, in their
+11. Aligned by what's drawn. Things line up on the centre or the bottom of their ink (the
+    baseline, for text) rather than on line boxes or an icon's empty margin, and padding runs from
+    the ink, with a label counted from cap height to baseline (CSS's
+    `text-box: trim-both cap alphabetic`). Something between two neighbours is centred in the
+    space between their ink. Measure on screenshots at 1× and 2×, within 0.5 px. In a terminal
+    the cell is the unit.
+12. It looks right on every device it's for, at their widths and pixel densities, in their
     browsers or terminals, and only those. A desktop app with no phone version needs no phone
     checks.
-12. A design decision stands only with a rendering. Prose that describes a screen is a guess.
-13. Colour is coherent. Text and controls meet contrast in every theme, and the colours work
+13. A design decision stands only with a rendering. Prose that describes a screen is a guess.
+14. Colour is coherent. Text and controls meet contrast in every theme, and the colours work
     together, with one palette, few accents, and each colour meaning one thing everywhere.
-14. Hierarchy is clear. The eye lands on what matters most first, and size, weight and colour say
+15. Hierarchy is clear. The eye lands on what matters most first, and size, weight and colour say
     importance, never decoration.
-15. The flow is natural. Things read in the order the task happens, and related things sit
+16. The flow is natural. Things read in the order the task happens, and related things sit
     together.
-16. It's consistent. Text never wraps where it shouldn't (labels, buttons and table cells are sized
+17. It's consistent. Text never wraps where it shouldn't (labels, buttons and table cells are sized
     for what they hold), numbers in a column align on their last digit, and the same gesture does
     the same thing everywhere.
 
@@ -69,5 +75,5 @@ and as screenshots for a page or a window, and get a yes on the drawings. Then b
 
 ## When reviewing
 
-Look at renderings of the built change with realistic content, not at the code, against the sixteen
-checks. Name the check that fails and show the state that fails it.
+Look at renderings of the built change with realistic content, not at the code, against the
+seventeen checks. Name the check that fails and show the state that fails it.
