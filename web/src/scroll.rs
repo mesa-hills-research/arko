@@ -104,6 +104,13 @@ fn closed(top: f64, end: f64, height: f64) -> f64 {
     }
 }
 
+/// How far the view's top, `top`, comes up so that a view `height` tall
+/// shows no more blank below the end, its bottom edge at `end`, than `had`,
+/// as far as there are lines hidden above.
+fn more_blank(top: f64, end: f64, height: f64, had: f64) -> f64 {
+    (top + height - end - had).max(0.0).min(top.max(0.0))
+}
+
 /// The choice after a scroll by the reader that moved the lines `moved`
 /// device px down (up when less than 0). `down` says it was a scroll down,
 /// and `shows` that the end shows after it. A scroll up that moves a line
@@ -357,6 +364,9 @@ struct Left {
     place: Option<(Anchor, f64)>,
     baseline: Option<Baseline>,
     owed: f64,
+    /// The blank below the end when the reader left (CSS px), which is all
+    /// they find on the way back.
+    blank: f64,
 }
 
 /// A place to put the view at the next frame, once the rows it names are
@@ -416,6 +426,11 @@ struct State {
     /// main one again, starts both at none.
     shrunk: f64,
     hidden: f64,
+    /// The view's height before it got shorter (a panel below opened), and
+    /// the blank below the end then (CSS px), which a reader keeps as it gets
+    /// taller again. Blank beyond it that a taller view would show while
+    /// lines are hidden above shows earlier lines instead.
+    shorter: Option<(f64, f64)>,
     gesture: Gesture,
     coast: Option<Coast>,
     clicked: Option<Clicked>,
@@ -452,6 +467,7 @@ impl Default for State {
             owed: 0.0,
             shrunk: 0.0,
             hidden: 0.0,
+            shorter: None,
             gesture: Gesture::default(),
             coast: None,
             clicked: None,
@@ -1182,6 +1198,11 @@ impl State {
                 if self.choice == Choice::Follow && geometry.shows(top) {
                     top = top.max(geometry.end - geometry.height);
                 }
+                // A reader finds the blank below the end they left, and no
+                // more, as when the window got taller meanwhile.
+                if self.choice == Choice::Read {
+                    top -= more_blank(top, geometry.end, geometry.height, left.blank);
+                }
             }
             None => {
                 // The line that stays, the line the reader clicked, else the
@@ -1204,7 +1225,16 @@ impl State {
                 let follows = self.choice == Choice::Follow && self.hold.is_none() && painted.shows;
                 if painted.height > 0.0 && exact(by) != 0.0 {
                     let blank = (painted.top + painted.height - geometry.end).max(0.0);
-                    let lent = self.owed;
+                    if by < 0.0 && self.shorter.is_none() {
+                        self.shorter = Some((painted.height, blank));
+                    }
+                    let had = self.shorter.map_or(0.0, |(_, blank)| blank);
+                    if self
+                        .shorter
+                        .is_some_and(|(height, _)| geometry.height >= height)
+                    {
+                        self.shorter = None;
+                    }
                     let (up, owed) = resized(
                         by * geometry.ratio,
                         blank * geometry.ratio,
@@ -1227,15 +1257,12 @@ impl State {
                         top += up / geometry.ratio;
                     }
                     // Reading, a taller view (a panel below that closed)
-                    // gives back what shorter ones took while the reader
-                    // followed as earlier lines at its top, rather than
-                    // blank below the end while lines are hidden above, the
-                    // lines being read coming down by as much, and the
-                    // reader reads on.
+                    // shows earlier lines at its top rather than more blank
+                    // below the end than the reader had before it got
+                    // shorter, while lines are hidden above, the lines being
+                    // read coming down by as much, and the reader reads on.
                     if by > 0.0 && self.choice == Choice::Read && self.hold.is_none() {
-                        let back = (lent - owed) / geometry.ratio;
-                        let blank = (top + geometry.height - geometry.end).max(0.0);
-                        top -= blank.min(back).min(top);
+                        top -= more_blank(top, geometry.end, geometry.height, had).min(by);
                     }
                 }
                 // Closing brings a follower back even if output came while
@@ -1918,11 +1945,16 @@ pub fn worker_view(worker: bool) {
         state.capped = None;
         // (Another view starts what the window took afresh.)
         state.shrunk = 0.0;
+        state.shorter = None;
         state.hidden = 0.0;
         state.coast = Coast::after(&state.gesture, now());
         if worker {
             if state.left.is_none() {
+                let blank = state.geometry().map_or(0.0, |geometry| {
+                    (geometry.top + geometry.height - geometry.end).max(0.0)
+                });
                 state.left = Some(Left {
+                    blank,
                     choice: state.choice,
                     place: state
                         .painted
@@ -1954,6 +1986,7 @@ pub fn new_feed() {
         state.choice = Choice::Follow;
         state.owed = 0.0;
         state.shrunk = 0.0;
+        state.shorter = None;
         state.hidden = 0.0;
         state.left = None;
         state.kept = None;
@@ -1973,6 +2006,19 @@ pub fn choice() -> Choice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A view that gets taller, or a view the reader comes back to, shows no
+    /// more blank below the end than the reader had, as far as lines are
+    /// hidden above.
+    #[test]
+    fn a_reader_finds_no_more_blank_than_they_had() {
+        // 200 tall at 500, the end at 650, so 50 of blank, 20 of it theirs.
+        assert_eq!(more_blank(500.0, 650.0, 200.0, 20.0), 30.0);
+        // No further than the start.
+        assert_eq!(more_blank(10.0, 100.0, 200.0, 0.0), 10.0);
+        // Less blank than they had stays.
+        assert_eq!(more_blank(500.0, 690.0, 200.0, 20.0), 0.0);
+    }
 
     #[test]
     fn the_end_shows_until_a_whole_device_pixel_row_of_it_is_below_the_edge() {

@@ -2556,6 +2556,63 @@ async function pixelCases(cdp, agent) {
     if (blank > 0) return `${blank} device px of blank below the end`;
     return after.choice === 'read' ? null : `the reader's choice went ${after.choice}`;
   });
+  // A reader before the panel opened scrolls toward the end inside the
+  // shorter view and still reads. The panel closing gives them no blank.
+  await play(1, 'a reader who scrolls down with the panel open gets no blank as it closes', async (run) => {
+    await run.metrics(380, 700);
+    await run.fill();
+    const up = await run.roll(-200, 0);
+    if (up.choice !== 'read') return `not reading after a scroll up (${up.choice})`;
+    await run.feed({ do: 'ask', id: 'q1', text: `${run.some(4, 4)}?`, choices: ['Yes', 'No'], waits: false });
+    await run.settle(null);
+    if (!(await run.evaluate(`!!document.querySelector('section.answers:not(.ended)')`))) return 'the answer panel didn\'t open';
+    // (To 10 device px above the end.)
+    const shorter = await run.look();
+    const down = await run.roll(Math.round(shorter.endRaw - shorter.edgeRaw) - 10, 0);
+    if (down.choice !== 'read') return `the scroll down followed (${down.choice})`;
+    await run.feed({ do: 'notice', text: run.words(4) });
+    await run.settle(null);
+    await run.feed({ do: 'answered', id: 'q1', text: 'Yes' });
+    await run.settle(null);
+    const after = await run.look();
+    const blank = Math.round(blankBelow(after));
+    if (blank > 0) return `${blank} device px of blank below the end`;
+    return after.choice === 'read' ? null : `the reader's choice went ${after.choice}`;
+  });
+  // A reader opens a worker's view, the window gets taller there, and they
+  // come back. They find the blank below the end they left, none or some,
+  // and read on.
+  for (const blank of [0, 56]) {
+    await play(1, `a taller window in a worker's view leaves the main view the blank it had (${blank})`, async (run) => {
+      await run.metrics(380, 530);
+      await run.fill(36);
+      await run.feed({ do: 'worker', id: 'r1', text: `Task ${run.words(4)}` });
+      await run.feed({ do: 'text', text: `${run.some(6, 4)}\n\n` });
+      await run.settle(null);
+      const was = blank ? await run.blank(blank + 44, 44) : await run.roll(-44, 0);
+      if (was.choice !== 'read') return `not reading (${was.choice})`;
+      const card = await run.evaluate(`(() => {
+        const log = document.getElementById('log').getBoundingClientRect();
+        const card = [...document.querySelectorAll('#rows .wcard')].pop();
+        if (!card) return null;
+        const r = card.getBoundingClientRect();
+        return r.top >= log.top && r.bottom <= log.bottom ? { x: r.left + 20, y: r.top + r.height / 2 } : null;
+      })()`);
+      if (!card) return 'no worker card in sight';
+      const before = await run.look();
+      await run.click(card.x, card.y);
+      await run.settle(null);
+      await run.metrics(380, 710);
+      await run.settle(null);
+      await run.key('Escape', 'Escape');
+      await run.settle(null);
+      const back = await run.look();
+      if (back.choice !== 'read') return `back, the choice is ${back.choice}`;
+      const had = Math.round(blankBelow(before));
+      const now = Math.round(blankBelow(back));
+      return Math.abs(now - had) <= 1 ? null : `back with ${now} device px of blank below the end, not ${had}`;
+    });
+  }
   for (const ratio of RATIOS) {
     await play(ratio, 'three scrolls up of 0.4 in one gesture', async (run) => {
       const a = await run.fill();
