@@ -34,42 +34,42 @@ style 5 1 2 fg=#303030 bg=#101010
 style 5 2 58 fg=#dedede bg=#101010
 style 5 58 59 fg=#303030 bg=#101010
 style 5 59 60 fg=#dedede bg=#131313
-text 6 " │ ▸ Anthropic      sk-ant-…a1b2    saved by Arko         │"
+text 6 " │ ▸ Anthropic      sk-ant-…a1b2    keyring               │"
 style 6 0 1 fg=#dedede bg=#131313
 style 6 1 2 fg=#303030 bg=#101010
 style 6 2 3 fg=#dedede bg=#101010
 style 6 3 5 fg=#419cff bg=#101010
 style 6 5 20 fg=#419cff bg=#101010 bold
 style 6 20 36 fg=#dedede bg=#101010
-style 6 36 49 fg=#9d9d9d bg=#101010
-style 6 49 58 fg=#dedede bg=#101010
+style 6 36 43 fg=#9d9d9d bg=#101010
+style 6 43 58 fg=#dedede bg=#101010
 style 6 58 59 fg=#303030 bg=#101010
 style 6 59 60 fg=#dedede bg=#131313
-text 7 " │                  Saved by Arko in                      │"
+text 7 " │                  Saved by Arko in the keyring.         │"
 style 7 0 1 fg=#dedede bg=#131313
 style 7 1 2 fg=#303030 bg=#101010
 style 7 2 20 fg=#dedede bg=#101010
-style 7 20 36 fg=#9d9d9d bg=#101010
-style 7 36 58 fg=#dedede bg=#101010
+style 7 20 49 fg=#9d9d9d bg=#101010
+style 7 49 58 fg=#dedede bg=#101010
 style 7 58 59 fg=#303030 bg=#101010
 style 7 59 60 fg=#dedede bg=#131313
-text 8 " │                  /home/me/.local/share/arko/.env.      │"
+text 8 " │   OpenAI         not set                               │"
 style 8 0 1 fg=#dedede bg=#131313
 style 8 1 2 fg=#303030 bg=#101010
 style 8 2 20 fg=#dedede bg=#101010
-style 8 20 52 fg=#9d9d9d bg=#101010
-style 8 52 58 fg=#dedede bg=#101010
+style 8 20 36 fg=#9d9d9d bg=#101010
+style 8 36 58 fg=#dedede bg=#101010
 style 8 58 59 fg=#303030 bg=#101010
 style 8 59 60 fg=#dedede bg=#131313
-text 9 " │   OpenAI         not set                               │"
+text 9 " │   Google Gemini  AIza…x9Yz       environment           │"
 style 9 0 1 fg=#dedede bg=#131313
 style 9 1 2 fg=#303030 bg=#101010
-style 9 2 20 fg=#dedede bg=#101010
-style 9 20 36 fg=#9d9d9d bg=#101010
-style 9 36 58 fg=#dedede bg=#101010
+style 9 2 36 fg=#dedede bg=#101010
+style 9 36 47 fg=#9d9d9d bg=#101010
+style 9 47 58 fg=#dedede bg=#101010
 style 9 58 59 fg=#303030 bg=#101010
 style 9 59 60 fg=#dedede bg=#131313
-text 10 "▎│   Google Gemini  AIza…x9Yz       environment           │"
+text 10 "▎│   OpenRouter     sk-or-…77aa     environment           │"
 style 10 0 1 fg=#419cff bg=#202020
 style 10 1 2 fg=#303030 bg=#101010
 style 10 2 36 fg=#dedede bg=#101010
@@ -77,32 +77,26 @@ style 10 36 47 fg=#9d9d9d bg=#101010
 style 10 47 58 fg=#dedede bg=#101010
 style 10 58 59 fg=#303030 bg=#101010
 style 10 59 60 fg=#dedede bg=#202020
-text 11 " │   OpenRouter     sk-or-…77aa     .env file             │"
+text 11 " │   Voyage         not set                               │"
 style 11 0 1 fg=#dedede bg=#131313
 style 11 1 2 fg=#303030 bg=#101010
-style 11 2 36 fg=#dedede bg=#101010
-style 11 36 45 fg=#9d9d9d bg=#101010
-style 11 45 58 fg=#dedede bg=#101010
+style 11 2 20 fg=#dedede bg=#101010
+style 11 20 36 fg=#9d9d9d bg=#101010
+style 11 36 58 fg=#dedede bg=#101010
 style 11 58 59 fg=#303030 bg=#101010
 style 11 59 60 fg=#dedede bg=#131313
-text 12 " │   Voyage         not set                               │"
+text 12 " │                                                        │"
 style 12 0 1 fg=#dedede bg=#131313
 style 12 1 2 fg=#303030 bg=#101010
-style 12 2 20 fg=#dedede bg=#101010
-style 12 20 36 fg=#9d9d9d bg=#101010
-style 12 36 58 fg=#dedede bg=#101010
+style 12 2 58 fg=#dedede bg=#101010
 style 12 58 59 fg=#303030 bg=#101010
 style 12 59 60 fg=#dedede bg=#131313
-text 13 " │                                                        │"
+text 13 " └────────────────────────────────────────────────────────┘"
 style 13 0 1 fg=#dedede bg=#131313
-style 13 1 2 fg=#303030 bg=#101010
-style 13 2 58 fg=#dedede bg=#101010
-style 13 58 59 fg=#303030 bg=#101010
+style 13 1 59 fg=#303030 bg=#101010
 style 13 59 60 fg=#dedede bg=#131313
-text 14 " └────────────────────────────────────────────────────────┘"
-style 14 0 1 fg=#dedede bg=#131313
-style 14 1 59 fg=#303030 bg=#101010
-style 14 59 60 fg=#dedede bg=#131313
+text 14 ""
+style 14 0 60 fg=#dedede bg=#131313
 text 15 ""
 style 15 0 60 fg=#dedede bg=#131313
 text 16 ""

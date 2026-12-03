@@ -524,9 +524,13 @@ pub fn data_root() -> Result<PathBuf, String> {
     if let Some(home) = std::env::var_os("ARKO_HOME").filter(|value| !value.is_empty()) {
         return Ok(PathBuf::from(home));
     }
-    data_directory()
-        .map(|base| base.join("arko"))
-        .ok_or_else(|| "could not find your data directory. Set ARKO_HOME".to_string())
+    usual_root().ok_or_else(|| "could not find your data directory. Set ARKO_HOME".to_string())
+}
+
+/// Arko's folder when ARKO_HOME isn't set, `arko` in the user's data
+/// directory.
+pub(crate) fn usual_root() -> Option<PathBuf> {
+    data_directory().map(|base| base.join("arko"))
 }
 
 /// The user's data directory, which holds Arko's folder.

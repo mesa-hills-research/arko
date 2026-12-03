@@ -47,49 +47,45 @@ style 7 1 2 fg=#303030 bg=#101010
 style 7 2 58 fg=#dedede bg=#101010
 style 7 58 59 fg=#303030 bg=#101010
 style 7 59 60 fg=#dedede bg=#131313
-text 8 " │ Arko saves it in its .env (readable only by you) and   │"
+text 8 " │ Arko saves it in the keyring and uses it at once.      │"
 style 8 0 1 fg=#dedede bg=#131313
 style 8 1 2 fg=#303030 bg=#101010
 style 8 2 58 fg=#dedede bg=#101010
 style 8 58 59 fg=#303030 bg=#101010
 style 8 59 60 fg=#dedede bg=#131313
-text 9 " │ uses it at once.                                       │"
+text 9 " │                                                        │"
 style 9 0 1 fg=#dedede bg=#131313
 style 9 1 2 fg=#303030 bg=#101010
 style 9 2 58 fg=#dedede bg=#101010
 style 9 58 59 fg=#303030 bg=#101010
 style 9 59 60 fg=#dedede bg=#131313
-text 10 "▎│                                                        │"
+text 10 "▎│ ›                                                      │"
 style 10 0 1 fg=#419cff bg=#202020
 style 10 1 2 fg=#303030 bg=#101010
-style 10 2 58 fg=#dedede bg=#101010
+style 10 2 3 fg=#dedede bg=#101010
+style 10 3 5 fg=#419cff bg=#101010
+style 10 5 6 fg=#f2f9ff bg=#006ee5
+style 10 6 58 fg=#dedede bg=#101010
 style 10 58 59 fg=#303030 bg=#101010
 style 10 59 60 fg=#dedede bg=#202020
-text 11 " │ ›                                                      │"
+text 11 " │                                                        │"
 style 11 0 1 fg=#dedede bg=#131313
 style 11 1 2 fg=#303030 bg=#101010
-style 11 2 3 fg=#dedede bg=#101010
-style 11 3 5 fg=#419cff bg=#101010
-style 11 5 6 fg=#f2f9ff bg=#006ee5
-style 11 6 58 fg=#dedede bg=#101010
+style 11 2 58 fg=#dedede bg=#101010
 style 11 58 59 fg=#303030 bg=#101010
 style 11 59 60 fg=#dedede bg=#131313
-text 12 " │                                                        │"
+text 12 " └────────────────────────────── Enter  save   Esc  back ─┘"
 style 12 0 1 fg=#dedede bg=#131313
-style 12 1 2 fg=#303030 bg=#101010
-style 12 2 58 fg=#dedede bg=#101010
-style 12 58 59 fg=#303030 bg=#101010
+style 12 1 32 fg=#303030 bg=#101010
+style 12 32 39 fg=#dedede bg=#232323
+style 12 39 44 fg=#9d9d9d bg=#101010
+style 12 44 46 fg=#303030 bg=#101010
+style 12 46 51 fg=#dedede bg=#232323
+style 12 51 56 fg=#9d9d9d bg=#101010
+style 12 56 59 fg=#303030 bg=#101010
 style 12 59 60 fg=#dedede bg=#131313
-text 13 " └────────────────────────────── Enter  save   Esc  back ─┘"
-style 13 0 1 fg=#dedede bg=#131313
-style 13 1 32 fg=#303030 bg=#101010
-style 13 32 39 fg=#dedede bg=#232323
-style 13 39 44 fg=#9d9d9d bg=#101010
-style 13 44 46 fg=#303030 bg=#101010
-style 13 46 51 fg=#dedede bg=#232323
-style 13 51 56 fg=#9d9d9d bg=#101010
-style 13 56 59 fg=#303030 bg=#101010
-style 13 59 60 fg=#dedede bg=#131313
+text 13 "  example."
+style 13 0 60 fg=#dedede bg=#131313
 text 14 ""
 style 14 0 60 fg=#dedede bg=#131313
 text 15 ""

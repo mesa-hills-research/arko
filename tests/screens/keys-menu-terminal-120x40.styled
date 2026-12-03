@@ -32,18 +32,18 @@ text 11 ""
 text 12 "  Done. The README has a┌ API keys ────────────────────────────────────────────────────────────┐"
 style 12 25 35 bold
 text 13 "                        │                                                                      │"
-text 14 "                        │ ▸ Anthropic      sk-ant-…a1b2    saved by Arko                       │"
+text 14 "                        │ ▸ Anthropic      sk-ant-…a1b2    keyring                             │"
 style 14 26 28 fg=cyan
 style 14 28 43 fg=cyan bold
-style 14 59 72 dim
-text 15 "                        │                  Saved by Arko in /home/me/.local/share/arko/.env.   │"
-style 15 43 92 dim
+style 14 59 66 dim
+text 15 "                        │                  Saved by Arko in the keyring.                       │"
+style 15 43 72 dim
 text 16 "                        │   OpenAI         not set                                             │"
 style 16 43 59 dim
 text 17 "                        │   Google Gemini  AIza…x9Yz       environment                         │"
 style 17 59 70 dim
-text 18 "                        │   OpenRouter     sk-or-…77aa     .env file                           │"
-style 18 59 68 dim
+text 18 "                        │   OpenRouter     sk-or-…77aa     environment                         │"
+style 18 59 70 dim
 text 19 "                        │   Voyage         not set                                             │"
 style 19 43 59 dim
 text 20 "                        │                                                                      │"

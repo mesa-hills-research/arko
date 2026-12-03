@@ -36,6 +36,26 @@
   the folder, and a profile's offers "Only for this session". What you save yourself, with
   `/profiles`, `/skills`, `/mcp` or an app's settings, is saved at once.
 
+### API keys
+
+- The API keys you give Arko (on the setup screen, with `/keys`, in `/settings` or on an app's
+  accounts page) go in your system's keyring. That is the Keychain on macOS, Credential Manager on
+  Windows and the Secret Service (GNOME Keyring or KWallet) on Linux. They used to be saved in plain
+  text in the `.env` in Arko's folder. Each is an entry of the service `arko`, named by its
+  variable.
+- A key comes from the keyring, else from the environment. Arko reads no key from a `.env` file
+  and writes none to any file. `/keys` says where each key comes from, and when the environment
+  sets one that isn't used because a key is saved. `GOOGLE_API_KEY` is read from the environment
+  only.
+- Where no keyring is reachable, such as on a server or over SSH, `/keys` and the setup screen say
+  so and point to the environment, and nothing is saved.
+- A session that starts with keys left in the `.env` in Arko's folder names the file and the keys,
+  to add with `/keys`. They aren't read.
+- The ChatGPT logins chosen in Arko are kept in `chatgpt-logins.json` in Arko's folder, instead of
+  as `ARKO_CODEX_AUTH` in its `.env`. Arko writes no `.env`.
+- [API keys](docs/api-keys.md) says where keys come from, and what the keyring protects and what it
+  doesn't.
+
 ### Waiting
 
 - The main agent waits for its workers and jobs with `wait_for_agents` and `terminal_control wait`
@@ -121,6 +141,9 @@
 
 - Sandbolt 0.2.0 in place of 0.1.1, built without Intl, which would add about 13 MB to the
   program.
+- keyring-core 1.1.0 with its Keychain store (apple-native-keyring-store 1.0.3) on macOS and its
+  Credential Manager store (windows-native-keyring-store 1.1.0) on Windows, and secret-service
+  6.0.0 on zbus 6.5.0, in pure Rust with Rust crypto, on Linux and the BSDs.
 
 ### For apps
 

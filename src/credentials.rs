@@ -1,17 +1,21 @@
 //! Credentials covers the API keys of the model providers (Anthropic, OpenAI,
-//! Google Gemini, OpenRouter) and the ChatGPT login (a Codex auth.json),
-//! from the environment or `.env` files, and the setup screen that asks for
+//! Google Gemini, OpenRouter, and Voyage for the search indexes) and the
+//! ChatGPT login (a Codex auth.json), and the setup screen that asks for
 //! them when the chosen model has none or its file fails. The screen also
-//! checks Claude Code, whose own login Arko uses. `.env` files can also
-//! turn on the long prompt cache (ARKO_CACHE_1H), choose how sessions
-//! reach OpenAI models (ARKO_OPENAI_AUTH), choose the shell on Windows
-//! (ARKO_SHELL) and hold the Voyage API key the search indexes embed with
-//! (VOYAGE_API_KEY), which the setup screen also takes.
+//! checks Claude Code, whose own login Arko uses.
 //!
-//! What the screen takes is saved in Arko's own `.env` (in its folder,
-//! readable only by the user) and used in this run at once, and so is what
-//! the keys menu (`/keys`, see `keys`) takes. Nothing read here is put in the
-//! environment, so the commands the agents run don't see it.
+//! An API key comes from the system's keyring (see [`crate::keyring`]),
+//! else from the environment, and never from a file ([`in_use`]). The keys
+//! the setup screen, the keys menu (`/keys`, see `keys`) and an app's
+//! accounts take are saved in the keyring and used at once. Where no
+//! keyring is reachable, nothing is saved, and the key goes in the
+//! environment.
+//!
+//! Other settings come from the environment or `.env` files, such as the
+//! long prompt cache (ARKO_CACHE_1H), how sessions reach OpenAI models
+//! (ARKO_OPENAI_AUTH) and the shell on Windows (ARKO_SHELL). Nothing read
+//! here is put in the environment, so the commands the agents run don't
+//! see it.
 
 #[cfg(feature = "tui")]
 use std::borrow::Cow;
@@ -77,14 +81,21 @@ pub const API_BUDGET: &str = "ARKO_API_BUDGET";
 pub const VOYAGE_KEY: &str = "VOYAGE_API_KEY";
 /// The full-screen view's theme, by name.
 pub const THEME: &str = "ARKO_THEME";
-/// The settings a `.env` file can hold. It may set others, which are left
-/// alone.
-const DOTENV_KEYS: [&str; 19] = [
+/// The API keys, which come from the keyring or the environment and never
+/// from a file ([`in_use`]). Arko saves all but GOOGLE_API_KEY in the
+/// keyring, a Gemini key's older name, which it reads from the environment
+/// only.
+pub(crate) const SECRETS: [&str; 6] = [
     ANTHROPIC_KEY,
     OPENAI_KEY,
     GEMINI_KEY,
     GOOGLE_KEY,
     OPENROUTER_KEY,
+    VOYAGE_KEY,
+];
+/// The settings a `.env` file can hold. It may set others, which are left
+/// alone, API keys among them.
+const DOTENV_KEYS: [&str; 13] = [
     CODEX_AUTH,
     OPENAI_AUTH,
     CACHE_1H,
@@ -93,7 +104,6 @@ const DOTENV_KEYS: [&str; 19] = [
     SHELL,
     WORKER_BILLING,
     API_BUDGET,
-    VOYAGE_KEY,
     crate::glyphs::SYMBOLS,
     THEME,
     crate::remote::HOST_VARIABLE,
@@ -101,26 +111,26 @@ const DOTENV_KEYS: [&str; 19] = [
     crate::command_memory::SETTING,
 ];
 
-/// What was entered on the setup screen, in the keys menu or in an app's
-/// accounts in this run, by the Arko `.env` it was saved in. It comes
-/// before every other source for the sessions of that Arko folder.
-static ENTERED: Mutex<Vec<(PathBuf, &str, String)>> = Mutex::new(Vec::new());
+/// The Arko folders ([`crate::keyring::identity`]) whose ChatGPT logins
+/// were chosen in this run (on the setup screen, with `/chatgpt` or in an
+/// app's accounts). For their sessions, the logins kept in the folder
+/// ([`LOGINS_FILE`], read each time) come before every other source.
+static CHOSEN: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
-/// The settings removed from an Arko `.env` in this run (with that file), so
-/// what it held as Arko started is no longer read.
-static FORGOTTEN: Mutex<Vec<(PathBuf, &str)>> = Mutex::new(Vec::new());
+/// The file in Arko's folder that keeps the ChatGPT logins chosen there,
+/// for later runs.
+pub const LOGINS_FILE: &str = "chatgpt-logins.json";
 
 /// Where a setting comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    Entered,
     Environment,
     DotEnv(PathBuf),
+    /// The keyring, where Arko saved it (an API key).
+    Keyring,
 }
 
-/// A setting, if it is set, meaning entered on the setup screen or in the keys
-/// menu, else from the environment, else (the settings Arko reads there) from
-/// a `.env` file, as the session's [`Env`] finds them.
+/// A setting, if it is set, as the session's [`Env`] finds it.
 pub fn var(name: &str) -> Option<String> {
     lookup(name).map(|(value, _)| value)
 }
@@ -129,25 +139,43 @@ fn lookup(name: &str) -> Option<(String, Source)> {
     current().lookup(name)
 }
 
-/// Where a session's settings and keys are looked up. The first place that
-/// sets one wins, in this order:
+/// Where a session's settings and keys are looked up. An API key
+/// ([`SECRETS`]) comes from the keyring, where Arko saves keys, else from
+/// the process's environment ([`in_use`]). Any other setting comes from the
+/// first of these that sets it:
 ///
-/// 1. What was entered in this process for its Arko folder (the setup
-///    screen, the keys menu, an app's accounts).
-/// 2. The process's environment.
-/// 3. The nearest `.env` in the session's folder or a parent.
-/// 4. The `.env` beside Arko's program.
-/// 5. The `.env` in Arko's folder, where keys are saved.
+/// 1. The process's environment.
+/// 2. The nearest `.env` in the session's folder or a parent.
+/// 3. The `.env` beside Arko's program.
+/// 4. The `.env` in Arko's folder.
 ///
-/// The files are read once, as the `Env` is made.
-#[derive(Debug, Clone, Default)]
+/// Arko writes none of these. The ChatGPT logins chosen in Arko are kept
+/// apart ([`chatgpt_logins`]).
+///
+/// The files are read once, as the `Env` is made, and the keyring as a
+/// session starts ([`crate::keyring::load`]).
+#[derive(Clone, Default)]
 pub struct Env {
     /// The settings in the files, each with the first file that sets it.
     files: Arc<HashMap<&'static str, (String, PathBuf)>>,
-    /// The `.env` in Arko's folder, where keys are saved, and what was
-    /// entered and removed in this run goes by. `None` when Arko's folder
-    /// isn't known.
+    /// The `.env` in Arko's folder. `None` when Arko's folder isn't known.
     arko: Option<PathBuf>,
+}
+
+/// The files and the settings each sets, without their values.
+impl std::fmt::Debug for Env {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut names: Vec<(&str, &Path)> = self
+            .files
+            .iter()
+            .map(|(name, (_, path))| (*name, path.as_path()))
+            .collect();
+        names.sort();
+        f.debug_struct("Env")
+            .field("files", &names)
+            .field("arko", &self.arko)
+            .finish()
+    }
 }
 
 impl Env {
@@ -162,7 +190,7 @@ impl Env {
 
     /// As [`for_folder`](Self::for_folder), with Arko's folder `root` (an
     /// app's, or [`Options::root`](crate::Options::root)). Its `.env` is
-    /// read last, and keys are saved there.
+    /// read last, and its keys are those saved in the keyring for it.
     pub fn for_folder_in(folder: Option<&Path>, beside_binary: bool, root: Option<&Path>) -> Env {
         let program = beside_binary
             .then(|| std::env::current_exe().ok())
@@ -193,56 +221,21 @@ impl Env {
         }
     }
 
-    /// The `.env` in Arko's folder, where keys are saved.
+    /// The `.env` in Arko's folder, which Arko reads last.
     pub fn arko_dotenv(&self) -> Result<PathBuf, String> {
         self.arko
             .clone()
             .ok_or_else(|| "Arko's folder isn't known. Set ARKO_HOME".to_string())
     }
 
-    /// What was entered as `name` in this run, for Arko's folder.
-    fn entered(&self, name: &str) -> Option<String> {
-        let arko = self.arko.as_ref()?;
-        ENTERED
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|(file, key, _)| file == arko && *key == name)
-            .map(|(_, _, value)| value.clone())
+    /// Arko's folder, whose keys are saved in the keyring, when it is known.
+    fn root(&self) -> Option<&Path> {
+        self.arko.as_deref().and_then(Path::parent)
     }
 
-    /// `value` was entered as `name` (and saved in Arko's `.env`). It comes
-    /// first for this Arko folder's sessions from now on.
-    fn enter(&self, name: &'static str, value: String) {
-        let Some(arko) = &self.arko else {
-            return;
-        };
-        let mut entered = ENTERED.lock().unwrap();
-        entered.retain(|(file, key, _)| !(file == arko && *key == name));
-        entered.push((arko.clone(), name, value));
-        FORGOTTEN
-            .lock()
-            .unwrap()
-            .retain(|(file, key)| !(file == arko && *key == name));
-    }
-
-    /// `name` was removed from Arko's `.env`. What it held, and what was
-    /// entered as it, are no longer read.
-    fn forget(&self, name: &'static str) {
-        let Some(arko) = &self.arko else {
-            return;
-        };
-        ENTERED
-            .lock()
-            .unwrap()
-            .retain(|(file, key, _)| !(file == arko && *key == name));
-        let mut forgotten = FORGOTTEN.lock().unwrap();
-        if !forgotten
-            .iter()
-            .any(|(file, key)| file == arko && *key == name)
-        {
-            forgotten.push((arko.clone(), name));
-        }
+    /// The key `name` Arko saved in the keyring for its folder.
+    fn saved(&self, name: &str) -> Option<String> {
+        crate::keyring::value(self.root()?, name)
     }
 
     /// A setting's value, if one of the places this looks in sets it.
@@ -250,38 +243,31 @@ impl Env {
         self.lookup(name).map(|(value, _)| value)
     }
 
-    /// A setting and where it comes from.
+    /// A setting and where it comes from. A key is as [`in_use`] finds it,
+    /// and GOOGLE_API_KEY only as the environment sets it.
     pub fn lookup(&self, name: &str) -> Option<(String, Source)> {
-        if let Some(value) = self.entered(name) {
-            return Some((value, Source::Entered));
+        if let Some(key) = KEYS.into_iter().find(|key| key.name == name) {
+            return in_use_with(key, &environment, &|name| self.saved(name)).map(|in_use| {
+                let source = match in_use.source {
+                    KeySource::Keyring => Source::Keyring,
+                    KeySource::Environment => Source::Environment,
+                };
+                (in_use.value, source)
+            });
         }
-        // A Gemini key entered in this run comes before the older name too,
-        // which arko reads first.
-        if name == GOOGLE_KEY && self.entered(GEMINI_KEY).is_some() {
-            return None;
-        }
-        if let Some(value) = std::env::var(name)
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-        {
+        if let Some(value) = environment(name) {
             return Some((value, Source::Environment));
+        }
+        if SECRETS.contains(&name) {
+            return None;
         }
         self.file_entry(name)
             .map(|(value, path)| (value, Source::DotEnv(path)))
     }
 
-    /// The `.env` setting `name` with the file it came from, unless it was
-    /// removed from Arko's own `.env` in this run.
+    /// The `.env` setting `name` with the file it came from.
     fn file_entry(&self, name: &str) -> Option<(String, PathBuf)> {
         let (value, path) = self.files.get(name)?;
-        let forgotten = FORGOTTEN
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|(file, key)| file == path && *key == name);
-        if forgotten && self.arko.as_ref() == Some(path) {
-            return None;
-        }
         Some((value.clone(), path.clone()))
     }
 }
@@ -349,7 +335,8 @@ pub fn use_env(env: Env) {
 /// open on the same Arko folder use too ([`changes`]).
 #[derive(Clone)]
 pub struct KeyChange {
-    /// Arko's folder, whose sessions it is for.
+    /// Arko's folder, whose sessions it is for, as
+    /// [`crate::keyring::identity`] writes it.
     pub root: PathBuf,
     pub key: &'static Key,
     /// The key added. `None` means removed, and each session goes by the next
@@ -386,25 +373,10 @@ pub fn announce(change: KeyChange) {
     let _ = change_sender().send(change);
 }
 
-fn entered(name: &str) -> Option<String> {
-    current().entered(name)
-}
-
-/// (The setup screen's, because it enters what the user typed.)
-#[cfg(feature = "tui")]
-fn enter(name: &'static str, value: String) {
-    current().enter(name, value);
-}
-
-/// Arko's own `.env`, in the session's Arko folder, where the setup screen
-/// and the keys menu save.
-pub fn arko_dotenv() -> Result<PathBuf, String> {
-    current().arko_dotenv()
-}
-
 /// The settings Arko reads in the `.env` file at `path`. A relative
 /// ARKO_CODEX_AUTH is relative to the file's folder.
 fn read_dotenv(path: &Path) -> Vec<(&'static str, String)> {
+    // (API keys aren't among the settings it can hold.)
     let Ok(entries) = dotenvy::from_path_iter(path) else {
         return Vec::new();
     };
@@ -499,21 +471,50 @@ pub fn switch(name: &str) -> Result<Option<bool>, String> {
     }
 }
 
-/// The Codex auth.json files to use, in order of preference, meaning those entered
-/// on the setup screen or in this process, else `--codex-auth`, else
-/// ARKO_CODEX_AUTH (one path, or several as [`login_paths`] says). None
-/// leaves it to Codex's default (`$CODEX_HOME/auth.json`, else
-/// `~/.codex/auth.json`).
+/// The Codex auth.json files to use, in order of preference, as
+/// [`chatgpt_logins`] finds them. None leaves it to Codex's default
+/// (`$CODEX_HOME/auth.json`, else `~/.codex/auth.json`).
 pub fn codex_auths(flag: Option<&Path>) -> Vec<PathBuf> {
-    if let Some(entered) = entered(CODEX_AUTH) {
-        return login_paths(&entered, None);
+    match chosen_logins(flag) {
+        Some((paths, _)) => paths,
+        None => Vec::new(),
+    }
+}
+
+/// The ChatGPT logins chosen, from the first place that names some, with
+/// where: the ones chosen in this run, else `flag` (`--codex-auth`), else
+/// ARKO_CODEX_AUTH (one path, or several as [`login_paths`] says), else
+/// those saved in Arko's folder ([`LOGINS_FILE`]). `None` when none is.
+fn chosen_logins(flag: Option<&Path>) -> Option<(Vec<PathBuf>, LoginSource)> {
+    let env = current();
+    let root = env.root().map(crate::keyring::identity);
+    if let Some(paths) = root
+        .as_deref()
+        .filter(|root| CHOSEN.lock().unwrap().iter().any(|chosen| chosen == root))
+        .and_then(saved_logins)
+    {
+        return Some((paths, LoginSource::Entered));
     }
     if let Some(flag) = flag {
-        return vec![flag.to_path_buf()];
+        return Some((vec![flag.to_path_buf()], LoginSource::Flag));
     }
-    var(CODEX_AUTH)
-        .map(|value| login_paths(&value, None))
-        .unwrap_or_default()
+    if let Some(value) = var(CODEX_AUTH) {
+        return Some((login_paths(&value, None), LoginSource::Setting));
+    }
+    root.as_deref()
+        .and_then(saved_logins)
+        .map(|paths| (paths, LoginSource::Entered))
+}
+
+/// The ChatGPT logins saved in Arko's folder `root`, when there are some.
+fn saved_logins(root: &Path) -> Option<Vec<PathBuf>> {
+    #[derive(serde::Deserialize)]
+    struct Saved {
+        logins: Vec<PathBuf>,
+    }
+    let text = std::fs::read_to_string(root.join(LOGINS_FILE)).ok()?;
+    let saved: Saved = serde_json::from_str(&text).ok()?;
+    (!saved.logins.is_empty()).then_some(saved.logins)
 }
 
 /// The first of [`codex_auths`].
@@ -536,7 +537,7 @@ fn check_login(path: &Path) -> Result<(), String> {
 /// Where the ChatGPT login is read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoginSource {
-    /// Entered in this process (the setup screen, an app's accounts).
+    /// Chosen in Arko (the setup screen, `/chatgpt`, an app's accounts).
     Entered,
     /// `--codex-auth`.
     Flag,
@@ -580,22 +581,16 @@ pub fn chatgpt_login(flag: Option<&Path>) -> ChatGptLogin {
 }
 
 /// The ChatGPT logins Arko uses, in order of preference. They are those
-/// entered in this process, else `flag` (`--codex-auth`), else
-/// ARKO_CODEX_AUTH, else Codex's own (which is none when Codex's folder
-/// isn't known).
+/// chosen in this run, else `flag` (`--codex-auth`), else ARKO_CODEX_AUTH,
+/// else those saved in Arko's folder, else Codex's own (which is none when
+/// Codex's folder isn't known).
 pub fn chatgpt_logins(flag: Option<&Path>) -> Vec<ChatGptLogin> {
-    let (paths, source) = if let Some(entered) = entered(CODEX_AUTH) {
-        (login_paths(&entered, None), LoginSource::Entered)
-    } else if let Some(path) = flag {
-        (vec![path.to_path_buf()], LoginSource::Flag)
-    } else if let Some(value) = var(CODEX_AUTH) {
-        (login_paths(&value, None), LoginSource::Setting)
-    } else {
+    let (paths, source) = chosen_logins(flag).unwrap_or_else(|| {
         (
             arko_ai::CodexAuthFile::default_path().into_iter().collect(),
             LoginSource::Default,
         )
-    };
+    });
     paths
         .into_iter()
         .map(|path| {
@@ -617,13 +612,13 @@ pub fn chatgpt_logins(flag: Option<&Path>) -> Vec<ChatGptLogin> {
 }
 
 /// Uses the Codex auth.json at `path` as the ChatGPT login from now on,
-/// for the sessions of Arko's folder `root`, in this process and (saved as
-/// ARKO_CODEX_AUTH in its .env) in later ones. Replies the login when the
-/// file holds one, else why not.
+/// for the sessions of Arko's folder `root`, in this process and (saved in
+/// [`LOGINS_FILE`] there) in later ones. Replies the login when the file
+/// holds one, else why not.
 pub fn set_chatgpt_login(root: &Path, path: &Path) -> Result<ChatGptLogin, String> {
     let env = Env::for_folder_in(None, true, Some(root));
     let path = checked_login(path)?;
-    save_logins(&env, &[path])?;
+    with_logins_file(root, || save_logins(root, &[path]))?;
     announce_logins(root);
     Ok(crate::context::with_env(env, || chatgpt_login(None)))
 }
@@ -636,13 +631,53 @@ fn checked_login(path: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Saves `paths` as the ChatGPT logins of `env`'s Arko folder, in this
-/// process and (as ARKO_CODEX_AUTH in its .env) in later ones.
-fn save_logins(env: &Env, paths: &[PathBuf]) -> Result<(), String> {
-    let text = join_logins(paths)?;
-    save(&env.arko_dotenv()?, CODEX_AUTH, &text)?;
-    env.enter(CODEX_AUTH, text);
+/// Saves `paths` as the ChatGPT logins of Arko's folder `root`, in this
+/// process and (in [`LOGINS_FILE`] there) in later ones. No paths take the
+/// choice back, so Codex's own login is used, unless ARKO_CODEX_AUTH names
+/// some. (With the file's lock held, see [`with_logins_file`].)
+fn save_logins(root: &Path, paths: &[PathBuf]) -> Result<(), String> {
+    let file = root.join(LOGINS_FILE);
+    let written = if paths.is_empty() {
+        match std::fs::remove_file(&file) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    } else {
+        let text = serde_json::to_string_pretty(&serde_json::json!({ "logins": paths }))
+            .map_err(|error| error.to_string())?;
+        write_private(&file, &(text + "\n"))
+    };
+    written.map_err(|error| format!("could not save {} ({error})", file.display()))?;
+    let root = crate::keyring::identity(root);
+    let mut chosen = CHOSEN.lock().unwrap();
+    chosen.retain(|folder| *folder != root);
+    if !paths.is_empty() {
+        chosen.push(root);
+    }
     Ok(())
+}
+
+/// Runs `work` with the lock on Arko's folder `root`'s [`LOGINS_FILE`]
+/// held, so programs that change the logins at once (an app and Arko in a
+/// terminal) each read what the other wrote.
+fn with_logins_file<T>(root: &Path, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    let locked = || -> std::io::Result<std::fs::File> {
+        std::fs::create_dir_all(root)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let lock = options.open(root.join(format!("{LOGINS_FILE}.lock")))?;
+        lock.lock()?;
+        Ok(lock)
+    };
+    let _lock = locked().map_err(|error| {
+        format!(
+            "could not change {} ({error})",
+            root.join(LOGINS_FILE).display()
+        )
+    })?;
+    work()
 }
 
 /// Adds the Codex auth.json at `path` after the ChatGPT logins the
@@ -698,8 +733,6 @@ pub(crate) fn add_login_to(paths: &mut Vec<PathBuf>, path: &Path) -> Result<(), 
             same.display()
         ));
     }
-    // (It has to be savable with the others.)
-    join_logins(&[paths.as_slice(), std::slice::from_ref(&path)].concat())?;
     paths.push(path);
     Ok(())
 }
@@ -741,33 +774,35 @@ pub(crate) fn first_login_of(paths: &mut Vec<PathBuf>, path: &Path) -> Result<()
 /// Changes the ChatGPT logins in `env` with `change`, which gets the list
 /// in use (Codex's own login while none is set, when its file holds a login,
 /// with whether that is so. `flag` is a session's `--codex-auth`). It saves
-/// the new list in Arko's folder, and replies the logins now. The open
-/// sessions are told ([`announce_logins`]) by the caller, once it has done
-/// what it does of its own.
+/// the new list in Arko's folder, under the lock of the file it's saved in,
+/// and replies the logins now. The open sessions are told
+/// ([`announce_logins`]) by the caller, once it has done what it does of
+/// its own.
 pub(crate) fn with_logins(
     env: &Env,
     flag: Option<&Path>,
     change: impl FnOnce(&mut Vec<PathBuf>, bool) -> Result<(), String>,
 ) -> Result<Vec<ChatGptLogin>, String> {
-    crate::context::with_env(env.clone(), || {
-        let logins: Vec<ChatGptLogin> = chatgpt_logins(flag)
-            .into_iter()
-            .filter(|login| {
-                login.source != LoginSource::Default || login.state == LoginState::Ready
-            })
-            .collect();
-        let codex_own = logins
-            .first()
-            .is_some_and(|login| login.source == LoginSource::Default);
-        let mut paths: Vec<PathBuf> = logins.into_iter().filter_map(|login| login.path).collect();
-        change(&mut paths, codex_own)?;
-        if paths.is_empty() {
-            unset(&env.arko_dotenv()?, CODEX_AUTH)?;
-            env.forget(CODEX_AUTH);
-        } else {
-            save_logins(env, &paths)?;
-        }
-        Ok(chatgpt_logins(flag))
+    let root = env
+        .root()
+        .ok_or_else(|| "Arko's folder isn't known. Set ARKO_HOME".to_string())?;
+    with_logins_file(root, || {
+        crate::context::with_env(env.clone(), || {
+            let logins: Vec<ChatGptLogin> = chatgpt_logins(flag)
+                .into_iter()
+                .filter(|login| {
+                    login.source != LoginSource::Default || login.state == LoginState::Ready
+                })
+                .collect();
+            let codex_own = logins
+                .first()
+                .is_some_and(|login| login.source == LoginSource::Default);
+            let mut paths: Vec<PathBuf> =
+                logins.into_iter().filter_map(|login| login.path).collect();
+            change(&mut paths, codex_own)?;
+            save_logins(root, &paths)?;
+            Ok(chatgpt_logins(flag))
+        })
     })
 }
 
@@ -778,16 +813,13 @@ fn login_account(path: &Path) -> Option<String> {
 }
 
 /// Goes back to Codex's own ChatGPT login (the auth.json `codex login`
-/// writes) for the sessions of Arko's folder `root`. The login chosen
-/// with [`set_chatgpt_login`] is removed, from this process and from the
-/// folder's `.env` (ARKO_CODEX_AUTH), under the lock every change to that
-/// file takes. ARKO_CODEX_AUTH set elsewhere, in the environment or
-/// another `.env` Arko reads, still comes first. Replies the login used
-/// from now on.
+/// writes) for the sessions of Arko's folder `root`. The logins chosen
+/// with [`set_chatgpt_login`] are taken back, in this process and from the
+/// folder's [`LOGINS_FILE`]. ARKO_CODEX_AUTH, in the environment or a
+/// `.env` Arko reads, still comes first. Replies the login used from now
+/// on.
 pub fn clear_chatgpt_login(root: &Path) -> Result<ChatGptLogin, String> {
-    let env = Env::for_folder_in(None, true, Some(root));
-    unset(&env.arko_dotenv()?, CODEX_AUTH)?;
-    env.forget(CODEX_AUTH);
+    with_logins_file(root, || save_logins(root, &[]))?;
     announce_logins(root);
     Ok(chatgpt_login_in(root))
 }
@@ -815,11 +847,11 @@ pub fn login_changes() -> tokio::sync::broadcast::Receiver<PathBuf> {
 /// Tells the open sessions of Arko's folder `root` that its ChatGPT logins
 /// changed.
 pub(crate) fn announce_logins(root: &Path) {
-    let _ = login_sender().send(root.to_path_buf());
+    let _ = login_sender().send(crate::keyring::identity(root));
 }
 
 /// The ChatGPT login the sessions of Arko's folder `root` use, read from
-/// the environment and the `.env` files as they are now (as
+/// the environment, the `.env` files and Arko's folder as they are now (as
 /// [`chatgpt_login`] reads it without a `--codex-auth` file). What this
 /// process reads otherwise ([`use_env`]) stays as it is.
 pub fn chatgpt_login_in(root: &Path) -> ChatGptLogin {
@@ -861,11 +893,11 @@ impl Need {
     pub fn message(&self) -> String {
         let setup = "run `arko --setup` in a terminal to enter it";
         let key = |model: &str, name: &str| {
-            format!("{model} needs {name}. Set it in the environment or a .env file, or {setup}")
+            format!("{model} needs {name}. Set it in the environment, or {setup}")
         };
         match self {
             Need::Any => format!(
-                "there are no credentials. Set ANTHROPIC_API_KEY (Claude models), OPENAI_API_KEY (OpenAI models), GEMINI_API_KEY (Gemini models) or OPENROUTER_API_KEY (any model on OpenRouter) in the environment or a .env file, sign in to ChatGPT with `codex login`, sign in to Claude Code or Antigravity to use your plan, or {setup}"
+                "there are no credentials. Set ANTHROPIC_API_KEY (Claude models), OPENAI_API_KEY (OpenAI models), GEMINI_API_KEY (Gemini models) or OPENROUTER_API_KEY (any model on OpenRouter) in the environment, sign in to ChatGPT with `codex login`, sign in to Claude Code or Antigravity to use your plan, or {setup}"
             ),
             Need::AnthropicKey { model } => key(model, ANTHROPIC_KEY),
             Need::OpenAiKey { model } => key(model, OPENAI_KEY),
@@ -982,13 +1014,10 @@ pub fn key_named(word: &str) -> Option<&'static Key> {
 /// Where the key in use comes from, as the keys menu says it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeySource {
-    /// Arko's own `.env`, at this path, where the setup screen and the keys
-    /// menu save keys.
-    Arko(PathBuf),
-    /// Arko's environment.
+    /// The keyring, where the setup screen and the keys menu save keys.
+    Keyring,
+    /// Arko's environment, where no key is saved.
     Environment,
-    /// Another `.env` file.
-    DotEnv(PathBuf),
 }
 
 /// An API key as the keys menu shows it, without its value.
@@ -1002,13 +1031,16 @@ pub struct KeyState {
     /// under its older name.
     pub variable: &'static str,
     pub source: Option<KeySource>,
+    /// A variable the environment sets too, which isn't used, since Arko
+    /// saved a key in the keyring.
+    pub unused: Option<&'static str>,
 }
 
 impl KeyState {
     /// Whether the keys menu can remove it, which it can when Arko saved it.
     #[cfg(feature = "tui")]
     pub fn removable(&self) -> bool {
-        matches!(self.source, Some(KeySource::Arko(_)))
+        self.source == Some(KeySource::Keyring)
     }
 }
 
@@ -1018,33 +1050,30 @@ pub fn key_states() -> Vec<KeyState> {
 }
 
 /// The API keys for the sessions of Arko's folder `root`, as
-/// [`key_states`] gives them, read from the environment and the `.env`
-/// files as they are now. What this process reads otherwise
-/// ([`use_env`]) stays as it is.
+/// [`key_states`] gives them, read from the environment and the keyring as
+/// they are now. What this process reads otherwise ([`use_env`]) stays as
+/// it is. It may wait for the keyring, so call it off a UI thread.
 pub fn key_states_in(root: &Path) -> Vec<KeyState> {
+    crate::keyring::load(root, true);
     crate::context::with_env(Env::for_folder_in(None, true, Some(root)), key_states)
 }
 
 /// `key`'s state now.
 pub fn key_state(key: &'static Key) -> KeyState {
-    let arko = arko_dotenv().ok();
     match in_use(key) {
         None => KeyState {
             key,
             masked: None,
             variable: key.name,
             source: None,
+            unused: None,
         },
-        Some((variable, value, source)) => KeyState {
+        Some(in_use) => KeyState {
             key,
-            masked: Some(masked(&value, key.prefix)),
-            variable,
-            source: Some(match source {
-                Source::Entered => KeySource::Arko(arko.unwrap_or_default()),
-                Source::Environment => KeySource::Environment,
-                Source::DotEnv(path) if arko.as_ref() == Some(&path) => KeySource::Arko(path),
-                Source::DotEnv(path) => KeySource::DotEnv(path),
-            }),
+            masked: Some(masked(&in_use.value, key.prefix)),
+            variable: in_use.variable,
+            source: Some(in_use.source),
+            unused: in_use.unused,
         },
     }
 }
@@ -1052,19 +1081,66 @@ pub fn key_state(key: &'static Key) -> KeyState {
 /// The value of `key` in use (for the session's model client and search
 /// indexes), if one is set.
 pub fn key_value(key: &Key) -> Option<String> {
-    in_use(key).map(|(_, value, _)| value)
+    in_use(key).map(|in_use| in_use.value)
 }
 
-/// The key in use for `key`, meaning the variable it is read as, its value and
-/// where it comes from. A Gemini key is read as GOOGLE_API_KEY first, as
-/// arko reads it (unless one was entered in this run).
-fn in_use(key: &Key) -> Option<(&'static str, String, Source)> {
-    if key.name == GEMINI_KEY
-        && let Some((value, source)) = lookup(GOOGLE_KEY)
-    {
-        return Some((GOOGLE_KEY, value, source));
+/// The key in use for one of [`KEYS`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct InUse {
+    /// The variable it is read as.
+    variable: &'static str,
+    value: String,
+    source: KeySource,
+    /// A variable the environment sets too, which isn't used.
+    unused: Option<&'static str>,
+}
+
+/// The key in use for `key`, as every part of Arko reads it ([`in_use_with`]).
+fn in_use(key: &Key) -> Option<InUse> {
+    let env = current();
+    in_use_with(key, &environment, &|name| env.saved(name))
+}
+
+/// The key in use for `key`, which is the one Arko saved in the keyring
+/// (`saved`), else the one the environment (`environment`) sets. A key saved
+/// in Arko is the choice for Arko, and a variable in the environment is
+/// often meant for other programs, so it serves where none is saved, such
+/// as on a server. A Gemini key is read from the environment as
+/// GOOGLE_API_KEY first, a name it is never saved under.
+fn in_use_with(
+    key: &Key,
+    environment: &dyn Fn(&str) -> Option<String>,
+    saved: &dyn Fn(&str) -> Option<String>,
+) -> Option<InUse> {
+    let names: &[&'static str] = if key.name == GEMINI_KEY {
+        &[GOOGLE_KEY, GEMINI_KEY]
+    } else {
+        std::slice::from_ref(&key.name)
+    };
+    let set = names
+        .iter()
+        .find_map(|name| environment(name).map(|value| (*name, value)));
+    match saved(key.name) {
+        Some(value) => Some(InUse {
+            variable: key.name,
+            value,
+            source: KeySource::Keyring,
+            unused: set.map(|(name, _)| name),
+        }),
+        None => set.map(|(variable, value)| InUse {
+            variable,
+            value,
+            source: KeySource::Environment,
+            unused: None,
+        }),
     }
-    lookup(key.name).map(|(value, source)| (key.name, value, source))
+}
+
+/// The environment's `name`, when it is set to something.
+fn environment(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
 }
 
 /// `value` as Arko shows a key, meaning its provider's `prefix` (when it starts with
@@ -1102,40 +1178,68 @@ pub fn check_pasted(value: &str, key: &Key) -> Result<(), String> {
     Ok(())
 }
 
-/// What saving a key or removing one says, meaning what was done, and a note on
-/// what comes before it in later runs.
+/// What saving a key says, meaning what was done, and a note on a key the
+/// environment sets, which isn't used.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Saved {
     pub said: String,
     pub note: Option<String>,
 }
 
-/// Saves `value` as `key` in Arko's `.env` and uses it in this run, as the
-/// setup screen does.
+/// Saves `value` as `key` in the keyring, for the sessions of the session's
+/// Arko folder, as the setup screen does. Where no keyring is reachable, or
+/// it refuses, nothing is saved, and the error says what to do.
 pub fn save_key(key: &'static Key, value: &str) -> Result<Saved, String> {
     let env = current();
-    let dotenv = env.arko_dotenv()?;
-    save(&dotenv, key.name, value)?;
-    env.enter(key.name, value.to_string());
-    Ok(saved_text(&dotenv, key.name))
+    let root = env
+        .root()
+        .ok_or_else(|| "Arko's folder isn't known. Set ARKO_HOME".to_string())?;
+    match crate::keyring::save(root, key.name, value) {
+        Ok(()) => Ok(saved_text(key, &environment)),
+        Err(crate::keyring::Problem::Unreachable(_)) => Err(no_keyring(key.name)),
+        Err(crate::keyring::Problem::Failed(why)) => Err(format!(
+            "couldn't save the key in {} ({why}). Unlock it and try again, or set {} in the environment",
+            crate::keyring::NAME,
+            key.name
+        )),
+    }
 }
 
-/// Removes `key` from Arko's `.env` and from this run, when Arko saved the
-/// key in use ([`KeyState::removable`]). Returns its state after, meaning the key
-/// another source sets, if one does.
+/// Why a key can't be saved where no keyring is reachable, and what to do.
+fn no_keyring(name: &str) -> String {
+    format!(
+        "no keyring is reachable here, so Arko can't save the key. Set {name} in the environment instead"
+    )
+}
+
+/// Removes `key` from the keyring, when Arko saved the key in use
+/// ([`KeyState::removable`]). Returns its state after, meaning the key the
+/// environment sets, if it does.
 pub fn remove_key(key: &'static Key) -> Result<KeyState, String> {
     let state = key_state(key);
-    let Some(KeySource::Arko(path)) = &state.source else {
-        return Err(match &state.source {
-            None => format!("No {} is set.", without_article(key.what)),
-            Some(source) => format!(
+    match &state.source {
+        Some(KeySource::Keyring) => {}
+        None => return Err(format!("No {} is set.", without_article(key.what))),
+        Some(source) => {
+            return Err(format!(
                 "Arko didn't save this key. It comes from {}, so change it there.",
                 source_text(source, state.variable)
-            ),
-        });
-    };
-    unset(path, state.variable)?;
-    current().forget(state.variable);
+            ));
+        }
+    }
+    let env = current();
+    let root = env
+        .root()
+        .ok_or_else(|| "Arko's folder isn't known. Set ARKO_HOME".to_string())?;
+    crate::keyring::delete(root, state.variable).map_err(|problem| {
+        let why = match problem {
+            crate::keyring::Problem::Unreachable(why) | crate::keyring::Problem::Failed(why) => why,
+        };
+        format!(
+            "couldn't remove the key from {} ({why})",
+            crate::keyring::NAME
+        )
+    })?;
     Ok(key_state(key))
 }
 
@@ -1143,9 +1247,8 @@ pub fn remove_key(key: &'static Key) -> Result<KeyState, String> {
 /// Arko's environment".
 pub fn source_text(source: &KeySource, variable: &str) -> String {
     match source {
-        KeySource::Arko(path) => format!("{variable} in Arko's .env ({})", path.display()),
+        KeySource::Keyring => format!("{variable} in {}", crate::keyring::NAME),
         KeySource::Environment => format!("{variable} in Arko's environment"),
-        KeySource::DotEnv(path) => format!("{variable} in {}", path.display()),
     }
 }
 
@@ -1197,12 +1300,11 @@ const MENU: [(Choice, &str); 8] = [
 ];
 
 /// The setup screen asks for what `need` names (anything with `None` or
-/// `Need::Any`), saves it in Arko's `.env` and uses it in this run. An error
-/// when the user quits.
+/// `Need::Any`), saves it (a key in the keyring, a ChatGPT login in Arko's
+/// folder) and uses it in this run. An error when the user quits.
 #[cfg(feature = "tui")]
 pub fn setup(need: Option<&Need>) -> Result<(), String> {
     let out = Output::new(None, false);
-    let dotenv = arko_dotenv()?;
     out.line("");
     out.line(&out.bold("Arko setup"));
     match need {
@@ -1218,9 +1320,11 @@ pub fn setup(need: Option<&Need>) -> Result<(), String> {
                 .map_or("none found".to_string(), |path| path.display().to_string());
             out.line(&format!("  ChatGPT login       {login}"));
             out.line(&format!("  OpenAI API key      {}", key(OPENAI_KEY)));
-            let gemini = match lookup(GOOGLE_KEY) {
-                Some((_, source)) => format!("set as GOOGLE_API_KEY ({})", describe(&source)),
-                None => key(GEMINI_KEY),
+            let gemini = match in_use(&GEMINI) {
+                Some(in_use) if in_use.variable == GOOGLE_KEY => {
+                    "set as GOOGLE_API_KEY (from the environment)".to_string()
+                }
+                _ => key(GEMINI_KEY),
             };
             out.line(&format!("  Gemini API key      {gemini}"));
             out.line(&format!("  OpenRouter API key  {}", key(OPENROUTER_KEY)));
@@ -1248,16 +1352,16 @@ pub fn setup(need: Option<&Need>) -> Result<(), String> {
             "No sign-in or API key found.",
         ),
         Some(Need::AnthropicKey { model }) => out.line(&format!(
-            "{model} needs an Anthropic API key, and ANTHROPIC_API_KEY isn't set in the environment or a .env file."
+            "{model} needs an Anthropic API key, and ANTHROPIC_API_KEY isn't set in the environment or the keyring."
         )),
         Some(Need::OpenAiKey { model }) => out.line(&format!(
-            "{model} needs an OpenAI API key (this session reaches OpenAI models with one), and OPENAI_API_KEY isn't set in the environment or a .env file."
+            "{model} needs an OpenAI API key (this session reaches OpenAI models with one), and OPENAI_API_KEY isn't set in the environment or the keyring."
         )),
         Some(Need::GeminiKey { model }) => out.line(&format!(
-            "{model} needs a Gemini API key, and neither GEMINI_API_KEY nor GOOGLE_API_KEY is set in the environment or a .env file."
+            "{model} needs a Gemini API key, and neither GEMINI_API_KEY nor GOOGLE_API_KEY is set in the environment or the keyring."
         )),
         Some(Need::OpenRouterKey { model }) => out.line(&format!(
-            "{model} needs an OpenRouter API key, and OPENROUTER_API_KEY isn't set in the environment or a .env file."
+            "{model} needs an OpenRouter API key, and OPENROUTER_API_KEY isn't set in the environment or the keyring."
         )),
         Some(Need::ChatGptLogin { model, problem }) => {
             out.line(&format!(
@@ -1330,8 +1434,8 @@ pub fn setup(need: Option<&Need>) -> Result<(), String> {
         }
     };
     match choice {
-        Choice::Key(key) => ask_key(&out, &mut editor, &dotenv, key),
-        Choice::ChatGptLogin => ask_login(&out, &mut editor, &dotenv),
+        Choice::Key(key) => ask_key(&out, &mut editor, key),
+        Choice::ChatGptLogin => ask_login(&out, &mut editor),
         Choice::ClaudeCode => ask_claude_code(&out, &mut editor, None),
         Choice::Antigravity => ask_antigravity(&out, &mut editor, None),
     }
@@ -1339,9 +1443,9 @@ pub fn setup(need: Option<&Need>) -> Result<(), String> {
 
 fn describe(source: &Source) -> String {
     match source {
-        Source::Entered => "entered now".into(),
         Source::Environment => "from the environment".into(),
         Source::DotEnv(path) => format!("from {}", path.display()),
+        Source::Keyring => format!("saved in {}", crate::keyring::NAME),
     }
 }
 
@@ -1350,21 +1454,64 @@ fn cancelled() -> String {
     "setup cancelled".into()
 }
 
-/// Asks for `key`, saves it in Arko's `.env` and uses it in this run.
+/// Asks for `key`, saves it in the keyring and uses it in this run. Where
+/// no keyring is reachable, it says to set the key in the environment.
 #[cfg(feature = "tui")]
-fn ask_key(out: &Output, editor: &mut Editor, dotenv: &Path, key: &Key) -> Result<(), String> {
+fn ask_key(out: &Output, editor: &mut Editor, key: &'static Key) -> Result<(), String> {
+    let note = keyring_note();
+    if note.as_ref().is_some_and(|note| note.unreachable) {
+        return Err(no_keyring(key.name));
+    }
     out.line(&out.dim(&format!(
         "Paste {} (from {}). The input is hidden, and an empty line quits.",
         key.what, key.from
     )));
+    if let Some(note) = note {
+        out.line(&out.dim(&note.text));
+    }
     let value = ask_value(out, editor, key)?;
     if let Some(note) = prefix_note(&value, key) {
         out.line(&out.warn(&note));
     }
-    save(dotenv, key.name, &value)?;
-    enter(key.name, value);
-    saved(out, dotenv, key.name);
+    show_saved(out, &save_key(key, &value)?);
     Ok(())
+}
+
+/// What `/keys` and the setup screen say when the keyring can't be used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyringNote {
+    pub text: String,
+    /// No keyring is reachable, so no key can be saved.
+    pub unreachable: bool,
+}
+
+/// [`keyring_note`] for Arko's folder `root`, as an app's accounts page
+/// says it, with the keyring read again. It may wait for the keyring, so
+/// call it off a UI thread.
+pub fn keyring_note_in(root: &Path) -> Option<KeyringNote> {
+    crate::keyring::load(root, true);
+    crate::context::with_env(Env::for_folder_in(None, true, Some(root)), keyring_note)
+}
+
+/// Why the keyring of the session's Arko folder can't be used, when it
+/// can't, as `/keys` and the setup screen say it. With no keyring
+/// reachable, no key can be saved. A keyring that couldn't be read (one
+/// that stayed locked) leaves out the keys saved there.
+pub(crate) fn keyring_note() -> Option<KeyringNote> {
+    let env = current();
+    Some(match crate::keyring::problem(env.root()?)? {
+        crate::keyring::Problem::Unreachable(_) => KeyringNote {
+            text: "No keyring is reachable here, so Arko can't save keys. Set them in the environment instead.".into(),
+            unreachable: true,
+        },
+        crate::keyring::Problem::Failed(why) => KeyringNote {
+            text: format!(
+                "Couldn't read {} ({why}), so the keys saved there aren't used.",
+                crate::keyring::NAME
+            ),
+            unreachable: false,
+        },
+    })
 }
 
 /// Reads `key` with the input hidden until it looks like one, with an error when
@@ -1561,7 +1708,7 @@ fn ask_antigravity(
 }
 
 #[cfg(feature = "tui")]
-fn ask_login(out: &Output, editor: &mut Editor, dotenv: &Path) -> Result<(), String> {
+fn ask_login(out: &Output, editor: &mut Editor) -> Result<(), String> {
     out.line(&out.dim(
         "Give the path to a Codex auth.json holding a ChatGPT login (`codex login` writes ~/.codex/auth.json). Tab completes, and an empty line quits.",
     ));
@@ -1584,17 +1731,20 @@ fn ask_login(out: &Output, editor: &mut Editor, dotenv: &Path) -> Result<(), Str
             ))),
         }
     };
-    let path = path.to_string_lossy().into_owned();
-    save(dotenv, CODEX_AUTH, &path)?;
-    enter(CODEX_AUTH, path);
-    saved(out, dotenv, CODEX_AUTH);
+    let root = current()
+        .root()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "Arko's folder isn't known. Set ARKO_HOME".to_string())?;
+    with_logins_file(&root, || save_logins(&root, &[path]))?;
+    out.line(&format!("Saved in {}.", root.join(LOGINS_FILE).display()));
+    out.line("");
     Ok(())
 }
 
-/// Says where the setting was saved, and what comes before it in later runs.
+/// Says where the key was saved, and which key in the environment it is used
+/// in place of.
 #[cfg(feature = "tui")]
-fn saved(out: &Output, dotenv: &Path, name: &str) {
-    let saved = saved_text(dotenv, name);
+fn show_saved(out: &Output, saved: &Saved) {
     out.line(&saved.said);
     if let Some(note) = &saved.note {
         out.line(&out.warn(note));
@@ -1602,125 +1752,14 @@ fn saved(out: &Output, dotenv: &Path, name: &str) {
     out.line("");
 }
 
-/// Where the setting `name` was saved, and what comes before it in later
-/// runs, meaning the environment or another `.env` (for a Gemini key, under its
-/// older name too).
-fn saved_text(dotenv: &Path, name: &str) -> Saved {
-    let names: &[&str] = if name == GEMINI_KEY {
-        &[GOOGLE_KEY, GEMINI_KEY]
-    } else {
-        &[name]
-    };
-    let before = names.iter().find_map(|name| {
-        if std::env::var(name).is_ok_and(|value| !value.trim().is_empty()) {
-            Some(format!("{name} in your environment"))
-        } else {
-            match dotenv_get(name) {
-                Some(path) if path != dotenv => {
-                    Some(format!("{} (it sets {name} too)", path.display()))
-                }
-                _ => None,
-            }
-        }
-    });
+/// What saving `key` says, with the variable the environment sets too,
+/// which Arko doesn't use while a key is saved.
+fn saved_text(key: &Key, environment: &dyn Fn(&str) -> Option<String>) -> Saved {
+    let unused =
+        in_use_with(key, environment, &|_| Some(String::new())).and_then(|in_use| in_use.unused);
     Saved {
-        said: format!(
-            "Saved as {name} in {} (readable only by you).",
-            dotenv.display()
-        ),
-        note: before.map(|before| {
-            format!("{before} comes first in later runs, but this run uses what you entered.")
-        }),
-    }
-}
-
-fn dotenv_get(name: &str) -> Option<PathBuf> {
-    current().file_entry(name).map(|(_, path)| path)
-}
-
-/// Sets `name` to `value` in the `.env` file at `path`, keeping its other
-/// lines. The file is created readable only by the user.
-fn save(path: &Path, name: &str, value: &str) -> Result<(), String> {
-    let line = format!("{name}={}", quote(value));
-    change_dotenv(path, |text| {
-        let mut lines = Vec::new();
-        let mut replaced = false;
-        for existing in text.unwrap_or_default().lines() {
-            if sets(existing, name) {
-                if !replaced {
-                    lines.push(line.clone());
-                    replaced = true;
-                }
-            } else {
-                lines.push(existing.to_string());
-            }
-        }
-        if !replaced {
-            lines.push(line);
-        }
-        let mut text = lines.join("\n");
-        text.push('\n');
-        Some(text)
-    })
-    .map_err(|error| format!("could not save {} ({error})", path.display()))
-}
-
-/// Removes the lines that set `name` from the `.env` file at `path`,
-/// keeping its other lines. A file without one is left alone.
-fn unset(path: &Path, name: &str) -> Result<(), String> {
-    if !path.exists() {
-        return Ok(());
-    }
-    change_dotenv(path, |text| {
-        let text = text?;
-        if !text.lines().any(|line| sets(line, name)) {
-            return None;
-        }
-        let mut kept: String = text
-            .lines()
-            .filter(|line| !sets(line, name))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if !kept.is_empty() {
-            kept.push('\n');
-        }
-        Some(kept)
-    })
-    .map_err(|error| format!("could not change {} ({error})", path.display()))
-}
-
-/// Changes the `.env` file at `path`. `change` gets its text (`None`
-/// when there is no file) and gives the new one, or `None` to leave it
-/// alone. It runs under a lock on the file `.env.lock` beside it, held
-/// from the reading to the writing, so programs that change the file at
-/// once (an app and Arko in a terminal, or two sessions) each read what
-/// the other wrote, and none loses a setting.
-fn change_dotenv(
-    path: &Path,
-    change: impl FnOnce(Option<String>) -> Option<String>,
-) -> std::io::Result<()> {
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true).write(true).create(true).truncate(false);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let lock = options.open(path.with_file_name(format!("{name}.lock")))?;
-    // (Released when `lock` is dropped, at the end.)
-    lock.lock()?;
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => Some(text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error),
-    };
-    match change(text) {
-        Some(text) => write_private(path, &text),
-        None => Ok(()),
+        said: format!("Saved as {} in {}.", key.name, crate::keyring::NAME),
+        note: unused.map(|name| format!("Arko uses this key, not {name} in your environment.")),
     }
 }
 
@@ -1761,29 +1800,26 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     written
 }
 
-/// Whether a `.env` line sets `name`.
-fn sets(line: &str, name: &str) -> bool {
-    let line = line.trim_start();
-    let line = line.strip_prefix("export ").map_or(line, str::trim_start);
-    line.strip_prefix(name)
-        .is_some_and(|rest| rest.trim_start().starts_with('='))
-}
-
-/// A value as a `.env` file writes it, bare when it can be, else quoted.
-fn quote(value: &str) -> String {
-    let bare = |c: char| c.is_ascii_alphanumeric() || "-_./:@+,%".contains(c);
-    if !value.is_empty() && value.chars().all(bare) {
-        value.to_string()
-    } else if !value.contains(['\'', '\n']) {
-        format!("'{value}'")
-    } else {
-        let escaped = value
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('$', "\\$")
-            .replace('\n', "\\n");
-        format!("\"{escaped}\"")
+/// What to say as a session starts when the `.env` in Arko's folder `root`
+/// still holds API keys, where an earlier Arko saved them. Arko reads keys
+/// from the environment and the keyring only, so they're named for the user
+/// to add with `/keys`.
+pub(crate) fn old_keys_notice(root: &Path) -> Option<String> {
+    let dotenv = root.join(".env");
+    let text = std::fs::read_to_string(&dotenv).ok()?;
+    let mut names: Vec<String> = Vec::new();
+    for (name, value) in dotenvy::from_read_iter(text.as_bytes()).filter_map(Result::ok) {
+        if SECRETS.contains(&name.as_str()) && !value.trim().is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
     }
+    (!names.is_empty()).then(|| {
+        format!(
+            "Arko no longer reads API keys from {} ({}). Add them with /keys, then take them out of the file.",
+            dotenv.display(),
+            names.join(", ")
+        )
+    })
 }
 
 #[cfg(feature = "tui")]
@@ -1897,10 +1933,10 @@ mod tests {
             .collect()
     }
 
-    /// Several logins are kept in order in ARKO_CODEX_AUTH, and a single
-    /// path saved by an earlier Arko reads as one login.
+    /// The logins chosen are kept in order in Arko's folder, and a path an
+    /// ARKO_CODEX_AUTH in a `.env` names reads relative to its file.
     #[test]
-    fn the_chatgpt_logins_are_an_ordered_list_that_one_saved_path_still_is() {
+    fn the_chatgpt_logins_are_an_ordered_list_kept_in_arkos_folder() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("arko");
         let (one, two, again) = (
@@ -1915,10 +1951,10 @@ mod tests {
 
         // One path is saved as it was.
         set_chatgpt_login(&root, &one).unwrap();
-        let saved = || std::fs::read_to_string(root.join(".env")).unwrap();
-        assert_eq!(saved().trim(), format!("ARKO_CODEX_AUTH={}", one.display()));
+        assert_eq!(saved_logins(&root), Some(vec![one.clone()]));
+        assert!(!root.join(".env").exists());
         assert_eq!(login_files(&root), std::slice::from_ref(&one));
-        // A path saved relative to the .env, by an Arko that kept one.
+        // A path written relative to a .env.
         let older = temp.path().join("older");
         std::fs::create_dir_all(&older).unwrap();
         std::fs::write(
@@ -1933,8 +1969,7 @@ mod tests {
         // More are added after it, and the list reads back in order.
         add_chatgpt_login(&root, &two).unwrap();
         assert_eq!(login_files(&root), [one.clone(), two.clone()]);
-        let read = read_dotenv(&root.join(".env"));
-        assert_eq!(login_paths(&read[0].1, None), [one.clone(), two.clone()]);
+        assert_eq!(saved_logins(&root), Some(vec![one.clone(), two.clone()]));
         // A path that is there already, or another file of an account that
         // is, is refused.
         assert!(
@@ -1953,18 +1988,12 @@ mod tests {
                 .contains("Could not use")
         );
 
-        // A path that holds the separator can't join the others.
-        #[cfg(unix)]
-        {
-            let odd = temp.path().join("odd:folder/auth.json");
-            write_login(&odd, "account-3");
-            let refused = add_chatgpt_login(&root, &odd).unwrap_err();
-            assert!(
-                refused.contains("can't be in a list of logins"),
-                "{refused}"
-            );
-            assert_eq!(login_files(&root), [one.clone(), two.clone()]);
-        }
+        // A path that holds the separator of a list of paths joins too.
+        let odd = temp.path().join("odd:folder;x/auth.json");
+        write_login(&odd, "account-3");
+        add_chatgpt_login(&root, &odd).unwrap();
+        assert_eq!(login_files(&root), [one.clone(), two.clone(), odd.clone()]);
+        remove_chatgpt_login(&root, &odd).unwrap();
 
         // One is put first, then removed.
         first_chatgpt_login(&root, &two).unwrap();
@@ -1976,7 +2005,7 @@ mod tests {
         );
         remove_chatgpt_login(&root, &two).unwrap();
         assert_eq!(login_files(&root), std::slice::from_ref(&one));
-        assert_eq!(saved().trim(), format!("ARKO_CODEX_AUTH={}", one.display()));
+        assert_eq!(saved_logins(&root), Some(vec![one.clone()]));
         // The last one removed goes back to Codex's own login.
         if std::env::var_os(CODEX_AUTH).is_none() {
             remove_chatgpt_login(&root, &one).unwrap();
@@ -1985,7 +2014,8 @@ mod tests {
                     .iter()
                     .all(|login| login.source == LoginSource::Default)
             );
-            assert!(!saved().contains("ARKO_CODEX_AUTH"));
+            assert_eq!(saved_logins(&root), None);
+            assert!(!root.join(LOGINS_FILE).exists());
         }
 
         // The sessions of the folder heard of every change.
@@ -2145,13 +2175,14 @@ mod tests {
         assert!(read_dotenv(&path).is_empty());
         std::fs::write(
             &path,
-            "OTHER=1\nexport ANTHROPIC_API_KEY=\"sk-ant-test\" # comment\nARKO_CODEX_AUTH=auth.json\n",
+            "OTHER=1\nexport ANTHROPIC_API_KEY=\"sk-ant-test\" # comment\nARKO_THEME=dark # comment\nARKO_CODEX_AUTH=auth.json\n",
         )
         .unwrap();
+        // (An API key is never read from a file.)
         assert_eq!(
             read_dotenv(&path),
             vec![
-                (ANTHROPIC_KEY, "sk-ant-test".to_string()),
+                (THEME, "dark".to_string()),
                 (
                     CODEX_AUTH,
                     temp.path().join("auth.json").to_string_lossy().into_owned()
@@ -2160,64 +2191,68 @@ mod tests {
         );
     }
 
+    /// Programs that change the ChatGPT logins at once each keep the
+    /// others' changes. Each reads the list under the file's lock, writes
+    /// it through a temporary file of its own, and leaves none behind.
     #[test]
-    fn saving_replaces_the_setting_and_keeps_the_rest() {
+    fn writers_at_once_keep_each_others_logins() {
         let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("arko").join(".env");
-        save(&path, ANTHROPIC_KEY, "sk-ant-one").unwrap();
-        std::fs::write(
-            &path,
-            "OTHER=1\nexport ANTHROPIC_API_KEY=old\n# note\nANTHROPIC_API_KEY=older\n",
-        )
-        .unwrap();
-        save(&path, ANTHROPIC_KEY, "sk-ant-two").unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "OTHER=1\nANTHROPIC_API_KEY=sk-ant-two\n# note\n"
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
-    }
-
-    /// Writers at once, each saving and removing its own settings, lose
-    /// none of the others'. Each reads the file under the lock, and each
-    /// writes through a temporary file of its own.
-    #[test]
-    fn writers_at_once_keep_each_others_settings() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("arko").join(".env");
+        let root = temp.path().join("arko");
+        let files: Vec<PathBuf> = (0..8)
+            .map(|writer| {
+                let path = temp.path().join(format!("codex-{writer}/auth.json"));
+                write_login(&path, &format!("account-{writer}"));
+                path
+            })
+            .collect();
         std::thread::scope(|scope| {
-            for writer in 0..8 {
-                let path = &path;
+            for file in &files {
+                let root = &root;
                 scope.spawn(move || {
-                    for n in 0..25 {
-                        save(path, &format!("KEEP_{writer}_{n}"), "kept").unwrap();
-                        save(path, &format!("GONE_{writer}"), "for now").unwrap();
-                        unset(path, &format!("GONE_{writer}")).unwrap();
+                    for _ in 0..10 {
+                        add_chatgpt_login(root, file).unwrap();
+                        remove_chatgpt_login(root, file).unwrap();
                     }
+                    add_chatgpt_login(root, file).unwrap();
                 });
             }
         });
-        let text = std::fs::read_to_string(&path).unwrap();
-        for writer in 0..8 {
-            for n in 0..25 {
-                assert!(
-                    text.contains(&format!("KEEP_{writer}_{n}=")),
-                    "{writer} {n}"
-                );
-            }
-            assert!(!text.contains(&format!("GONE_{writer}=")), "{writer}");
-        }
-        let mut left: Vec<String> = std::fs::read_dir(temp.path().join("arko"))
+        let mut saved = saved_logins(&root).unwrap();
+        saved.sort();
+        assert_eq!(saved, files);
+        let mut left: Vec<String> = std::fs::read_dir(&root)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         left.sort();
-        assert_eq!(left, [".env", ".env.lock"]);
+        assert_eq!(
+            left,
+            [LOGINS_FILE.to_string(), format!("{LOGINS_FILE}.lock")]
+        );
+    }
+
+    /// A login another program adds to the list is seen at once, and kept
+    /// when this one changes the list after, also once this one chose
+    /// some in this run.
+    #[test]
+    fn a_login_another_program_adds_is_seen_and_kept() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("arko");
+        let [a, b, c] = ["a", "b", "c"].map(|name| {
+            let path = temp.path().join(name).join("auth.json");
+            write_login(&path, &format!("account-{name}"));
+            path
+        });
+        set_chatgpt_login(&root, &a).unwrap();
+        // Another program adds one, as it writes the file.
+        std::fs::write(
+            root.join(LOGINS_FILE),
+            serde_json::json!({ "logins": [&a, &b] }).to_string(),
+        )
+        .unwrap();
+        assert_eq!(login_files(&root), [a.clone(), b.clone()]);
+        add_chatgpt_login(&root, &c).unwrap();
+        assert_eq!(saved_logins(&root), Some(vec![a, b, c]));
     }
 
     /// A temporary file left by an earlier process with this one's ID is
@@ -2225,39 +2260,47 @@ mod tests {
     #[test]
     fn a_stale_temporary_file_doesnt_stop_a_save() {
         let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join(".env");
-        let stale = |count: u64| {
-            temp.path()
-                .join(format!(".env.{}.{count}.tmp", std::process::id()))
-        };
+        let root = temp.path().join("arko");
+        std::fs::create_dir_all(&root).unwrap();
+        let stale =
+            |count: u64| root.join(format!("{LOGINS_FILE}.{}.{count}.tmp", std::process::id()));
         for count in 0..2000 {
             std::fs::write(stale(count), "stale").unwrap();
         }
-        save(&path, ANTHROPIC_KEY, "sk-ant-one").unwrap();
-        assert_eq!(
-            read_dotenv(&path),
-            vec![(ANTHROPIC_KEY, "sk-ant-one".to_string())]
-        );
+        let login = temp.path().join("codex/auth.json");
+        write_login(&login, "account-1");
+        set_chatgpt_login(&root, &login).unwrap();
+        assert_eq!(saved_logins(&root), Some(vec![login]));
         assert_eq!(std::fs::read_to_string(stale(0)).unwrap(), "stale");
     }
 
+    /// A login's path reads back as it was saved, whatever it holds, the
+    /// separator of a list of paths too.
     #[test]
-    fn saved_values_read_back_unchanged() {
+    fn a_saved_login_reads_back_unchanged() {
         let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join(".env");
-        for value in [
-            "/home/me/.codex/auth.json",
-            "/home/me/My Files/auth.json",
-            "/home/me/it's/auth.json",
-            "/home/me/$HOME \"x\" \\ it's #1/auth.json",
-        ] {
-            save(&path, CODEX_AUTH, value).unwrap();
+        let root = temp.path().join("arko");
+        for folder in ["My Files", "it's", "$HOME \"x\" \\ #1", "one:two;three"] {
+            let login = temp.path().join(folder).join("auth.json");
+            write_login(&login, "account-1");
+            set_chatgpt_login(&root, &login).unwrap();
+            assert_eq!(saved_logins(&root), Some(vec![login.clone()]), "{folder}");
             assert_eq!(
-                read_dotenv(&path),
-                vec![(CODEX_AUTH, value.to_string())],
-                "{}",
-                std::fs::read_to_string(&path).unwrap()
+                chatgpt_logins_in(&root)
+                    .into_iter()
+                    .filter_map(|login| login.path)
+                    .collect::<Vec<_>>(),
+                [login]
             );
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(root.join(LOGINS_FILE))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
         }
     }
 
@@ -2269,25 +2312,20 @@ mod tests {
         assert_eq!(read_dotenv(&path), vec![(CACHE_1H, "1".to_string())]);
     }
 
-    /// Every provider's key is read from a `.env` file, and so is how
-    /// sessions reach OpenAI models.
+    /// No provider's key is read from a `.env` file, and how sessions reach
+    /// OpenAI models is.
     #[test]
-    fn a_dotenv_file_holds_every_provider_s_key() {
+    fn a_dotenv_file_holds_no_provider_s_key() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join(".env");
         std::fs::write(
             &path,
-            "OPENAI_API_KEY=sk-proj-1\nGEMINI_API_KEY=AIza1\nOPENROUTER_API_KEY=sk-or-1\nARKO_OPENAI_AUTH=api-key\n",
+            "OPENAI_API_KEY=sk-proj-1\nGEMINI_API_KEY=AIza1\nGOOGLE_API_KEY=AIza2\nOPENROUTER_API_KEY=sk-or-1\nANTHROPIC_API_KEY=sk-ant-1\nVOYAGE_API_KEY=pa-1\nARKO_OPENAI_AUTH=api-key\n",
         )
         .unwrap();
         assert_eq!(
             read_dotenv(&path),
-            vec![
-                (OPENAI_KEY, "sk-proj-1".to_string()),
-                (GEMINI_KEY, "AIza1".to_string()),
-                (OPENROUTER_KEY, "sk-or-1".to_string()),
-                (OPENAI_AUTH, "api-key".to_string()),
-            ]
+            vec![(OPENAI_AUTH, "api-key".to_string())]
         );
     }
 
@@ -2397,34 +2435,343 @@ mod tests {
 
     /// Removing a setting keeps the file's other lines, and the file stays
     /// readable only by the user.
-    #[test]
-    fn unsetting_removes_the_setting_and_keeps_the_rest() {
+    /// An Arko folder with a keyring of its own, in memory.
+    fn with_keyring(
+        store: crate::keyring::Memory,
+    ) -> (tempfile::TempDir, PathBuf, Arc<crate::keyring::Memory>) {
         let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join(".env");
-        unset(&path, ANTHROPIC_KEY).unwrap();
-        assert!(!path.exists(), "nothing to remove from");
-        std::fs::write(
-            &path,
-            "OTHER=1\nexport ANTHROPIC_API_KEY=old\n# note\nANTHROPIC_API_KEY=new\n",
-        )
-        .unwrap();
-        unset(&path, ANTHROPIC_KEY).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "OTHER=1\n# note\n");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
-        unset(&path, OPENAI_KEY).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "OTHER=1\n# note\n");
+        let root = temp.path().join("arko");
+        std::fs::create_dir_all(&root).unwrap();
+        let store = Arc::new(store);
+        crate::keyring::use_store(&root, store.clone());
+        (temp, root, store)
     }
 
+    /// Whether the test's process sets none of `names`, which would come
+    /// first.
+    fn unset_here(names: &[&str]) -> bool {
+        names.iter().all(|name| std::env::var_os(name).is_none())
+    }
+
+    /// A key comes from the keyring, and from no `.env` file, a project's,
+    /// the program's or Arko's own. Other settings still come from those.
     #[test]
-    fn a_setting_line_is_recognised() {
-        assert!(sets("ANTHROPIC_API_KEY=x", ANTHROPIC_KEY));
-        assert!(sets("  export ANTHROPIC_API_KEY = x", ANTHROPIC_KEY));
-        assert!(!sets("ANTHROPIC_API_KEY_OLD=x", ANTHROPIC_KEY));
-        assert!(!sets("# ANTHROPIC_API_KEY=x", ANTHROPIC_KEY));
+    fn a_key_comes_from_the_keyring_and_never_from_a_file() {
+        if !unset_here(&[OPENROUTER_KEY, THEME]) {
+            return;
+        }
+        let (temp, root, store) = with_keyring(crate::keyring::Memory::default());
+        let project = temp.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        for folder in [&project, &root] {
+            std::fs::write(
+                folder.join(".env"),
+                "OPENROUTER_API_KEY=sk-or-file0123456789\nARKO_THEME=dark\n",
+            )
+            .unwrap();
+        }
+        let env = || Env::for_folder_in(Some(&project), false, Some(&root));
+        assert_eq!(env().lookup(OPENROUTER_KEY), None);
+        assert_eq!(
+            env().lookup(THEME),
+            Some(("dark".into(), Source::DotEnv(project.join(".env"))))
+        );
+        crate::keyring::save(&root, OPENROUTER_KEY, "sk-or-keyring0123456789").unwrap();
+        assert_eq!(
+            env().lookup(OPENROUTER_KEY),
+            Some(("sk-or-keyring0123456789".into(), Source::Keyring))
+        );
+        let state = crate::context::with_env(env(), || key_state(&OPENROUTER));
+        assert_eq!(state.source, Some(KeySource::Keyring));
+        assert_eq!(state.masked.as_deref(), Some("sk-or-…6789"));
+        // A setting that isn't a key is never looked for in the keyring.
+        crate::keyring::Store::set(
+            store.as_ref(),
+            &crate::keyring::account(&root, CACHE_1H),
+            "",
+            "1",
+        )
+        .unwrap();
+        crate::keyring::load(&root, true);
+        assert_eq!(env().lookup(CACHE_1H), None);
+    }
+
+    /// The key saved in the keyring comes before the environment's, which
+    /// serves where none is saved and is said not to be used where one is.
+    /// A Gemini key is read from the environment under its older name
+    /// first, and never asked of the keyring under it.
+    #[test]
+    fn the_keyring_comes_before_the_environment() {
+        let set = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(set, _)| *set == name)
+                    .map(|(_, value)| value.to_string())
+            }
+        };
+        let none = |_: &str| None;
+        let saved = set(&[(ANTHROPIC_KEY, "sk-ant-saved"), (GEMINI_KEY, "AIza-saved")]);
+        let environment = set(&[
+            (ANTHROPIC_KEY, "sk-ant-environment"),
+            (GOOGLE_KEY, "AIza-google"),
+            (GEMINI_KEY, "AIza-gemini"),
+            (OPENAI_KEY, "sk-environment"),
+        ]);
+        let in_use = |key: &Key, environment: &dyn Fn(&str) -> Option<String>| {
+            in_use_with(key, environment, &|name: &str| {
+                assert_ne!(name, GOOGLE_KEY, "never asked of the keyring");
+                saved(name)
+            })
+        };
+        assert_eq!(
+            in_use(&ANTHROPIC, &environment),
+            Some(InUse {
+                variable: ANTHROPIC_KEY,
+                value: "sk-ant-saved".into(),
+                source: KeySource::Keyring,
+                unused: Some(ANTHROPIC_KEY),
+            })
+        );
+        assert_eq!(
+            in_use(&ANTHROPIC, &none).map(|in_use| in_use.unused),
+            Some(None)
+        );
+        assert_eq!(
+            in_use(&OPENAI, &environment),
+            Some(InUse {
+                variable: OPENAI_KEY,
+                value: "sk-environment".into(),
+                source: KeySource::Environment,
+                unused: None,
+            })
+        );
+        assert_eq!(in_use(&OPENROUTER, &environment), None);
+        assert_eq!(
+            in_use(&GEMINI, &environment),
+            Some(InUse {
+                variable: GEMINI_KEY,
+                value: "AIza-saved".into(),
+                source: KeySource::Keyring,
+                unused: Some(GOOGLE_KEY),
+            })
+        );
+        let unsaved = in_use_with(&GEMINI, &environment, &none).unwrap();
+        assert_eq!(
+            (unsaved.variable, unsaved.value.as_str()),
+            (GOOGLE_KEY, "AIza-google")
+        );
+        // Saving one says the environment's isn't used.
+        assert_eq!(
+            saved_text(&ANTHROPIC, &environment).note.as_deref(),
+            Some("Arko uses this key, not ANTHROPIC_API_KEY in your environment.")
+        );
+        assert_eq!(saved_text(&OPENROUTER, &environment).note, None);
+    }
+
+    /// GOOGLE_API_KEY is never read from the keyring, nor saved there, and
+    /// the Gemini key saved is the one in use.
+    #[test]
+    fn a_gemini_key_is_saved_under_its_own_name_only() {
+        if !unset_here(&[GEMINI_KEY, GOOGLE_KEY]) {
+            return;
+        }
+        let (_temp, root, store) = with_keyring(crate::keyring::Memory::default());
+        crate::keyring::Store::set(
+            store.as_ref(),
+            &crate::keyring::account(&root, GOOGLE_KEY),
+            "",
+            "AIzaGoogle0123456789",
+        )
+        .unwrap();
+        crate::keyring::load(&root, true);
+        let gemini = || {
+            key_states_in(&root)
+                .into_iter()
+                .find(|state| state.key == &GEMINI)
+                .unwrap()
+        };
+        assert_eq!(gemini().source, None);
+        let env = Env::for_folder_in(None, false, Some(&root));
+        assert_eq!(env.lookup(GOOGLE_KEY), None);
+        let added = crate::keys::add(
+            &root,
+            &GEMINI,
+            crate::keys::Secret::new("AIzaGemini9876543210"),
+        );
+        assert!(
+            matches!(added, crate::keys::Outcome::Done { .. }),
+            "{added:?}"
+        );
+        assert_eq!(
+            (gemini().variable, gemini().masked.as_deref()),
+            (GEMINI_KEY, Some("AIza…3210"))
+        );
+        assert_eq!(
+            store
+                .entries()
+                .get(&crate::keyring::account(&root, GEMINI_KEY))
+                .map(String::as_str),
+            Some("AIzaGemini9876543210")
+        );
+    }
+
+    /// A key added is saved in the keyring, and nowhere else. Removed, it
+    /// goes from there, and one from the environment can't be removed.
+    #[test]
+    fn a_key_added_is_saved_in_the_keyring_only_and_removed_from_there() {
+        if !unset_here(&[VOYAGE_KEY]) {
+            return;
+        }
+        let (temp, root, store) = with_keyring(crate::keyring::Memory::default());
+        let added = crate::keys::add(
+            &root,
+            &VOYAGE,
+            crate::keys::Secret::new("pa-added0123456789abcd"),
+        );
+        assert_eq!(
+            added,
+            crate::keys::Outcome::Done {
+                said: format!("Arko saved the Voyage API key in {}.", crate::keyring::NAME),
+                warnings: Vec::new()
+            }
+        );
+        assert_eq!(
+            store.entries().into_iter().collect::<Vec<_>>(),
+            [(
+                crate::keyring::account(&root, VOYAGE_KEY),
+                "pa-added0123456789abcd".to_string()
+            )]
+        );
+        // No file in the folder or near it holds it.
+        let mut folders = vec![temp.path().to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    let text = std::fs::read_to_string(&path).unwrap_or_default();
+                    assert!(!text.contains("pa-added"), "{}", path.display());
+                }
+            }
+        }
+        let removed = crate::keys::remove(&root, &VOYAGE);
+        assert_eq!(
+            removed,
+            crate::keys::Outcome::Done {
+                said: format!(
+                    "Arko removed the Voyage API key from {}.",
+                    crate::keyring::NAME
+                ),
+                warnings: Vec::new()
+            }
+        );
+        assert!(store.entries().is_empty());
+        let removed = crate::keys::remove(&root, &VOYAGE);
+        assert_eq!(
+            removed,
+            crate::keys::Outcome::Failed("No Voyage API key is set.".into())
+        );
+    }
+
+    /// Where no keyring is reachable, a key added is saved nowhere, and Arko
+    /// says to set it in the environment. `/keys` and the setup screen say
+    /// so too.
+    #[test]
+    fn without_a_keyring_nothing_is_saved_and_the_environment_is_the_way() {
+        let (temp, root, _store) = with_keyring(crate::keyring::Memory::failing(
+            crate::keyring::Problem::Unreachable("no Secret Service".into()),
+        ));
+        let added = crate::keys::add(
+            &root,
+            &OPENAI,
+            crate::keys::Secret::new("sk-proj-0123456789abcdefwxyz"),
+        );
+        assert_eq!(
+            added,
+            crate::keys::Outcome::Failed(
+                "No keyring is reachable here, so Arko can't save the key. Set OPENAI_API_KEY in the environment instead".into()
+            )
+        );
+        let files: Vec<_> = std::fs::read_dir(temp.path().join("arko"))
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name())
+            .collect();
+        assert!(files.is_empty(), "{files:?}");
+        let note = keyring_note_in(&root).unwrap();
+        assert!(note.unreachable);
+        assert_eq!(
+            note.text,
+            "No keyring is reachable here, so Arko can't save keys. Set them in the environment instead."
+        );
+    }
+
+    /// A keyring that is there but refuses saves nothing, and says why.
+    #[test]
+    fn a_keyring_that_refuses_saves_nothing_and_says_why() {
+        let (_temp, root, store) = with_keyring(crate::keyring::Memory::failing(
+            crate::keyring::Problem::Failed("it's locked".into()),
+        ));
+        let added = crate::keys::add(
+            &root,
+            &OPENAI,
+            crate::keys::Secret::new("sk-proj-0123456789abcdefwxyz"),
+        );
+        assert_eq!(
+            added,
+            crate::keys::Outcome::Failed(format!(
+                "Couldn't save the key in {} (it's locked). Unlock it and try again, or set OPENAI_API_KEY in the environment",
+                crate::keyring::NAME
+            ))
+        );
+        let note = keyring_note_in(&root).unwrap();
+        assert!(!note.unreachable, "{note:?}");
+        store.fail(None);
+        assert!(keyring_note_in(&root).is_none());
+    }
+
+    /// The keys an earlier Arko kept in its .env are named as a session
+    /// starts, for the user to add with /keys, and aren't read.
+    #[test]
+    fn keys_left_in_arkos_env_are_named_and_not_read() {
+        let (_temp, root, _store) = with_keyring(crate::keyring::Memory::default());
+        assert_eq!(old_keys_notice(&root), None);
+        let dotenv = root.join(".env");
+        std::fs::write(
+            &dotenv,
+            "ARKO_THEME=dark\nexport ANTHROPIC_API_KEY=sk-ant-api03-old0123456789\nGOOGLE_API_KEY=\nVOYAGE_API_KEY='pa-old0123456789'\n",
+        )
+        .unwrap();
+        assert_eq!(
+            old_keys_notice(&root).as_deref(),
+            Some(
+                format!(
+                    "Arko no longer reads API keys from {} (ANTHROPIC_API_KEY, VOYAGE_API_KEY). Add them with /keys, then take them out of the file.",
+                    dotenv.display()
+                )
+                .as_str()
+            )
+        );
+        if unset_here(&[ANTHROPIC_KEY]) {
+            let env = Env::for_folder_in(None, false, Some(&root));
+            assert_eq!(env.lookup(ANTHROPIC_KEY), None);
+        }
+    }
+
+    /// The settings' Debug shows which files set what, never a value.
+    #[test]
+    fn the_settings_debug_never_shows_a_value() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temp.path().join(".env"),
+            "ARKO_CODEX_AUTH=/home/ada/hidden/auth.json\n",
+        )
+        .unwrap();
+        let env = Env::for_folder_in(Some(temp.path()), false, None);
+        let shown = format!("{env:?}");
+        assert!(shown.contains("ARKO_CODEX_AUTH"), "{shown}");
+        assert!(!shown.contains("hidden"), "{shown}");
     }
 }

@@ -18,15 +18,15 @@ style 4 76 78 dim
 text 5 "  │ │                                                                      │ │"
 style 5 2 4 dim
 style 5 76 78 dim
-text 6 "  │ │ ▸ Anthropic      sk-ant-…a1b2    saved by Arko                       │ │"
+text 6 "  │ │ ▸ Anthropic      sk-ant-…a1b2    keyring                             │ │"
 style 6 2 4 dim
 style 6 6 8 fg=cyan
 style 6 8 23 fg=cyan bold
-style 6 39 52 dim
+style 6 39 46 dim
 style 6 76 78 dim
-text 7 "  │ │                  Saved by Arko in /home/me/.local/share/arko/.env.   │ │"
+text 7 "  │ │                  Saved by Arko in the keyring.                       │ │"
 style 7 2 4 dim
-style 7 23 72 dim
+style 7 23 52 dim
 style 7 76 78 dim
 text 8 "  └─│   OpenAI         not set                                             │─┘"
 style 8 2 4 dim
@@ -34,9 +34,9 @@ style 8 23 39 dim
 style 8 76 78 dim
 text 9 "    │   Google Gemini  AIza…x9Yz       environment                         │"
 style 9 39 50 dim
-text 10 "▎ Ad│   OpenRouter     sk-or-…77aa     .env file                           │"
+text 10 "▎ Ad│   OpenRouter     sk-or-…77aa     environment                         │"
 style 10 0 2 fg=cyan
-style 10 39 48 dim
+style 10 39 50 dim
 text 11 "    │   Voyage         not set                                             │"
 style 11 23 39 dim
 text 12 "  Do│                                                                      │"

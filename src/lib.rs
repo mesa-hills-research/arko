@@ -73,6 +73,7 @@ mod inputs;
 mod jobs;
 pub mod keep_warm;
 pub mod kept_notes;
+mod keyring;
 mod keys;
 pub mod logging;
 mod logins;
@@ -152,11 +153,12 @@ pub mod accounts {
         status as claude_code,
     };
     pub use crate::credentials::{
-        ChatGptLogin, KEYS, Key, KeySource, KeyState, LoginSource, LoginState, add_chatgpt_login,
-        chatgpt_login, chatgpt_login_in, chatgpt_logins_in, clear_chatgpt_login,
-        first_chatgpt_login, key_states, key_states_in, login_changes, remove_chatgpt_login,
-        set_chatgpt_login, use_env,
+        ChatGptLogin, KEYS, Key, KeySource, KeyState, KeyringNote, LoginSource, LoginState,
+        add_chatgpt_login, chatgpt_login, chatgpt_login_in, chatgpt_logins_in, clear_chatgpt_login,
+        first_chatgpt_login, key_states, key_states_in, keyring_note_in, login_changes,
+        remove_chatgpt_login, set_chatgpt_login, use_env,
     };
+    pub use crate::keyring::NAME as KEYRING;
     pub use crate::keys::{Outcome, Secret, add, remove};
 }
 pub use crate::engine::{

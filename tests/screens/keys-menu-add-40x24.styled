@@ -46,13 +46,13 @@ style 7 1 2 fg=#303030 bg=#101010
 style 7 2 38 fg=#dedede bg=#101010
 style 7 38 39 fg=#303030 bg=#101010
 style 7 39 40 fg=#dedede bg=#131313
-text 8 " │ saves it in its .env (readable     │"
+text 8 " │ saves it in the keyring and uses   │"
 style 8 0 1 fg=#dedede bg=#131313
 style 8 1 2 fg=#303030 bg=#101010
 style 8 2 38 fg=#dedede bg=#101010
 style 8 38 39 fg=#303030 bg=#101010
 style 8 39 40 fg=#dedede bg=#131313
-text 9 " │ only by you) and uses it at once.  │"
+text 9 " │ it at once.                        │"
 style 9 0 1 fg=#dedede bg=#131313
 style 9 1 2 fg=#303030 bg=#101010
 style 9 2 38 fg=#dedede bg=#101010

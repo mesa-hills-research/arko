@@ -541,6 +541,9 @@ async fn run(
     // one after another, and their results come back here.
     let settings_worker = openrouter_menu::Worker::start();
     let (settings_done, mut settings_results) = mpsc::unbounded_channel();
+    // So are the keys added and removed, which may wait for the keyring (an
+    // unlock prompt, say), and their results come back here too.
+    let (keys_done, mut keys_results) = mpsc::unbounded_channel();
     // What became of what the user sent, as the session says.
     let (verdict_done, mut verdicts) = mpsc::unbounded_channel();
     // The view's dictation and its microphone, while it records, and where
@@ -638,6 +641,13 @@ async fn run(
             Some(result) = settings_results.recv() => {
                 watchdog.stage("taking OpenRouter's settings");
                 app.openrouter_done(result);
+                draw_now = true;
+            }
+            Some((key, outcome)) = keys_results.recv() => {
+                watchdog.stage("taking a key's change");
+                app.keys_done(key, outcome);
+                // The models it makes reachable, for `/model`'s picker.
+                app.set_reading(setup.meter.read());
                 draw_now = true;
             }
             Some(update) = recording_received.recv() => {
@@ -740,19 +750,20 @@ async fn run(
                     // didn't change.
                     Effect::Clear => terminal.clear(),
                     Effect::AddKey { key, value } => {
-                        let outcome = setup.keys.add(key, value);
-                        app.keys_done(key, outcome);
-                        // The models it makes reachable, for `/model`'s picker.
-                        app.set_reading(setup.meter.read());
+                        let (keys, done) = (setup.keys.clone(), keys_done.clone());
+                        settings_worker.submit(move || {
+                            let _ = done.send((key, keys.add(key, value)));
+                        });
                     }
                     Effect::AnswerDevice { id, allow } => {
                         setup.pairing.answer(id, allow);
                         app.set_reading(setup.meter.read());
                     }
                     Effect::RemoveKey(key) => {
-                        let outcome = setup.keys.remove(key);
-                        app.keys_done(key, outcome);
-                        app.set_reading(setup.meter.read());
+                        let (keys, done) = (setup.keys.clone(), keys_done.clone());
+                        settings_worker.submit(move || {
+                            let _ = done.send((key, keys.remove(key)));
+                        });
                     }
                     Effect::OpenRouter { root, edit } => {
                         let done = settings_done.clone();

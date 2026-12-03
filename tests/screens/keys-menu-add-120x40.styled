@@ -81,7 +81,7 @@ style 15 24 25 fg=#303030 bg=#101010
 style 15 25 95 fg=#dedede bg=#101010
 style 15 95 96 fg=#303030 bg=#101010
 style 15 96 120 fg=#dedede bg=#131313
-text 16 "                        │ in its .env (readable only by you) and uses it at once.              │"
+text 16 "                        │ in the keyring and uses it at once.                                  │"
 style 16 0 24 fg=#dedede bg=#131313
 style 16 24 25 fg=#303030 bg=#101010
 style 16 25 95 fg=#dedede bg=#101010

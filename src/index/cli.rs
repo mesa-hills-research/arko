@@ -492,7 +492,7 @@ async fn run(indexes: &Arc<Indexes>, cmd: IndexCommand, cwd: &Path) -> Result<Ex
             let found = one(indexes, index.as_deref(), cwd)?;
             if !estimate && !indexes.has_key() {
                 return Err(format!(
-                    "embedding needs {}, which Arko reads from its .env (see arko --setup)",
+                    "embedding needs {}. Add it with arko --setup, or set it in the environment",
                     embed::KEY_NAME
                 ));
             }
