@@ -2403,30 +2403,16 @@ fn the_tools_that_can_run_long_can_move_to_the_background() {
     fixture.shutdown(&indexes);
 }
 
-/// A call's stop reaches its embedding run, which goes on on a thread of its
-/// own, also once the call is gone. Once the work ends, a later stop doesn't.
-#[tokio::test]
-async fn a_calls_stop_reaches_its_embedding_run() {
+/// A call's stop reaches its index work, which goes on on a thread of its
+/// own, the moment it fires, with nothing to pass it on.
+#[test]
+fn a_calls_stop_reaches_its_index_work_at_once() {
     let source = arko_agents::StopSource::new();
-    let (embedding, working) = tools::embedding_stop(&source.signal());
-    source.stop("The job was stopped.");
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while !embedding.is_stopped() {
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .expect("the embedding hears of the stop");
-    assert_eq!(embedding.reason().as_deref(), Some("The job was stopped."));
-    drop(working);
-
-    let source = arko_agents::StopSource::new();
-    let (embedding, working) = tools::embedding_stop(&source.signal());
-    drop(working);
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    source.stop("Too late.");
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let embedding = tools::embedding_stop(&source.signal());
     assert!(!embedding.is_stopped());
+    source.stop("The job was stopped.");
+    assert!(embedding.is_stopped());
+    assert_eq!(embedding.reason().as_deref(), Some("The job was stopped."));
 }
 
 /// Builds, embedding runs, estimates and censuses count their chunks,

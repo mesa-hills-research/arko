@@ -264,29 +264,43 @@ fn definition(
     }
 }
 
-/// The stop signal of an index's embedding run, fired when the call's
-/// `stop` fires (the turn was stopped, or the job a moved call runs in).
-/// The run goes on on a blocking thread, which a dropped call doesn't stop,
-/// so the forwarding lasts until the work drops the sender returned with
-/// it, whether the call is still there or not.
-pub(crate) fn embedding_stop(
+/// The stop signal of an index call's builds and embedding run, stopped
+/// as soon as the call's `stop` fires (the turn was stopped, the call was
+/// dropped, or the job a moved call runs in). The work goes on on a
+/// blocking thread, which a dropped call doesn't stop, so each check asks
+/// the call's own signal rather than a copy something passes on.
+pub(crate) fn embedding_stop(stop: &arko_agents::stop::StopSignal) -> Arc<StopSignal> {
+    let stop = stop.clone();
+    Arc::new(StopSignal::linked(move || {
+        stop.is_stopping().then(|| {
+            stop.reason()
+                .unwrap_or_else(|| "the call was stopped".into())
+        })
+    }))
+}
+
+/// How long a stopped call waits for its index work to say how it went.
+const STOPPED_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// What a call stopped while its index build runs says.
+pub(crate) const BUILD_GOES_ON: &str = "The index build goes on in the background.";
+
+/// `work` for a call that `stop` stops. Stopped before a build starts, the
+/// work ends at once and says so. Once one runs, it runs to its end, so
+/// after a moment the call ends without it, with `None`.
+async fn until_stopped<T>(
+    work: impl std::future::Future<Output = Result<T, ToolError>>,
     stop: &arko_agents::stop::StopSignal,
-) -> (Arc<StopSignal>, tokio::sync::oneshot::Sender<()>) {
-    let embedding = Arc::new(StopSignal::new());
-    let (working, done) = tokio::sync::oneshot::channel::<()>();
-    tokio::spawn({
-        let (stop, embedding) = (stop.clone(), embedding.clone());
-        async move {
-            tokio::select! {
-                biased;
-                () = stop.stopping() => {
-                    embedding.stop(stop.reason().unwrap_or_else(|| "the call was stopped".into()));
-                }
-                _ = done => {}
-            }
-        }
-    });
-    (embedding, working)
+) -> Result<Option<T>, ToolError> {
+    tokio::pin!(work);
+    tokio::select! {
+        biased;
+        done = &mut work => done.map(Some),
+        () = stop.stopping() => match tokio::time::timeout(STOPPED_GRACE, &mut work).await {
+            Ok(done) => done.map(Some),
+            Err(_) => Ok(None),
+        },
+    }
 }
 
 /// Runs blocking index work off the async threads.
@@ -1341,14 +1355,16 @@ impl Tool for SearchTool {
         let indexes = Arc::clone(&self.indexes);
         let query = args.query.clone();
         // A build before the search stops with the call.
-        let (stop, working) = embedding_stop(&context.stop);
+        let stop = embedding_stop(&context.stop);
         // Chunking the results' files again is blocking work too.
-        blocking(move || {
-            let _working = working;
+        let work = blocking(move || {
             let output = indexes.search_stopping_with(&args, Some(&stop))?;
+            super::engine::check_stop(Some(&stop))?;
             Ok(format_search_detail(&query, &output, detail))
-        })
-        .await
+        });
+        Ok(until_stopped(work, &context.stop)
+            .await?
+            .unwrap_or_else(|| BUILD_GOES_ON.into()))
     }
 }
 
@@ -1413,13 +1429,12 @@ impl Tool for CreateTool {
         args.created_by_session = self.session_id.clone();
         args.created_by_run = Some(context.task_id.to_string());
         let indexes = Arc::clone(&self.indexes);
-        let (stop, working) = embedding_stop(&context.stop);
-        let outcome = blocking(move || {
-            let _working = working;
-            indexes.create_stopping_with(&args, Some(stop))
+        let stop = embedding_stop(&context.stop);
+        let work = blocking(move || indexes.create_stopping_with(&args, Some(stop)));
+        Ok(match until_stopped(work, &context.stop).await? {
+            Some(outcome) => format_create(&outcome),
+            None => BUILD_GOES_ON.into(),
         })
-        .await?;
-        Ok(format_create(&outcome))
     }
 
     /// With `wait`, a build and its embedding can take long. The call then
@@ -1546,9 +1561,8 @@ impl Tool for ManageTool {
             return Ok(result);
         }
         let indexes = Arc::clone(&self.indexes);
-        let (stop, working) = embedding_stop(&context.stop);
-        blocking(move || {
-            let _working = working;
+        let stop = embedding_stop(&context.stop);
+        let work = blocking(move || {
             let name = match index {
                 Some(index) => index,
                 None => {
@@ -1567,8 +1581,10 @@ impl Tool for ManageTool {
                 }
             };
             indexes.manage_stopping_with(&name, &action, &cwd, Some(stop))
-        })
-        .await
+        });
+        Ok(until_stopped(work, &context.stop)
+            .await?
+            .unwrap_or_else(|| BUILD_GOES_ON.into()))
     }
 
     /// A rebuild, or an embedding run it waits for, can take long. The call
