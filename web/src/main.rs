@@ -11,6 +11,7 @@ mod chrome;
 mod composer;
 mod contents;
 mod copy;
+mod devices;
 mod files;
 mod fit;
 mod frame;

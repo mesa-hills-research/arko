@@ -1,4 +1,5 @@
-//! The page's state, the key exchange, the event stream and the actions.
+//! The page's state, the link's code traded for a cookie, the wait until the
+//! user lets the device in, the event stream and the actions.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -21,15 +22,26 @@ use crate::protocol::{
 use crate::store::Store;
 use crate::words::Connection;
 
-/// Where the key waits, in this tab, between the link and the cookie.
-const KEY: &str = "arko.remote.key";
+/// Where an older page kept the link's code in this tab, which works once
+/// now, so the page keeps it nowhere.
+const OLD_KEY: &str = "arko.remote.key";
 const VIEW: &str = "arko.view";
 pub const DRAFT: &str = "arko.draft";
 
-/// What the page can't do without the user.
-pub const NO_KEY: &str = "Open the link Arko printed in its console, which holds the key. (A new session, or /remote new-key, makes a new one.)";
-pub const ENDED: &str = "This link’s session ended. Open the link Arko printed, or scan its code.";
+/// What the lock screen says.
+pub const NO_KEY: &str = "Open a new link from Arko.";
+pub const USED: &str = "This link was used or has expired. Open a new link from Arko.";
+pub const ENDED: &str = "This device’s session ended. Open a new link from Arko.";
+pub const WAITING: &str = "Allow this device in Arko.";
+pub const DENIED: &str = "Arko turned this device away.";
+pub const NO_ANSWER: &str = "No one allowed this device in time. Open a new link from Arko.";
 pub const WAIT: &str = "Too many wrong keys. Wait a minute, then try again.";
+
+/// How long Arko waits for the user to let a device in (`WAIT_LIFETIME`), in
+/// milliseconds. A device turned away later than nearly this had no answer.
+const WAIT_MS: f64 = 10.0 * 60.0 * 1000.0;
+/// How often a device that waits asks whether it's in.
+const ASK_EVERY_MS: i32 = 1000;
 
 /// The sheets.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -479,36 +491,26 @@ pub async fn get_json<T: for<'a> Deserialize<'a>>(
     serde_json::from_str(&text).ok()
 }
 
-/// What a key trade came to.
+/// What trading the link's code came to.
 #[derive(PartialEq)]
 enum Login {
     Ok,
+    /// The device waits for the user to let it in.
+    Waiting,
     Wrong,
     Wait,
     Offline,
 }
 
-/// Trades the key (this tab's, unless given) for a session cookie.
-async fn login(key: Option<String>) -> Login {
-    let Some(key) = key
-        .or_else(|| session_get(KEY))
-        .filter(|key| !key.is_empty())
-    else {
-        return Login::Wrong;
-    };
+/// Trades the link's code for a session cookie. The code works once.
+async fn login(key: String) -> Login {
     let body = serde_json::json!({ "key": key }).to_string();
     let stop = deadline(DEADLINE_MS);
     let signal = stop.as_ref().map(web_sys::AbortController::signal);
     match request_with("POST", "/api/session", Some(body), signal.as_ref()).await {
-        Some((204, _)) => {
-            session_set(KEY, Some(&key));
-            Login::Ok
-        }
+        Some((204, _)) => Login::Ok,
+        Some((202, _)) => Login::Waiting,
         Some((429, _)) => Login::Wait,
-        Some((401, _)) => {
-            session_set(KEY, None);
-            Login::Wrong
-        }
         Some(_) => Login::Wrong,
         None => Login::Offline,
     }
@@ -527,15 +529,19 @@ pub fn deadline(ms: i32) -> Option<web_sys::AbortController> {
     Some(stop)
 }
 
-/// Trades the key for a session cookie again, after the one the page had
-/// ended, and locks the page when the key no longer works. Returns whether
-/// the page is in.
+/// Asks whether the page's session goes on, after a request it made was
+/// refused, and locks the page when it ended. Returns whether the page is
+/// in.
 pub(crate) async fn relogin() -> bool {
-    match login(None).await {
-        Login::Ok => true,
-        Login::Offline => false,
-        result => {
-            lock(page(), result);
+    match request("GET", "/api/session", None).await {
+        Some((204, _)) => true,
+        None => false,
+        Some((429, _)) => {
+            lock(page(), WAIT);
+            false
+        }
+        Some(_) => {
+            lock(page(), ENDED);
             false
         }
     }
@@ -561,13 +567,10 @@ pub async fn post(path: &str, body: serde_json::Value) -> bool {
             return false;
         };
         if status == 401 && attempt == 0 {
-            match login(None).await {
-                Login::Ok => continue,
-                result => {
-                    lock(page(), result);
-                    return false;
-                }
+            if relogin().await {
+                continue;
             }
+            return false;
         }
         if !(200..300).contains(&status) {
             sender.say(Some(not_sent(status, &text)));
@@ -727,13 +730,10 @@ pub async fn send(path: &str, body: serde_json::Value, sender: &Sender) -> Outco
     for attempt in 0..2 {
         let answer = request("POST", path, Some(body.to_string())).await;
         if feed() == sender.feed && attempt == 0 && matches!(answer, Some((401, _))) {
-            match login(None).await {
-                Login::Ok => continue,
-                result => {
-                    lock(page(), result);
-                    return Outcome::new(Posted::Kept, None);
-                }
+            if relogin().await {
+                continue;
             }
+            return Outcome::new(Posted::Kept, None);
         }
         return outcome(sender.feed, answer);
     }
@@ -779,24 +779,34 @@ pub(crate) fn outcome(asked: Option<u64>, answer: Option<(u16, String)>) -> Outc
     }
 }
 
-fn lock(page: Page, result: Login) {
+/// Locks the page, saying `why`.
+fn lock(page: Page, why: &'static str) {
+    WAITS.with(|waits| waits.set(waits.get() + 1));
     close_stream();
     // (A sheet or the image viewer would keep the page behind it, the lock
     // screen too.)
     page.sheet.set(None);
     page.image.set(None);
-    page.locked.set(Some(match result {
-        Login::Wait => WAIT,
-        _ if EVER_LIVE.with(|live| live.get()) => ENDED,
-        _ => NO_KEY,
-    }));
+    page.locked.set(Some(why));
 }
 
-// ----- the key and the stream -----
+/// What the lock screen says of a session that isn't there, for a page that
+/// was in or one that never was.
+fn not_in() -> &'static str {
+    if EVER_LIVE.with(|live| live.get()) {
+        ENDED
+    } else {
+        NO_KEY
+    }
+}
 
-/// Takes the key from the link's fragment into this tab's storage, and off
-/// the address bar. Returns it when there was one.
+// ----- the link's code and the stream -----
+
+/// Takes the link's code from its fragment, and off the address bar.
+/// Returns it when there was one.
 pub fn take_key() -> Option<String> {
+    // (An older page kept the code in the tab, where it's no use now.)
+    session_set(OLD_KEY, None);
     let location = window().location();
     let hash = location.hash().unwrap_or_default();
     let key = hash
@@ -805,7 +815,6 @@ pub fn take_key() -> Option<String> {
         .find_map(|pair| pair.strip_prefix("key="))
         .filter(|key| !key.is_empty())?
         .to_string();
-    session_set(KEY, Some(&key));
     let path = location.pathname().unwrap_or_default() + &location.search().unwrap_or_default();
     if let Ok(history) = window().history() {
         let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&path));
@@ -813,32 +822,80 @@ pub fn take_key() -> Option<String> {
     Some(key)
 }
 
-/// Gets a session (trading the key when the cookie is gone), then opens
-/// the stream. With `fresh`, a key that just came trades first.
+thread_local! {
+    /// Counts the waits begun and the locks, so a wait ends once another
+    /// begins or the page locks.
+    static WAITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Gets in with the session cookie, or with `fresh`, a link's code that
+/// just came, which trades first, then opens the stream. A device that
+/// waits for the user waits until it's in.
 pub async fn start(page: Page, fresh: Option<String>) {
+    let traded = fresh.is_some();
     if let Some(key) = fresh {
-        match login(Some(key)).await {
+        match login(key).await {
             Login::Ok => {
                 page.locked.set(None);
                 return connect(page);
             }
+            Login::Waiting => return wait_until_in(page).await,
             Login::Offline => return offline(page, None),
-            result => return lock(page, result),
+            Login::Wait => return lock(page, WAIT),
+            // A page still in goes on, and says nothing of the link.
+            Login::Wrong => {}
         }
     }
     match request("GET", "/api/session", None).await {
         Some((204, _)) => {}
-        Some((401, _)) => match login(None).await {
-            Login::Ok => {}
-            Login::Offline => return offline(page, None),
-            result => return lock(page, result),
-        },
-        Some((429, _)) => return lock(page, Login::Wait),
+        Some((202, _)) => return wait_until_in(page).await,
+        Some((401, _)) if traded => return lock(page, USED),
+        Some((401, _)) => return lock(page, not_in()),
+        Some((429, _)) => return lock(page, WAIT),
         Some((status, _)) => return offline(page, Some(format!("Arko answered {status}."))),
         None => return offline(page, None),
     }
     page.locked.set(None);
     connect(page);
+}
+
+/// Waits, on the lock screen, until the user lets this device in, then
+/// opens the stream. It asks every second, and goes on asking while Arko
+/// is out of reach. A device turned away, or one no one answered in time,
+/// stays locked.
+async fn wait_until_in(page: Page) {
+    let wait = WAITS.with(|waits| {
+        waits.set(waits.get() + 1);
+        waits.get()
+    });
+    close_stream();
+    page.locked.set(Some(WAITING));
+    let began = js_sys::Date::now();
+    loop {
+        sleep(ASK_EVERY_MS).await;
+        if WAITS.with(|waits| waits.get()) != wait {
+            return;
+        }
+        match request("GET", "/api/session", None).await {
+            Some((204, _)) => {
+                page.locked.set(None);
+                return connect(page);
+            }
+            Some((401, _)) => {
+                let late = js_sys::Date::now() - began >= WAIT_MS - 2.0 * ASK_EVERY_MS as f64;
+                return lock(page, if late { NO_ANSWER } else { DENIED });
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Resolves after `ms` milliseconds.
+async fn sleep(ms: i32) {
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        let _ = window().set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+    });
+    let _ = JsFuture::from(promise).await;
 }
 
 thread_local! {

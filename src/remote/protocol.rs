@@ -1951,6 +1951,9 @@ pub struct StatusData {
     /// The requests in the approval tray, in the order they came.
     #[serde(deserialize_with = "lenient")]
     pub approvals: Vec<ApprovalRequest>,
+    /// The devices that wait for the user to let them in, oldest first.
+    #[serde(deserialize_with = "lenient")]
+    pub devices: Vec<DeviceRequest>,
 }
 
 /// The session's settings a client may change, with commands.

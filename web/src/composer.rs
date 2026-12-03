@@ -605,6 +605,7 @@ pub fn Composer() -> impl IntoView {
                     </div>
                 })}
                 <crate::questions::Replying />
+                <crate::devices::Devices />
                 // Each feed's requests in a tray of their own, whose IDs
                 // the last one gave too.
                 {move || {

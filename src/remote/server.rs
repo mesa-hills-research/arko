@@ -1944,6 +1944,20 @@ mod tests {
             .any(|bytes| bytes == text.as_bytes())
     }
 
+    /// The page asks to let a device in with the library's words, the ones
+    /// the terminal and an app show.
+    #[test]
+    fn the_pages_device_card_uses_the_librarys_words() {
+        for text in [
+            super::super::DEVICE_ALLOWS,
+            super::super::ALLOW_DEVICE,
+            super::super::DENY_DEVICE,
+            " asks to open the web page",
+        ] {
+            assert!(page_has(text), "{text}");
+        }
+    }
+
     /// The words of the workers' settings on the page are the library's, the
     /// ones the terminal and an app show. The page holds them as the library
     /// writes them.
