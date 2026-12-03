@@ -976,6 +976,14 @@ impl Harness {
                 builder.resume_only_agent_tool(MAIN, tool)
             };
         }
+        // The file tools ask before they write into a general folder's
+        // `.arko`. Each stands in for the built-in tool of its name, for the
+        // runs whose configuration lists that, so no tool list changes.
+        let guarded = crate::general_writes::guard(&self.asker.approvals);
+        for tool in &guarded {
+            registered.insert(tool.name());
+            builder = builder.resume_only_agent_tool(MAIN, tool.clone());
+        }
         builder = builder.user_input_handler(self.asker.clone());
         let legacy = self.settings.max_workers > 0
             && saved
@@ -1016,6 +1024,9 @@ impl Harness {
             }
             modes.worker.note(&self.run_code);
             builder = builder.resume_only_agent_tool(WORKER, self.run_code.clone());
+            for tool in &guarded {
+                builder = builder.resume_only_agent_tool(WORKER, tool.clone());
+            }
             // A worker answers the user who writes to it (a worker saved
             // before workers had it isn't offered it).
             let message: Arc<dyn Tool> = Arc::new(message::MessageUser { worker: true });

@@ -818,6 +818,8 @@ pub enum Approval {
     WorkerBilling(BillingApproval),
     /// A kept search index an agent wants to remove.
     RemoveIndex(RemoveIndexApproval),
+    /// A file an agent writes in a general folder's `.arko` folder.
+    File(FileApproval),
 }
 
 /// Where a skill or a server is kept.
@@ -1115,6 +1117,30 @@ pub struct RemoveIndexApproval {
     pub embed_cost: Option<f64>,
 }
 
+/// A file an agent writes with `write_file`, `edit_file` or `apply_diff` in
+/// the `.arko` folder of a general folder, which every session started there
+/// reads.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct FileApproval {
+    /// The file as the user reads it, such as `~/.arko/skills/notes/SKILL.md`.
+    pub path: String,
+    /// Its path in the general folder, such as `.arko/skills/notes/SKILL.md`.
+    pub name: String,
+    /// The general folder as the user reads it, such as `~`.
+    pub general: String,
+    /// The call changes part of the file rather than writing it whole.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edit: bool,
+    /// What it writes, meaning the whole text, or the changed lines marked `-` (before)
+    /// and `+` (after) with `…` between the changes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub change: String,
+    /// How many lines the file has after a write whole.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub lines: u64,
+}
+
 fn is_zero_u64(count: &u64) -> bool {
     *count == 0
 }
@@ -1271,6 +1297,7 @@ impl Approval {
             Approval::McpServer(_) => "Server",
             Approval::WorkerBilling(_) => "Worker",
             Approval::RemoveIndex(_) => "Index",
+            Approval::File(_) => "File",
         }
     }
 
@@ -1283,6 +1310,7 @@ impl Approval {
             Approval::McpServer(server) => &server.name,
             Approval::WorkerBilling(billing) => &billing.model,
             Approval::RemoveIndex(index) => &index.name,
+            Approval::File(file) => &file.name,
         }
     }
 
@@ -1295,6 +1323,7 @@ impl Approval {
             Approval::McpServer(server) if server.scope == Scope::Project => {
                 server.general.as_deref()
             }
+            Approval::File(file) => Some(&file.general),
             _ => None,
         }
     }
@@ -1312,6 +1341,7 @@ impl Approval {
             Approval::McpServer(server) => server.scope.words(),
             Approval::WorkerBilling(_) => "billed per token",
             Approval::RemoveIndex(_) => "kept index",
+            Approval::File(_) => GENERAL_FOLDER,
         }
     }
 
@@ -1327,7 +1357,7 @@ impl Approval {
             Approval::Skill(skill) => skill.scope == Scope::User,
             Approval::McpServer(server) => server.scope == Scope::User,
             Approval::WorkerBilling(_) => false,
-            Approval::RemoveIndex(_) => true,
+            Approval::RemoveIndex(_) | Approval::File(_) => true,
         }
     }
 
@@ -1371,6 +1401,8 @@ impl Approval {
                 Some(cost) => format!("{} ({} spent)", index.root, money(cost)),
                 None => index.root.clone(),
             },
+            Approval::File(file) if file.edit => "edits it".to_string(),
+            Approval::File(file) => format!("writes {}", plural(file.lines, "line", "lines")),
         }
     }
 
@@ -1422,6 +1454,13 @@ impl Approval {
             Approval::RemoveIndex(index) => {
                 format!("Remove the kept index {}?", index.name)
             }
+            Approval::File(file) => {
+                format!(
+                    "{} {}?",
+                    if file.edit { "Edit" } else { "Write" },
+                    file.path
+                )
+            }
         }
     }
 
@@ -1446,8 +1485,15 @@ impl Approval {
             }
         }
         let mut lines = Vec::new();
-        if let Some(folder) = self.general() {
-            lines.push(general_line(folder));
+        match (self, self.general()) {
+            (Approval::File(_), Some(folder)) => lines.push(Detail::new(
+                Look::Warning,
+                format!(
+                    "{folder} is a general folder, not a project, and every session started there reads its .arko folder."
+                ),
+            )),
+            (_, Some(folder)) => lines.push(general_line(folder)),
+            (_, None) => {}
         }
         match self {
             Approval::Profile(profile) => {
@@ -1702,6 +1748,16 @@ impl Approval {
                         text(&mut lines, format!("Cost {} in embeddings.", money(cost)));
                     }
                     (false, None) => {}
+                }
+            }
+            Approval::File(file) => {
+                let change = file.change.trim_end();
+                if !change.is_empty() {
+                    lines.push(Detail::new(
+                        Look::Heading,
+                        if file.edit { "Changes" } else { "Text" },
+                    ));
+                    lines.push(Detail::new(Look::Box, change));
                 }
             }
         }
