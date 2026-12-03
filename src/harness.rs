@@ -1925,16 +1925,13 @@ impl Harness {
                 self.answer_device(answer)
             }
             "off" => {
-                let was_on = self.remote.is_some();
-                // Its saved sessions end also when it isn't on.
-                let ended = self.stop_page().await;
-                let text = match (was_on, ended) {
-                    (false, _) => "The web page isn't on.",
-                    (true, true) => {
-                        "The web page is off, and its links and sessions no longer work. /remote starts it again."
-                    }
-                    (true, false) => "The web page is off. /remote starts it again.",
+                let text = if self.remote.is_some() {
+                    "The web page is off, and its links and sessions no longer work. /remote starts it again."
+                } else {
+                    "The web page isn't on."
                 };
+                // Its sessions end also when it isn't on.
+                self.stop_page().await;
                 self.output.line(&self.output.dim(text));
             }
             "new-key" => match self.new_page_key().await {
@@ -1990,28 +1987,21 @@ impl Harness {
         }
     }
 
-    /// Tells the web page's clients it is stopping and ends its saved
-    /// sessions, even if the page is off. Returns whether the sessions ended
-    /// and tells the clients if they didn't.
-    pub(crate) async fn stop_page(&mut self) -> bool {
+    /// Tells the web page's clients it is stopping and ends its sessions,
+    /// even if the page is off.
+    pub(crate) async fn stop_page(&mut self) {
         if self.remote.is_some() {
             self.feed
                 .notice(Level::Warn, "The web page was turned off.");
             self.stop_remote().await;
         }
-        match self.gauges.pairing.forget() {
-            Ok(()) => true,
-            Err(error) => {
-                self.feed.notice(Level::Error, &error);
-                false
-            }
-        }
+        self.gauges.pairing.forget();
     }
 
     /// Ends the page's links and sessions, and tells its clients the old
     /// links no longer work. A running page keeps its port, with a new code.
     pub(crate) async fn new_page_key(&mut self) -> Result<Option<remote::Page>, String> {
-        self.gauges.pairing.forget()?;
+        self.gauges.pairing.forget();
         match self.remote_bind.filter(|_| self.remote.is_some()) {
             // On the same port, so the old links are dead.
             Some((bind, _)) => {
@@ -11581,16 +11571,20 @@ pub(crate) mod tests {
             }
         };
         let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) Safari/604.1";
-        pairing.admit("a".repeat(64), iphone, lan, std::time::Instant::now());
+        let ask = |hash: &str, agent: &str| {
+            let now = std::time::Instant::now();
+            let code = pairing.code();
+            pairing.admit(&code, hash.repeat(64), agent, lan, now);
+        };
+        ask("a", iphone);
         assert_eq!(
             printed(1).await,
             [
                 "Safari on iPhone (192.168.1.23) asks to open the web page. /remote allow lets it in, and /remote deny turns it away."
             ]
         );
-        // An answer says nothing more, and a second device lists both.
-        pairing.new_code();
-        pairing.admit("b".repeat(64), "curl/8.5.0", lan, std::time::Instant::now());
+        // A second device lists both.
+        ask("b", "curl/8.5.0");
         let lines = printed(4).await;
         assert_eq!(
             lines[1..],

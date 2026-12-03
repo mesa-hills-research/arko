@@ -1361,10 +1361,11 @@ async fn the_web_page_answers_approvals_as_it_moves_to_another_port() {
     harness.stop_remote().await;
 }
 
-/// The page's sessions are kept in the session's folder, so a page started
-/// again lets a browser in without a link, and `/remote off` ends them.
+/// The page's sessions outlast the page, so a page started again on
+/// another port lets a browser in without a link, and `/remote off` ends
+/// them.
 #[tokio::test]
-async fn the_pages_sessions_outlast_a_restart_and_end_when_it_is_turned_off() {
+async fn the_pages_sessions_outlast_the_page_and_end_when_it_is_turned_off() {
     let temp = tempfile::tempdir().unwrap();
     let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
     let local = remote::Bind {
@@ -1392,8 +1393,8 @@ async fn the_pages_sessions_outlast_a_restart_and_end_when_it_is_turned_off() {
         .next()
         .unwrap()
         .to_string();
-    // Arko starts the page again, as when the session is resumed. The
-    // cookie for the old port is still good on the new one's name.
+    // The page starts again, on another port. The cookie for the old port
+    // is still good on the new one's name.
     harness.stop_remote().await;
     harness.start_remote(local).await;
     let base = format!("http://{}", harness.remote.as_ref().unwrap().addr());
@@ -1414,7 +1415,6 @@ async fn the_pages_sessions_outlast_a_restart_and_end_when_it_is_turned_off() {
     assert_eq!(checked(base.clone(), again.clone()).await, 204);
     // Turned off and on, the page lets it in no more.
     harness.stop_page().await;
-    assert!(!harness.session.dir.join(remote::SESSIONS_FILE).exists());
     harness.start_remote(local).await;
     let base = format!("http://{}", harness.remote.as_ref().unwrap().addr());
     let port = harness.remote.as_ref().unwrap().addr().port();
@@ -1505,11 +1505,9 @@ async fn remote_allow_and_deny_answer_the_devices_that_wait() {
     harness.stop_remote().await;
 }
 
-/// `/remote off` ends the page's saved sessions also when the page isn't
-/// on, as in a session resumed without it, and when they can't be deleted,
-/// it says what to delete.
+/// `/remote off` ends the page's sessions also when the page isn't on.
 #[tokio::test]
-async fn remote_off_ends_the_saved_sessions_when_the_page_isnt_on() {
+async fn remote_off_ends_the_sessions_when_the_page_isnt_on() {
     let temp = tempfile::tempdir().unwrap();
     let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
     let local = remote::Bind {
@@ -1534,11 +1532,7 @@ async fn remote_off_ends_the_saved_sessions_when_the_page_isnt_on() {
     let token = token.split(';').next().unwrap().split_once('=').unwrap().1;
     let token = token.to_string();
     harness.stop_remote().await;
-    let saved = harness.session.dir.join(remote::SESSIONS_FILE);
-    assert!(saved.exists());
-
     harness.remote_command("/remote off").await;
-    assert!(!saved.exists());
     harness.start_remote(local).await;
     let addr = harness.remote.as_ref().unwrap().addr();
     let checked = http
@@ -1549,20 +1543,6 @@ async fn remote_off_ends_the_saved_sessions_when_the_page_isnt_on() {
         .unwrap();
     assert_eq!(checked.status(), 401);
     harness.stop_remote().await;
-
-    // A folder in the file's place can't be deleted.
-    std::fs::create_dir(&saved).unwrap();
-    std::fs::write(saved.join("inside"), "").unwrap();
-    harness.remote_command("/remote off").await;
-    assert!(
-        says(
-            &harness.feed,
-            "notice",
-            "Couldn't end the web page's saved sessions"
-        ),
-        "{:?}",
-        texts(&harness.feed, "notice")
-    );
 }
 
 /// Agents in Claude Code are offered Arko's tools only, so outside access

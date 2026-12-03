@@ -3,9 +3,8 @@
 //! The page's link carries a code in its fragment, which browsers don't send
 //! to the server. The page trades it once at `POST /api/session` for a
 //! session cookie. A code works once and for [`CODE_LIFETIME`], and lives
-//! only in this process's memory, so nothing on disk lets anyone in. Each
-//! code that's traded or expires gives way to a new one, and showing the
-//! links makes a new one too.
+//! only in this process's memory. Each code that's traded or expires gives
+//! way to a new one, and showing the links makes a new one too.
 //!
 //! The cookie waits until the user lets the device in, at the terminal, in
 //! the app or on a device let in before ([`Pairing::answer`]). Every front
@@ -13,18 +12,17 @@
 //! gets nothing else, so a link that leaked lets no one in by itself, and
 //! after [`WAIT_LIFETIME`] without an answer, the device is turned away.
 //!
-//! The cookies outlast the codes. Their SHA-256 hashes are kept in the
-//! session's [`SESSIONS_FILE`](super::SESSIONS_FILE), so a browser goes on
-//! after a restart without a new link, for 12 hours after it last opened the
-//! page and 7 days at most.
+//! The cookies let in outlast the codes, for 12 hours after the page last
+//! opened and 7 days at most, but not Arko. Nothing of them is written to
+//! disk, where any program running as the user could add one, so after Arko
+//! starts again each device opens a new link and is let in again.
 
 use std::collections::VecDeque;
 use std::net::IpAddr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 use tokio::sync::watch;
 
@@ -36,47 +34,32 @@ pub const CODE_LIFETIME: Duration = Duration::from_secs(10 * 60);
 pub const WAIT_LIFETIME: Duration = Duration::from_secs(10 * 60);
 /// A code's random bytes, 192 bits.
 const CODE_BYTES: usize = 24;
-/// Session cookies kept. The ones opened first end first.
+/// Session cookies let in at once. The ones opened first end first.
 pub(crate) const MAX_SESSIONS: usize = 64;
 /// How long a session cookie lets the page in after the page last opened or
 /// reconnected, which renews it. A phone whose browser closed the page goes
 /// on without a new link.
 pub(crate) const SESSION_LIFETIME: Duration = Duration::from_secs(12 * 60 * 60);
-/// How long a session lasts at most after its code was traded, however often
-/// it is renewed.
+/// How long a session lasts at most after its device was let in, however
+/// often it is renewed.
 pub(crate) const SESSION_CAP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-/// How far past now a session's times may be, in seconds. Further, the clock
-/// was set back since they were written, and the session ends rather than
-/// lasting longer.
-///
-/// The times are the wall clock's, so that sessions outlast a restart. That
-/// can't tell a clock set back by less than this, or set back and forward
-/// again while no page ran, from time that passed.
+/// How far past now a session's renewal may be, in seconds. Further, the
+/// clock was set back since, and the session ends rather than lasting
+/// longer.
 const CLOCK_SKEW: u64 = 5 * 60;
-/// How old a session's renewal in the file may grow before a renewal writes
-/// it again, in seconds. Until then, the renewal is kept in memory only, and
-/// a restart may end the session this much earlier.
-pub(crate) const SAVE_RENEWAL_AFTER: u64 = 5 * 60;
-/// The largest sessions file read. A larger one keeps no sessions.
-pub(crate) const MAX_SESSIONS_FILE: u64 = 256 * 1024;
-/// The sessions file's format. Files of other formats are deleted, so the
-/// sessions opened with a key kept on disk, as older versions did, end.
-pub(crate) const FILE_VERSION: u32 = 2;
-/// The file in which older versions kept the session's key in plain text.
-pub(crate) const OLD_KEY_FILE: &str = "remote.key";
+/// The files in which older versions kept the session's key in plain text,
+/// and the hashes of the cookies traded for it.
+const OLD_FILES: [&str; 2] = ["remote.key", "remote-sessions.json"];
 
 /// A session the page was let in with.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PageSession {
     /// The cookie's SHA-256, never the cookie itself.
     pub(crate) hash: String,
-    /// When its code was traded for it, in seconds since 1970.
+    /// When its device was let in, in seconds since 1970.
     pub(crate) opened: u64,
     /// When it was last renewed.
     pub(crate) renewed: u64,
-    /// When it was last renewed in the file.
-    #[serde(skip)]
-    pub(crate) saved: u64,
 }
 
 impl PageSession {
@@ -85,7 +68,6 @@ impl PageSession {
             hash,
             opened: now,
             renewed: now,
-            saved: now,
         }
     }
 
@@ -94,15 +76,6 @@ impl PageSession {
             && self.renewed <= now.saturating_add(CLOCK_SKEW)
             && now.saturating_sub(self.renewed) < SESSION_LIFETIME.as_secs()
             && now.saturating_sub(self.opened) < SESSION_CAP.as_secs()
-    }
-
-    /// Whether its hash looks like a SHA-256 in hex.
-    fn valid(&self) -> bool {
-        self.hash.len() == 64
-            && self
-                .hash
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     }
 
     /// The cookie's age limit from `now`, meaning the lifetime, or less near
@@ -115,14 +88,6 @@ impl PageSession {
     }
 }
 
-/// What the sessions file holds.
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub(crate) struct SessionsFile {
-    #[serde(default)]
-    pub(crate) version: u32,
-    pub(crate) sessions: Vec<PageSession>,
-}
-
 /// `text`'s SHA-256, in hex.
 pub(crate) fn digest(text: &str) -> String {
     use sha2::Digest;
@@ -132,8 +97,7 @@ pub(crate) fn digest(text: &str) -> String {
         .collect()
 }
 
-/// Now, in seconds since 1970. A clock before 1970 reads as 0, at which every
-/// session kept is in the future, so it ends.
+/// Now, in seconds since 1970. A clock before 1970 reads as 0.
 pub(crate) fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -150,57 +114,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// What reading the sessions file at `path` came to.
-enum Read {
-    /// The sessions still alive at the time asked, oldest first.
-    Sessions(VecDeque<PageSession>),
-    /// No file, or one that can't be read.
-    Nothing,
-    /// A file of another format, such as an older version's.
-    Other,
-}
-
-/// The sessions kept in `path` that are still alive at `now`, oldest first.
-/// Of more than [`MAX_SESSIONS`], those opened last are kept.
-fn read_sessions(path: &Path, now: u64) -> Read {
-    use std::io::Read as _;
-    let mut text = String::new();
-    let read = std::fs::File::open(path)
-        .and_then(|file| file.take(MAX_SESSIONS_FILE + 1).read_to_string(&mut text));
-    if read.is_err() || text.len() as u64 > MAX_SESSIONS_FILE {
-        return Read::Nothing;
-    }
-    let mut sessions: Vec<PageSession> = match serde_json::from_str::<SessionsFile>(&text) {
-        Ok(file) if file.version == FILE_VERSION => file
-            .sessions
-            .into_iter()
-            .filter(|session| session.valid() && session.alive(now))
-            .collect(),
-        _ => return Read::Other,
-    };
-    sessions.sort_by_key(|session| session.opened);
-    let extra = sessions.len().saturating_sub(MAX_SESSIONS);
-    Read::Sessions(
-        sessions
-            .drain(extra..)
-            .map(|session| PageSession {
-                saved: session.renewed,
-                ..session
-            })
-            .collect(),
-    )
-}
-
-/// The sessions kept in `path` that are still alive at `now`, as a new
-/// [`Pairing`] on it would load them.
-#[cfg(test)]
-pub(crate) fn kept_sessions(path: &Path, now: u64) -> VecDeque<PageSession> {
-    match read_sessions(path, now) {
-        Read::Sessions(sessions) => sessions,
-        _ => VecDeque::new(),
-    }
 }
 
 /// The link's code, while one is out.
@@ -222,13 +135,6 @@ impl Code {
     }
 }
 
-struct Kept {
-    /// Oldest first.
-    sessions: VecDeque<PageSession>,
-    /// Where they are kept, if anywhere.
-    file: Option<PathBuf>,
-}
-
 /// A device waiting for the user's answer.
 struct Asking {
     request: DeviceRequest,
@@ -243,21 +149,6 @@ impl Asking {
     }
 }
 
-/// The devices waiting, oldest first.
-#[derive(Default)]
-struct Asked {
-    list: Vec<Asking>,
-    /// The last request's number.
-    last: u64,
-}
-
-impl Asked {
-    /// Forgets the requests no one answered in time.
-    fn prune(&mut self, now: Instant) {
-        self.list.retain(|asking| !asking.expired(now));
-    }
-}
-
 /// Where a cookie stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Standing {
@@ -269,26 +160,50 @@ pub(crate) enum Standing {
     Out,
 }
 
-/// The session's link code and the page's sessions, which every server of
-/// the session's page shares (the old and the new one, while the page moves
-/// to another port).
-///
-/// Its locks are never held together.
+/// The link's code, the devices waiting and the sessions let in, which move
+/// from one to the next together, under one lock.
+#[derive(Default)]
+struct State {
+    code: Option<Code>,
+    /// The devices waiting, oldest first.
+    asked: Vec<Asking>,
+    /// The last request's number.
+    last: u64,
+    /// The sessions let in, oldest first.
+    sessions: VecDeque<PageSession>,
+}
+
+impl State {
+    /// Forgets the waits that ran out at `now`, and the sessions ended at
+    /// `secs`.
+    fn prune(&mut self, now: Instant, secs: u64) {
+        self.asked.retain(|asking| !asking.expired(now));
+        self.sessions.retain(|session| session.alive(secs));
+    }
+
+    /// Lets in the session with the cookie hash `hash` at `now`. Ended
+    /// sessions are forgotten first, then the ones opened first while there
+    /// are too many.
+    fn add(&mut self, hash: String, now: u64) {
+        self.sessions.retain(|session| session.alive(now));
+        while self.sessions.len() >= MAX_SESSIONS {
+            let first = (0..self.sessions.len()).min_by_key(|&index| self.sessions[index].opened);
+            self.sessions.remove(first.unwrap_or_default());
+        }
+        self.sessions.push_back(PageSession::new(hash, now));
+    }
+}
+
+/// The session's link code, the devices waiting and the page's sessions,
+/// which every server of the session's page shares (the old and the new
+/// one, while the page moves to another port).
 pub struct Pairing {
-    /// The link's code.
-    code: Mutex<Option<Code>>,
-    /// The devices waiting for the user.
-    asked: Mutex<Asked>,
-    /// The sessions let in.
-    kept: Mutex<Kept>,
+    state: Mutex<State>,
     /// Where a device let in is told, for every client and the transcript.
     feed: Option<super::Feed>,
     /// Counts the changes the status shows (a code traded or made, a device
     /// waiting or answered).
     changed: watch::Sender<u64>,
-    /// How many times the file was written.
-    #[cfg(test)]
-    writes: std::sync::atomic::AtomicUsize,
     /// The one code of a test that drives browsers ([`Self::for_browsers`]).
     #[cfg(test)]
     fixed: Option<String>,
@@ -301,29 +216,20 @@ impl std::fmt::Debug for Pairing {
 }
 
 impl Default for Pairing {
-    /// A pairing whose sessions are kept nowhere.
     fn default() -> Self {
-        Self::with_sessions(VecDeque::new(), None)
-    }
-}
-
-impl Pairing {
-    fn with_sessions(sessions: VecDeque<PageSession>, file: Option<PathBuf>) -> Self {
         Self {
-            code: Mutex::new(None),
-            asked: Mutex::default(),
-            kept: Mutex::new(Kept { sessions, file }),
+            state: Mutex::default(),
             feed: None,
             changed: watch::Sender::new(0),
-            #[cfg(test)]
-            writes: Default::default(),
             #[cfg(test)]
             fixed: None,
         }
     }
+}
 
+impl Pairing {
     /// A pairing for a test that drives browsers, whose code is always
-    /// `code`, for any number of trades.
+    /// `code`, for any number of trades, and whose devices go straight in.
     #[cfg(test)]
     pub(crate) fn for_browsers(code: &str) -> Self {
         Self {
@@ -332,35 +238,22 @@ impl Pairing {
         }
     }
 
-    /// The pairing of the session whose folder is `dir`, with the sessions
-    /// kept in its [`SESSIONS_FILE`](super::SESSIONS_FILE). The key an older
-    /// version kept in the folder is deleted, and so is a sessions file of an
-    /// older format, so the cookies traded for that key end.
+    /// The pairing of the session whose folder is `dir`. The key an older
+    /// version kept there in plain text is deleted, and so are the hashes of
+    /// the cookies traded for it, which end.
     pub fn open(dir: &Path) -> Self {
-        let old_key = dir.join(OLD_KEY_FILE);
-        if std::fs::symlink_metadata(&old_key).is_ok()
-            && let Err(error) = std::fs::remove_file(&old_key)
-        {
-            log::warn!(
-                "could not delete the web page's old key in {} ({error})",
-                old_key.display()
-            );
-        }
-        let file = dir.join(super::SESSIONS_FILE);
-        let sessions = match read_sessions(&file, now_secs()) {
-            Read::Sessions(sessions) => sessions,
-            Read::Nothing => VecDeque::new(),
-            Read::Other => {
-                if let Err(error) = std::fs::remove_file(&file) {
-                    log::warn!(
-                        "could not delete the web page's old sessions in {} ({error})",
-                        file.display()
-                    );
-                }
-                VecDeque::new()
+        for name in OLD_FILES {
+            let old = dir.join(name);
+            if std::fs::symlink_metadata(&old).is_ok()
+                && let Err(error) = std::fs::remove_file(&old)
+            {
+                log::warn!(
+                    "could not delete the web page's old {} ({error})",
+                    old.display()
+                );
             }
-        };
-        Self::with_sessions(sessions, Some(file))
+        }
+        Self::default()
     }
 
     /// The same pairing, telling `feed` of each device let in.
@@ -380,20 +273,20 @@ impl Pairing {
         if let Some(fixed) = &self.fixed {
             return fixed.clone();
         }
-        let mut code = lock(&self.code);
-        match code.as_ref() {
+        let mut state = lock(&self.state);
+        match state.code.as_ref() {
             Some(current) if !current.expired(now) => current.text.clone(),
-            _ => code.insert(Code::new(now)).text.clone(),
+            _ => state.code.insert(Code::new(now)).text.clone(),
         }
     }
 
     /// Makes a new code for the link, in place of the one out, as showing
     /// the links does, so the link shown works for its whole lifetime.
     pub fn new_code(&self) -> String {
-        let text = lock(&self.code)
-            .insert(Code::new(Instant::now()))
-            .text
-            .clone();
+        let text = {
+            let mut state = lock(&self.state);
+            state.code.insert(Code::new(Instant::now())).text.clone()
+        };
         self.ring();
         text
     }
@@ -401,46 +294,25 @@ impl Pairing {
     /// Ends the link's code and turns away the devices waiting, as when the
     /// page stops.
     pub fn end_code(&self) {
-        lock(&self.code).take();
-        lock(&self.asked).list.clear();
+        {
+            let mut state = lock(&self.state);
+            state.code = None;
+            state.asked.clear();
+        }
         self.ring();
     }
 
     /// When the status changes next with no one asking, as the code out
     /// expires or a device's wait does.
     pub fn next_expiry(&self) -> Option<Instant> {
-        let code = lock(&self.code)
-            .as_ref()
-            .map(|code| code.made + CODE_LIFETIME);
-        let wait = lock(&self.asked)
-            .list
+        let state = lock(&self.state);
+        let code = state.code.as_ref().map(|code| code.made + CODE_LIFETIME);
+        let wait = state
+            .asked
             .iter()
             .map(|asking| asking.since + WAIT_LIFETIME)
             .min();
         code.into_iter().chain(wait).min()
-    }
-
-    /// Takes `text` as the link's code, if it is the one out and hasn't
-    /// expired at `now`. It works only once.
-    pub(crate) fn trade(&self, text: &str, now: Instant) -> bool {
-        #[cfg(test)]
-        if let Some(fixed) = &self.fixed {
-            return same(fixed, text);
-        }
-        let traded = {
-            let mut code = lock(&self.code);
-            let good = code
-                .as_ref()
-                .is_some_and(|code| !code.expired(now) && same(&code.text, text));
-            if good {
-                code.take();
-            }
-            good
-        };
-        if traded {
-            self.ring();
-        }
-        traded
     }
 
     /// Changes as the code and the devices waiting change, for a status
@@ -449,33 +321,56 @@ impl Pairing {
         self.changed.subscribe()
     }
 
-    /// Has the device whose cookie's hash is `hash`, which traded the code
-    /// just now, wait for the user, and says where it stands. `agent` is its
-    /// User-Agent header and `ip` its address.
-    pub(crate) fn admit(&self, hash: String, agent: &str, ip: IpAddr, now: Instant) -> Standing {
+    fn ring(&self) {
+        self.changed.send_modify(|count| *count += 1);
+    }
+
+    /// Takes `code`, if it is the link's and hasn't expired at `now`, and has
+    /// the device whose cookie's hash is `hash` wait for the user. `agent` is
+    /// its User-Agent header and `ip` its address. `None` when the code
+    /// isn't the link's, which works only once.
+    pub(crate) fn admit(
+        &self,
+        code: &str,
+        hash: String,
+        agent: &str,
+        ip: IpAddr,
+        now: Instant,
+    ) -> Option<Standing> {
         // (A test's browsers go straight in.)
         #[cfg(test)]
-        if self.fixed.is_some() {
-            self.add(hash, now_secs());
-            return Standing::In;
+        if let Some(fixed) = &self.fixed {
+            if !same(fixed, code) {
+                return None;
+            }
+            lock(&self.state).add(hash, now_secs());
+            return Some(Standing::In);
         }
         {
-            let mut asked = lock(&self.asked);
-            asked.prune(now);
-            asked.last += 1;
+            let mut state = lock(&self.state);
+            let good = state
+                .code
+                .as_ref()
+                .is_some_and(|out| !out.expired(now) && same(&out.text, code));
+            if !good {
+                return None;
+            }
+            state.code = None;
+            state.asked.retain(|asking| !asking.expired(now));
+            state.last += 1;
             let request = DeviceRequest {
-                id: asked.last,
+                id: state.last,
                 device: device_name(agent),
                 from: place(ip),
             };
-            asked.list.push(Asking {
+            state.asked.push(Asking {
                 request,
                 hash,
                 since: now,
             });
         }
         self.ring();
-        Standing::Waiting
+        Some(Standing::Waiting)
     }
 
     /// The devices waiting for the user, oldest first.
@@ -484,10 +379,10 @@ impl Pairing {
     }
 
     fn requests_at(&self, now: Instant) -> Vec<DeviceRequest> {
-        let mut asked = lock(&self.asked);
-        asked.prune(now);
-        asked
-            .list
+        let mut state = lock(&self.state);
+        state.asked.retain(|asking| !asking.expired(now));
+        state
+            .asked
             .iter()
             .map(|asking| asking.request.clone())
             .collect()
@@ -503,24 +398,26 @@ impl Pairing {
     }
 
     fn answer_at(&self, id: u64, allow: bool, now: Instant) -> Option<DeviceRequest> {
-        let asking = {
-            let mut asked = lock(&self.asked);
-            asked.prune(now);
-            let index = asked
-                .list
+        let request = {
+            let mut state = lock(&self.state);
+            state.asked.retain(|asking| !asking.expired(now));
+            let index = state
+                .asked
                 .iter()
                 .position(|asking| asking.request.id == id)?;
-            asked.list.remove(index)
-        };
-        if allow {
-            self.add(asking.hash, now_secs());
-            if let Some(feed) = &self.feed {
-                let text = format!("{} can open the web page.", asking.request.named());
-                feed.notice(super::Level::Info, &text);
+            let asking = state.asked.remove(index);
+            // In the same step, so the device is always waiting or in.
+            if allow {
+                state.add(asking.hash, now_secs());
             }
+            asking.request
+        };
+        if allow && let Some(feed) = &self.feed {
+            let text = format!("{} can open the web page.", request.named());
+            feed.notice(super::Level::Info, &text);
         }
         self.ring();
-        Some(asking.request)
+        Some(request)
     }
 
     /// Where the cookie whose hash is `hash` stands at `now`. Ended
@@ -530,28 +427,28 @@ impl Pairing {
     }
 
     fn standing_at(&self, hash: &str, now: u64, instant: Instant) -> Standing {
-        if self.has(hash, now) {
-            return Standing::In;
-        }
-        let mut asked = lock(&self.asked);
-        asked.prune(instant);
-        if asked.list.iter().any(|asking| same(&asking.hash, hash)) {
+        let mut state = lock(&self.state);
+        state.prune(instant, now);
+        if state
+            .sessions
+            .iter()
+            .any(|session| same(&session.hash, hash))
+        {
+            Standing::In
+        } else if state.asked.iter().any(|asking| same(&asking.hash, hash)) {
             Standing::Waiting
         } else {
             Standing::Out
         }
     }
 
-    fn ring(&self) {
-        self.changed.send_modify(|count| *count += 1);
-    }
-
-    /// Whether the session with the cookie hash `hash` is alive at `now`.
+    /// Whether the session with the cookie hash `hash` is let in at `now`.
     /// Ended sessions are forgotten.
     pub(crate) fn has(&self, hash: &str, now: u64) -> bool {
-        let mut kept = lock(&self.kept);
-        self.prune(&mut kept, now);
-        kept.sessions
+        let mut state = lock(&self.state);
+        state.sessions.retain(|session| session.alive(now));
+        state
+            .sessions
             .iter()
             .any(|session| same(&session.hash, hash))
     }
@@ -559,135 +456,60 @@ impl Pairing {
     /// Whether the session with the cookie hash `hash` is alive at `now`,
     /// forgetting none.
     pub(crate) fn is_alive(&self, hash: &str, now: u64) -> bool {
-        lock(&self.kept)
+        lock(&self.state)
             .sessions
             .iter()
             .any(|session| same(&session.hash, hash) && session.alive(now))
     }
 
     /// Renews the session with the cookie hash `hash` at `now`, if it is
-    /// alive, and returns the cookie's age limit. The file has the renewal
-    /// once the one it holds is [`SAVE_RENEWAL_AFTER`] old.
+    /// alive, and returns the cookie's age limit.
     pub(crate) fn renew(&self, hash: &str, now: u64) -> Option<u64> {
-        let mut kept = lock(&self.kept);
-        self.prune(&mut kept, now);
-        let session = kept
+        let mut state = lock(&self.state);
+        state.sessions.retain(|session| session.alive(now));
+        let session = state
             .sessions
             .iter_mut()
             .find(|session| same(&session.hash, hash))?;
         session.renewed = session.renewed.max(now);
-        let max_age = session.max_age(now);
-        if session.renewed.saturating_sub(session.saved) >= SAVE_RENEWAL_AFTER {
-            self.save(&mut kept);
-        }
-        Some(max_age)
+        Some(session.max_age(now))
     }
 
-    /// Adds a session with the cookie hash `hash`, opened at `now`. Ended
-    /// sessions are forgotten first, then the ones opened first while there
-    /// are too many.
+    /// Lets in the session with the cookie hash `hash`, opened at `now`, as
+    /// a device let in does.
+    #[cfg(test)]
     pub(crate) fn add(&self, hash: String, now: u64) {
-        let mut kept = lock(&self.kept);
-        kept.sessions.retain(|session| session.alive(now));
-        while kept.sessions.len() >= MAX_SESSIONS {
-            let first = (0..kept.sessions.len()).min_by_key(|&index| kept.sessions[index].opened);
-            kept.sessions.remove(first.unwrap_or_default());
-        }
-        kept.sessions.push_back(PageSession::new(hash, now));
-        self.save(&mut kept);
+        lock(&self.state).add(hash, now);
     }
 
-    /// Ends every session, the link's code and the devices' waits, and
-    /// deletes the file the sessions are kept in. When it can't be deleted, it is emptied, and
-    /// when that fails too, the error says what to delete.
-    pub fn forget(&self) -> Result<(), String> {
-        self.end_code();
-        let path = {
-            let mut kept = lock(&self.kept);
-            kept.sessions.clear();
-            kept.file.clone()
-        };
-        let Some(path) = path else {
-            return Ok(());
-        };
-        let error = match std::fs::remove_file(&path) {
-            Ok(()) => return Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => error,
-        };
-        let empty = serde_json::to_string(&SessionsFile {
-            version: FILE_VERSION,
-            sessions: Vec::new(),
-        })
-        .unwrap_or_default();
-        if super::write_private_replacing(&path, &empty).is_ok() {
-            return Ok(());
+    /// Ends every session, the link's code and the devices' waits.
+    pub fn forget(&self) {
+        {
+            let mut state = lock(&self.state);
+            state.code = None;
+            state.asked.clear();
+            state.sessions.clear();
         }
-        Err(format!(
-            "Couldn't end the web page's saved sessions ({error}). Delete {} to end them.",
-            path.display()
-        ))
-    }
-
-    /// Forgets the sessions ended at `now`, in the file too.
-    fn prune(&self, kept: &mut Kept, now: u64) {
-        let before = kept.sessions.len();
-        kept.sessions.retain(|session| session.alive(now));
-        if kept.sessions.len() != before {
-            self.save(kept);
-        }
-    }
-
-    /// Writes the sessions to their file, readable by the user only.
-    fn save(&self, kept: &mut Kept) {
-        let Some(path) = &kept.file else {
-            return;
-        };
-        #[cfg(test)]
-        self.writes
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let file = SessionsFile {
-            version: FILE_VERSION,
-            sessions: kept.sessions.iter().cloned().collect(),
-        };
-        let written = serde_json::to_string(&file)
-            .map_err(std::io::Error::other)
-            .and_then(|text| super::write_private_replacing(path, &text));
-        match written {
-            Ok(()) => {
-                for session in &mut kept.sessions {
-                    session.saved = session.renewed;
-                }
-            }
-            Err(error) => log::warn!(
-                "could not keep the web page's sessions in {} ({error})",
-                path.display()
-            ),
-        }
+        self.ring();
     }
 
     /// The sessions let in, oldest first.
     #[cfg(test)]
     pub(crate) fn sessions(&self) -> Vec<PageSession> {
-        lock(&self.kept).sessions.iter().cloned().collect()
+        lock(&self.state).sessions.iter().cloned().collect()
     }
 
     /// Changes the session with the cookie hash `hash`.
     #[cfg(test)]
     pub(crate) fn change(&self, hash: &str, edit: impl FnOnce(&mut PageSession)) {
-        let mut kept = lock(&self.kept);
+        let mut state = lock(&self.state);
         edit(
-            kept.sessions
+            state
+                .sessions
                 .iter_mut()
                 .find(|session| session.hash == hash)
                 .unwrap(),
         );
-    }
-
-    /// How many times the sessions file was written.
-    #[cfg(test)]
-    pub(crate) fn writes(&self) -> usize {
-        self.writes.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 
@@ -766,6 +588,24 @@ fn place(ip: IpAddr) -> String {
 mod tests {
     use super::*;
 
+    const LAN: &str = "192.168.1.23";
+
+    /// Trades the code out at `now` for the device of the cookie `cookie`,
+    /// which then waits.
+    fn ask(pairing: &Pairing, cookie: &str, agent: &str, from: &str, now: Instant) -> Standing {
+        let code = pairing.code_at(now);
+        let ip = from.parse().unwrap();
+        pairing
+            .admit(&code, digest(cookie), agent, ip, now)
+            .unwrap()
+    }
+
+    /// Whether `code` trades at `now`.
+    fn trades(pairing: &Pairing, code: &str, now: Instant) -> bool {
+        let ip = LAN.parse().unwrap();
+        pairing.admit(code, digest(code), "", ip, now).is_some()
+    }
+
     /// A code works once, until it expires, and the next takes its place.
     #[test]
     fn a_code_works_once_and_for_ten_minutes() {
@@ -774,25 +614,25 @@ mod tests {
         let code = pairing.code_at(start);
         assert!(code.len() >= 32, "{code}");
         assert_eq!(pairing.code_at(start), code, "it stays until used");
-        assert!(!pairing.trade("not-the-code", start));
-        assert!(pairing.trade(&code, start + Duration::from_secs(60)));
-        assert!(!pairing.trade(&code, start + Duration::from_secs(61)));
+        assert!(!trades(&pairing, "not-the-code", start));
+        assert!(trades(&pairing, &code, start + Duration::from_secs(60)));
+        assert!(!trades(&pairing, &code, start + Duration::from_secs(61)));
         let next = pairing.code_at(start + Duration::from_secs(61));
         assert_ne!(next, code);
         let late = start + Duration::from_secs(61) + CODE_LIFETIME;
-        assert!(!pairing.trade(&next, late), "expired");
+        assert!(!trades(&pairing, &next, late), "expired");
         let after = pairing.code_at(late);
         assert_ne!(after, next);
-        assert!(pairing.trade(&after, late));
+        assert!(trades(&pairing, &after, late));
         // A new code ends the one out.
         let out = pairing.code();
         let fresh = pairing.new_code();
         assert_ne!(fresh, out);
-        assert!(!pairing.trade(&out, Instant::now()));
+        assert!(!trades(&pairing, &out, Instant::now()));
         // So does the page stopping.
         let out = pairing.code();
         pairing.end_code();
-        assert!(!pairing.trade(&out, Instant::now()));
+        assert!(!trades(&pairing, &out, Instant::now()));
     }
 
     /// A device that traded the code waits until the user lets it in or
@@ -805,8 +645,7 @@ mod tests {
         let mut changes = pairing.changes();
         let now = Instant::now();
         let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1";
-        let lan: IpAddr = "192.168.1.23".parse().unwrap();
-        let standing = pairing.admit(digest("phone"), iphone, lan, now);
+        let standing = ask(&pairing, "phone", iphone, LAN, now);
         assert_eq!(standing, Standing::Waiting);
         assert!(changes.has_changed().unwrap());
         assert_eq!(
@@ -823,19 +662,14 @@ mod tests {
             [DeviceRequest {
                 id: 1,
                 device: "Safari on iPhone".into(),
-                from: "192.168.1.23".into(),
+                from: LAN.into(),
             }]
         );
         assert_eq!(
             asked[0].asks(),
             "Safari on iPhone (192.168.1.23) asks to open the web page"
         );
-        pairing.admit(
-            digest("script"),
-            "curl/8.5.0",
-            "127.0.0.1".parse().unwrap(),
-            now,
-        );
+        ask(&pairing, "script", "curl/8.5.0", "127.0.0.1", now);
         assert_eq!(pairing.requests()[1].named(), "curl (this computer)");
 
         changes.mark_unchanged();
@@ -862,7 +696,7 @@ mod tests {
         );
 
         // Unanswered, a device is turned away after 10 minutes.
-        pairing.admit(digest("late"), iphone, lan, now);
+        ask(&pairing, "late", iphone, LAN, now);
         let late = now + WAIT_LIFETIME;
         let just = late - Duration::from_secs(1);
         assert_eq!(
@@ -877,17 +711,54 @@ mod tests {
         assert_eq!(pairing.answer_at(3, true, late), None);
 
         // The page stopping turns the devices waiting away, and so does
-        // ending its sessions.
-        for end in [Pairing::end_code as fn(&Pairing), |pairing| {
-            pairing.forget().unwrap()
-        }] {
-            pairing.admit(digest("waiting"), iphone, lan, Instant::now());
+        // ending its sessions, which ends those let in too.
+        for end in [Pairing::end_code, Pairing::forget] {
+            ask(&pairing, "waiting", iphone, LAN, Instant::now());
             end(&pairing);
             assert_eq!(
                 pairing.standing(&digest("waiting"), now_secs()),
                 Standing::Out
             );
             assert!(pairing.requests().is_empty());
+        }
+        assert_eq!(
+            pairing.standing(&digest("phone"), now_secs()),
+            Standing::Out
+        );
+    }
+
+    /// A device the user lets in is waiting or in at every moment, never
+    /// out, while its page asks where it stands from other threads.
+    #[test]
+    fn a_device_let_in_is_never_out_on_the_way() {
+        const ROUNDS: usize = 200;
+        let pairing = std::sync::Arc::new(Pairing::default());
+        for round in 0..ROUNDS {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let cookie = format!("phone-{round}");
+            ask(&pairing, &cookie, "", LAN, Instant::now());
+            let id = pairing.requests().last().unwrap().id;
+            let pollers: Vec<_> = (0..3)
+                .map(|_| {
+                    let pairing = pairing.clone();
+                    let hash = digest(&cookie);
+                    std::thread::spawn(move || {
+                        loop {
+                            match pairing.standing(&hash, now_secs()) {
+                                Standing::In => return true,
+                                Standing::Waiting if Instant::now() < deadline => {
+                                    std::thread::yield_now()
+                                }
+                                _ => return false,
+                            }
+                        }
+                    })
+                })
+                .collect();
+            pairing.answer(id, true).unwrap();
+            for poller in pollers {
+                assert!(poller.join().unwrap(), "round {round} saw it out");
+            }
         }
     }
 
@@ -897,11 +768,12 @@ mod tests {
         let pairing = Pairing::default();
         assert_eq!(pairing.next_expiry(), None);
         let start = Instant::now();
+        ask(&pairing, "phone", "", "10.0.0.2", start);
         let later = start + Duration::from_secs(60);
         pairing.code_at(later);
-        assert_eq!(pairing.next_expiry(), Some(later + CODE_LIFETIME));
-        pairing.admit(digest("phone"), "", "10.0.0.2".parse().unwrap(), start);
         assert_eq!(pairing.next_expiry(), Some(start + WAIT_LIFETIME));
+        pairing.answer(1, false);
+        assert_eq!(pairing.next_expiry(), Some(later + CODE_LIFETIME));
     }
 
     /// A device is named by its browser and system, a program by its plain
@@ -949,7 +821,7 @@ mod tests {
         let mut changes = pairing.changes();
         let code = pairing.code();
         assert!(!changes.has_changed().unwrap());
-        assert!(pairing.trade(&code, Instant::now()));
+        assert!(trades(&pairing, &code, Instant::now()));
         assert!(changes.has_changed().unwrap());
         changes.mark_unchanged();
         pairing.new_code();
@@ -957,74 +829,31 @@ mod tests {
     }
 
     /// Opening a session's folder deletes the key an older version kept in
-    /// plain text, and a sessions file of the older format, whose cookies
-    /// were traded for that key.
+    /// plain text and the hashes of the cookies traded for it, and a file
+    /// planted there lets no one in, in an older version's format or this
+    /// one's.
     #[test]
-    fn an_older_versions_key_and_sessions_are_deleted() {
+    fn files_in_the_sessions_folder_let_no_one_in() {
         let temp = tempfile::tempdir().unwrap();
-        let key = temp.path().join(OLD_KEY_FILE);
+        let key = temp.path().join("remote.key");
         std::fs::write(&key, "Kq3xv9TnWb2LmzR8cYd5HsQw\n").unwrap();
-        let file = temp.path().join(super::super::SESSIONS_FILE);
+        let sessions = temp.path().join("remote-sessions.json");
         let now = now_secs();
-        let old = serde_json::json!({
-            "key": digest("Kq3xv9TnWb2LmzR8cYd5HsQw"),
-            "sessions": [{"hash": digest("cookie"), "opened": now, "renewed": now}],
-        });
-        std::fs::write(&file, old.to_string()).unwrap();
-        let pairing = Pairing::open(temp.path());
-        assert!(!key.exists());
-        assert!(!file.exists());
-        assert!(!pairing.has(&digest("cookie"), now));
-
-        // A file of this format is kept, with its live sessions.
-        pairing.add(digest("cookie"), now);
-        let again = Pairing::open(temp.path());
-        assert!(again.has(&digest("cookie"), now));
-        let text = std::fs::read_to_string(&file).unwrap();
-        assert!(!text.contains("\"cookie\""), "{text}");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
+        let session = serde_json::json!({"hash": digest("cookie"), "opened": now, "renewed": now});
+        for planted in [
+            serde_json::json!({"key": digest("Kq3xv9TnWb2LmzR8cYd5HsQw"), "sessions": [session]}),
+            serde_json::json!({"version": 2, "sessions": [session]}),
+        ] {
+            std::fs::write(&sessions, planted.to_string()).unwrap();
+            let pairing = Pairing::open(temp.path());
+            assert!(!key.exists());
+            assert!(!sessions.exists());
+            assert_eq!(pairing.standing(&digest("cookie"), now), Standing::Out);
         }
-    }
-
-    /// Forgetting ends the sessions and the code, and deletes their file.
-    /// When it can't be deleted or replaced, the error says what to delete.
-    #[test]
-    fn forgetting_ends_the_sessions_and_the_code() {
-        let temp = tempfile::tempdir().unwrap();
+        // Nothing of a device let in is written there.
         let pairing = Pairing::open(temp.path());
-        let now = now_secs();
-        pairing.add(digest("cookie"), now);
-        let code = pairing.code();
-        let file = temp.path().join(super::super::SESSIONS_FILE);
-        assert!(file.exists());
-        assert_eq!(pairing.forget(), Ok(()));
-        assert!(!file.exists());
-        assert!(!pairing.has(&digest("cookie"), now));
-        assert!(!pairing.trade(&code, Instant::now()));
-        assert_eq!(pairing.forget(), Ok(()), "none were kept");
-
-        // Sessions added after are kept again.
-        pairing.add(digest("later"), now);
-        assert!(Pairing::open(temp.path()).has(&digest("later"), now));
-
-        // A folder in the file's place can be neither.
-        std::fs::remove_file(&file).unwrap();
-        std::fs::create_dir(&file).unwrap();
-        std::fs::write(file.join("inside"), "").unwrap();
-        let error = pairing.forget().unwrap_err();
-        assert!(
-            error.starts_with("Couldn't end the web page's saved sessions (")
-                && error.ends_with(&format!("Delete {} to end them.", file.display())),
-            "{error}"
-        );
-        let names: Vec<_> = std::fs::read_dir(temp.path())
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect();
-        assert_eq!(names.len(), 1, "no file is left behind: {names:?}");
+        ask(&pairing, "phone", "", LAN, Instant::now());
+        pairing.answer(1, true).unwrap();
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
     }
 }

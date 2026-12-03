@@ -43,7 +43,7 @@ pub mod spacing;
 mod uploads;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use base64::Engine;
@@ -747,41 +747,6 @@ pub fn random_token(bytes: usize) -> String {
     let mut buffer = vec![0u8; bytes];
     getrandom::fill(&mut buffer).expect("the operating system gives random bytes");
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buffer)
-}
-
-/// The file in the session's folder that keeps the page's sessions, by the
-/// hashes of their cookies, so they outlast a restart of the page or of Arko.
-/// `/remote off` and `/remote new-key` end them.
-pub const SESSIONS_FILE: &str = "remote-sessions.json";
-
-/// Writes `text` to `path` in place of what it held, readable by the user
-/// only, to a file of its own beside it first, then renamed over it.
-pub(crate) fn write_private_replacing(path: &Path, text: &str) -> std::io::Result<()> {
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(format!(".{}.tmp", random_token(9)));
-    let temporary = std::path::PathBuf::from(temporary);
-    write_private(&temporary, text).inspect_err(|error| {
-        if error.kind() != std::io::ErrorKind::AlreadyExists {
-            let _ = std::fs::remove_file(&temporary);
-        }
-    })?;
-    std::fs::rename(&temporary, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temporary);
-    })
-}
-
-fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()
 }
 
 /// Where to serve, an address with a port or without one.

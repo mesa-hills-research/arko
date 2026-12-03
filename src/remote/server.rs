@@ -477,18 +477,26 @@ impl App {
             .map(|failures| failures.until - now)
     }
 
-    /// Takes `code` from `ip` as the link's code, which works once. An
-    /// address that sent too many wrong ones waits first.
-    fn trade_code(&self, ip: IpAddr, code: &str) -> Result<(), Refusal> {
+    /// Takes `code` from `ip` as the link's code, which works once, for the
+    /// cookie whose hash is `hash`, of the device whose User-Agent is
+    /// `agent`, and says where the cookie stands. An address that sent too
+    /// many wrong codes waits first.
+    fn trade_code(
+        &self,
+        ip: IpAddr,
+        code: &str,
+        hash: String,
+        agent: &str,
+    ) -> Result<Standing, Refusal> {
         if let Some(wait) = self.wait(ip) {
             return Err(Refusal::Wait(wait));
         }
         let now = Instant::now();
-        let traded = self.pairing.trade(code, now);
+        let standing = self.pairing.admit(code, hash, agent, ip, now);
         let mut failures = lock(&self.failures);
-        if traded {
+        if let Some(standing) = standing {
             failures.remove(&ip);
-            return Ok(());
+            return Ok(standing);
         }
         if failures.len() > 1000 {
             failures.retain(|_, failures| now.duration_since(failures.last) < MAX_WAIT * 2);
@@ -688,22 +696,17 @@ async fn session_open(
     let Ok(body) = serde_json::from_slice::<KeyBody>(&body) else {
         return (StatusCode::BAD_REQUEST, error_body("send {\"key\": ...}")).into_response();
     };
-    if let Err(refusal) = app.trade_code(peer.ip(), body.key.trim()) {
-        return refusal.into_response();
-    }
     let token = super::random_token(32);
     let agent = headers
         .get(header::USER_AGENT)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default();
-    let (status, max_age) =
-        match app
-            .pairing
-            .admit(digest(&token), agent, peer.ip(), Instant::now())
-        {
-            Standing::In => (StatusCode::NO_CONTENT, SESSION_LIFETIME),
-            _ => (StatusCode::ACCEPTED, WAIT_LIFETIME),
-        };
+    let (status, max_age) = match app.trade_code(peer.ip(), body.key.trim(), digest(&token), agent)
+    {
+        Ok(Standing::In) => (StatusCode::NO_CONTENT, SESSION_LIFETIME),
+        Ok(_) => (StatusCode::ACCEPTED, WAIT_LIFETIME),
+        Err(refusal) => return refusal.into_response(),
+    };
     let cookie = app.set_cookie(&token, max_age.as_secs());
     (status, [(header::SET_COOKIE, cookie)]).into_response()
 }
@@ -717,10 +720,14 @@ struct DeviceAnswer {
 /// `POST /api/devices` with `{"id": N, "allow": true}` lets in the device
 /// that waits as request N, or with `false` turns it away. Only a device let
 /// in before can answer, so none answers for itself. 404 when no device
-/// waits by that number.
+/// waits by that number, and 409 from a page of another feed, since the
+/// numbers start again with Arko.
 async fn answer_device(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
     if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
+    }
+    if other_feed(&app, &body) {
+        return not_this_feed();
     }
     let Ok(answer) = serde_json::from_slice::<DeviceAnswer>(&body) else {
         return (
@@ -1156,8 +1163,9 @@ fn other_feed(app: &App, body: &[u8]) -> bool {
         .is_some_and(|feed| feed != format!("{:016x}", app.feed.id()))
 }
 
-/// The 409 for a stop, a move to the background or a job's stop from a
-/// page of another feed, because its call and turn were another session's.
+/// The 409 for a stop, a move to the background, a job's stop or a device's
+/// answer from a page of another feed, because its call, turn or request
+/// were another session's.
 fn not_this_feed() -> Response {
     (
         StatusCode::CONFLICT,
@@ -1874,10 +1882,7 @@ fn encoded(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::pairing::{
-        FILE_VERSION, MAX_SESSIONS, MAX_SESSIONS_FILE, PageSession, SAVE_RENEWAL_AFTER,
-        SESSION_CAP, SessionsFile, kept_sessions,
-    };
+    use super::super::pairing::{MAX_SESSIONS, SESSION_CAP};
     use super::super::{Confirm, DeviceRequest, Refusal};
     use super::*;
 
@@ -2082,18 +2087,18 @@ mod tests {
         assert!(app.session_at(&headers, opened + 12 * hour).is_none());
     }
 
-    /// The sessions are kept in the session's folder by their hashes, so a
-    /// page started again lets them in.
+    /// The sessions end with Arko. Nothing of them is kept in the session's
+    /// folder, so the next Arko lets none in.
     #[test]
-    fn sessions_outlast_a_restart() {
+    fn sessions_end_with_arko() {
         let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
-        let token = bare_app(Arc::new(Pairing::open(temp.path()))).new_session(now_secs());
-        let text = std::fs::read_to_string(&file).unwrap();
-        assert!(!text.contains(&token), "{text}");
+        let app = bare_app(Arc::new(Pairing::open(temp.path())));
+        let token = app.new_session(now_secs());
+        assert!(app.has_session(&with_cookie(&token)));
+        assert!(!app.has_session(&with_cookie("someone-elses")));
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
         let again = bare_app(Arc::new(Pairing::open(temp.path())));
-        assert!(again.has_session(&with_cookie(&token)));
-        assert!(!again.has_session(&with_cookie("someone-elses")));
+        assert!(!again.has_session(&with_cookie(&token)));
     }
 
     #[test]
@@ -3294,6 +3299,15 @@ mod tests {
                     .status()
             }
         };
+        // A page of another feed (Arko restarted since, and numbers its
+        // requests from 1 again) answers nothing.
+        let stale =
+            serde_json::json!({ "id": waiting[0].id, "allow": true, "feed": "0000000000000001" });
+        let response = served
+            .post("/api/devices", Some(&phone), &stale.to_string())
+            .await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(served.pairing.requests().len(), 2);
         assert_eq!(
             answer(waiting[0].id, true, &phone).await,
             StatusCode::NO_CONTENT
@@ -4265,57 +4279,13 @@ mod tests {
         again.login().await;
     }
 
-    /// A server on `feed` that keeps its sessions in the session folder
-    /// `dir`.
-    fn serve_keeping(feed: &Feed, dir: &Path) -> Served {
-        let (actions, received) = mpsc::unbounded_channel();
-        let (temp, project) = project();
-        let pairing = Arc::new(Pairing::open(dir));
-        let server = Server::start(
-            "127.0.0.1:0".parse().unwrap(),
-            pairing.clone(),
-            Info::default(),
-            feed.clone(),
-            Images::default(),
-            actions,
-            Arc::new(Still),
-            project,
-        )
-        .unwrap();
-        Served {
-            base: format!("http://{}", server.addr()),
-            server,
-            pairing,
-            actions: received,
-            http: arko_ai::http_client(),
-            project: temp,
-        }
-    }
-
-    /// A session record with the cookie hash of `token`.
-    fn record(token: &str, opened: u64, renewed: u64) -> PageSession {
-        PageSession {
-            renewed,
-            ..PageSession::new(digest(token), opened)
-        }
-    }
-
-    fn write_kept(file: &Path, sessions: Vec<PageSession>) {
-        let kept = SessionsFile {
-            version: FILE_VERSION,
-            sessions,
-        };
-        std::fs::write(file, serde_json::to_string(&kept).unwrap()).unwrap();
-    }
-
     /// A stream let in with a session cookie sends nothing once its session
     /// ends, whether it was idle too long, reached its 7 days or was evicted,
     /// and the page asks for the key again.
     #[tokio::test]
     async fn a_stream_sends_nothing_once_its_session_ends() {
-        let temp = tempfile::tempdir().unwrap();
         let feed = Feed::new("main");
-        let served = serve_keeping(&feed, temp.path());
+        let served = serve(&feed);
         let pairing = served.pairing.clone();
         for ending in ["idle", "capped", "evicted"] {
             let cookie = served.login().await;
@@ -4362,9 +4332,8 @@ mod tests {
     /// without a session get no cookie.
     #[tokio::test]
     async fn the_stream_renews_the_session_cookie_and_others_get_none() {
-        let temp = tempfile::tempdir().unwrap();
         let feed = Feed::new("main");
-        let served = serve_keeping(&feed, temp.path());
+        let served = serve(&feed);
         let cookie = served.login().await;
         let set_cookie = |response: &reqwest::Response| {
             response
@@ -4413,14 +4382,75 @@ mod tests {
         served.server.stop().await;
     }
 
+    /// A cookie whose hash a program wrote in the session's folder, in the
+    /// file older versions kept, lets nothing in when the page starts.
+    #[tokio::test]
+    async fn a_cookie_planted_in_the_sessions_folder_lets_nothing_in() {
+        let temp = tempfile::tempdir().unwrap();
+        let now = now_secs();
+        let planted = serde_json::json!({
+            "version": 2,
+            "sessions": [{"hash": digest("planted-cookie"), "opened": now, "renewed": now}],
+        });
+        std::fs::write(
+            temp.path().join("remote-sessions.json"),
+            planted.to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            temp.path().join("remote.key"),
+            "planted-key-0123456789abcdef",
+        )
+        .unwrap();
+        let (actions, mut received) = mpsc::unbounded_channel();
+        let (_project_dir, project) = project();
+        let server = Server::start(
+            "127.0.0.1:0".parse().unwrap(),
+            Arc::new(Pairing::open(temp.path())),
+            Info::default(),
+            Feed::new("main"),
+            Images::default(),
+            actions,
+            Arc::new(Still),
+            project,
+        )
+        .unwrap();
+        let base = format!("http://{}", server.addr());
+        let cookie = format!("arko_remote_{}=planted-cookie", server.addr().port());
+        let http = arko_ai::http_client();
+        for (path, body) in [
+            (
+                "/api/approvals",
+                r#"{"choices": [{"id": "a1", "approve": true}]}"#,
+            ),
+            ("/api/message", r#"{"text": "/outside on"}"#),
+        ] {
+            let response = http
+                .post(format!("{base}{path}"))
+                .header(header::COOKIE, &cookie)
+                .body(body)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
+        let response = http
+            .post(format!("{base}/api/session"))
+            .body(r#"{"key": "planted-key-0123456789abcdef"}"#)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(received.try_recv().is_err());
+        server.stop().await;
+    }
+
     /// Two servers of one session, as while the page moves to another port,
     /// share their sessions. One's logins, renewals and evictions are the
-    /// other's, and the file keeps what both did.
+    /// other's.
     #[test]
     fn servers_of_one_session_share_their_sessions() {
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
-        let pairing = Arc::new(Pairing::open(temp.path()));
+        let pairing = Arc::<Pairing>::default();
         let one = bare_app(pairing.clone());
         let other = bare_app(pairing);
         let now = now_secs();
@@ -4437,15 +4467,10 @@ mod tests {
             other.new_session(later + second);
         }
         assert!(one.session_at(&headers, later + 100).is_none());
-        drop((one, other));
-        // Started again, it stays evicted.
-        let kept = kept_sessions(&file, later + 100);
-        assert_eq!(kept.len(), MAX_SESSIONS);
-        assert!(!kept.iter().any(|session| session.hash == digest(&token)));
     }
 
-    /// A clock set back further than a few minutes ends the sessions in use
-    /// and those kept, rather than letting them last longer.
+    /// A clock set back further than a few minutes ends the sessions in use,
+    /// rather than letting them last longer.
     #[test]
     fn sessions_from_the_future_end() {
         let app = bare_app(Arc::default());
@@ -4459,70 +4484,13 @@ mod tests {
         // An hour back, it ends, and stays ended.
         assert!(app.renew_at(&headers, now - 3600).is_none());
         assert!(app.session_at(&headers, now).is_none());
-
-        // In the file, times in the future, or a renewal before the session
-        // opened, aren't loaded, nor is a record that isn't a hash.
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
-        write_kept(
-            &file,
-            vec![
-                record("good", now - 100, now - 10),
-                record("skewed", now - 100, now + 60),
-                record("future", now, now + 3600),
-                record("opened-in-the-future", now + 3600, now + 3600),
-                record("renewed-before-it-opened", now - 10, now - 100),
-                PageSession::new("not-a-hash".into(), now),
-            ],
-        );
-        let kept: Vec<String> = kept_sessions(&file, now)
-            .into_iter()
-            .map(|session| session.hash)
-            .collect();
-        assert_eq!(kept, [digest("good"), digest("skewed")]);
-    }
-
-    /// A file holding more than 64 sessions keeps the 64 opened last, and a
-    /// file too large keeps none.
-    #[test]
-    fn a_file_keeps_64_sessions_at_most() {
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
-        let now = now_secs();
-        let tokens: Vec<String> = (0..70).map(|index| format!("token-{index}")).collect();
-        // Newest first, as a file written by hand may be.
-        write_kept(
-            &file,
-            tokens
-                .iter()
-                .enumerate()
-                .rev()
-                .map(|(index, token)| record(token, now - 100 + index as u64, now))
-                .collect(),
-        );
-        let kept: Vec<String> = kept_sessions(&file, now)
-            .into_iter()
-            .map(|session| session.hash)
-            .collect();
-        let newest: Vec<String> = tokens[6..].iter().map(|token| digest(token)).collect();
-        assert_eq!(kept, newest);
-
-        let many = (0..3000)
-            .map(|index| record(&format!("token-{index}"), now, now))
-            .collect();
-        write_kept(&file, many);
-        assert!(std::fs::metadata(&file).unwrap().len() > MAX_SESSIONS_FILE);
-        assert!(kept_sessions(&file, now).is_empty());
     }
 
     /// A new session in a full list takes the place of ended ones first, and
-    /// of the one opened first only when all are alive. A restart keeps the
-    /// same.
+    /// of the one opened first only when all are alive.
     #[test]
     fn a_new_session_ends_ended_ones_before_live_ones() {
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
-        let app = bare_app(Arc::new(Pairing::open(temp.path())));
+        let app = bare_app(Arc::default());
         let hour = 3600;
         let now = now_secs();
         let start = now - 13 * hour;
@@ -4540,9 +4508,6 @@ mod tests {
             assert!(app.session_at(&with_cookie(token), now).is_some());
         }
         assert_eq!(app.pairing.sessions().len(), 2);
-        drop(app);
-        let app = bare_app(Arc::new(Pairing::open(temp.path())));
-        assert!(app.session_at(&with_cookie(&first), now).is_some());
 
         // All alive, the 65th ends the one opened first.
         for second in 1..MAX_SESSIONS as u64 - 1 {
@@ -4553,55 +4518,15 @@ mod tests {
         assert_eq!(app.pairing.sessions().len(), MAX_SESSIONS);
         assert!(app.session_at(&with_cookie(&first), now + 100).is_none());
         assert!(app.session_at(&with_cookie(&newest), now + 100).is_some());
-        drop(app);
-        let kept = kept_sessions(&file, now + 100);
-        assert_eq!(kept.len(), MAX_SESSIONS);
-        assert!(!kept.iter().any(|session| session.hash == digest(&first)));
-    }
-
-    /// Checks and renewals write the file only once its renewal is five
-    /// minutes old, and the session lasts from its last renewal meanwhile.
-    #[test]
-    fn renewals_write_the_file_every_five_minutes_at_most() {
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
-        let app = bare_app(Arc::new(Pairing::open(temp.path())));
-        let writes = |app: &App| app.pairing.writes();
-        let now = now_secs();
-        let token = app.new_session(now);
-        let headers = with_cookie(&token);
-        assert_eq!(writes(&app), 1);
-        for second in 0..10 {
-            assert!(app.session_at(&headers, now + second).is_some());
-            assert!(app.renew_at(&headers, now + second).is_some());
-            assert!(app.renew_at(&headers, now + second).is_some());
-        }
-        assert_eq!(writes(&app), 1);
-        // It lasts from its renewal at 9 seconds, kept in memory.
-        let lifetime = SESSION_LIFETIME.as_secs();
-        assert!(app.session_at(&headers, now + 9 + lifetime - 1).is_some());
-        assert_eq!(writes(&app), 1);
-        assert!(app.renew_at(&headers, now + SAVE_RENEWAL_AFTER).is_some());
-        assert_eq!(writes(&app), 2);
-        assert!(
-            app.renew_at(&headers, now + SAVE_RENEWAL_AFTER + 60)
-                .is_some()
-        );
-        assert_eq!(writes(&app), 2);
-        let kept = kept_sessions(&file, now + SAVE_RENEWAL_AFTER);
-        assert_eq!(kept[0].renewed, now + SAVE_RENEWAL_AFTER);
     }
 
     /// `/remote off` ends the sessions of a page this process still serves.
     #[test]
     fn turning_the_page_off_ends_the_sessions_in_use() {
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join(crate::remote::SESSIONS_FILE);
-        let app = bare_app(Arc::new(Pairing::open(temp.path())));
+        let app = bare_app(Arc::default());
         let now = now_secs();
         let token = app.new_session(now);
-        assert_eq!(app.pairing.forget(), Ok(()));
-        assert!(!file.exists());
+        app.pairing.forget();
         assert!(app.session_at(&with_cookie(&token), now).is_none());
     }
 
