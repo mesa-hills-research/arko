@@ -2742,10 +2742,15 @@ mod tests {
                     if body.contains("Show the environment.")
                         && !body.contains("function_call_output")
                     {
+                        // (Whether the environment holds them, without
+                        // printing it, or the keys or the answers in the
+                        // command.)
                         tool_call(
                             "env",
                             crate::shell::SHELL_TOOL_NAME,
-                            serde_json::json!({"command": "env; echo listed"}),
+                            serde_json::json!({
+                                "command": "if env | grep -q -e movedSECRET -e addedSECRET; then echo LEAKED$((1+1)); else echo CLEAN$((1+1)); fi"
+                            }),
                         )
                     } else {
                         reply(&format!("r{index}"), "Done.")
@@ -2818,16 +2823,14 @@ mod tests {
             .find(|body| body.contains("function_call_output"))
             .expect("the command's output went back");
         assert!(
-            output.contains("listed") && output.contains("PATH="),
-            "{output}"
+            output.contains("CLEAN2") && !output.contains("LEAKED2"),
+            "the agents' commands see a key"
         );
         let transcript = format!("{:?}", seam.feed.subscribe().0.items);
-        assert!(transcript.contains("listed"), "{transcript}");
+        assert!(transcript.contains("CLEAN2"), "the command's row");
         for secret in [MOVED, ADDED] {
             assert!(!transcript.contains(secret), "the transcript");
-            for body in &sent {
-                assert!(!body.contains(secret), "a request: {body}");
-            }
+            assert!(!sent.iter().any(|body| body.contains(secret)), "a request");
         }
         quit(seam, running.ended).await;
         // Every file the session wrote, its log and its jobs' output included.
