@@ -28,9 +28,9 @@
 
 ### Code mode
 
-- A tool's result reaches the code as it is, without a pass through JSON in the code runner. With
-  an 8 MB result, the runner's part of the run takes 23 ms where it took 33 ms, and its engine
-  holds 8 MB of the result instead of 16 MB.
+- The code runner hands a tool's result to the code as a string, where its JavaScript engine
+  parsed it from JSON again. With an 8 MB result, the runner's part of the run takes 23 ms where it
+  took 33 ms, and its engine holds 8 MB of the result instead of 16 MB.
 - On Sandbolt 0.2.0, ten million loop steps take 123 ms (126 ms before), a run starts in 2.5 ms
   (2.6 ms) and making an 8 MB string takes 17.4 ms (17.8 ms). A JSON round trip of 100,000
   objects takes 80 ms, up from 77 ms. Code has Temporal, with the ISO calendar, and still no Intl.
