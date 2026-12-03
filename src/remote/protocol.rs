@@ -818,6 +818,8 @@ pub enum Approval {
     WorkerBilling(BillingApproval),
     /// A kept search index an agent wants to remove.
     RemoveIndex(RemoveIndexApproval),
+    /// A file an agent writes in a general folder's `.arko` folder.
+    File(FileApproval),
 }
 
 /// Where a skill or a server is kept.
@@ -839,6 +841,32 @@ impl Scope {
             Scope::User => "every project",
         }
     }
+}
+
+/// What a request's row says for its scope when the project is a general
+/// folder.
+pub const GENERAL_FOLDER: &str = "general folder";
+
+/// The option that saves a profile for the session rather than for a
+/// general folder.
+const ONLY_THIS_SESSION: &str = "Only for this session";
+
+/// Who a save for the project reaches, as a phrase that follows "for",
+/// meaning `this project`, or every session started in `general`, a general
+/// folder.
+fn project_reach(general: Option<&str>) -> String {
+    match general {
+        Some(folder) => format!("every session started in {folder}"),
+        None => Scope::Project.words().to_string(),
+    }
+}
+
+/// The line that says the project is the general folder `folder`.
+fn general_line(folder: &str) -> Detail {
+    Detail::new(
+        Look::Warning,
+        format!("{folder} is a general folder, not a project."),
+    )
 }
 
 /// A worker profile to save.
@@ -878,6 +906,11 @@ pub struct ProfileApproval {
     /// Its standing instructions (empty without any).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub instructions: String,
+    /// The project as the user reads it (`~`), when the profile is saved for
+    /// it and it is a general folder, such as the home folder, so every
+    /// session started there would get it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub general: Option<String>,
 }
 
 /// A skill to save.
@@ -914,6 +947,10 @@ pub struct SkillApproval {
     /// Its files, `SKILL.md` first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<SkillFile>,
+    /// The project as the user reads it (`~`), when the skill is saved for it
+    /// and it is a general folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub general: Option<String>,
 }
 
 /// What an update changes in a skill an agent saved before.
@@ -1026,6 +1063,10 @@ pub struct ServerApproval {
     pub replaces: Option<String>,
     /// The agent's reason, for the user.
     pub why: String,
+    /// The project as the user reads it (`~`), when the server is added for
+    /// it and it is a general folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub general: Option<String>,
 }
 
 /// An environment variable a server gets, and whether it is set.
@@ -1074,6 +1115,30 @@ pub struct RemoveIndexApproval {
     /// Embedding spend on this index in dollars, when non-zero.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embed_cost: Option<f64>,
+}
+
+/// A file an agent writes with `write_file`, `edit_file` or `apply_diff` in
+/// the `.arko` folder of a general folder, which every session started there
+/// reads.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct FileApproval {
+    /// The file as the user reads it, such as `~/.arko/skills/notes/SKILL.md`.
+    pub path: String,
+    /// Its path in the general folder, such as `.arko/skills/notes/SKILL.md`.
+    pub name: String,
+    /// The general folder as the user reads it, such as `~`.
+    pub general: String,
+    /// The call changes part of the file rather than writing it whole.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edit: bool,
+    /// What it writes, meaning the whole text, or the changed lines marked `-` (before)
+    /// and `+` (after) with `…` between the changes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub change: String,
+    /// How many lines the file has after a write whole.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub lines: u64,
 }
 
 fn is_zero_u64(count: &u64) -> bool {
@@ -1270,6 +1335,7 @@ impl Approval {
             Approval::McpServer(_) => "Server",
             Approval::WorkerBilling(_) => "Worker",
             Approval::RemoveIndex(_) => "Index",
+            Approval::File(_) => "File",
         }
     }
 
@@ -1282,30 +1348,54 @@ impl Approval {
             Approval::McpServer(server) => &server.name,
             Approval::WorkerBilling(billing) => &billing.model,
             Approval::RemoveIndex(index) => &index.name,
+            Approval::File(file) => &file.name,
         }
     }
 
-    /// Where it applies, as "every project", "this project", "billed per
-    /// token" for a worker, or "kept index" for removing a kept index.
+    /// The project as the user reads it (`~`), when it is a general folder
+    /// and the request saves for it.
+    pub fn general(&self) -> Option<&str> {
+        match self {
+            Approval::Profile(profile) => profile.general.as_deref(),
+            Approval::Skill(skill) if skill.scope == Scope::Project => skill.general.as_deref(),
+            Approval::McpServer(server) if server.scope == Scope::Project => {
+                server.general.as_deref()
+            }
+            Approval::File(file) => Some(&file.general),
+            _ => None,
+        }
+    }
+
+    /// Where it applies, as "every project", "this project", "general
+    /// folder" for a project that is one, "billed per token" for a worker, or
+    /// "kept index" for removing a kept index.
     pub fn scope(&self) -> &str {
+        if self.general().is_some() {
+            return GENERAL_FOLDER;
+        }
         match self {
             Approval::Profile(profile) => &profile.scope,
             Approval::Skill(skill) => skill.scope.words(),
             Approval::McpServer(server) => server.scope.words(),
             Approval::WorkerBilling(_) => "billed per token",
             Approval::RemoveIndex(_) => "kept index",
+            Approval::File(_) => GENERAL_FOLDER,
         }
     }
 
-    /// Whether it applies to every project (or removes a kept index shared
-    /// across sessions), which the tray's row shows in the warning style.
+    /// Whether it applies to every project, or to every session started in a
+    /// general folder (or removes a kept index shared across sessions), which
+    /// the tray's row shows in the warning style.
     pub fn every_project(&self) -> bool {
+        if self.general().is_some() {
+            return true;
+        }
         match self {
             Approval::Profile(profile) => profile.scope == Scope::User.words(),
             Approval::Skill(skill) => skill.scope == Scope::User,
             Approval::McpServer(server) => server.scope == Scope::User,
             Approval::WorkerBilling(_) => false,
-            Approval::RemoveIndex(_) => true,
+            Approval::RemoveIndex(_) | Approval::File(_) => true,
         }
     }
 
@@ -1349,13 +1439,23 @@ impl Approval {
                 Some(cost) => format!("{} ({} spent)", index.root, money(cost)),
                 None => index.root.clone(),
             },
+            Approval::File(file) if file.edit => "edits it".to_string(),
+            Approval::File(file) => format!("writes {}", plural(file.lines, "line", "lines")),
         }
     }
 
     /// What it asks, as a question, such as "Save the skill release-notes for every
     /// project?"
     pub fn title(&self) -> String {
+        let general = self.general();
         match self {
+            // (The option picks between the two, so the question offers both.)
+            Approval::Profile(profile) if general.is_some() => format!(
+                "Save the worker profile {} for {}, or {}?",
+                profile.name,
+                project_reach(general),
+                ONLY_THIS_SESSION.to_lowercase()
+            ),
             Approval::Profile(profile) => format!(
                 "Save the worker profile {} for {}?",
                 profile.name, profile.scope
@@ -1368,7 +1468,10 @@ impl Approval {
                     "Save"
                 },
                 skill.name,
-                skill.scope.words(),
+                match skill.scope {
+                    Scope::Project => project_reach(general),
+                    Scope::User => skill.scope.words().to_string(),
+                },
                 if skill.auto_load {
                     " and load it into every new conversation"
                 } else {
@@ -1378,13 +1481,23 @@ impl Approval {
             Approval::McpServer(server) => format!(
                 "Add the MCP server {} for {}?",
                 server.name,
-                server.scope.words()
+                match server.scope {
+                    Scope::Project => project_reach(general),
+                    Scope::User => server.scope.words().to_string(),
+                }
             ),
             Approval::WorkerBilling(billing) => {
                 format!("Start a worker on {}, billed per token?", billing.model)
             }
             Approval::RemoveIndex(index) => {
                 format!("Remove the kept index {}?", index.name)
+            }
+            Approval::File(file) => {
+                format!(
+                    "{} {}?",
+                    if file.edit { "Edit" } else { "Write" },
+                    file.path
+                )
             }
         }
     }
@@ -1396,6 +1509,8 @@ impl Approval {
             Approval::WorkerBilling(billing) => {
                 Some(format!("Allow {} for this session", billing.model))
             }
+            // (A profile is the one save that has a session of its own.)
+            Approval::Profile(_) if self.general().is_some() => Some(ONLY_THIS_SESSION.to_string()),
             _ => None,
         }
     }
@@ -1408,6 +1523,16 @@ impl Approval {
             }
         }
         let mut lines = Vec::new();
+        match (self, self.general()) {
+            (Approval::File(_), Some(folder)) => lines.push(Detail::new(
+                Look::Warning,
+                format!(
+                    "{folder} is a general folder, not a project, and every session started there reads its .arko folder."
+                ),
+            )),
+            (_, Some(folder)) => lines.push(general_line(folder)),
+            (_, None) => {}
+        }
         match self {
             Approval::Profile(profile) => {
                 let mut runs = match &profile.effort {
@@ -1554,16 +1679,17 @@ impl Approval {
                     }
                     .to_string(),
                 );
+                let file = match server.general.as_deref() {
+                    Some(folder) => format!(".arko/mcp.json in {folder}"),
+                    None => "this project's .arko/mcp.json".to_string(),
+                };
                 text(
                     &mut lines,
                     match (server.scope, server.ignored) {
-                        (Scope::Project, true) => {
-                            "Kept in this project's .arko/mcp.json, which git ignores."
-                        }
-                        (Scope::Project, false) => "Kept in this project's .arko/mcp.json.",
-                        (Scope::User, _) => "Kept in Arko's mcp.json.",
-                    }
-                    .to_string(),
+                        (Scope::Project, true) => format!("Kept in {file}, which git ignores."),
+                        (Scope::Project, false) => format!("Kept in {file}."),
+                        (Scope::User, _) => "Kept in Arko's mcp.json.".to_string(),
+                    },
                 );
                 if server.shared.is_some() {
                     text(
@@ -1660,6 +1786,16 @@ impl Approval {
                         text(&mut lines, format!("Cost {} in embeddings.", money(cost)));
                     }
                     (false, None) => {}
+                }
+            }
+            Approval::File(file) => {
+                let change = file.change.trim_end();
+                if !change.is_empty() {
+                    lines.push(Detail::new(
+                        Look::Heading,
+                        if file.edit { "Changes" } else { "Text" },
+                    ));
+                    lines.push(Detail::new(Look::Box, change));
                 }
             }
         }

@@ -46,6 +46,7 @@ It updates a skill an agent saved with `edit_skill`, from a whole new version, i
 | For every project | Always |
 | From a URL | Always |
 | With `auto_load: true` | Always |
+| For the project, in a [general folder](arko-folder.md#general-folders) | Always |
 | For the project | Only with `review-skills` on (see [Approvals](approvals.md#what-asks-first)) |
 
 A skill with `auto_load: true` loads into every new conversation, so its request says so, and Arko

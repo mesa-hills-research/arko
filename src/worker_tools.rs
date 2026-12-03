@@ -632,6 +632,16 @@ impl Tool for SaveWorkerProfile {
             )));
         }
         profiles::check_agent_save(&basis.roots, &profile.name).map_err(refused)?;
+        // A project that is a general folder reaches every session started
+        // there.
+        let general = (place == Place::Project)
+            .then(|| basis.roots.general_folder())
+            .flatten();
+        let reach = match &general {
+            Some(folder) => format!("every session started in {folder}"),
+            None => place.reach().to_string(),
+        };
+        let mut place = place;
         // What the user wrote beside their approval, for the agent.
         let mut approved_with = None;
         if profiles::needs_approval(&basis.roots, place, &profile.name) {
@@ -645,11 +655,17 @@ impl Tool for SaveWorkerProfile {
             let answer = approvals
                 .request(
                     context,
-                    Approval::Profile(profiles::approval(&profile, place)),
+                    Approval::Profile(profiles::approval_in(&profile, place, general.clone())),
                 )
                 .await;
             match answer {
-                Answer::Approved { words, .. } => approved_with = words,
+                Answer::Approved { words, option } => {
+                    approved_with = words;
+                    // ("Only for this session", on a general folder's card.)
+                    if option {
+                        place = Place::Session;
+                    }
+                }
                 Answer::Woken { note } => {
                     return Ok(Answer::woken_message(
                         note,
@@ -666,17 +682,15 @@ impl Tool for SaveWorkerProfile {
                 }
                 Answer::Rejected { words: None } => {
                     return Ok(format!(
-                        "The user chose not to save {} for {}, so don't ask again unless they want it. You may save it for this session with scope session.",
+                        "The user chose not to save {} for {reach}, so don't ask again unless they want it. You may save it for this session with scope session.",
                         profile.name,
-                        place.reach()
                     ));
                 }
                 Answer::Rejected { words: Some(said) } => {
                     self.0.crew.notice(Level::Info, "Not saved.");
                     return Ok(format!(
-                        "The user didn't save {} for {} and wrote \"{}\". If those words ask for changes to the profile, make them and call save_worker_profile again, which shows them the changed profile. If they don't (a new request, or words about something else), they are a message to you, not changes. Respond to it, call save_worker_profile again with the same profile, and end with a short reminder that it is still waiting for their decision.",
+                        "The user didn't save {} for {reach} and wrote \"{}\". If those words ask for changes to the profile, make them and call save_worker_profile again, which shows them the changed profile. If they don't (a new request, or words about something else), they are a message to you, not changes. Respond to it, call save_worker_profile again with the same profile, and end with a short reminder that it is still waiting for their decision.",
                         profile.name,
-                        place.reach(),
                         said.trim()
                     ));
                 }
@@ -687,7 +701,11 @@ impl Tool for SaveWorkerProfile {
         let mut notice = format!(
             "The main agent saved the worker profile {} for {}.",
             profile.name,
-            place.reach()
+            if place == Place::Session {
+                place.reach()
+            } else {
+                &reach
+            }
         );
         if place != Place::Session {
             notice = format!("{notice} It is in {}.", saved.file.display());
@@ -704,7 +722,11 @@ impl Tool for SaveWorkerProfile {
         }
         self.0.crew.notice(Level::Info, &notice);
         let kept = match place {
+            Place::Session if general.is_some() => {
+                "for this session only, as the user chose".to_string()
+            }
             Place::Session => "for this session".to_string(),
+            Place::Project if general.is_some() => format!("for {reach}"),
             Place::Project => "for this project".to_string(),
             Place::Repository => "for this repository".to_string(),
             Place::User => "in the user's Arko folder, for every project".to_string(),

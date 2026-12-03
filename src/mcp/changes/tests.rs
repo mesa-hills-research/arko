@@ -303,6 +303,90 @@ async fn the_setting_off_skips_the_card_and_records_the_approval() {
     }));
 }
 
+/// In a project that is a general folder, an add for the project asks with
+/// Ask before adding MCP servers off, its card naming the folder, and with
+/// no one to ask it is refused. One for every project goes by the setting
+/// as anywhere.
+#[tokio::test]
+async fn an_add_for_a_general_folder_asks_whatever_the_setting() {
+    let temp = tempfile::tempdir().unwrap();
+    let ask = Fake::new(Answer::Rejected { words: None });
+    let setup = setup(temp.path(), ask.clone(), Vec::new());
+    crate::arko_dir::general::tests::mark(&setup.workspace);
+    let folder = crate::arko_dir::general::shown(&setup.workspace);
+    crate::extension_prefs::update(&setup.root, |prefs| prefs.ask_before_adding_mcp = false)
+        .unwrap();
+    let mut request = AddServer::new("gone", "arko-no-such-mcp-server");
+    request.why = "A server that isn't there.".into();
+    let said = setup
+        .changes
+        .add(&context(temp.path()), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        said,
+        format!(
+            "The user chose not to add gone for every session started in {folder}, so don't ask again unless they want it."
+        )
+    );
+    let card = &ask.cards()[0];
+    assert_eq!(card.general.as_deref(), Some(folder.as_str()));
+    assert_eq!(
+        Approval::McpServer(card.clone()).title(),
+        format!("Add the MCP server gone for every session started in {folder}?")
+    );
+    assert!(
+        details(card).contains(&format!(
+            "Kept in .arko/mcp.json in {folder}, which git ignores."
+        )),
+        "{:?}",
+        details(card)
+    );
+    assert!(!local_file(&setup.workspace).exists());
+
+    *ask.answer.lock().unwrap() = approve();
+    let said = setup
+        .changes
+        .add(&context(temp.path()), request.clone())
+        .await
+        .unwrap();
+    assert!(
+        said.starts_with(&format!(
+            "Added gone for every session started in {folder}. It didn't start"
+        )),
+        "{said}"
+    );
+    assert!(local_file(&setup.workspace).is_file());
+
+    // For every project, the setting off asks nothing.
+    let mut wide = AddServer::new("wide", "arko-no-such-mcp-server");
+    wide.why = "Another.".into();
+    wide.scope = McpScope::User;
+    let said = setup
+        .changes
+        .add(&context(temp.path()), wide)
+        .await
+        .unwrap();
+    assert!(said.starts_with("Added wide for every project."), "{said}");
+    assert_eq!(ask.cards().len(), 2);
+
+    let nobody = setup_nobody(temp.path());
+    crate::arko_dir::general::tests::mark(&nobody.workspace);
+    let folder = crate::arko_dir::general::shown(&nobody.workspace);
+    let error = nobody
+        .changes
+        .add(&context(temp.path()), request)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error,
+        format!(
+            "{folder} is a general folder, so a server added for it reaches every session started there, and no one can approve that in this session."
+        )
+    );
+    assert!(!local_file(&nobody.workspace).exists());
+}
+
 /// What an add can't do is said before anyone is asked, meaning a name with other
 /// characters or too long, a URL, a variable's value, no reason, and a name
 /// another file sets up (or the same file, by the user). With no one to

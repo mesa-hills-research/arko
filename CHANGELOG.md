@@ -21,6 +21,21 @@
 - While the full-screen view or an app shows the session, the transcript says where the page is
   served and leaves its links out, since the page's clients read the transcript too.
 
+### General folders
+
+- Arko tells a general folder, such as the home folder, a drive's root, Desktop or the temp
+  folder, from a project, on Linux, macOS and Windows, by the system's own names for its folders
+  (see `docs/arko-folder.md`). A session started in one opens with a warning that what agents
+  save for this project applies to every session started there and that the safety checks
+  protect less, and suggests starting Arko in the folder you're working on.
+- There, an agent's worker profile, skill or MCP server for the project waits for your approval
+  whatever the switches say, and so does a `write_file`, `edit_file` or `apply_diff` into the
+  folder's `.arko`, from the main agent, a worker or code. Before, a skill went into
+  `~/.arko/skills` unasked unless `review-skills` was on, a server into `~/.arko/mcp.json` with
+  `ask-mcp` off, and a profile into `~/.arko/profiles` wherever git ignored it. The request names
+  the folder, and a profile's offers "Only for this session". What you save yourself, with
+  `/profiles`, `/skills`, `/mcp` or an app's settings, is saved at once.
+
 ### Waiting
 
 - The main agent waits for its workers and jobs with `wait_for_agents` and `terminal_control wait`

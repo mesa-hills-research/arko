@@ -829,6 +829,16 @@ impl Roots {
             .collect()
     }
 
+    /// The project as the user reads it (`~`), when it is a general folder
+    /// ([`arko_dir::general`](crate::arko_dir::general)), where a profile
+    /// saved for it reaches every session started there.
+    pub fn general_folder(&self) -> Option<String> {
+        self.workspace
+            .as_deref()
+            .filter(|workspace| crate::arko_dir::general::is_general(workspace))
+            .map(crate::arko_dir::general::shown)
+    }
+
     /// The directory that holds the `.arko` of a project place, meaning the working
     /// directory, or the root of the repository it is in.
     fn project_dir(&self, place: Place) -> Option<PathBuf> {
@@ -1342,10 +1352,12 @@ pub fn check_agent_save(roots: &Roots, name: &str) -> Result<(), String> {
 /// profiles folder (inside a git work tree, as `git check-ignore` says, or
 /// a `.arko` folder [`save`] is about to make with its own `.gitignore`), and
 /// outside a git repository the user is asked, as for the other places. A
-/// folder that a link leads out of the project is asked about too.
+/// folder that a link leads out of the project is asked about too, and so is
+/// a project that is a general folder, whose every session would get it.
 pub fn needs_approval(roots: &Roots, place: Place, name: &str) -> bool {
     match place {
         Place::Session => false,
+        Place::Project if roots.general_folder().is_some() => true,
         Place::Project => !roots
             .workspace
             .as_deref()
@@ -1458,6 +1470,17 @@ pub(crate) fn copy_session_profiles(from: &Path, to: &Path) -> std::io::Result<(
 /// description, whether its workers can start workers, what it narrows for
 /// them ([`Profile::limits`]), the folder it is saved in and its instructions.
 pub fn approval(profile: &Profile, place: Place) -> crate::approvals::ProfileApproval {
+    approval_in(profile, place, None)
+}
+
+/// [`approval`], for a project that is the general folder `general` (`~`)
+/// when it is one, which the card names.
+pub fn approval_in(
+    profile: &Profile,
+    place: Place,
+    general: Option<String>,
+) -> crate::approvals::ProfileApproval {
+    let general = general.filter(|_| place == Place::Project);
     crate::approvals::ProfileApproval {
         name: profile.name.clone(),
         model: profile
@@ -1471,8 +1494,15 @@ pub fn approval(profile: &Profile, place: Place) -> crate::approvals::ProfileApp
         scope: place.reach().to_string(),
         description: one_line(&profile.description),
         limits: profile.limits(),
-        folder: saved_in(place),
+        folder: match &general {
+            Some(folder) => format!(
+                "{}/{} in {folder}, or in this session's folder",
+                PROJECT_FOLDER[0], PROJECT_FOLDER[1]
+            ),
+            None => saved_in(place),
+        },
         instructions: profile.instructions.trim().to_string(),
+        general,
     }
 }
 

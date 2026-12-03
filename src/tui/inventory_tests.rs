@@ -552,6 +552,54 @@ fn a_tools_choice_says_which_conversation_it_changes() {
     assert!(!new_only.contains("prompt cache"));
 }
 
+/// A session started in a general folder opens with its notice under the
+/// banner, in the warning style, wrapped whole at any width.
+#[test]
+fn a_session_in_a_general_folder_starts_with_its_notice() {
+    let _frozen = Frozen::new();
+    let wrapped: [((u16, u16), &[&str]); 2] = [
+        (
+            (80, 24),
+            &[
+                "! ~ is a general folder, not a project. What agents save for this project",
+                "  applies to every session started here, and the safety checks protect less.",
+                "  Consider starting Arko in the folder you're working on.",
+            ],
+        ),
+        (
+            (40, 24),
+            &[
+                "! ~ is a general folder, not a project.",
+                "  What agents save for this project",
+                "  applies to every session started here,",
+                "  and the safety checks protect less.",
+                "  Consider starting Arko in the folder",
+                "  you're working on.",
+            ],
+        ),
+    ];
+    for (size, notice) in wrapped {
+        let mut app = fresh(Look::Dark);
+        start(&mut app);
+        if let Some(banner) = app.transcript.banner.as_mut() {
+            banner.workspace = "/home/ada".into();
+        }
+        let mut items = Items::new(now_ms());
+        items.add(Item::new(Kind::Notice, GENERAL_NOTICE).level(Level::Warn));
+        items.play(&mut app);
+        let rows = rows(&mut app, size);
+        let at = rows
+            .iter()
+            .position(|row| row.starts_with("! ~"))
+            .unwrap_or_else(|| panic!("{size:?}\n{}", rows.join("\n")));
+        assert_eq!(rows[at - 1], "", "{size:?}");
+        assert_eq!(rows[at..at + notice.len()], *notice, "{size:?}");
+    }
+}
+
+/// What a session started in the home folder says, as the harness words it.
+const GENERAL_NOTICE: &str = "~ is a general folder, not a project. What agents save for this project applies to every session started here, and the safety checks protect less. Consider starting Arko in the folder you're working on.";
+
 /// The first line where `old` and `new` differ.
 fn first_difference(old: &str, new: &str) -> String {
     let mut old = old.lines();
