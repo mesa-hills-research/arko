@@ -409,8 +409,20 @@ struct WaitClaimInner {
     /// The wait is a call's (code that asked), which takes the answer
     /// itself, so it reaches the agent no other way.
     in_call: bool,
-    /// The kept note held for it, until it takes it or lets it go.
-    held: std::sync::Mutex<Option<uuid::Uuid>>,
+    /// The kept notes held for it, until it takes them or lets them go.
+    held: std::sync::Mutex<Holding>,
+}
+
+/// Where a call's wait stands with the notes held for it.
+#[derive(Debug, Default)]
+enum Holding {
+    /// None held yet, and it can take some.
+    #[default]
+    Open,
+    /// These are held for it.
+    Held(Vec<uuid::Uuid>),
+    /// It took them, or is gone, so nothing more is held for it.
+    Gone,
 }
 
 const WAIT_OPEN: u8 = 0;
@@ -453,14 +465,30 @@ impl WaitClaim {
             .is_ok()
     }
 
-    /// The kept note `id` is held for this wait.
-    pub(crate) fn hold(&self, id: uuid::Uuid) {
-        *crate::lock(&self.0.held) = Some(id);
+    /// The kept notes `ids` are held for this wait. False when the wait is
+    /// gone, so nothing can be held for it.
+    pub(crate) fn hold(&self, ids: &[uuid::Uuid]) -> bool {
+        let mut holding = crate::lock(&self.0.held);
+        match &mut *holding {
+            Holding::Gone => false,
+            Holding::Held(held) => {
+                held.extend_from_slice(ids);
+                true
+            }
+            Holding::Open => {
+                *holding = Holding::Held(ids.to_vec());
+                true
+            }
+        }
     }
 
-    /// The kept note held for this wait, which it now takes or lets go.
-    pub(crate) fn take_held(&self) -> Option<uuid::Uuid> {
-        crate::lock(&self.0.held).take()
+    /// The kept notes held for this wait, which it now takes or lets go.
+    /// Nothing is held for it after this.
+    pub(crate) fn take_held(&self) -> Vec<uuid::Uuid> {
+        match std::mem::replace(&mut *crate::lock(&self.0.held), Holding::Gone) {
+            Holding::Held(ids) => ids,
+            Holding::Open | Holding::Gone => Vec::new(),
+        }
     }
 
     /// Whether `Asker` woke this wait on `context_arrived`.
@@ -532,10 +560,20 @@ impl Answering {
         }
     }
 
-    /// The kept note `id` is held for this wait, a call's.
-    pub(crate) fn hold_note(&self, id: uuid::Uuid) {
-        if let Self::Claimed(_, claim) = self {
-            claim.hold(id);
+    /// The kept notes `ids` are held for this wait, a call's. False when it
+    /// is gone, or isn't a call's.
+    pub(crate) fn hold_notes(&self, ids: &[uuid::Uuid]) -> bool {
+        match self {
+            Self::Claimed(_, claim) => claim.hold(ids),
+            Self::Text(_) => false,
+        }
+    }
+
+    /// The claim of an agent question's wait, which outlives a send.
+    pub(crate) fn claim(&self) -> Option<WaitClaim> {
+        match self {
+            Self::Claimed(_, claim) => Some(claim.clone()),
+            Self::Text(_) => None,
         }
     }
 
@@ -587,6 +625,9 @@ pub(crate) struct Asker {
     pub(crate) questions: Option<mpsc::UnboundedSender<Question>>,
     /// The feed, which says which questions are still open.
     pub(crate) feed: Option<crate::remote::Feed>,
+    /// The session's workflow, once open, where an answer a call's wait let
+    /// go is posted as a note at once.
+    pub(crate) workflow: std::sync::Mutex<std::sync::Weak<arko_workflows::Workflow>>,
     /// The approval tray.
     pub(crate) approvals: crate::approvals::Approvals,
 }
@@ -608,8 +649,8 @@ impl Asker {
         let plain = !asked
             .iter()
             .all(|question| crate::questions::is_agent_id(&question.id));
-        let (answer, mut answered) = oneshot::channel();
         if plain {
+            let (answer, answered) = oneshot::channel();
             let question = Question {
                 run,
                 asked,
@@ -621,6 +662,16 @@ impl Asker {
             return Ok(answered.await.unwrap_or_else(|_| NO_ANSWER.to_string()));
         }
         let ids: Vec<String> = asked.iter().map(|asked| asked.id.clone()).collect();
+        // A call's wait takes the notes the harness holds for it only once
+        // the answer is here, and a wait dropped first lets them go as
+        // notes. (Declared before the answer, so the answer goes first.)
+        let held = Held {
+            run,
+            claim: claim.clone(),
+            feed: self.feed.clone(),
+            workflow: crate::lock(&self.workflow).clone(),
+        };
+        let (answer, mut answered) = oneshot::channel();
         let question = Question {
             run,
             asked,
@@ -629,12 +680,6 @@ impl Asker {
         if questions.send(question).is_err() {
             return Ok(CANT_ASK.to_string());
         }
-        // A call's wait takes the note the harness holds for it only once
-        // the answer is here, and a wait dropped first lets it go as a note.
-        let held = Held {
-            claim: claim.clone(),
-            feed: self.feed.clone(),
-        };
         let took = |answer: Result<String, oneshot::error::RecvError>| match answer {
             Ok(answer) => {
                 held.taken();
@@ -690,23 +735,45 @@ impl Asker {
 /// once its answer arrives. Dropped before that (the call was stopped), it
 /// lets the note go, which then reaches the agent as a note.
 struct Held {
+    run: uuid::Uuid,
     claim: WaitClaim,
     feed: Option<crate::remote::Feed>,
+    workflow: std::sync::Weak<arko_workflows::Workflow>,
 }
 
 impl Held {
-    /// The answer arrived, so its note goes no other way.
+    /// The answer arrived, so its notes go no other way.
     fn taken(&self) {
-        if let (Some(id), Some(feed)) = (self.claim.take_held(), &self.feed) {
-            feed.ack_notes(&[id]);
+        let ids = self.claim.take_held();
+        if let Some(feed) = &self.feed
+            && !ids.is_empty()
+        {
+            feed.ack_notes(&ids);
         }
     }
 }
 
 impl Drop for Held {
+    /// The wait went without its answer, so its notes are posted now, for
+    /// the agent to read at its next step.
     fn drop(&mut self) {
-        if let (Some(id), Some(feed)) = (self.claim.take_held(), &self.feed) {
-            feed.release_note(id);
+        let ids = self.claim.take_held();
+        let Some(feed) = &self.feed else {
+            return;
+        };
+        if ids.is_empty() {
+            return;
+        }
+        for id in &ids {
+            feed.release_note(*id);
+        }
+        if let Some(workflow) = self.workflow.upgrade() {
+            let posted = crate::asking::post_kept_notes_to(feed, self.run, |note, id| {
+                workflow.post_note_once(id, note)
+            });
+            if let Err(why) = posted {
+                log::warn!("{why}");
+            }
         }
     }
 }

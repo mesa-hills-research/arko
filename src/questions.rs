@@ -777,6 +777,7 @@ impl Book {
     /// The runs have been given the notes `ids`. Returns whether any was
     /// kept.
     pub(crate) fn ack(&mut self, ids: &[Uuid]) -> bool {
+        self.held.retain(|id| !ids.contains(id));
         let before = self.pending.len();
         self.pending.retain(|pending| !ids.contains(&pending.id));
         self.pending.len() != before

@@ -1279,6 +1279,7 @@ impl Harness {
                 crate::blocking(|| crate::peers::tell_of_ended(&workflow));
             }
         }
+        *crate::lock(&self.asker.workflow) = Arc::downgrade(&workflow);
         self.workflow = Some(workflow);
         self.publish_conversations();
         self.update_earlier();
@@ -7011,6 +7012,7 @@ pub(crate) mod tests {
         let alone = Asker {
             questions: None,
             feed: None,
+            workflow: Default::default(),
             approvals: crate::approvals::Approvals::none(),
         };
         assert_eq!(alone.respond(request("Which?")).await.unwrap(), CANT_ASK);
@@ -7024,6 +7026,7 @@ pub(crate) mod tests {
         let asker = Arc::new(Asker {
             questions: Some(sender),
             feed: Some(feed.clone()),
+            workflow: Default::default(),
             approvals: crate::approvals::Approvals::none(),
         });
         let asking = tokio::spawn({
@@ -7091,6 +7094,7 @@ pub(crate) mod tests {
         let asker = Arc::new(Asker {
             questions: Some(sender),
             feed: Some(feed.clone()),
+            workflow: Default::default(),
             approvals: crate::approvals::Approvals::none(),
         });
         let run = uuid::Uuid::new_v4();
@@ -7221,6 +7225,7 @@ pub(crate) mod tests {
             let asker = Arc::new(Asker {
                 questions: Some(sender),
                 feed: Some(harness.feed.clone()),
+                workflow: Default::default(),
                 approvals: crate::approvals::Approvals::none(),
             });
             let source = arko_agents::ContextSource::new();
@@ -7264,6 +7269,7 @@ pub(crate) mod tests {
             let asker = Arc::new(Asker {
                 questions: Some(sender),
                 feed: Some(harness.feed.clone()),
+                workflow: Default::default(),
                 approvals: crate::approvals::Approvals::none(),
             });
             let source = arko_agents::ContextSource::new();
@@ -7489,6 +7495,7 @@ pub(crate) mod tests {
         let (questions_sender, questions) = mpsc::unbounded_channel();
         let asker = Arc::new(Asker {
             feed: Some(feed.clone()),
+            workflow: Default::default(),
             questions: interactive.then_some(questions_sender),
             approvals: crate::approvals::Approvals::new(
                 Some(feed.clone()),
@@ -9559,6 +9566,7 @@ pub(crate) mod tests {
         let asker = Arc::new(Asker {
             questions: Some(sender),
             feed: Some(harness.feed.clone()),
+            workflow: Default::default(),
             approvals: crate::approvals::Approvals::none(),
         });
         let notes_of = |harness: &Harness| {
@@ -9634,6 +9642,7 @@ pub(crate) mod tests {
         let asker = Arc::new(Asker {
             questions: Some(sender),
             feed: Some(harness.feed.clone()),
+            workflow: Default::default(),
             approvals: crate::approvals::Approvals::none(),
         });
         harness.feed.record_asked(run, &one_question("q1", "Tabs?"));
@@ -9656,6 +9665,162 @@ pub(crate) mod tests {
         assert_eq!(
             asking.await.unwrap().unwrap(),
             "The user answered q1.\nq1 Tabs? Tabs"
+        );
+    }
+
+    /// An asker that puts its questions on the returned channel, with
+    /// `harness`'s feed and workflow.
+    fn asker_of(harness: &Harness) -> (Arc<Asker>, mpsc::UnboundedReceiver<Question>) {
+        let (sender, questions) = mpsc::unbounded_channel();
+        let asker = Arc::new(Asker {
+            questions: Some(sender),
+            feed: Some(harness.feed.clone()),
+            workflow: std::sync::Mutex::new(
+                harness
+                    .workflow
+                    .as_ref()
+                    .map(Arc::downgrade)
+                    .unwrap_or_default(),
+            ),
+            approvals: crate::approvals::Approvals::none(),
+        });
+        (asker, questions)
+    }
+
+    /// An answer whose wait in code is dropped while the answer is handed
+    /// to it, from another thread at any moment, is never lost: it's either
+    /// taken or posted as a note.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_answer_handed_to_a_wait_dropped_meanwhile_is_never_lost() {
+        use std::task::{Context, Waker};
+        let temp = tempfile::tempdir().unwrap();
+        let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+        let (asker, mut questions) = asker_of(&harness);
+        let mut target_ns: u64 = 100_000;
+        for round in 0..300usize {
+            let run = uuid::Uuid::new_v4();
+            harness.feed.questions_run(Some(run));
+            let mut req = request("Tabs?");
+            req.agent_run_id = run;
+            req.asked = one_question("q1", "Tabs?");
+            let mut asking = Box::pin({
+                let asker = asker.clone();
+                async move { asker.respond_in_call(req).await }
+            });
+            let mut context = Context::from_waker(Waker::noop());
+            assert!(asking.as_mut().poll(&mut context).is_pending());
+            harness.question_asked(questions.try_recv().unwrap());
+            let marker = format!("answer {round}");
+            let barrier = Arc::new(std::sync::Barrier::new(2));
+            let delay_ns = (target_ns * (round % 100) as u64) / 100;
+            let dropper = std::thread::spawn({
+                let barrier = barrier.clone();
+                move || {
+                    barrier.wait();
+                    let start = Instant::now();
+                    while (start.elapsed().as_nanos() as u64) < delay_ns {
+                        std::hint::spin_loop();
+                    }
+                    drop(asking);
+                }
+            });
+            barrier.wait();
+            let began = Instant::now();
+            assert!(
+                harness
+                    .answer_questions(
+                        answers(vec![text_answer("q1", &marker)]),
+                        &mut crate::sending::Reply::default()
+                    )
+                    .is_some()
+            );
+            target_ns = (target_ns * 7 + (began.elapsed().as_nanos() as u64).max(50_000)) / 8;
+            dropper.join().unwrap();
+            harness.settle_answer_notes();
+            let posted =
+                harness.workflow().notes().into_iter().any(|posted| {
+                    posted.note.run == Some(run) && posted.note.text.contains(&marker)
+                });
+            let kept = harness
+                .feed
+                .queued_notes(run)
+                .into_iter()
+                .any(|pending| pending.note.contains(&marker));
+            assert!(posted || kept, "round {round}: the answer was lost");
+        }
+    }
+
+    /// An answer whose wait in code is stopped before it read it goes to
+    /// the agent as a note at once, for its next step, not after the turn.
+    #[tokio::test]
+    async fn an_answer_a_stopped_wait_never_read_is_posted_at_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+        let run = uuid::Uuid::new_v4();
+        harness.feed.questions_run(Some(run));
+        let (asker, mut questions) = asker_of(&harness);
+        let mut req = request("Tabs?");
+        req.agent_run_id = run;
+        req.asked = one_question("q1", "Tabs?");
+        let asking = tokio::spawn({
+            let asker = asker.clone();
+            async move { asker.respond_in_call(req).await }
+        });
+        harness.question_asked(questions.recv().await.unwrap());
+        assert!(
+            harness
+                .answer_questions(
+                    answers(vec![text_answer("q1", "Tabs")]),
+                    &mut crate::sending::Reply::default()
+                )
+                .is_some()
+        );
+        asking.abort();
+        let _ = asking.await;
+        let posted: Vec<String> = harness
+            .workflow()
+            .notes()
+            .into_iter()
+            .filter(|posted| posted.note.run == Some(run))
+            .map(|posted| posted.note.text)
+            .collect();
+        assert_eq!(posted, ["The user answered q1.\nq1 Tabs? Tabs"]);
+    }
+
+    /// Code whose questions were answered in two messages before its wait
+    /// came gets both answers.
+    #[tokio::test]
+    async fn a_wait_in_code_after_answers_in_two_messages_gets_both() {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+        let run = uuid::Uuid::new_v4();
+        harness.feed.questions_run(Some(run));
+        let (asker, mut questions) = asker_of(&harness);
+        let mut asked = one_question("q1", "Tabs?");
+        asked.extend(one_question("q2", "Width?"));
+        harness.feed.record_asked(run, &asked);
+        for (id, answer) in [("q1", "Tabs"), ("q2", "4")] {
+            assert!(
+                harness
+                    .answer_questions(
+                        answers(vec![text_answer(id, answer)]),
+                        &mut crate::sending::Reply::default()
+                    )
+                    .is_some()
+            );
+        }
+        let mut req = request("Tabs? Width?");
+        req.agent_run_id = run;
+        req.asked = asked;
+        let asking = tokio::spawn({
+            let asker = asker.clone();
+            async move { asker.respond_in_call(req).await }
+        });
+        harness.question_asked(questions.recv().await.unwrap());
+        let got = asking.await.unwrap().unwrap();
+        assert!(
+            got.contains("q1 Tabs? Tabs") && got.contains("q2 Width? 4"),
+            "{got}"
         );
     }
 

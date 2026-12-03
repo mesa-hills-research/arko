@@ -411,6 +411,7 @@ fn fixture(choice: ModelChoice, can_ask: bool) -> Fixture {
     let asker = Arc::new(Asker {
         questions: None,
         feed: None,
+        workflow: Default::default(),
         approvals: crate::approvals::Approvals::new(Some(feed.clone()), can_ask, None),
     });
     let handover = Arc::new(crate::handover::Handover::new(

@@ -121,6 +121,39 @@ fn shown(questions: &[AgentQuestion], dim: impl Fn(&str) -> String) -> String {
     lines.join("\n")
 }
 
+/// Posts run `run`'s kept notes not posted yet, and not held for a call's
+/// wait, each through `post` as a workflow note for that run alone under
+/// the kept note's own id, and keeps which note carries each. Returns, when
+/// one couldn't be posted, the sentence that says so. It stays kept, and
+/// Arko posts it again after the next turn.
+pub(crate) fn post_kept_notes_to(
+    feed: &crate::remote::Feed,
+    run: Uuid,
+    post: impl Fn(
+        arko_workflows::notes::Note,
+        Uuid,
+    ) -> Result<arko_workflows::notes::PostedNote, arko_workflows::WorkflowError>,
+) -> Result<(), String> {
+    let mut posted_all = Ok(());
+    for pending in feed.queued_notes(run) {
+        if pending.posted.is_some() {
+            continue;
+        }
+        let note = arko_workflows::notes::Note::new(pending.note.clone())
+            .to([crate::agents::MAIN])
+            .for_run(run);
+        match post(note, pending.id) {
+            Ok(posted) => feed.note_posted(pending.id, Some((posted.id, posted.seq))),
+            Err(error) => {
+                posted_all = Err(format!(
+                    "Couldn't pass your answers on ({error}). Arko tries again after the next turn."
+                ))
+            }
+        }
+    }
+    posted_all
+}
+
 impl Harness {
     /// The agent asks. The questions go in the transcript and the answer
     /// panel, and a wait for the answer is kept. A wait for questions the
@@ -212,12 +245,7 @@ impl Harness {
     fn deliver(&self, wait: Option<Answering>, pending: &Pending) -> (Option<String>, bool) {
         match wait {
             Some(wait) if wait.in_call() => {
-                self.feed.hold_note(pending.id);
-                wait.hold_note(pending.id);
-                let took = wait.send(pending.note.clone());
-                if !took {
-                    self.feed.release_note(pending.id);
-                }
+                let took = self.hand(wait, &[pending.id], pending.note.clone());
                 (self.post_kept_notes(pending.run).err(), took)
             }
             Some(wait) => {
@@ -233,23 +261,51 @@ impl Harness {
     /// read. A call's wait gets the note itself, also one posted already,
     /// which the agent then reads too. Any other gets [`WAIT_ANSWERED`].
     fn answer_early(&self, answer: Answering, run: Uuid, settled: &[String]) {
-        let note = self.feed.queued_notes(run).into_iter().find(|pending| {
-            pending.ids.is_empty() || pending.ids.iter().any(|id| settled.contains(id))
-        });
-        match note {
-            Some(pending) if answer.in_call() && pending.posted.is_none() => {
-                if let Some(why) = self.deliver(Some(answer), &pending).0 {
-                    self.say(Level::Error, &why);
-                }
-            }
-            Some(pending) if answer.in_call() => {
-                answer.send(pending.note);
-            }
-            _ => {
-                self.post_kept_notes_or_say(run);
-                answer.send(WAIT_ANSWERED.to_string());
-            }
+        if !answer.in_call() {
+            self.post_kept_notes_or_say(run);
+            answer.send(WAIT_ANSWERED.to_string());
+            return;
         }
+        // Every note of these questions the agent hasn't read, in order.
+        let notes = self.unread_notes(run, settled);
+        let unposted: Vec<Uuid> = notes
+            .iter()
+            .filter(|pending| pending.posted.is_none())
+            .map(|pending| pending.id)
+            .collect();
+        let text = notes
+            .iter()
+            .map(|pending| pending.note.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        self.hand(answer, &unposted, text);
+        self.post_kept_notes_or_say(run);
+    }
+
+    /// Hands `text`, the kept notes `ids`, to a call's wait `wait`, which
+    /// holds them until it has the text (and the agent then gets them no
+    /// other way) or lets them go (and they're posted). Returns whether the
+    /// wait took the text.
+    fn hand(&self, wait: Answering, ids: &[Uuid], text: String) -> bool {
+        for id in ids {
+            self.feed.hold_note(*id);
+        }
+        let let_go = |ids: &[Uuid]| {
+            for id in ids {
+                self.feed.release_note(*id);
+            }
+        };
+        if !wait.hold_notes(ids) {
+            let_go(ids);
+            return false;
+        }
+        let claim = wait.claim();
+        let took = wait.send(text);
+        // (A wait that went first let them go itself.)
+        if !took && let Some(claim) = claim {
+            let_go(&claim.take_held());
+        }
+        took
     }
 
     /// Claims the live wait for any of `pending`'s questions before posting
@@ -279,26 +335,9 @@ impl Harness {
         let Some(workflow) = self.workflow.as_ref() else {
             return Ok(());
         };
-        let mut posted_all = Ok(());
-        for pending in self.feed.queued_notes(run) {
-            if pending.posted.is_some() {
-                continue;
-            }
-            let note = arko_workflows::notes::Note::new(pending.note.clone())
-                .to([crate::agents::MAIN])
-                .for_run(run);
-            match self.post_users_note(workflow, Some(pending.id), note) {
-                Ok(posted) => self
-                    .feed
-                    .note_posted(pending.id, Some((posted.id, posted.seq))),
-                Err(error) => {
-                    posted_all = Err(format!(
-                        "Couldn't pass your answers on ({error}). Arko tries again after the next turn."
-                    ))
-                }
-            }
-        }
-        posted_all
+        post_kept_notes_to(&self.feed, run, |note, id| {
+            self.post_users_note(workflow, Some(id), note)
+        })
     }
 
     /// [`post_kept_notes`](Self::post_kept_notes), telling the user when
@@ -598,14 +637,24 @@ impl Harness {
     /// run `run` yet, posted or not. A note kept before notes named their
     /// questions counts for every question.
     fn note_unread(&self, run: Uuid, ids: &[String]) -> bool {
+        !self.unread_notes(run, ids).is_empty()
+    }
+
+    /// The kept notes of run `run` about any of `ids` (or about none) that
+    /// the run hasn't been given, oldest first.
+    fn unread_notes(&self, run: Uuid, ids: &[String]) -> Vec<Pending> {
         let given = self
             .workflow
             .as_ref()
             .map_or(0, |workflow| workflow.notes_given(run));
-        self.feed.queued_notes(run).iter().any(|pending| {
-            (pending.ids.is_empty() || pending.ids.iter().any(|id| ids.contains(id)))
-                && pending.posted.is_none_or(|(_, seq)| seq > given)
-        })
+        self.feed
+            .queued_notes(run)
+            .into_iter()
+            .filter(|pending| {
+                (pending.ids.is_empty() || pending.ids.iter().any(|id| ids.contains(id)))
+                    && pending.posted.is_none_or(|(_, seq)| seq > given)
+            })
+            .collect()
     }
 
     /// Whether run `run` has a kept note posted that it hasn't been given

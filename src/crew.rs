@@ -3608,6 +3608,7 @@ mod tests {
             asker: Some(Arc::new(crate::inputs::Asker {
                 questions: None,
                 feed: None,
+                workflow: Default::default(),
                 approvals: crate::approvals::Approvals::new(Some(feed.clone()), can_ask, None),
             })),
             root: Some(root.into()),
