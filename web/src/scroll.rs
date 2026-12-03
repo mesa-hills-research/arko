@@ -1218,6 +1218,20 @@ impl State {
                 if let Some(at) = held {
                     top = at;
                 }
+                // A scroll of the reader's that the page hasn't heard of yet
+                // (a phone's coast goes on in the browser, and its scroll
+                // event can come after this frame) stays theirs, as far as
+                // the top line was kept, and acts as theirs. A move the
+                // browser made itself, a range shorter than the place, is
+                // put back.
+                let unseen = self.unseen(&geometry);
+                if clicked.is_none() && unseen != 0.0 {
+                    top += unseen;
+                    let moved = -unseen * geometry.ratio;
+                    let shows = geometry.shows(top);
+                    let choice = chosen(self.choice, moved, unseen > 0.0, shows);
+                    self.chose(choice);
+                }
                 // The view's height changed, which a follower takes first
                 // from the blank, and which gives back what shorter views
                 // took.
@@ -1351,6 +1365,30 @@ impl State {
                 baseline.tail += gap - baseline.gap;
                 baseline.gap = gap;
             }
+        }
+    }
+
+    /// How far the view moved since the last paint (CSS px, down is more)
+    /// by a scroll the page hasn't heard of yet, as the reader's own, at the
+    /// same size of view. A position the browser held back at the end of a
+    /// range that got shorter is no move of the reader's.
+    fn unseen(&self, geometry: &Geometry) -> f64 {
+        let painted = &self.painted;
+        let Some(log) = self.log.as_ref() else {
+            return 0.0;
+        };
+        if painted.height <= 0.0
+            || exact(geometry.height) != exact(painted.height)
+            || exact(geometry.width) != exact(painted.width)
+        {
+            return 0.0;
+        }
+        let by = geometry.top - painted.top;
+        let range = f64::from(log.scroll_height() - log.client_height());
+        let held_back = by < 0.0 && geometry.top + self.fraction >= range - 1.0;
+        match (by * geometry.ratio).abs() >= 0.5 && !held_back {
+            true => by,
+            false => 0.0,
         }
     }
 

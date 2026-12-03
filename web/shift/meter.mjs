@@ -2765,6 +2765,29 @@ async function pixelCases(cdp, agent) {
       if (moved !== Math.round(gapNow)) return `moved up ${moved}, not the delta ${Math.round(gapNow)} (gap was ${gap})`;
       return b.choice === 'read' && b.end > b.bottom ? null : `${b.choice} with the end at ${b.end} against ${b.bottom}`;
     });
+    // A reader's scroll that the page hasn't heard of yet when output comes
+    // (a phone's coast goes on in the browser, and its scroll event can come
+    // after the page's frame) stays where it took the lines, and reads.
+    for (const way of ['up', 'down']) {
+      await play(ratio, `a scroll ${way} the page hasn't heard of yet stays the reader's as output comes`, async (run) => {
+        await run.fill();
+        await run.roll(-600 * ratio, 0);
+        await run.evaluate(`(() => {
+          document.addEventListener('scroll', (event) => {
+            if (window.__unheard) { event.stopImmediatePropagation(); window.__unheard = false; }
+          }, true);
+          window.__unheard = true;
+          document.getElementById('log').scrollBy(0, ${way === 'up' ? -120 : 120});
+        })()`);
+        const scrolled = await run.look();
+        await run.feed({ do: 'text', text: `${run.some(6, 4)}\n\n` });
+        await run.settle(null);
+        const after = await run.look();
+        if (after.choice !== 'read') return `the choice went ${after.choice}`;
+        const moved = Case.moved(scrolled, after);
+        return moved === 0 ? null : `the lines went ${moved} from where the scroll took them`;
+      });
+    }
     await play(ratio, 'a row above the screen grows by 37.5 while reading', async (run) => {
       await run.fill();
       const a = await run.roll(-300, 0);
