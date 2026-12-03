@@ -2427,10 +2427,15 @@ impl Feed {
             whole,
         );
         // A message to the user from code reaches them as one from a call
-        // of the agent's does.
+        // of the agent's does, and so does a message to a worker, in the
+        // worker's transcript.
         let message = (went_well && nested.tool == crate::message::MESSAGE_USER)
             .then(|| render::call(&nested.tool, &nested.parameters, MAIN_AGENT))
             .flatten();
+        let to_worker = went_well
+            .then(|| render::message(&nested.tool, &nested.parameters))
+            .flatten()
+            .zip(render::sent_to(output));
         if went_well && let Some(act) = nested.act.take() {
             run.done.push(act);
         }
@@ -2456,6 +2461,11 @@ impl Feed {
         });
         if let Some(item) = changed {
             self.publish(state, Update::Change(item));
+        }
+        if let Some((message, to)) = to_worker {
+            let mut item = Item::new(Kind::Message, message).agent(to);
+            item.from = Some(agent.clone());
+            self.push(state, item);
         }
         if let Some(message) = message {
             self.push(state, message.agent(agent));

@@ -734,4 +734,59 @@ mod tests {
             .collect();
         assert_eq!(messages, ["Halfway there."]);
     }
+
+    /// A message to a worker from code shows in that worker's transcript,
+    /// from the agent that sent it, as one from a call of the agent's does.
+    #[test]
+    fn a_message_to_a_worker_from_code_shows_in_its_transcript() {
+        let feed = Feed::new("main");
+        let send = |event: AgentEvent| feed.event(&workflow_event(event), None);
+        let outer = Uuid::new_v4();
+        send(AgentEvent::ToolCallFormatted {
+            tool_call_id: outer,
+            tool_name: RUN_CODE.into(),
+            parameters: HashMap::from([
+                (
+                    "code".to_string(),
+                    json!("await tools.message_agent({ to, message })"),
+                ),
+                ("purpose".to_string(), json!("tell r1")),
+            ]),
+        });
+        let id = Uuid::new_v4();
+        send(AgentEvent::NestedToolCallStarted {
+            outer_tool_call_id: outer,
+            tool_call_id: id,
+            tool_name: "message_agent".into(),
+            parameters: HashMap::from([
+                ("to".to_string(), json!("r1")),
+                ("message".to_string(), json!("From code.")),
+            ]),
+            parameters_bytes: 40,
+        });
+        send(AgentEvent::NestedToolCallFinished {
+            outer_tool_call_id: outer,
+            tool_call_id: id,
+            tool_name: "message_agent".into(),
+            outcome: NestedCallOutcome::Finished,
+            output: "Sent to r1.".into(),
+            output_bytes: 11,
+        });
+        let got: Vec<(Option<String>, String, String)> = feed
+            .subscribe()
+            .0
+            .items
+            .into_iter()
+            .filter(|item| item.kind == Kind::Message)
+            .map(|item| (item.from, item.agent, item.text))
+            .collect();
+        assert_eq!(
+            got,
+            [(
+                Some("main".to_string()),
+                "r1".to_string(),
+                "From code.".to_string()
+            )]
+        );
+    }
 }
