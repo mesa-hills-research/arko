@@ -12,9 +12,11 @@
 //! them. [`load`] reads them again, for a key another program changed.
 //!
 //! A call into the keyring may wait, for D-Bus or for the user to unlock
-//! it, so each runs as [`crate::blocking`] runs work, one at a time. The
-//! lock on the calls ([`CALLS`]) comes before the one on what was read
-//! ([`READ`]), which is never held across a call.
+//! it, so each runs as [`crate::blocking`] runs work, one at a time, and
+//! never on a thread that runs a view. What was read is found without one.
+//! The lock on the calls ([`CALLS`]), taken inside that work, comes before
+//! the one on what was read ([`READ`]), which is never held across a
+//! call.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -174,14 +176,15 @@ pub(crate) fn load(root: &Path, fresh: bool) {
     if !fresh && read_for(root).is_some() {
         return;
     }
-    let _calls = lock(&CALLS);
-    // (Read while this waited.)
-    if !fresh && read_for(root).is_some() {
-        return;
-    }
     let store = store_for(root);
-    let read = crate::blocking(|| read_all(store.as_ref(), root));
-    keep(root, Some(read));
+    crate::blocking(|| {
+        let _calls = lock(&CALLS);
+        // (Read while this waited.)
+        if !fresh && read_for(root).is_some() {
+            return;
+        }
+        keep(root, Some(read_all(store.as_ref(), root)));
+    });
 }
 
 /// Every key of `root` in `store`. The first that fails ends the reading,
@@ -207,39 +210,42 @@ fn read_all(store: &dyn Store, root: &Path) -> Read {
 /// back, so a key that the keyring didn't keep fails here.
 pub(crate) fn save(root: &Path, name: &'static str, value: &str) -> Result<(), Problem> {
     let root = &identity(root);
-    let _calls = lock(&CALLS);
     let store = store_for(root);
     let account = account(root, name);
     crate::blocking(|| {
+        let _calls = lock(&CALLS);
         store.set(&account, &label(&account), value)?;
         match store.get(&account)? {
-            Some(kept) if kept == value => Ok(()),
-            _ => Err(Problem::Failed("it didn't keep the key".into())),
+            Some(kept) if kept == value => {}
+            _ => return Err(Problem::Failed("it didn't keep the key".into())),
         }
-    })?;
-    changed(root, name, Some(value));
-    Ok(())
+        changed(store.as_ref(), root, name, Some(value));
+        Ok(())
+    })
 }
 
 /// Removes the key `name` of Arko's folder `root`.
 pub(crate) fn delete(root: &Path, name: &'static str) -> Result<(), Problem> {
     let root = &identity(root);
-    let _calls = lock(&CALLS);
     let store = store_for(root);
     let account = account(root, name);
-    crate::blocking(|| store.delete(&account))?;
-    changed(root, name, None);
-    Ok(())
+    crate::blocking(|| {
+        let _calls = lock(&CALLS);
+        store.delete(&account)?;
+        changed(store.as_ref(), root, name, None);
+        Ok(())
+    })
 }
 
-/// Keeps a change the keyring took. Keys read with a problem are read again
-/// next time, since the keyring answers now.
-fn changed(root: &Path, name: &'static str, value: Option<&str>) {
+/// Keeps a change `store` took. Keys read with a problem are read again
+/// now, since the keyring answers, so what was read stays there to find
+/// without a call. (With the calls' lock held.)
+fn changed(store: &dyn Store, root: &Path, name: &'static str, value: Option<&str>) {
     let Some(mut read) = read_for(root) else {
         return;
     };
     if read.problem.is_some() {
-        keep(root, None);
+        keep(root, Some(read_all(store, root)));
         return;
     }
     match value {
