@@ -4054,11 +4054,16 @@ impl Feed {
         if let Some(failure) = state.failures.get_mut(agent) {
             failure.warning &= ends.is_none();
         }
-        // (The run's failure is its outcome from then on.)
+        // (The run's failure is its outcome from then on, which carries all
+        // that its message says.)
         if ends.is_some_and(|(_, ends)| ends)
             && let Some(failure) = state.failures.remove(agent)
         {
-            state.outcomes.insert(agent.to_string(), failure);
+            let outcome = Failure {
+                came: message.to_string(),
+                ..failure
+            };
+            state.outcomes.insert(agent.to_string(), outcome);
         }
         let said = item.text.clone();
         self.publish(state, Update::Change(item));
@@ -7976,6 +7981,24 @@ mod tests {
             "Rate limit reached. Retrying in 1 s (attempt 1)".to_string(),
         );
         assert_eq!(rows(&feed)[3..], [row("r4", ended), retried.clone()]);
+        // Claude Code's warning, its end in that row, then the error that
+        // carries the warning with more words.
+        let note = "API Error: 401 Invalid credentials.";
+        let more = format!("Claude Code could not authenticate: {note}");
+        feed.worker("r5", "Check", WorkerChange::Started);
+        let warning = AgentEvent::ServiceWarning { text: note.into() };
+        feed.event(&event("w", warning), Some("r5"));
+        let stopped = format!("Agent error: Task Execution Error: {more}");
+        feed.worker("r5", "Check", WorkerChange::Failed { error: &stopped });
+        let carried = AgentEvent::ErrorEncountered {
+            error_message: more.clone(),
+            requires_approval_to_retry: false,
+            tool_call_id: None,
+            error_kind: None,
+        };
+        feed.event(&event("w", carried), Some("r5"));
+        let stopped = row("r5", &format!("failed ({more})"));
+        assert_eq!(&rows(&feed)[5..], std::slice::from_ref(&stopped));
         // Continued, it fails again in rows of its own.
         feed.worker("r2", "Test", WorkerChange::Started);
         feed.event(&event("w", started()), Some("r2"));
@@ -7988,6 +8011,7 @@ mod tests {
                 lost,
                 row("r4", ended),
                 retried,
+                stopped,
                 row("r2", "The request failed")
             ]
         );
