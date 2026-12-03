@@ -148,7 +148,7 @@ async fn a_session_in_a_general_folder_says_so_as_it_starts() {
         crate::arko_dir::general::shown(&workspace)
     );
     harness.banner(true, true);
-    assert_eq!(warnings(&harness), [notice.clone()]);
+    assert_eq!(warnings(&harness), std::slice::from_ref(&notice));
     harness.banner(false, false);
     assert_eq!(warnings(&harness), [notice.clone(), notice.clone()]);
     let items = harness.feed.subscribe().0.items;
