@@ -9,17 +9,18 @@
   Windows and the Secret Service (GNOME Keyring or KWallet) on Linux. They used to be saved in plain
   text in the `.env` in Arko's folder. Each is an entry of the service `arko`, named by its
   variable.
-- When a session starts, the keys in that `.env` move to the keyring, and Arko says which. The
-  file's other settings stay.
-- Where no keyring is reachable, such as on a server or over SSH, keys stay in the `.env` and new
-  ones are saved there, and `/keys` says so. A keyring that refuses (it stays locked) makes a save
-  fail rather than fall back to the file.
-- `/keys` says whether a key Arko saved is in the keyring or in its `.env`.
-  [API keys](docs/api-keys.md) says where keys come from, and what the keyring protects and what it
+- A key comes from the keyring, else from the environment. Arko reads no key from a `.env` file
+  and writes none to any file. `/keys` says where each key comes from, and when the environment
+  sets one that isn't used because a key is saved. `GOOGLE_API_KEY` is read from the environment
+  only.
+- Where no keyring is reachable, such as on a server or over SSH, `/keys` and the setup screen say
+  so and point to the environment, and nothing is saved.
+- A session that starts with keys left in the `.env` in Arko's folder names the file and the keys,
+  to add with `/keys`. They aren't read.
+- The ChatGPT logins chosen in Arko are kept in `chatgpt-logins.json` in Arko's folder, instead of
+  as `ARKO_CODEX_AUTH` in its `.env`. Arko writes no `.env`.
+- [API keys](docs/api-keys.md) says where keys come from, and what the keyring protects and what it
   doesn't.
-- Changes to a `.env` take a setting out whole, as its reader reads it (a quoted value over several
-  lines, `export` and a tab), and leave the file as it was when the result wouldn't read back as
-  it should. A `.env` that is a link is changed where it leads.
 
 ### Dependencies
 

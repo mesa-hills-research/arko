@@ -9,8 +9,9 @@ them in order.
 works as it always did. Without it, Arko uses Codex's own login, `$CODEX_HOME/auth.json` or
 `~/.codex/auth.json`. `--codex-auth FILE` names one for a single session.
 
-While Arko runs, `/chatgpt` manages the list and saves it in Arko's `.env`. The file holds only
-the paths, and the tokens stay in Codex's `auth.json`, which Codex and Arko both refresh.
+While Arko runs, `/chatgpt` manages the list and saves it in `chatgpt-logins.json` in Arko's
+folder, which `ARKO_CODEX_AUTH` comes before. The file holds only the paths, and the tokens stay in
+Codex's `auth.json`, which Codex and Arko both refresh.
 
 | Command | What it does |
 |---|---|

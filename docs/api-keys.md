@@ -1,11 +1,12 @@
 # API keys
 
 Arko saves the API keys you give it on the setup screen, with `/keys`, in `/settings` or on an
-app's accounts page in your system's keyring. Each key is used at once.
+app's accounts page in your system's keyring, and uses each at once. It never writes a key to a
+file.
 
 | System | Keyring | Where to see the keys |
 |---|---|---|
-| macOS | The login Keychain | Keychain Access, or the Passwords app |
+| macOS | The login Keychain | Keychain Access |
 | Windows | Credential Manager, on this computer only | Control Panel › Credential Manager › Windows Credentials |
 | Linux and the BSDs | The Secret Service, such as GNOME Keyring or KWallet | Seahorse (Passwords and Keys), KWalletManager or `secret-tool` |
 
@@ -20,34 +21,29 @@ the same however its path is written, through a link or not.
 
 ## Where keys come from
 
-Arko takes the first key it finds, in this order. `/keys` says where each key in use comes from,
-and changes only those Arko saved.
+1. The keyring, for the keys Arko saved there.
+2. The environment, for a key Arko hasn't saved. This is the way on a server, in CI, or wherever
+   no keyring is reachable. A Gemini key is read as `GOOGLE_API_KEY` first, then
+   `GEMINI_API_KEY`.
 
-1. The environment.
-2. The nearest `.env` in the session's folder or a parent, then the `.env` beside the `arko`
-   program. Arko never writes these.
-3. The `.env` in Arko's folder, where Arko saves a key only while no keyring is reachable.
-4. The keyring.
+A key saved in Arko is the choice for Arko, and a variable in your shell is often meant for other
+programs, so the keyring comes first. `/keys` says where each key in use comes from, and when the
+environment sets a key Arko doesn't use because one is saved. It removes only the keys Arko saved.
 
-A key in Arko's `.env` moves into the keyring when a session starts, so it comes before the
-keyring's, which is older. Arko reads each back from the keyring before it takes the key's lines out
-of the file, and says once which keys moved. The file's other settings, such as `ARKO_CODEX_AUTH`,
-stay as they were. When the keyring refuses (it stays locked, say), the keys stay in the file and
-Arko says why each time it starts.
+Arko reads no key from a `.env` file. Other settings, such as `ARKO_CACHE_1H`, still come from the
+environment or a `.env`, as `arko --help` lists.
 
-Saving a key in the keyring takes its copy out of Arko's `.env` first, and removing a key takes it
-out of both. When Arko's `.env` is a link, Arko changes the file it leads to and keeps the link.
-
-An Arko that stopped while it saved a key, before this version, may have left a copy of its `.env`
-beside it, named like `.env.12345.0.tmp`. Arko doesn't remove those, so delete them by hand.
+An earlier Arko saved keys in the `.env` in its folder. When a session starts with keys there,
+Arko names the file and the keys. Add them with `/keys`, then take them out of the file. An
+earlier Arko that stopped while it saved one may also have left a copy of that file beside it,
+named like `.env.12345.0.tmp`. Delete those by hand.
 
 ## Without a keyring
 
-On a server or in an SSH session with no Secret Service, Arko keeps working. Keys come from the
-environment, and the keys you add are saved in the `.env` in Arko's folder, readable only by you.
-`/keys` and the setup screen say so. A keyring that is there but refuses (locked, or a prompt was
-dismissed) doesn't fall back to the file. The save fails and says why, and setting the key in the
-environment works instead.
+On a server or in an SSH session with no Secret Service, Arko keeps working with the keys in the
+environment. `/keys` and the setup screen say no keyring is reachable, and point to the
+environment, and nothing is saved. A keyring that is there but refuses (it stays locked, or a
+prompt was dismissed) saves nothing either, and the error says why.
 
 ## What the keyring protects
 
@@ -70,5 +66,5 @@ and save them with `/keys` to keep them from those commands.
 ## The ChatGPT login
 
 The ChatGPT login is a Codex `auth.json` that Codex writes and both programs refresh, so its tokens
-stay in that file (see [ChatGPT logins](chatgpt-logins.md)). Arko's `.env` keeps only the file's
-path, `ARKO_CODEX_AUTH`.
+stay in that file. The logins you choose in Arko are kept as a list of their paths in
+`chatgpt-logins.json` in Arko's folder (see [ChatGPT logins](chatgpt-logins.md)).
