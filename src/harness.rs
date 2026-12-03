@@ -5584,7 +5584,7 @@ impl Harness {
         if !now {
             self.say(
                 Level::Info,
-                "  (what the agent didn't read goes with your next message)",
+                "  (your pending messages go with your next one)",
             );
         }
         // (Their images are saved, to go with the next message too.)
