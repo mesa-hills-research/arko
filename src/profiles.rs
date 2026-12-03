@@ -1473,6 +1473,7 @@ pub fn approval(profile: &Profile, place: Place) -> crate::approvals::ProfileApp
         limits: profile.limits(),
         folder: saved_in(place),
         instructions: profile.instructions.trim().to_string(),
+        general: None,
     }
 }
 

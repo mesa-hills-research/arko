@@ -1240,6 +1240,7 @@ impl AddSkill {
             update: plan.update.clone(),
             why: plan.why.clone(),
             files,
+            general: None,
         }
     }
 

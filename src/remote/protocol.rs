@@ -841,6 +841,28 @@ impl Scope {
     }
 }
 
+/// What a request's row says for its scope when the project is a general
+/// folder.
+pub const GENERAL_FOLDER: &str = "general folder";
+
+/// Who a save for the project reaches, as a phrase that follows "for",
+/// meaning `this project`, or every session started in `general`, a general
+/// folder.
+fn project_reach(general: Option<&str>) -> String {
+    match general {
+        Some(folder) => format!("every session started in {folder}"),
+        None => Scope::Project.words().to_string(),
+    }
+}
+
+/// The line that says the project is the general folder `folder`.
+fn general_line(folder: &str) -> Detail {
+    Detail::new(
+        Look::Warning,
+        format!("{folder} is a general folder, not a project."),
+    )
+}
+
 /// A worker profile to save.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, serde(deny_unknown_fields))]
@@ -878,6 +900,11 @@ pub struct ProfileApproval {
     /// Its standing instructions (empty without any).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub instructions: String,
+    /// The project as the user reads it (`~`), when the profile is saved for
+    /// it and it is a general folder, such as the home folder, so every
+    /// session started there would get it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub general: Option<String>,
 }
 
 /// A skill to save.
@@ -914,6 +941,10 @@ pub struct SkillApproval {
     /// Its files, `SKILL.md` first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<SkillFile>,
+    /// The project as the user reads it (`~`), when the skill is saved for it
+    /// and it is a general folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub general: Option<String>,
 }
 
 /// What an update changes in a skill an agent saved before.
@@ -1026,6 +1057,10 @@ pub struct ServerApproval {
     pub replaces: Option<String>,
     /// The agent's reason, for the user.
     pub why: String,
+    /// The project as the user reads it (`~`), when the server is added for
+    /// it and it is a general folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub general: Option<String>,
 }
 
 /// An environment variable a server gets, and whether it is set.
@@ -1247,9 +1282,26 @@ impl Approval {
         }
     }
 
-    /// Where it applies, as "every project", "this project", "billed per
-    /// token" for a worker, or "kept index" for removing a kept index.
+    /// The project as the user reads it (`~`), when it is a general folder
+    /// and the request saves for it.
+    pub fn general(&self) -> Option<&str> {
+        match self {
+            Approval::Profile(profile) => profile.general.as_deref(),
+            Approval::Skill(skill) if skill.scope == Scope::Project => skill.general.as_deref(),
+            Approval::McpServer(server) if server.scope == Scope::Project => {
+                server.general.as_deref()
+            }
+            _ => None,
+        }
+    }
+
+    /// Where it applies, as "every project", "this project", "general
+    /// folder" for a project that is one, "billed per token" for a worker, or
+    /// "kept index" for removing a kept index.
     pub fn scope(&self) -> &str {
+        if self.general().is_some() {
+            return GENERAL_FOLDER;
+        }
         match self {
             Approval::Profile(profile) => &profile.scope,
             Approval::Skill(skill) => skill.scope.words(),
@@ -1259,9 +1311,13 @@ impl Approval {
         }
     }
 
-    /// Whether it applies to every project (or removes a kept index shared
-    /// across sessions), which the tray's row shows in the warning style.
+    /// Whether it applies to every project, or to every session started in a
+    /// general folder (or removes a kept index shared across sessions), which
+    /// the tray's row shows in the warning style.
     pub fn every_project(&self) -> bool {
+        if self.general().is_some() {
+            return true;
+        }
         match self {
             Approval::Profile(profile) => profile.scope == Scope::User.words(),
             Approval::Skill(skill) => skill.scope == Scope::User,
@@ -1317,10 +1373,15 @@ impl Approval {
     /// What it asks, as a question, such as "Save the skill release-notes for every
     /// project?"
     pub fn title(&self) -> String {
+        let general = self.general();
         match self {
             Approval::Profile(profile) => format!(
                 "Save the worker profile {} for {}?",
-                profile.name, profile.scope
+                profile.name,
+                match general {
+                    Some(_) => project_reach(general),
+                    None => profile.scope.clone(),
+                }
             ),
             Approval::Skill(skill) => format!(
                 "{} the skill {} for {}{}?",
@@ -1330,7 +1391,10 @@ impl Approval {
                     "Save"
                 },
                 skill.name,
-                skill.scope.words(),
+                match skill.scope {
+                    Scope::Project => project_reach(general),
+                    Scope::User => skill.scope.words().to_string(),
+                },
                 if skill.auto_load {
                     " and load it into every new conversation"
                 } else {
@@ -1340,7 +1404,10 @@ impl Approval {
             Approval::McpServer(server) => format!(
                 "Add the MCP server {} for {}?",
                 server.name,
-                server.scope.words()
+                match server.scope {
+                    Scope::Project => project_reach(general),
+                    Scope::User => server.scope.words().to_string(),
+                }
             ),
             Approval::WorkerBilling(billing) => {
                 format!("Start a worker on {}, billed per token?", billing.model)
@@ -1358,6 +1425,10 @@ impl Approval {
             Approval::WorkerBilling(billing) => {
                 Some(format!("Allow {} for this session", billing.model))
             }
+            // (A profile is the one save that has a session of its own.)
+            Approval::Profile(_) if self.general().is_some() => {
+                Some("This session only".to_string())
+            }
             _ => None,
         }
     }
@@ -1370,6 +1441,9 @@ impl Approval {
             }
         }
         let mut lines = Vec::new();
+        if let Some(folder) = self.general() {
+            lines.push(general_line(folder));
+        }
         match self {
             Approval::Profile(profile) => {
                 let mut runs = match &profile.effort {
@@ -1516,16 +1590,17 @@ impl Approval {
                     }
                     .to_string(),
                 );
+                let file = match server.general.as_deref() {
+                    Some(folder) => format!(".arko/mcp.json in {folder}"),
+                    None => "this project's .arko/mcp.json".to_string(),
+                };
                 text(
                     &mut lines,
                     match (server.scope, server.ignored) {
-                        (Scope::Project, true) => {
-                            "Kept in this project's .arko/mcp.json, which git ignores."
-                        }
-                        (Scope::Project, false) => "Kept in this project's .arko/mcp.json.",
-                        (Scope::User, _) => "Kept in Arko's mcp.json.",
-                    }
-                    .to_string(),
+                        (Scope::Project, true) => format!("Kept in {file}, which git ignores."),
+                        (Scope::Project, false) => format!("Kept in {file}."),
+                        (Scope::User, _) => "Kept in Arko's mcp.json.".to_string(),
+                    },
                 );
                 if server.shared.is_some() {
                     text(

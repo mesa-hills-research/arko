@@ -406,6 +406,7 @@ impl Changes {
             shared: request.shared.then(String::new),
             replaces: replaced.map(day),
             why: request.why.trim().to_string(),
+            general: None,
         }
     }
 
