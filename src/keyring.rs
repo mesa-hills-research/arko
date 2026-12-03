@@ -27,8 +27,9 @@ use crate::lock;
 /// The service every entry is under.
 pub(crate) const SERVICE: &str = "arko";
 
-/// The keyring as the user knows it, as a sentence names it.
-pub(crate) const NAME: &str = if cfg!(target_os = "macos") {
+/// The keyring as the user knows it, as a sentence names it ("the
+/// Keychain", "Credential Manager", "the keyring").
+pub const NAME: &str = if cfg!(target_os = "macos") {
     "the Keychain"
 } else if cfg!(windows) {
     "Credential Manager"

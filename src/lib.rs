@@ -157,6 +157,7 @@ pub mod accounts {
         first_chatgpt_login, key_states, key_states_in, keyring_note_in, login_changes,
         remove_chatgpt_login, set_chatgpt_login, use_env,
     };
+    pub use crate::keyring::NAME as KEYRING;
     pub use crate::keys::{Outcome, Secret, add, remove};
 }
 pub use crate::engine::{
