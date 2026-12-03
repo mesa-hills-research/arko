@@ -988,20 +988,13 @@ fn connect(page: Page) {
         return offline(page, None);
     };
     let mut handlers = Vec::new();
-    let mut on = |name: &str, handle: fn(Page, &str) -> Result<(), String>| {
-        let event = name.to_string();
+    let mut on = |name: &'static str, handle: Handle| {
         let handler = Closure::<dyn FnMut(MessageEvent)>::new(move |message: MessageEvent| {
             HEARD_AT.with(|heard| heard.set(js_sys::Date::now()));
             let Some(data) = message.data().as_string() else {
                 return;
             };
-            if let Err(why) = handle(page, &data) {
-                // Never quietly stuck, so say what couldn't be read.
-                web_sys::console::error_1(&format!("{event}: {why}").into());
-                page.problem.set(Some(format!(
-                    "Couldn’t read Arko’s update ({event}: {why})."
-                )));
-            }
+            take_soon(page, name, handle, data);
         });
         let _ = source.add_event_listener_with_callback(name, handler.as_ref().unchecked_ref());
         handlers.push(handler);
@@ -1025,6 +1018,54 @@ fn connect(page: Page) {
     handlers.push(error);
     STREAM.with(|stream| *stream.borrow_mut() = Some((source, handlers)));
     load_commands(page);
+}
+
+/// What takes one of the stream's events.
+type Handle = fn(Page, &str) -> Result<(), String>;
+
+thread_local! {
+    /// The stream's events that came since the last frame, in order.
+    static PENDING: RefCell<Vec<(&'static str, Handle, String)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Takes the stream's event `name` with its `data` before the next frame,
+/// with the others that come before it, so a burst of them lays out the
+/// transcript once. A hidden page gets no frames, so it takes them as they
+/// come, and a `reset`, which is the whole transcript already, is taken at
+/// once.
+fn take_soon(page: Page, name: &'static str, handle: Handle, data: String) {
+    if name == "reset" || document().visibility_state() != web_sys::VisibilityState::Visible {
+        take_pending(page);
+        take_event(page, name, handle, &data);
+        return;
+    }
+    let first = PENDING.with(|pending| {
+        let mut pending = pending.borrow_mut();
+        pending.push((name, handle, data));
+        pending.len() == 1
+    });
+    if first {
+        let frame = Closure::once_into_js(move || take_pending(page));
+        let _ = window().request_animation_frame(frame.unchecked_ref());
+    }
+}
+
+/// Takes the events that wait, in the order they came.
+fn take_pending(page: Page) {
+    let pending = PENDING.with(|pending| std::mem::take(&mut *pending.borrow_mut()));
+    for (name, handle, data) in pending {
+        take_event(page, name, handle, &data);
+    }
+}
+
+fn take_event(page: Page, name: &str, handle: Handle, data: &str) {
+    if let Err(why) = handle(page, data) {
+        // Never quietly stuck, so say what couldn't be read.
+        web_sys::console::error_1(&format!("{name}: {why}").into());
+        page.problem.set(Some(format!(
+            "Couldn’t read Arko’s update ({name}: {why})."
+        )));
+    }
 }
 
 pub fn close_stream() {

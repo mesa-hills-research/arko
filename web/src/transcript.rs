@@ -30,37 +30,44 @@ pub fn Transcript() -> impl IntoView {
     let log: NodeRef<leptos::html::Main> = NodeRef::new();
     log.on_load(move |log| scroll::attach(log.into(), page.scroll, page.width));
     let laid_out = laid_out(page.version, page.view, page.worker);
-    // The rows with the Working row where it stands ([`layout::live_line`]),
-    // and the thinking that streams.
+    // The thinking that streams, and whether the Working row stands at the
+    // end ([`layout::live_line`]). The clock wakes it only while text
+    // streams, the one case the time decides.
     let live = Memo::new(move |_| {
-        let (feed, rows) = laid_out.get();
         page.version.track();
         page.workers.track();
-        page.now.track();
         let view = page.view.get();
         let worker = page.worker.get();
-        let (thinking, shown) = if page.connection.get() == words::Connection::Live {
+        if page.connection.get() != words::Connection::Live {
+            return (None, false);
+        }
+        laid_out.with(|(_, rows)| {
             page.status.with(|status| {
                 STORE.with(|store| {
                     let store = store.borrow();
-                    let now = js_sys::Date::now();
-                    layout::live_line(&rows, &store, status, view, worker.as_deref(), now)
+                    let now = || {
+                        page.now.track();
+                        js_sys::Date::now()
+                    };
+                    layout::live_line(rows, &store, status, view, worker.as_deref(), now)
                 })
             })
-        } else {
-            (None, false)
-        };
-        let rows = layout::with_working(rows, shown);
-        (feed, rows, thinking)
+        })
     });
-    let rows = Memo::new(move |_| live.with(|(feed, rows, _)| (*feed, rows.clone())));
-    let thinking = Memo::new(move |_| live.with(|(_, _, thinking)| *thinking));
+    let thinking = Memo::new(move |_| live.with(|(thinking, _)| *thinking));
+    let working = Memo::new(move |_| live.with(|(_, shown)| *shown));
+    // The rows with the Working row where it stands.
+    let rows = Memo::new(move |_| {
+        let shown = working.get();
+        let (feed, rows) = laid_out.get();
+        (feed, layout::with_working(rows, shown))
+    });
     // The space around each row, from the shared table, which the rows read
     // ([`Spaced`]). A call's content that its closed call hides takes none.
     // The lines on an open Quiet row's rail are spaced by it too.
-    let gaps = Memo::new(move |_| {
+    Effect::new(move |_| {
         rows.with(|(_, rows)| {
-            STORE.with(|store| {
+            let gaps = STORE.with(|store| {
                 let store = store.borrow();
                 let mut gaps = layout::gaps(rows, |row| match row {
                     Row::Item(id, Kind::Result) => {
@@ -73,20 +80,22 @@ pub fn Transcript() -> impl IntoView {
                     }
                     _ => true,
                 });
+                let mut shown: HashSet<String> = rows.iter().map(Row::key).collect();
                 for row in rows {
                     if let Row::Quiet { row, .. } = row {
                         let members: Vec<Row> = layout::quiet_members(&row.calls)
                             .into_iter()
                             .map(|(member, _)| member)
                             .collect();
+                        shown.extend(members.iter().map(Row::key));
                         gaps.extend(layout::rail_gaps(&members));
                     }
                 }
-                gaps
-            })
+                (gaps, shown)
+            });
+            sync_gaps(gaps.0, &gaps.1);
         })
     });
-    GAPS.with(|cell| cell.set(Some(gaps)));
     // Quiet rows that stay follow their words and calls.
     Effect::new(move |_| rows.with(|(_, rows)| sync_quiet(rows)));
     let marker = page.scroll.marker;
@@ -791,9 +800,32 @@ thread_local! {
     static QUIET: std::cell::RefCell<HashMap<u64, ArcRwSignal<layout::QuietRow>>> =
         std::cell::RefCell::new(HashMap::new());
     /// The space around each row of the transcript, by its key
-    /// ([`layout::gaps`]).
-    static GAPS: std::cell::Cell<Option<Memo<HashMap<String, layout::Gaps>>>> =
-        const { std::cell::Cell::new(None) };
+    /// ([`layout::gaps`]), each in a signal of its own, so a new layout
+    /// wakes only the rows whose space it changed ([`sync_gaps`]).
+    static GAPS: std::cell::RefCell<HashMap<String, ArcRwSignal<Option<layout::Gaps>>>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+/// Gives each row of the transcript the space `gaps` has for it, setting
+/// only what changed. A row `shown` with no space in `gaps` (a content its
+/// call hides) has none, and the rows not shown are let go of.
+fn sync_gaps(mut gaps: HashMap<String, layout::Gaps>, shown: &HashSet<String>) {
+    GAPS.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        kept.retain(|key, signal| {
+            if !shown.contains(key) {
+                return false;
+            }
+            let now = gaps.remove(key);
+            if signal.with_untracked(|old| *old != now) {
+                signal.set(now);
+            }
+            true
+        });
+        for (key, now) in gaps {
+            kept.insert(key, ArcRwSignal::new(Some(now)));
+        }
+    });
 }
 
 /// The space around a row of the transcript, as its attributes say it to
@@ -802,15 +834,18 @@ thread_local! {
 /// below it, closed and open (`data-end`, `data-end-open`). The style picks
 /// by what shows open, and a row inside another has none.
 #[derive(Clone, Copy)]
-struct Spaced(Memo<Option<layout::Gaps>>);
+struct Spaced(RwSignal<Option<layout::Gaps>>);
 
 impl Spaced {
+    /// The space of the row `key`, which the row holds while it shows.
     fn of(key: &str) -> Self {
-        let gaps = GAPS.with(std::cell::Cell::get);
-        let key = key.to_string();
-        Spaced(Memo::new(move |_| {
-            gaps.and_then(|gaps| gaps.with(|gaps| gaps.get(&key).copied()))
-        }))
+        let gaps = GAPS.with(|kept| {
+            kept.borrow_mut()
+                .entry(key.to_string())
+                .or_insert_with(|| ArcRwSignal::new(None))
+                .clone()
+        });
+        Spaced(RwSignal::from(&gaps))
     }
 
     fn gap(self) -> impl Fn() -> Option<&'static str> + Copy + Send + Sync + 'static {
@@ -2038,12 +2073,10 @@ fn Md(
     );
     let tail = RwSignal::new(open);
     let blocks = StoredValue::new(blocks);
-    Effect::new(move |first: Option<()>| {
-        let streaming = streaming.get();
-        text.track();
-        if first.is_none() {
-            return;
-        }
+    // Takes what the text has now: the blocks it finished since are frozen
+    // and the open one is the tail. Both effects below take it this way,
+    // so whichever runs first, no finished block is passed over.
+    let advance = move |streaming: bool| {
         let (done, open) = text.with_untracked(|text| blocks.write_value().update(text, streaming));
         if blocks.with_value(|blocks| blocks.started_over) {
             frozen.set(Vec::new());
@@ -2058,6 +2091,14 @@ fn Md(
             });
         }
         tail.set(open);
+    };
+    Effect::new(move |first: Option<()>| {
+        let streaming = streaming.get();
+        text.track();
+        if first.is_none() {
+            return;
+        }
+        advance(streaming);
     });
     Effect::new(move |first: Option<()>| {
         code.track();
@@ -2075,13 +2116,7 @@ fn Md(
                 }
             })
         });
-        let open = text.with_untracked(|text| {
-            blocks
-                .write_value()
-                .update(text, streaming.get_untracked())
-                .1
-        });
-        tail.set(open);
+        advance(streaming.get_untracked());
     });
     view! {
         <div class=format!("md {class}")>

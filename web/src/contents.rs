@@ -278,42 +278,132 @@ fn cut_at(held: &web_sys::Element, kind: ContentKind, text: &str, rows: usize) -
     Some(kept)
 }
 
-/// Lays out a content's `text` of `kind` out of sight in `holds` (its
-/// box), as wide as its lines show, and measures how it shows closed,
-/// `whole` where the text is its whole.
-fn measure(
-    holds: &web_sys::Element,
+/// A content's `text` of `kind` to lay out out of sight in `holds` (its
+/// box), as wide as its lines show (`width`), to measure how it shows
+/// closed, `whole` where the text is its whole.
+struct Job {
+    holds: web_sys::Element,
     kind: ContentKind,
-    text: &str,
+    text: Rc<String>,
     numbers: Option<usize>,
-    code: &[CodeSpans],
+    code: Vec<CodeSpans>,
     whole: bool,
     width: f64,
-) -> Option<Measured> {
-    let shelf: web_sys::HtmlElement = document().create_element("div").ok()?.dyn_into().ok()?;
-    shelf.set_class_name("measure");
-    holds.append_child(&shelf).ok()?;
-    let (laid, code) = (text.to_string(), code.to_vec());
-    let mounted = leptos::mount::mount_to(shelf.clone(), move || {
-        lines_view(kind, &laid, numbers, &code)
-    });
-    let made = shelf.first_element_child().and_then(|held| {
-        let rows = rows_of(&held)?;
-        let shown = match whole && content::shows_whole(rows) {
-            true => text.len(),
-            false => cut_at(&held, kind, text, SHOWN_ROWS)?,
-        };
-        Some(Measured {
-            width,
-            len: text.len(),
-            whole,
-            rows: whole.then_some(rows),
-            shown: Rc::new(text[..shown].to_string()),
+}
+
+/// Lays out each job's content out of sight in its box and measures how
+/// it shows closed. All are laid out before any is measured, so the
+/// browser lays the page out once for all of them rather than once each.
+fn measure(jobs: &[Job]) -> Vec<Option<Measured>> {
+    let shelf = |job: &Job| {
+        let shelf: web_sys::HtmlElement = document().create_element("div").ok()?.dyn_into().ok()?;
+        shelf.set_class_name("measure");
+        job.holds.append_child(&shelf).ok()?;
+        let (kind, numbers, laid, code) =
+            (job.kind, job.numbers, job.text.clone(), job.code.clone());
+        let mounted = leptos::mount::mount_to(shelf.clone(), move || {
+            lines_view(kind, &laid, numbers, &code)
+        });
+        Some((shelf, mounted))
+    };
+    let shelves: Vec<_> = jobs.iter().map(shelf).collect();
+    let made = jobs
+        .iter()
+        .zip(&shelves)
+        .map(|(job, shelf)| {
+            let held = shelf.as_ref()?.0.first_element_child()?;
+            let text = job.text.as_str();
+            let rows = rows_of(&held)?;
+            let shown = match job.whole && content::shows_whole(rows) {
+                true => text.len(),
+                false => cut_at(&held, job.kind, text, SHOWN_ROWS)?,
+            };
+            Some(Measured {
+                width: job.width,
+                len: text.len(),
+                whole: job.whole,
+                rows: job.whole.then_some(rows),
+                shown: Rc::new(text[..shown].to_string()),
+            })
         })
-    });
-    drop(mounted);
-    shelf.remove();
+        .collect();
+    for (shelf, mounted) in shelves.into_iter().flatten() {
+        drop(mounted);
+        shelf.remove();
+    }
     made
+}
+
+/// How a content measures itself as its box's size changes: what it would
+/// measure now, if anything, and whether it asks for its whole after
+/// (`plan`), and what it does with what it measured (`settled`).
+#[derive(Clone)]
+struct Watcher {
+    plan: Rc<dyn Fn() -> Option<(Option<Job>, bool)>>,
+    settled: Rc<dyn Fn(Option<Measured>, bool)>,
+}
+
+/// The one observer of the sizes of the contents' boxes, with the number
+/// each box has here, and each content's watcher by its number. One
+/// observer hears of all the boxes that changed at once, so they're
+/// measured together ([`measure`]).
+struct Sizes {
+    observer: web_sys::ResizeObserver,
+    _heard: Closure<dyn FnMut(js_sys::Array)>,
+    numbers: js_sys::WeakMap,
+    watchers: HashMap<u32, Watcher>,
+    next: u32,
+}
+
+thread_local! {
+    static SIZES: RefCell<Option<Sizes>> = const { RefCell::new(None) };
+}
+
+/// The boxes in `entries` changed size. Each content measures itself as
+/// it shows now, all together.
+fn sizes_changed(entries: js_sys::Array) {
+    let watchers: Vec<Watcher> = SIZES.with(|sizes| {
+        let sizes = sizes.borrow();
+        let Some(sizes) = sizes.as_ref() else {
+            return Vec::new();
+        };
+        entries
+            .iter()
+            .filter_map(|entry| {
+                let target = entry
+                    .dyn_into::<web_sys::ResizeObserverEntry>()
+                    .ok()?
+                    .target();
+                let number = sizes.numbers.get(&target).as_f64()? as u32;
+                sizes.watchers.get(&number).cloned()
+            })
+            .collect()
+    });
+    let mut jobs = Vec::new();
+    // (Whether each watcher's content shows, with whether it had a job and
+    // whether it asks for its whole.)
+    let steps: Vec<Option<(bool, bool)>> = watchers
+        .iter()
+        .map(|watcher| {
+            let (job, ask) = (watcher.plan)()?;
+            let had = job.is_some();
+            jobs.extend(job);
+            Some((had, ask))
+        })
+        .collect();
+    let mut made = measure(&jobs).into_iter();
+    let mut changed = false;
+    for (watcher, step) in watchers.iter().zip(steps) {
+        let Some((had, ask)) = step else {
+            continue;
+        };
+        let closed = if had { made.next().flatten() } else { None };
+        changed |= closed.is_some();
+        (watcher.settled)(closed, ask);
+    }
+    if changed {
+        crate::scroll::changed();
+    }
 }
 
 /// The highlighting of `shown`, the start of a content's `text` of
@@ -337,6 +427,46 @@ fn shown_code(kind: ContentKind, shown: &str, text: &str, code: &[CodeSpans]) ->
         hash: crate::protocol::code_hash(&cut),
         spans,
     }]
+}
+
+/// Watches `holder`, a content's box, for the content's `watcher`, under
+/// the content's `number` where it has one, else a new one, which it
+/// returns.
+fn watch(holder: &web_sys::Element, number: Option<u32>, watcher: Watcher) -> Option<u32> {
+    SIZES.with(|sizes| {
+        let mut sizes = sizes.borrow_mut();
+        if sizes.is_none() {
+            let heard = Closure::<dyn FnMut(js_sys::Array)>::new(sizes_changed);
+            let observer = web_sys::ResizeObserver::new(heard.as_ref().unchecked_ref()).ok()?;
+            *sizes = Some(Sizes {
+                observer,
+                _heard: heard,
+                numbers: js_sys::WeakMap::new(),
+                watchers: HashMap::new(),
+                next: 0,
+            });
+        }
+        let sizes = sizes.as_mut()?;
+        let number = number.unwrap_or_else(|| {
+            sizes.next += 1;
+            sizes.next
+        });
+        sizes.numbers.set(holder, &number.into());
+        sizes.watchers.insert(number, watcher);
+        sizes.observer.observe(holder);
+        Some(number)
+    })
+}
+
+/// Stops watching the box `holder` of the content `number`.
+fn unwatch(holder: &web_sys::Element, number: u32) {
+    SIZES.with(|sizes| {
+        if let Some(sizes) = sizes.borrow_mut().as_mut() {
+            sizes.observer.unobserve(holder);
+            sizes.numbers.delete(holder);
+            sizes.watchers.remove(&number);
+        }
+    });
 }
 
 /// The content of the result `data` (a `result` item), with its door.
@@ -442,18 +572,16 @@ pub fn content_view(data: RwSignal<ItemData>) -> impl IntoView {
             }
         });
     };
-    // Measures how it shows closed where it isn't measured at its width, or
-    // was from its preview and its whole came since.
-    let settle = move || {
-        let Some(holder) = shown.get_untracked() else {
-            return;
-        };
+    // Where its box shows and its door is closed, how it's measured closed
+    // now, none where it's measured at its width already (from its whole
+    // where that came since), and whether it then asks for its whole, which
+    // its count is of, where it lost it.
+    let plan = move || -> Option<(Option<Job>, bool)> {
+        let holder = shown.get_untracked()?;
         let width = holder.get_bounding_client_rect().width();
-        let Some(holds) = holder.parent_element() else {
-            return;
-        };
+        let holds = holder.parent_element()?;
         if !holder.is_connected() || width <= 0.0 || page.doors_open.contains_untracked(id) {
-            return;
+            return None;
         }
         let (partial, kind, numbers) = data.with_untracked(|item| {
             let kind = item.content.unwrap_or(ContentKind::Muted);
@@ -468,21 +596,38 @@ pub fn content_view(data: RwSignal<ItemData>) -> impl IntoView {
         let done = measured(id).is_some_and(|closed| {
             closed.width == width && closed.len == text.len() && closed.whole == is_whole
         });
-        if !done {
-            let code = match is_whole && partial {
+        let job = (!done).then(|| Job {
+            holds,
+            kind,
+            code: match is_whole && partial {
                 true => Vec::new(),
                 false => data.with_untracked(|item| item.code.clone()),
-            };
-            if let Some(closed) = measure(&holds, kind, &text, numbers, &code, is_whole, width) {
-                MEASURED.with(|measured| measured.borrow_mut().insert(id, Rc::new(closed)));
-                remeasured.update(|count| *count += 1);
-                crate::scroll::changed();
-            }
+            },
+            text,
+            numbers,
+            whole: is_whole,
+            width,
+        });
+        Some((job, !is_whole))
+    };
+    let settled = move |closed: Option<Measured>, ask: bool| {
+        if let Some(closed) = closed {
+            MEASURED.with(|measured| measured.borrow_mut().insert(id, Rc::new(closed)));
+            remeasured.update(|count| *count += 1);
         }
-        // (Its count is of the whole, which it asks for where it lost it.)
-        if !is_whole && near.get_value() && state.with_untracked(Option::is_none) {
+        if ask && near.get_value() && state.with_untracked(Option::is_none) {
             fetch(false);
         }
+    };
+    let settle = move || {
+        let Some((job, ask)) = plan() else {
+            return;
+        };
+        let closed = job.and_then(|job| measure(&[job]).pop().flatten());
+        if closed.is_some() {
+            crate::scroll::changed();
+        }
+        settled(closed, ask);
     };
     // A whole that came is measured at once.
     Effect::new(move |before: Option<()>| {
@@ -491,30 +636,33 @@ pub fn content_view(data: RwSignal<ItemData>) -> impl IntoView {
             settle();
         }
     });
-    let resize = StoredValue::new_local(None::<(web_sys::ResizeObserver, Closure<dyn FnMut()>)>);
     let nearing = StoredValue::new_local(
         None::<(
             web_sys::IntersectionObserver,
             Closure<dyn FnMut(js_sys::Array)>,
         )>,
     );
+    // Its box measures it as its size changes, with every other content's
+    // whose size changed with it.
+    let watched = StoredValue::new_local(None::<(web_sys::Element, u32)>);
     Effect::new(move |_| {
         let Some(holder) = shown.get() else {
             return;
         };
-        if resize.with_value(Option::is_none) {
-            let callback = Closure::<dyn FnMut()>::new(settle);
-            let Ok(observer) = web_sys::ResizeObserver::new(callback.as_ref().unchecked_ref())
-            else {
-                return;
-            };
-            resize.set_value(Some((observer, callback)));
+        let holder: web_sys::Element = holder.into();
+        let watcher = Watcher {
+            plan: Rc::new(plan),
+            settled: Rc::new(settled),
+        };
+        let before = watched.get_value();
+        if let Some((old, number)) = &before
+            && *old != holder
+        {
+            unwatch(old, *number);
         }
-        resize.with_value(|resize| {
-            if let Some((observer, _)) = resize {
-                observer.observe(&holder);
-            }
-        });
+        if let Some(number) = watch(&holder, before.map(|(_, number)| number), watcher) {
+            watched.set_value(Some((holder, number)));
+        }
     });
     // A door that nears the view asks for the whole, to count it.
     Effect::new(move |_| {
@@ -557,11 +705,9 @@ pub fn content_view(data: RwSignal<ItemData>) -> impl IntoView {
         }
     });
     on_cleanup(move || {
-        resize.with_value(|resize| {
-            if let Some((observer, _)) = resize {
-                observer.disconnect();
-            }
-        });
+        if let Some((holder, number)) = watched.get_value() {
+            unwatch(&holder, number);
+        }
         nearing.with_value(|nearing| {
             if let Some((observer, _)) = nearing {
                 observer.disconnect();
