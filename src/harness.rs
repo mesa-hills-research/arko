@@ -4209,7 +4209,7 @@ impl Harness {
                     self.keep_unread(vec![(read, images)], true);
                     self.say(
                         Level::Info,
-                        "  (the interrupted turn couldn't go on, so your message goes with your next one)",
+                        "  (the turn still can't go on, so this message waits for your next one)",
                     );
                 }
                 return recovered;
@@ -4295,10 +4295,7 @@ impl Harness {
             self.say_opening(&format!("  {notice}"), opening.beside_rows(&about));
         }
         if resumes {
-            self.say(
-                Level::Info,
-                "  ✎ added to the stopped task, which the agent resumes where it stopped",
-            );
+            self.say(Level::Info, "  ✎ added. The agent resumes where it stopped");
         }
         let spent_before = self.spent();
         let started = Instant::now();
@@ -4752,7 +4749,7 @@ impl Harness {
                     self.news_hint_shown = true;
                     self.say(
                         Level::Info,
-                        "  (the workers have news for the agent, which goes with your next message)",
+                        "  (the workers' news goes with your next message)",
                     );
                 }
                 return News::Waiting;
@@ -4787,7 +4784,7 @@ impl Harness {
         if !self.conversation.replied() {
             self.say(
                 Level::Info,
-                "  (a background job finished, and its update goes with your next message)",
+                "  (a job finished. Its update goes with your next message)",
             );
             return News::Waiting;
         }
@@ -4836,13 +4833,13 @@ impl Harness {
             if alert.ends_soon {
                 self.say(
                     Level::Info,
-                    "  (a monitor is about to end, and its notice goes with your next message)",
+                    "  (a monitor is about to end. Its notice goes with your next message)",
                 );
             } else if !self.alert_hint_shown {
                 self.alert_hint_shown = true;
                 self.say(
                     Level::Info,
-                    "  (a monitor alerted, and its alert goes with your next message)",
+                    "  (a monitor's alert goes with your next message)",
                 );
             }
             return News::Waiting;
@@ -5587,7 +5584,7 @@ impl Harness {
         if !now {
             self.say(
                 Level::Info,
-                "  (what you typed during the turn, which the agent didn't read, goes with your next message)",
+                "  (what the agent didn't read goes with your next message)",
             );
         }
         // (Their images are saved, to go with the next message too.)

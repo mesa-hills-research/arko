@@ -159,13 +159,13 @@ async fn resume_goes_back_to_the_conversation_new_left() {
     // it waits for the next message.
     assert!(says(
         &harness.feed,
-        "(what you typed during the turn, which the agent didn't read, goes with your next message)"
+        "(what the agent didn't read goes with your next message)"
     ));
     // Back in the second, so what the user typed during its last turn comes
     // with the next message, once.
     assert!(says(
         &harness.feed,
-        "(what you typed during its last turn, which the agent didn't read, goes with your next message)"
+        "(what the agent didn't read of its last turn goes with your next message)"
     ));
     let second = request_with(&bodies, "And the colour?");
     assert!(second.contains("Pears are green."), "{second}");
