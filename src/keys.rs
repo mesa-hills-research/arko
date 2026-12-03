@@ -1032,7 +1032,7 @@ mod tests {
     }
 
     /// An app's accounts save keys in the keyring for the Arko folder they
-    /// are given, and the ChatGPT login in its `.env`, and touch no other.
+    /// are given, and the ChatGPT login in that folder, and touch no other.
     #[test]
     fn accounts_save_in_the_arko_folder_they_are_given() {
         let temp = tempfile::tempdir().unwrap();
@@ -1101,7 +1101,10 @@ mod tests {
         .unwrap();
         let login = credentials::set_chatgpt_login(&root, &auth).unwrap();
         assert_eq!(login.path.as_deref(), Some(auth.as_path()));
-        assert!(saved().contains("ARKO_CODEX_AUTH="));
+        let logins =
+            || std::fs::read_to_string(root.join(credentials::LOGINS_FILE)).unwrap_or_default();
+        assert!(logins().contains("auth.json"), "{}", logins());
+        assert!(!saved().contains("ARKO_CODEX_AUTH="));
         assert_eq!(
             credentials::chatgpt_login_in(&root).path.as_deref(),
             Some(auth.as_path())
@@ -1110,7 +1113,7 @@ mod tests {
         if std::env::var_os(credentials::CODEX_AUTH).is_none() {
             let login = credentials::clear_chatgpt_login(&root).unwrap();
             assert_eq!(login.source, credentials::LoginSource::Default);
-            assert!(!saved().contains("ARKO_CODEX_AUTH="));
+            assert!(logins().is_empty());
             assert_eq!(
                 credentials::chatgpt_login_in(&root).source,
                 credentials::LoginSource::Default

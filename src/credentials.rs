@@ -109,39 +109,26 @@ const DOTENV_KEYS: [&str; 13] = [
     crate::command_memory::SETTING,
 ];
 
-/// The ChatGPT logins chosen on the setup screen, with `/chatgpt` or in an
-/// app's accounts in this run, by the Arko `.env` they went by
-/// ([`dotenv_id`]). They come before every other source for the sessions of
-/// that Arko folder.
-static ENTERED: Mutex<Vec<(PathBuf, &str, String)>> = Mutex::new(Vec::new());
+/// The ChatGPT logins chosen in this run (on the setup screen, with
+/// `/chatgpt` or in an app's accounts), by the Arko folder they were chosen
+/// for ([`crate::keyring::identity`]). They come before every other source
+/// for the sessions of that folder.
+static CHOSEN: Mutex<Vec<(PathBuf, Vec<PathBuf>)>> = Mutex::new(Vec::new());
 
-/// The settings removed from an Arko `.env` in this run (with that file), so
-/// what it held as Arko started is no longer read.
-static FORGOTTEN: Mutex<Vec<(PathBuf, &str)>> = Mutex::new(Vec::new());
-
-/// The Arko `.env` at `dotenv` as one path however its folder is written
-/// (see [`crate::keyring::identity`]), which what was entered and removed
-/// in this run goes by.
-fn dotenv_id(dotenv: &Path) -> PathBuf {
-    match (dotenv.parent(), dotenv.file_name()) {
-        (Some(folder), Some(name)) => crate::keyring::identity(folder).join(name),
-        _ => dotenv.to_path_buf(),
-    }
-}
+/// The file in Arko's folder that keeps the ChatGPT logins chosen there,
+/// for later runs.
+pub const LOGINS_FILE: &str = "chatgpt-logins.json";
 
 /// Where a setting comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    Entered,
     Environment,
     DotEnv(PathBuf),
     /// The keyring, where Arko saved it (an API key).
     Keyring,
 }
 
-/// A setting, if it is set, meaning entered on the setup screen or in the keys
-/// menu, else from the environment, else (the settings Arko reads there) from
-/// a `.env` file, as the session's [`Env`] finds them.
+/// A setting, if it is set, as the session's [`Env`] finds it.
 pub fn var(name: &str) -> Option<String> {
     lookup(name).map(|(value, _)| value)
 }
@@ -155,13 +142,13 @@ fn lookup(name: &str) -> Option<(String, Source)> {
 /// keyring, where Arko saves keys. Any other setting comes from the first
 /// of these that sets it:
 ///
-/// 1. What was entered in this process for its Arko folder (a ChatGPT
-///    login chosen on the setup screen, with `/chatgpt` or in an app's
-///    accounts).
-/// 2. The process's environment.
-/// 3. The nearest `.env` in the session's folder or a parent.
-/// 4. The `.env` beside Arko's program.
-/// 5. The `.env` in Arko's folder.
+/// 1. The process's environment.
+/// 2. The nearest `.env` in the session's folder or a parent.
+/// 3. The `.env` beside Arko's program.
+/// 4. The `.env` in Arko's folder.
+///
+/// Arko writes none of these. The ChatGPT logins chosen in Arko are kept
+/// apart ([`chatgpt_logins`]).
 ///
 /// The files are read once, as the `Env` is made, and the keyring as a
 /// session starts ([`crate::keyring::load`]).
@@ -169,12 +156,8 @@ fn lookup(name: &str) -> Option<(String, Source)> {
 pub struct Env {
     /// The settings in the files, each with the first file that sets it.
     files: Arc<HashMap<&'static str, (String, PathBuf)>>,
-    /// The `.env` in Arko's folder, where settings are saved. `None` when
-    /// Arko's folder isn't known.
+    /// The `.env` in Arko's folder. `None` when Arko's folder isn't known.
     arko: Option<PathBuf>,
-    /// The same as one path however it is written ([`dotenv_id`]), which
-    /// what was entered and removed in this run goes by.
-    arko_id: Option<PathBuf>,
 }
 
 /// The files and the settings each sets, without their values.
@@ -221,11 +204,6 @@ impl Env {
         Env::read(&dotenv_paths(folder, beside, arko.clone()), arko)
     }
 
-    /// Arko's `.env` as what was entered and removed in this run goes by.
-    fn arko_id(&self) -> Option<&Path> {
-        self.arko_id.as_deref()
-    }
-
     /// The settings in the files at `paths`, in order. The first that sets
     /// one is read. `arko` is Arko's own `.env`.
     fn read(paths: &[PathBuf], arko: Option<PathBuf>) -> Env {
@@ -237,13 +215,11 @@ impl Env {
         }
         Env {
             files: Arc::new(values),
-            arko_id: arko.as_deref().map(dotenv_id),
             arko,
         }
     }
 
-    /// The `.env` in Arko's folder, where settings are saved, and keys
-    /// where no keyring is reachable.
+    /// The `.env` in Arko's folder, which Arko reads last.
     pub fn arko_dotenv(&self) -> Result<PathBuf, String> {
         self.arko
             .clone()
@@ -258,51 +234,6 @@ impl Env {
     /// The key `name` Arko saved in the keyring for its folder.
     fn saved(&self, name: &str) -> Option<String> {
         crate::keyring::value(self.root()?, name)
-    }
-
-    /// What was entered as `name` in this run, for Arko's folder.
-    fn entered(&self, name: &str) -> Option<String> {
-        let arko = self.arko_id()?;
-        ENTERED
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|(file, key, _)| file == arko && *key == name)
-            .map(|(_, _, value)| value.clone())
-    }
-
-    /// `value` was entered as `name` (and saved in Arko's `.env`). It comes
-    /// first for this Arko folder's sessions from now on.
-    fn enter(&self, name: &'static str, value: String) {
-        let Some(arko) = self.arko_id() else {
-            return;
-        };
-        let mut entered = ENTERED.lock().unwrap();
-        entered.retain(|(file, key, _)| !(file == arko && *key == name));
-        entered.push((arko.to_path_buf(), name, value));
-        FORGOTTEN
-            .lock()
-            .unwrap()
-            .retain(|(file, key)| !(file == arko && *key == name));
-    }
-
-    /// `name` was removed from Arko's `.env`. What it held, and what was
-    /// entered as it, are no longer read.
-    fn forget(&self, name: &'static str) {
-        let Some(arko) = self.arko_id() else {
-            return;
-        };
-        ENTERED
-            .lock()
-            .unwrap()
-            .retain(|(file, key, _)| !(file == arko && *key == name));
-        let mut forgotten = FORGOTTEN.lock().unwrap();
-        if !forgotten
-            .iter()
-            .any(|(file, key)| file == arko && *key == name)
-        {
-            forgotten.push((arko.to_path_buf(), name));
-        }
     }
 
     /// A setting's value, if one of the places this looks in sets it.
@@ -322,29 +253,15 @@ impl Env {
             return environment()
                 .or_else(|| self.saved(name).map(|value| (value, Source::Keyring)));
         }
-        if let Some(value) = self.entered(name) {
-            return Some((value, Source::Entered));
-        }
         environment().or_else(|| {
             self.file_entry(name)
                 .map(|(value, path)| (value, Source::DotEnv(path)))
         })
     }
 
-    /// The `.env` setting `name` with the file it came from, unless it was
-    /// removed from Arko's own `.env` in this run.
+    /// The `.env` setting `name` with the file it came from.
     fn file_entry(&self, name: &str) -> Option<(String, PathBuf)> {
         let (value, path) = self.files.get(name)?;
-        if self.arko.as_ref() == Some(path)
-            && let Some(arko) = self.arko_id()
-            && FORGOTTEN
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|(file, key)| file == arko && *key == name)
-        {
-            return None;
-        }
         Some((value.clone(), path.clone()))
     }
 }
@@ -450,22 +367,6 @@ pub fn announce(change: KeyChange) {
     let _ = change_sender().send(change);
 }
 
-fn entered(name: &str) -> Option<String> {
-    current().entered(name)
-}
-
-/// (The setup screen's, because it enters what the user typed.)
-#[cfg(feature = "tui")]
-fn enter(name: &'static str, value: String) {
-    current().enter(name, value);
-}
-
-/// Arko's own `.env`, in the session's Arko folder, where the setup screen
-/// and the keys menu save.
-pub fn arko_dotenv() -> Result<PathBuf, String> {
-    current().arko_dotenv()
-}
-
 /// The settings Arko reads in the `.env` file at `path`. A relative
 /// ARKO_CODEX_AUTH is relative to the file's folder.
 fn read_dotenv(path: &Path) -> Vec<(&'static str, String)> {
@@ -564,21 +465,56 @@ pub fn switch(name: &str) -> Result<Option<bool>, String> {
     }
 }
 
-/// The Codex auth.json files to use, in order of preference, meaning those entered
-/// on the setup screen or in this process, else `--codex-auth`, else
-/// ARKO_CODEX_AUTH (one path, or several as [`login_paths`] says). None
-/// leaves it to Codex's default (`$CODEX_HOME/auth.json`, else
-/// `~/.codex/auth.json`).
+/// The Codex auth.json files to use, in order of preference, as
+/// [`chatgpt_logins`] finds them. None leaves it to Codex's default
+/// (`$CODEX_HOME/auth.json`, else `~/.codex/auth.json`).
 pub fn codex_auths(flag: Option<&Path>) -> Vec<PathBuf> {
-    if let Some(entered) = entered(CODEX_AUTH) {
-        return login_paths(&entered, None);
+    match chosen_logins(flag) {
+        Some((paths, _)) => paths,
+        None => Vec::new(),
+    }
+}
+
+/// The ChatGPT logins chosen, from the first place that names some, with
+/// where: the ones chosen in this run, else `flag` (`--codex-auth`), else
+/// ARKO_CODEX_AUTH (one path, or several as [`login_paths`] says), else
+/// those saved in Arko's folder ([`LOGINS_FILE`]). `None` when none is.
+fn chosen_logins(flag: Option<&Path>) -> Option<(Vec<PathBuf>, LoginSource)> {
+    let env = current();
+    let root = env.root().map(crate::keyring::identity);
+    if let Some(paths) = root.as_deref().and_then(chosen_in_run) {
+        return Some((paths, LoginSource::Entered));
     }
     if let Some(flag) = flag {
-        return vec![flag.to_path_buf()];
+        return Some((vec![flag.to_path_buf()], LoginSource::Flag));
     }
-    var(CODEX_AUTH)
-        .map(|value| login_paths(&value, None))
-        .unwrap_or_default()
+    if let Some(value) = var(CODEX_AUTH) {
+        return Some((login_paths(&value, None), LoginSource::Setting));
+    }
+    root.as_deref()
+        .and_then(saved_logins)
+        .map(|paths| (paths, LoginSource::Entered))
+}
+
+/// The ChatGPT logins chosen in this run for Arko's folder `root`.
+fn chosen_in_run(root: &Path) -> Option<Vec<PathBuf>> {
+    CHOSEN
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(folder, _)| folder == root)
+        .map(|(_, paths)| paths.clone())
+}
+
+/// The ChatGPT logins saved in Arko's folder `root`, when there are some.
+fn saved_logins(root: &Path) -> Option<Vec<PathBuf>> {
+    #[derive(serde::Deserialize)]
+    struct Saved {
+        logins: Vec<PathBuf>,
+    }
+    let text = std::fs::read_to_string(root.join(LOGINS_FILE)).ok()?;
+    let saved: Saved = serde_json::from_str(&text).ok()?;
+    (!saved.logins.is_empty()).then_some(saved.logins)
 }
 
 /// The first of [`codex_auths`].
@@ -601,7 +537,7 @@ fn check_login(path: &Path) -> Result<(), String> {
 /// Where the ChatGPT login is read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoginSource {
-    /// Entered in this process (the setup screen, an app's accounts).
+    /// Chosen in Arko (the setup screen, `/chatgpt`, an app's accounts).
     Entered,
     /// `--codex-auth`.
     Flag,
@@ -645,22 +581,16 @@ pub fn chatgpt_login(flag: Option<&Path>) -> ChatGptLogin {
 }
 
 /// The ChatGPT logins Arko uses, in order of preference. They are those
-/// entered in this process, else `flag` (`--codex-auth`), else
-/// ARKO_CODEX_AUTH, else Codex's own (which is none when Codex's folder
-/// isn't known).
+/// chosen in this run, else `flag` (`--codex-auth`), else ARKO_CODEX_AUTH,
+/// else those saved in Arko's folder, else Codex's own (which is none when
+/// Codex's folder isn't known).
 pub fn chatgpt_logins(flag: Option<&Path>) -> Vec<ChatGptLogin> {
-    let (paths, source) = if let Some(entered) = entered(CODEX_AUTH) {
-        (login_paths(&entered, None), LoginSource::Entered)
-    } else if let Some(path) = flag {
-        (vec![path.to_path_buf()], LoginSource::Flag)
-    } else if let Some(value) = var(CODEX_AUTH) {
-        (login_paths(&value, None), LoginSource::Setting)
-    } else {
+    let (paths, source) = chosen_logins(flag).unwrap_or_else(|| {
         (
             arko_ai::CodexAuthFile::default_path().into_iter().collect(),
             LoginSource::Default,
         )
-    };
+    });
     paths
         .into_iter()
         .map(|path| {
@@ -682,13 +612,13 @@ pub fn chatgpt_logins(flag: Option<&Path>) -> Vec<ChatGptLogin> {
 }
 
 /// Uses the Codex auth.json at `path` as the ChatGPT login from now on,
-/// for the sessions of Arko's folder `root`, in this process and (saved as
-/// ARKO_CODEX_AUTH in its .env) in later ones. Replies the login when the
-/// file holds one, else why not.
+/// for the sessions of Arko's folder `root`, in this process and (saved in
+/// [`LOGINS_FILE`] there) in later ones. Replies the login when the file
+/// holds one, else why not.
 pub fn set_chatgpt_login(root: &Path, path: &Path) -> Result<ChatGptLogin, String> {
     let env = Env::for_folder_in(None, true, Some(root));
     let path = checked_login(path)?;
-    save_logins(&env, &[path])?;
+    with_logins_file(root, || save_logins(root, &[path]))?;
     announce_logins(root);
     Ok(crate::context::with_env(env, || chatgpt_login(None)))
 }
@@ -701,13 +631,53 @@ fn checked_login(path: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Saves `paths` as the ChatGPT logins of `env`'s Arko folder, in this
-/// process and (as ARKO_CODEX_AUTH in its .env) in later ones.
-fn save_logins(env: &Env, paths: &[PathBuf]) -> Result<(), String> {
-    let text = join_logins(paths)?;
-    save(&env.arko_dotenv()?, CODEX_AUTH, &text)?;
-    env.enter(CODEX_AUTH, text);
+/// Saves `paths` as the ChatGPT logins of Arko's folder `root`, in this
+/// process and (in [`LOGINS_FILE`] there) in later ones. No paths take the
+/// choice back, so Codex's own login is used, unless ARKO_CODEX_AUTH names
+/// some. (With the file's lock held, see [`with_logins_file`].)
+fn save_logins(root: &Path, paths: &[PathBuf]) -> Result<(), String> {
+    let file = root.join(LOGINS_FILE);
+    let written = if paths.is_empty() {
+        match std::fs::remove_file(&file) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    } else {
+        let text = serde_json::to_string_pretty(&serde_json::json!({ "logins": paths }))
+            .map_err(|error| error.to_string())?;
+        write_private(&file, &(text + "\n"))
+    };
+    written.map_err(|error| format!("could not save {} ({error})", file.display()))?;
+    let root = crate::keyring::identity(root);
+    let mut chosen = CHOSEN.lock().unwrap();
+    chosen.retain(|(folder, _)| *folder != root);
+    if !paths.is_empty() {
+        chosen.push((root, paths.to_vec()));
+    }
     Ok(())
+}
+
+/// Runs `work` with the lock on Arko's folder `root`'s [`LOGINS_FILE`]
+/// held, so programs that change the logins at once (an app and Arko in a
+/// terminal) each read what the other wrote.
+fn with_logins_file<T>(root: &Path, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    let locked = || -> std::io::Result<std::fs::File> {
+        std::fs::create_dir_all(root)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let lock = options.open(root.join(format!("{LOGINS_FILE}.lock")))?;
+        lock.lock()?;
+        Ok(lock)
+    };
+    let _lock = locked().map_err(|error| {
+        format!(
+            "could not change {} ({error})",
+            root.join(LOGINS_FILE).display()
+        )
+    })?;
+    work()
 }
 
 /// Adds the Codex auth.json at `path` after the ChatGPT logins the
@@ -763,8 +733,6 @@ pub(crate) fn add_login_to(paths: &mut Vec<PathBuf>, path: &Path) -> Result<(), 
             same.display()
         ));
     }
-    // (It has to be savable with the others.)
-    join_logins(&[paths.as_slice(), std::slice::from_ref(&path)].concat())?;
     paths.push(path);
     Ok(())
 }
@@ -806,33 +774,35 @@ pub(crate) fn first_login_of(paths: &mut Vec<PathBuf>, path: &Path) -> Result<()
 /// Changes the ChatGPT logins in `env` with `change`, which gets the list
 /// in use (Codex's own login while none is set, when its file holds a login,
 /// with whether that is so. `flag` is a session's `--codex-auth`). It saves
-/// the new list in Arko's folder, and replies the logins now. The open
-/// sessions are told ([`announce_logins`]) by the caller, once it has done
-/// what it does of its own.
+/// the new list in Arko's folder, under the lock of the file it's saved in,
+/// and replies the logins now. The open sessions are told
+/// ([`announce_logins`]) by the caller, once it has done what it does of
+/// its own.
 pub(crate) fn with_logins(
     env: &Env,
     flag: Option<&Path>,
     change: impl FnOnce(&mut Vec<PathBuf>, bool) -> Result<(), String>,
 ) -> Result<Vec<ChatGptLogin>, String> {
-    crate::context::with_env(env.clone(), || {
-        let logins: Vec<ChatGptLogin> = chatgpt_logins(flag)
-            .into_iter()
-            .filter(|login| {
-                login.source != LoginSource::Default || login.state == LoginState::Ready
-            })
-            .collect();
-        let codex_own = logins
-            .first()
-            .is_some_and(|login| login.source == LoginSource::Default);
-        let mut paths: Vec<PathBuf> = logins.into_iter().filter_map(|login| login.path).collect();
-        change(&mut paths, codex_own)?;
-        if paths.is_empty() {
-            unset(&env.arko_dotenv()?, CODEX_AUTH)?;
-            env.forget(CODEX_AUTH);
-        } else {
-            save_logins(env, &paths)?;
-        }
-        Ok(chatgpt_logins(flag))
+    let root = env
+        .root()
+        .ok_or_else(|| "Arko's folder isn't known. Set ARKO_HOME".to_string())?;
+    with_logins_file(root, || {
+        crate::context::with_env(env.clone(), || {
+            let logins: Vec<ChatGptLogin> = chatgpt_logins(flag)
+                .into_iter()
+                .filter(|login| {
+                    login.source != LoginSource::Default || login.state == LoginState::Ready
+                })
+                .collect();
+            let codex_own = logins
+                .first()
+                .is_some_and(|login| login.source == LoginSource::Default);
+            let mut paths: Vec<PathBuf> =
+                logins.into_iter().filter_map(|login| login.path).collect();
+            change(&mut paths, codex_own)?;
+            save_logins(root, &paths)?;
+            Ok(chatgpt_logins(flag))
+        })
     })
 }
 
@@ -843,16 +813,13 @@ fn login_account(path: &Path) -> Option<String> {
 }
 
 /// Goes back to Codex's own ChatGPT login (the auth.json `codex login`
-/// writes) for the sessions of Arko's folder `root`. The login chosen
-/// with [`set_chatgpt_login`] is removed, from this process and from the
-/// folder's `.env` (ARKO_CODEX_AUTH), under the lock every change to that
-/// file takes. ARKO_CODEX_AUTH set elsewhere, in the environment or
-/// another `.env` Arko reads, still comes first. Replies the login used
-/// from now on.
+/// writes) for the sessions of Arko's folder `root`. The logins chosen
+/// with [`set_chatgpt_login`] are taken back, in this process and from the
+/// folder's [`LOGINS_FILE`]. ARKO_CODEX_AUTH, in the environment or a
+/// `.env` Arko reads, still comes first. Replies the login used from now
+/// on.
 pub fn clear_chatgpt_login(root: &Path) -> Result<ChatGptLogin, String> {
-    let env = Env::for_folder_in(None, true, Some(root));
-    unset(&env.arko_dotenv()?, CODEX_AUTH)?;
-    env.forget(CODEX_AUTH);
+    with_logins_file(root, || save_logins(root, &[]))?;
     announce_logins(root);
     Ok(chatgpt_login_in(root))
 }
@@ -884,7 +851,7 @@ pub(crate) fn announce_logins(root: &Path) {
 }
 
 /// The ChatGPT login the sessions of Arko's folder `root` use, read from
-/// the environment and the `.env` files as they are now (as
+/// the environment, the `.env` files and Arko's folder as they are now (as
 /// [`chatgpt_login`] reads it without a `--codex-auth` file). What this
 /// process reads otherwise ([`use_env`]) stays as it is.
 pub fn chatgpt_login_in(root: &Path) -> ChatGptLogin {
@@ -1290,7 +1257,6 @@ const MENU: [(Choice, &str); 8] = [
 #[cfg(feature = "tui")]
 pub fn setup(need: Option<&Need>) -> Result<(), String> {
     let out = Output::new(None, false);
-    let dotenv = arko_dotenv()?;
     out.line("");
     out.line(&out.bold("Arko setup"));
     match need {
@@ -1419,7 +1385,7 @@ pub fn setup(need: Option<&Need>) -> Result<(), String> {
     };
     match choice {
         Choice::Key(key) => ask_key(&out, &mut editor, key),
-        Choice::ChatGptLogin => ask_login(&out, &mut editor, &dotenv),
+        Choice::ChatGptLogin => ask_login(&out, &mut editor),
         Choice::ClaudeCode => ask_claude_code(&out, &mut editor, None),
         Choice::Antigravity => ask_antigravity(&out, &mut editor, None),
     }
@@ -1427,7 +1393,6 @@ pub fn setup(need: Option<&Need>) -> Result<(), String> {
 
 fn describe(source: &Source) -> String {
     match source {
-        Source::Entered => "entered now".into(),
         Source::Environment => "from the environment".into(),
         Source::DotEnv(path) => format!("from {}", path.display()),
         Source::Keyring => format!("saved in {}", crate::keyring::NAME),
@@ -1691,7 +1656,7 @@ fn ask_antigravity(
 }
 
 #[cfg(feature = "tui")]
-fn ask_login(out: &Output, editor: &mut Editor, dotenv: &Path) -> Result<(), String> {
+fn ask_login(out: &Output, editor: &mut Editor) -> Result<(), String> {
     out.line(&out.dim(
         "Give the path to a Codex auth.json holding a ChatGPT login (`codex login` writes ~/.codex/auth.json). Tab completes, and an empty line quits.",
     ));
@@ -1714,13 +1679,12 @@ fn ask_login(out: &Output, editor: &mut Editor, dotenv: &Path) -> Result<(), Str
             ))),
         }
     };
-    let path = path.to_string_lossy().into_owned();
-    save(dotenv, CODEX_AUTH, &path)?;
-    enter(CODEX_AUTH, path);
-    out.line(&format!(
-        "Saved as {CODEX_AUTH} in {} (readable only by you).",
-        dotenv.display()
-    ));
+    let root = current()
+        .root()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "Arko's folder isn't known. Set ARKO_HOME".to_string())?;
+    with_logins_file(&root, || save_logins(&root, &[path]))?;
+    out.line(&format!("Saved in {}.", root.join(LOGINS_FILE).display()));
     out.line("");
     Ok(())
 }
@@ -1753,244 +1717,6 @@ fn saved_text(name: &str) -> Saved {
                 "{before} in your environment comes first in later runs, but this run uses what you entered."
             )
         }),
-    }
-}
-
-/// Sets `name` to `value` in the `.env` file at `path`, in place of the
-/// settings of `name` there, keeping its other lines. The file is created
-/// readable only by the user.
-fn save(path: &Path, name: &str, value: &str) -> Result<(), String> {
-    with_dotenv(path, |text, file| {
-        file.write(&rewritten(
-            &text.unwrap_or_default(),
-            &[],
-            Some((name, value)),
-        )?)
-    })
-    .map_err(|why| format!("could not save {} ({why})", path.display()))
-}
-
-/// Removes the settings of `name` from the `.env` file at `path`, keeping
-/// its other lines. A file without one is left alone.
-fn unset(path: &Path, name: &str) -> Result<(), String> {
-    if !path.exists() {
-        return Ok(());
-    }
-    with_dotenv(path, |text, file| match text {
-        Some(text) if holds(&text, name) => file.write(&rewritten(&text, &[name], None)?),
-        _ => Ok(()),
-    })
-    .map_err(|why| format!("could not change {} ({why})", path.display()))
-}
-
-/// The file a change of a `.env` writes, while its lock is held.
-struct Written(PathBuf);
-
-impl Written {
-    fn write(&self, text: &str) -> Result<(), String> {
-        write_private(&self.0, text).map_err(|error| error.to_string())
-    }
-}
-
-/// Changes the `.env` file at `path` with `work`, which gets its text
-/// (`None` when there is no file) and writes the new one, if any. It runs
-/// under a lock on the file `.env.lock` beside it, held from the reading to
-/// the writing, so programs that change the file at once (an app and Arko in
-/// a terminal, or two sessions) each read what the other wrote, and none
-/// loses a setting. A `.env` that is a link is changed where it leads, so
-/// the link stays. The error says why, for a sentence's parentheses.
-fn with_dotenv<T>(
-    path: &Path,
-    work: impl FnOnce(Option<String>, &Written) -> Result<T, String>,
-) -> Result<T, String> {
-    let path = written_path(path)?;
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-    }
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true).write(true).create(true).truncate(false);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let lock = options
-        .open(path.with_file_name(format!("{name}.lock")))
-        .map_err(|error| error.to_string())?;
-    // (Released when `lock` is dropped, at the end.)
-    lock.lock().map_err(|error| error.to_string())?;
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => Some(text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error.to_string()),
-    };
-    work(text, &Written(path))
-}
-
-/// The file a change of the `.env` at `path` writes, the one a link there
-/// leads to (else `path`).
-fn written_path(path: &Path) -> Result<PathBuf, String> {
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() => std::fs::canonicalize(path).map_err(|_| {
-            let target = std::fs::read_link(path).unwrap_or_default();
-            format!("it's a link to {}, which isn't there", target.display())
-        }),
-        _ => Ok(path.to_path_buf()),
-    }
-}
-
-/// Where the `.env` reader (dotenvy) stands at the end of a line, which
-/// says whether the setting goes on over the next. A value in quotes can.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Reading {
-    Complete,
-    Escape,
-    Strong,
-    StrongEscape,
-    Weak,
-    WeakEscape,
-    Space,
-}
-
-/// Where the reader stands after `line`, read on from `state`, or `None`
-/// once the rest of the line is a comment. As dotenvy's own reading does.
-fn read_on(mut state: Reading, line: &str) -> Option<Reading> {
-    for c in line.chars() {
-        state = match state {
-            Reading::Space => match c {
-                '#' => return None,
-                '\\' => Reading::Escape,
-                '"' => Reading::Weak,
-                '\'' => Reading::Strong,
-                _ => Reading::Complete,
-            },
-            Reading::Escape => Reading::Complete,
-            Reading::Complete => match c {
-                c if c.is_whitespace() && c != '\n' && c != '\r' => Reading::Space,
-                '\\' => Reading::Escape,
-                '"' => Reading::Weak,
-                '\'' => Reading::Strong,
-                _ => Reading::Complete,
-            },
-            Reading::Weak => match c {
-                '\\' => Reading::WeakEscape,
-                '"' => Reading::Complete,
-                _ => Reading::Weak,
-            },
-            Reading::WeakEscape => Reading::Weak,
-            Reading::Strong => match c {
-                '\\' => Reading::StrongEscape,
-                '\'' => Reading::Complete,
-                _ => Reading::Strong,
-            },
-            Reading::StrongEscape => Reading::Strong,
-        };
-    }
-    Some(state)
-}
-
-/// The settings of a `.env` `text`, one for each group of lines the reader
-/// takes as one, with the bytes they take (their line ends too) and the
-/// name set there. The name is `None` for a comment, a blank line and what
-/// the reader refuses, such as a quote never closed.
-fn assignments(text: &str) -> Vec<(std::ops::Range<usize>, Option<String>)> {
-    let mut found = Vec::new();
-    let (mut start, mut end) = (0, 0);
-    let mut state = Reading::Complete;
-    for line in text.split_inclusive('\n') {
-        end += line.len();
-        let group = &text[start..end];
-        let done = group.trim_start().starts_with('#')
-            || match read_on(state, line) {
-                None | Some(Reading::Complete) => true,
-                Some(next) => {
-                    state = next;
-                    false
-                }
-            };
-        if done {
-            let name = (!group.trim_start().starts_with('#'))
-                .then(|| dotenvy::from_read_iter(group.as_bytes()).next())
-                .flatten()
-                .and_then(Result::ok)
-                .map(|(name, _)| name);
-            found.push((start..end, name));
-            start = end;
-            state = Reading::Complete;
-        }
-    }
-    if start < text.len() {
-        found.push((start..text.len(), None));
-    }
-    found
-}
-
-/// Whether the `.env` `text` sets `name`.
-fn holds(text: &str, name: &str) -> bool {
-    assignments(text)
-        .iter()
-        .any(|(_, set)| set.as_deref() == Some(name))
-}
-
-/// The settings the reader takes from the `.env` `text`, in order.
-fn settings_in(text: &str) -> Vec<(String, String)> {
-    dotenvy::from_read_iter(text.as_bytes())
-        .filter_map(Result::ok)
-        .collect()
-}
-
-/// The `.env` `text` without the settings of `names`, and with `set`'s name
-/// set to its value, in place of the first setting of that name or at the
-/// end. The other lines stay as they are. It fails when the result wouldn't
-/// read back as it should, so the file is left as it was. That is when the
-/// others would read differently (one that takes its value from a setting
-/// taken out), or a setting taken out would still be read.
-fn rewritten(text: &str, names: &[&str], set: Option<(&str, &str)>) -> Result<String, String> {
-    let mut out = String::new();
-    let mut placed = false;
-    for (bytes, name) in assignments(text) {
-        let name = name.as_deref();
-        match set {
-            Some((set_name, value)) if name == Some(set_name) => {
-                if !placed {
-                    out.push_str(&format!("{set_name}={}\n", quote(value)));
-                    placed = true;
-                }
-            }
-            _ if name.is_some_and(|name| names.contains(&name)) => {}
-            _ => out.push_str(&text[bytes]),
-        }
-    }
-    if let Some((set_name, value)) = set
-        && !placed
-    {
-        if !out.is_empty() && !out.ends_with('\n') {
-            out.push('\n');
-        }
-        out.push_str(&format!("{set_name}={}\n", quote(value)));
-    }
-    let changed = |name: &str| names.contains(&name) || set.is_some_and(|(set, _)| set == name);
-    let others = |text: &str| {
-        settings_in(text)
-            .into_iter()
-            .filter(|(name, _)| !changed(name))
-            .collect::<Vec<_>>()
-    };
-    let after = settings_in(&out);
-    let kept = others(text) == others(&out);
-    let gone = !after.iter().any(|(name, _)| names.contains(&name.as_str()));
-    let right = set.is_none_or(|(set_name, value)| {
-        after
-            .iter()
-            .filter(|(name, _)| name == set_name)
-            .map(|(_, set)| set.as_str())
-            .eq([value])
-    });
-    if kept && gone && right {
-        Ok(out)
-    } else {
-        Err("the change wouldn't read back as written, so it was left as it was".into())
     }
 }
 
@@ -2051,23 +1777,6 @@ pub(crate) fn old_keys_notice(root: &Path) -> Option<String> {
             names.join(", ")
         )
     })
-}
-
-/// A value as a `.env` file writes it, bare when it can be, else quoted.
-fn quote(value: &str) -> String {
-    let bare = |c: char| c.is_ascii_alphanumeric() || "-_./:@+,%".contains(c);
-    if !value.is_empty() && value.chars().all(bare) {
-        value.to_string()
-    } else if !value.contains(['\'', '\n']) {
-        format!("'{value}'")
-    } else {
-        let escaped = value
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('$', "\\$")
-            .replace('\n', "\\n");
-        format!("\"{escaped}\"")
-    }
 }
 
 #[cfg(feature = "tui")]
@@ -2181,10 +1890,10 @@ mod tests {
             .collect()
     }
 
-    /// Several logins are kept in order in ARKO_CODEX_AUTH, and a single
-    /// path saved by an earlier Arko reads as one login.
+    /// The logins chosen are kept in order in Arko's folder, and a path an
+    /// ARKO_CODEX_AUTH in a `.env` names reads relative to its file.
     #[test]
-    fn the_chatgpt_logins_are_an_ordered_list_that_one_saved_path_still_is() {
+    fn the_chatgpt_logins_are_an_ordered_list_kept_in_arkos_folder() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("arko");
         let (one, two, again) = (
@@ -2199,10 +1908,10 @@ mod tests {
 
         // One path is saved as it was.
         set_chatgpt_login(&root, &one).unwrap();
-        let saved = || std::fs::read_to_string(root.join(".env")).unwrap();
-        assert_eq!(saved().trim(), format!("ARKO_CODEX_AUTH={}", one.display()));
+        assert_eq!(saved_logins(&root), Some(vec![one.clone()]));
+        assert!(!root.join(".env").exists());
         assert_eq!(login_files(&root), std::slice::from_ref(&one));
-        // A path saved relative to the .env, by an Arko that kept one.
+        // A path written relative to a .env.
         let older = temp.path().join("older");
         std::fs::create_dir_all(&older).unwrap();
         std::fs::write(
@@ -2217,8 +1926,7 @@ mod tests {
         // More are added after it, and the list reads back in order.
         add_chatgpt_login(&root, &two).unwrap();
         assert_eq!(login_files(&root), [one.clone(), two.clone()]);
-        let read = read_dotenv(&root.join(".env"));
-        assert_eq!(login_paths(&read[0].1, None), [one.clone(), two.clone()]);
+        assert_eq!(saved_logins(&root), Some(vec![one.clone(), two.clone()]));
         // A path that is there already, or another file of an account that
         // is, is refused.
         assert!(
@@ -2237,18 +1945,12 @@ mod tests {
                 .contains("Could not use")
         );
 
-        // A path that holds the separator can't join the others.
-        #[cfg(unix)]
-        {
-            let odd = temp.path().join("odd:folder/auth.json");
-            write_login(&odd, "account-3");
-            let refused = add_chatgpt_login(&root, &odd).unwrap_err();
-            assert!(
-                refused.contains("can't be in a list of logins"),
-                "{refused}"
-            );
-            assert_eq!(login_files(&root), [one.clone(), two.clone()]);
-        }
+        // A path that holds the separator of a list of paths joins too.
+        let odd = temp.path().join("odd:folder;x/auth.json");
+        write_login(&odd, "account-3");
+        add_chatgpt_login(&root, &odd).unwrap();
+        assert_eq!(login_files(&root), [one.clone(), two.clone(), odd.clone()]);
+        remove_chatgpt_login(&root, &odd).unwrap();
 
         // One is put first, then removed.
         first_chatgpt_login(&root, &two).unwrap();
@@ -2260,7 +1962,7 @@ mod tests {
         );
         remove_chatgpt_login(&root, &two).unwrap();
         assert_eq!(login_files(&root), std::slice::from_ref(&one));
-        assert_eq!(saved().trim(), format!("ARKO_CODEX_AUTH={}", one.display()));
+        assert_eq!(saved_logins(&root), Some(vec![one.clone()]));
         // The last one removed goes back to Codex's own login.
         if std::env::var_os(CODEX_AUTH).is_none() {
             remove_chatgpt_login(&root, &one).unwrap();
@@ -2269,7 +1971,8 @@ mod tests {
                     .iter()
                     .all(|login| login.source == LoginSource::Default)
             );
-            assert!(!saved().contains("ARKO_CODEX_AUTH"));
+            assert_eq!(saved_logins(&root), None);
+            assert!(!root.join(LOGINS_FILE).exists());
         }
 
         // The sessions of the folder heard of every change.
@@ -2445,64 +2148,44 @@ mod tests {
         );
     }
 
+    /// Programs that change the ChatGPT logins at once each keep the
+    /// others' changes. Each reads the list under the file's lock, writes
+    /// it through a temporary file of its own, and leaves none behind.
     #[test]
-    fn saving_replaces_the_setting_and_keeps_the_rest() {
+    fn writers_at_once_keep_each_others_logins() {
         let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("arko").join(".env");
-        save(&path, ANTHROPIC_KEY, "sk-ant-one").unwrap();
-        std::fs::write(
-            &path,
-            "OTHER=1\nexport ANTHROPIC_API_KEY=old\n# note\nANTHROPIC_API_KEY=older\n",
-        )
-        .unwrap();
-        save(&path, ANTHROPIC_KEY, "sk-ant-two").unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "OTHER=1\nANTHROPIC_API_KEY=sk-ant-two\n# note\n"
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
-    }
-
-    /// Writers at once, each saving and removing its own settings, lose
-    /// none of the others'. Each reads the file under the lock, and each
-    /// writes through a temporary file of its own.
-    #[test]
-    fn writers_at_once_keep_each_others_settings() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("arko").join(".env");
+        let root = temp.path().join("arko");
+        let files: Vec<PathBuf> = (0..8)
+            .map(|writer| {
+                let path = temp.path().join(format!("codex-{writer}/auth.json"));
+                write_login(&path, &format!("account-{writer}"));
+                path
+            })
+            .collect();
         std::thread::scope(|scope| {
-            for writer in 0..8 {
-                let path = &path;
+            for file in &files {
+                let root = &root;
                 scope.spawn(move || {
-                    for n in 0..25 {
-                        save(path, &format!("KEEP_{writer}_{n}"), "kept").unwrap();
-                        save(path, &format!("GONE_{writer}"), "for now").unwrap();
-                        unset(path, &format!("GONE_{writer}")).unwrap();
+                    for _ in 0..10 {
+                        add_chatgpt_login(root, file).unwrap();
+                        remove_chatgpt_login(root, file).unwrap();
                     }
+                    add_chatgpt_login(root, file).unwrap();
                 });
             }
         });
-        let text = std::fs::read_to_string(&path).unwrap();
-        for writer in 0..8 {
-            for n in 0..25 {
-                assert!(
-                    text.contains(&format!("KEEP_{writer}_{n}=")),
-                    "{writer} {n}"
-                );
-            }
-            assert!(!text.contains(&format!("GONE_{writer}=")), "{writer}");
-        }
-        let mut left: Vec<String> = std::fs::read_dir(temp.path().join("arko"))
+        let mut saved = saved_logins(&root).unwrap();
+        saved.sort();
+        assert_eq!(saved, files);
+        let mut left: Vec<String> = std::fs::read_dir(&root)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         left.sort();
-        assert_eq!(left, [".env", ".env.lock"]);
+        assert_eq!(
+            left,
+            [LOGINS_FILE.to_string(), format!("{LOGINS_FILE}.lock")]
+        );
     }
 
     /// A temporary file left by an earlier process with this one's ID is
@@ -2510,36 +2193,47 @@ mod tests {
     #[test]
     fn a_stale_temporary_file_doesnt_stop_a_save() {
         let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join(".env");
-        let stale = |count: u64| {
-            temp.path()
-                .join(format!(".env.{}.{count}.tmp", std::process::id()))
-        };
+        let root = temp.path().join("arko");
+        std::fs::create_dir_all(&root).unwrap();
+        let stale =
+            |count: u64| root.join(format!("{LOGINS_FILE}.{}.{count}.tmp", std::process::id()));
         for count in 0..2000 {
             std::fs::write(stale(count), "stale").unwrap();
         }
-        save(&path, THEME, "dark").unwrap();
-        assert_eq!(read_dotenv(&path), vec![(THEME, "dark".to_string())]);
+        let login = temp.path().join("codex/auth.json");
+        write_login(&login, "account-1");
+        set_chatgpt_login(&root, &login).unwrap();
+        assert_eq!(saved_logins(&root), Some(vec![login]));
         assert_eq!(std::fs::read_to_string(stale(0)).unwrap(), "stale");
     }
 
+    /// A login's path reads back as it was saved, whatever it holds, the
+    /// separator of a list of paths too.
     #[test]
-    fn saved_values_read_back_unchanged() {
+    fn a_saved_login_reads_back_unchanged() {
         let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join(".env");
-        for value in [
-            "/home/me/.codex/auth.json",
-            "/home/me/My Files/auth.json",
-            "/home/me/it's/auth.json",
-            "/home/me/$HOME \"x\" \\ it's #1/auth.json",
-        ] {
-            save(&path, CODEX_AUTH, value).unwrap();
+        let root = temp.path().join("arko");
+        for folder in ["My Files", "it's", "$HOME \"x\" \\ #1", "one:two;three"] {
+            let login = temp.path().join(folder).join("auth.json");
+            write_login(&login, "account-1");
+            set_chatgpt_login(&root, &login).unwrap();
+            assert_eq!(saved_logins(&root), Some(vec![login.clone()]), "{folder}");
             assert_eq!(
-                read_dotenv(&path),
-                vec![(CODEX_AUTH, value.to_string())],
-                "{}",
-                std::fs::read_to_string(&path).unwrap()
+                chatgpt_logins_in(&root)
+                    .into_iter()
+                    .filter_map(|login| login.path)
+                    .collect::<Vec<_>>(),
+                [login]
             );
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(root.join(LOGINS_FILE))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
         }
     }
 
@@ -2674,120 +2368,6 @@ mod tests {
 
     /// Removing a setting keeps the file's other lines, and the file stays
     /// readable only by the user.
-    #[test]
-    fn unsetting_removes_the_setting_and_keeps_the_rest() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join(".env");
-        unset(&path, ANTHROPIC_KEY).unwrap();
-        assert!(!path.exists(), "nothing to remove from");
-        std::fs::write(
-            &path,
-            "OTHER=1\nexport ANTHROPIC_API_KEY=old\n# note\nANTHROPIC_API_KEY=new\n",
-        )
-        .unwrap();
-        unset(&path, ANTHROPIC_KEY).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "OTHER=1\n# note\n");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
-        unset(&path, OPENAI_KEY).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "OTHER=1\n# note\n");
-    }
-
-    #[test]
-    fn a_setting_line_is_recognised() {
-        assert!(holds("ANTHROPIC_API_KEY=x", ANTHROPIC_KEY));
-        assert!(holds("  export ANTHROPIC_API_KEY = x", ANTHROPIC_KEY));
-        assert!(holds("export\tANTHROPIC_API_KEY=x\n", ANTHROPIC_KEY));
-        assert!(!holds("ANTHROPIC_API_KEY_OLD=x", ANTHROPIC_KEY));
-        assert!(!holds("# ANTHROPIC_API_KEY=x", ANTHROPIC_KEY));
-        assert!(!holds("OTHER='a\nANTHROPIC_API_KEY=x\n'\n", ANTHROPIC_KEY));
-    }
-
-    /// A setting is taken out whole, as the reader reads it: after `export`
-    /// and a tab, and with a quoted value over several lines. The other
-    /// settings stay as they were, a quoted value over lines too.
-    #[test]
-    fn a_setting_is_taken_out_as_the_reader_reads_it() {
-        let text = "export\tANTHROPIC_API_KEY=sk-ant-tab\nOTHER=\"one\ntwo\"\nOPENAI_API_KEY='sk-first\nsk-second'\n# end\n";
-        assert_eq!(
-            settings_in(text),
-            [
-                ("ANTHROPIC_API_KEY".to_string(), "sk-ant-tab".to_string()),
-                ("OTHER".to_string(), "one\ntwo".to_string()),
-                (
-                    "OPENAI_API_KEY".to_string(),
-                    "sk-first\nsk-second".to_string()
-                ),
-            ]
-        );
-        let kept = rewritten(text, &[ANTHROPIC_KEY, OPENAI_KEY], None).unwrap();
-        assert_eq!(kept, "OTHER=\"one\ntwo\"\n# end\n");
-        let replaced = rewritten(text, &[], Some((OPENAI_KEY, "sk-new"))).unwrap();
-        assert_eq!(
-            replaced,
-            "export\tANTHROPIC_API_KEY=sk-ant-tab\nOTHER=\"one\ntwo\"\nOPENAI_API_KEY=sk-new\n# end\n"
-        );
-    }
-
-    /// A change that would change another setting, one that takes its value
-    /// from a key taken out, leaves the file as it was and says why.
-    #[test]
-    fn a_change_that_would_read_back_otherwise_is_refused() {
-        let text = "OPENROUTER_API_KEY=sk-or-x\nMIRROR=${OPENROUTER_API_KEY}\n";
-        let refused = rewritten(text, &[OPENROUTER_KEY], None).unwrap_err();
-        assert!(refused.contains("wouldn't read back"), "{refused}");
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join(".env");
-        std::fs::write(&path, text).unwrap();
-        let error = unset(&path, OPENROUTER_KEY).unwrap_err();
-        assert!(error.starts_with("could not change"), "{error}");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
-    }
-
-    /// A `.env` that is a link is changed where it leads, and the link
-    /// stays. One that leads nowhere is refused, with where it leads.
-    #[cfg(unix)]
-    #[test]
-    fn a_linked_env_file_is_changed_where_it_leads() {
-        let temp = tempfile::tempdir().unwrap();
-        let target = temp.path().join("dotfiles").join("arko.env");
-        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
-        std::fs::write(&target, "ARKO_THEME=dark\nVOYAGE_API_KEY=pa-old\n").unwrap();
-        let link = temp.path().join(".env");
-        std::os::unix::fs::symlink(&target, &link).unwrap();
-        unset(&link, VOYAGE_KEY).unwrap();
-        assert!(
-            std::fs::symlink_metadata(&link)
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
-        assert_eq!(
-            std::fs::read_to_string(&target).unwrap(),
-            "ARKO_THEME=dark\n"
-        );
-        save(&link, VOYAGE_KEY, "pa-new").unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&target).unwrap(),
-            "ARKO_THEME=dark\nVOYAGE_API_KEY=pa-new\n"
-        );
-        let leftovers: Vec<_> = std::fs::read_dir(target.parent().unwrap())
-            .unwrap()
-            .flatten()
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.ends_with(".tmp"))
-            .collect();
-        assert!(leftovers.is_empty(), "{leftovers:?}");
-        let nowhere = temp.path().join("nowhere.env");
-        std::os::unix::fs::symlink(temp.path().join("missing"), &nowhere).unwrap();
-        let error = save(&nowhere, VOYAGE_KEY, "pa-new").unwrap_err();
-        assert!(error.contains("which isn't there"), "{error}");
-    }
-
     /// An Arko folder with a keyring of its own, in memory.
     fn with_keyring(
         store: crate::keyring::Memory,
