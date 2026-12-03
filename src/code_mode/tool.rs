@@ -80,7 +80,7 @@ const CALLS: &str = "It can call every tool you have but complete_task and hando
 const CALLS_TOO: &str = "It can also call your other tools, with the arguments they take, but complete_task and handover_report, which end your turn or task.";
 
 /// How calls that wait behave in code, in both descriptions.
-const WAITS: &str = "A call that waits, such as wait_for_agents, terminal_control's wait or ask_user, waits within timeout_seconds, and ask_user gives the user's answer. A message or note that reaches you ends a wait_for_agents or a terminal wait early, and you read it once the run ends.";
+const WAITS: &str = "A call that waits, such as wait_for_agents, terminal_control's wait or ask_user, waits within timeout_seconds, and ask_user gives the user's answer. A message or note that reaches you ends any of these waits early, and you read it once the run ends.";
 
 /// `definition` as a TypeScript declaration of the function code calls,
 /// with its whole description and each parameter's, which is all the model
@@ -477,7 +477,7 @@ pub(super) mod words {
             false => "returned",
         };
         format!(
-            "The run was stopped, since the code made the same call {} times and got the same result each time, with no new call between them. The call was tools.{}({}), and it {came} \"{}\". A loop needs something that changes from one round to the next and a condition that ends it. Check the condition against that result, or bound the loop (for (let i = 0; i < 5; i++)). To wait for something, use a call that waits, such as wait_for_agents with timeout_seconds.",
+            "The run was stopped, since the code made the same call {} times and got the same result each time, with nothing new between them. The call was tools.{}({}), and it {came} \"{}\". A loop needs something that changes from one round to the next and a condition that ends it. Check the condition against that result, or bound the loop (for (let i = 0; i < 5; i++)). To wait for something, use a call that waits, such as wait_for_agents with timeout_seconds.",
             repeated.times,
             repeated.tool,
             said(&repeated.args),

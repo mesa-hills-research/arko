@@ -2,7 +2,7 @@ Runs JavaScript that calls your tools and returns only what the code returns. Us
 
 The code is the body of an async function. `await tools.read_file({ path })` calls a tool with the arguments it takes as a tool, and gives its result as text. It can call every tool you have but complete_task and handover_report, which end your turn or task. A call that fails or is refused throws an Error with the tool's message. `return` what you need (objects come back as JSON), and `console.log` adds lines above it. The result is cut at 30,000 characters.
 
-A call that waits, such as wait_for_agents, terminal_control's wait or ask_user, waits within timeout_seconds, and ask_user gives the user's answer. A message or note that reaches you ends a wait_for_agents or a terminal wait early, and you read it once the run ends.
+A call that waits, such as wait_for_agents, terminal_control's wait or ask_user, waits within timeout_seconds, and ask_user gives the user's answer. A message or note that reaches you ends any of these waits early, and you read it once the run ends.
 
 The code has no files, network, imports or timers of its own, and TypeScript syntax is an error. A run may take timeout_seconds, compute for 30 seconds, hold 64 MB and make 500 tool calls.
 
