@@ -1487,17 +1487,12 @@ fn resume(app: &mut App) {
 
 fn page(app: &mut App, ctx: &Ctx, running: bool) {
     backdrop(app);
-    let dir = folder(ctx, "session");
-    std::fs::write(
-        dir.join(crate::remote::KEY_FILE),
-        "Kq3xv9TnWb2LmzR8cYd5Hs\n",
-    )
-    .unwrap();
-    app.info.session_dir = dir;
+    app.info.session_dir = folder(ctx, "session");
     if running {
+        let addr = "192.168.1.20:8765".parse().unwrap();
         app.reading.page = Some(Page {
-            addr: "192.168.1.20:8765".parse().unwrap(),
-            links: Vec::new(),
+            addr,
+            links: crate::remote::links(addr, "Kq3xv9TnWb2LmzR8cYd5Hs").0,
             note: None,
         });
     }

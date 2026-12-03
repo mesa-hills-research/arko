@@ -1768,16 +1768,10 @@ mod tests {
     fn wait_for_an_escape() {
         let mut terminal = open().unwrap();
         let mut app = app::tests::app();
-        let session = tempfile::tempdir().unwrap();
-        std::fs::write(
-            session.path().join(remote::KEY_FILE),
-            "Kq3xv9TnWb2LmzR8cYd5Hs\n",
-        )
-        .unwrap();
-        app.info.session_dir = session.path().to_path_buf();
+        let addr = "127.0.0.1:8765".parse().unwrap();
         app.reading.page = Some(remote::Page {
-            addr: "127.0.0.1:8765".parse().unwrap(),
-            links: Vec::new(),
+            addr,
+            links: remote::links(addr, "Kq3xv9TnWb2LmzR8cYd5Hs").0,
             note: None,
         });
         app.overlay = Some(overlay::Overlay::Remote {

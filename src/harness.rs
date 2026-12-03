@@ -1900,18 +1900,15 @@ impl Harness {
     }
 
     /// `/remote` starts the page (on the address given, else where it was
-    /// last, else 127.0.0.1), or shows its links again. `/remote off` stops
-    /// it, and `/remote new-key` makes a new key, which ends the page's
-    /// sessions.
+    /// last, else 127.0.0.1), or shows its links again, with a new code.
+    /// `/remote off` stops it, and `/remote new-key` ends the links and the
+    /// page's sessions.
     pub(crate) async fn remote_command(&mut self, command: &str) {
         let argument = command.strip_prefix("/remote").unwrap_or_default().trim();
         match argument {
             "" if self.remote.is_some() => {
                 if let Some(addr) = self.remote.as_ref().map(remote::Server::addr) {
-                    match self.remote_key(false) {
-                        Ok(key) => self.announce_remote(addr, &key),
-                        Err(error) => self.say(Level::Error, &ui::sentence(&error)),
-                    }
+                    self.announce_remote(addr);
                 }
             }
             "" | "on" => {
@@ -1936,7 +1933,7 @@ impl Harness {
                 Err(error) => self.say(Level::Error, &ui::sentence(&error)),
                 Ok(None) => self
                     .output
-                    .line("The session has a new key. /remote starts the web page with it."),
+                    .line("The web page's sessions ended. /remote starts it with a new link."),
                 Ok(Some(_)) => {}
             },
             other => match remote::parse_bind(other) {
@@ -1950,16 +1947,6 @@ impl Harness {
         }
     }
 
-    /// The session's key (a new one when `new`).
-    pub(crate) fn remote_key(&self, new: bool) -> Result<String, String> {
-        let path = self.session.dir.join(remote::KEY_FILE);
-        if new {
-            remote::new_key(&path)
-        } else {
-            remote::session_key(&path)
-        }
-    }
-
     /// Tells the web page's clients it is stopping and ends its saved
     /// sessions, even if the page is off. Returns whether the sessions ended
     /// and tells the clients if they didn't.
@@ -1969,12 +1956,8 @@ impl Harness {
                 .notice(Level::Warn, "The web page was turned off.");
             self.stop_remote().await;
         }
-        match remote::forget_sessions(&self.session.dir) {
-            Ok(None) => true,
-            Ok(Some(new_key)) => {
-                self.feed.notice(Level::Warn, &new_key);
-                true
-            }
+        match self.gauges.pairing.forget() {
+            Ok(()) => true,
             Err(error) => {
                 self.feed.notice(Level::Error, &error);
                 false
@@ -1982,16 +1965,16 @@ impl Harness {
         }
     }
 
-    /// Gives the page a new key and tells its clients the old links no
-    /// longer work. A running page keeps its port.
+    /// Ends the page's links and sessions, and tells its clients the old
+    /// links no longer work. A running page keeps its port, with a new code.
     pub(crate) async fn new_page_key(&mut self) -> Result<Option<remote::Page>, String> {
-        self.remote_key(true)?;
+        self.gauges.pairing.forget()?;
         match self.remote_bind.filter(|_| self.remote.is_some()) {
             // On the same port, so the old links are dead.
             Some((bind, _)) => {
                 self.feed.notice(
                     Level::Warn,
-                    "The session's key was changed, so the old links no longer work.",
+                    "The web page has a new key, so the old links and sessions no longer work.",
                 );
                 self.serve_page(bind).await.map(Some)
             }
@@ -2039,7 +2022,6 @@ impl Harness {
         bind: remote::Bind,
         fallback: bool,
     ) -> Result<remote::Page, String> {
-        let key = self.remote_key(false)?;
         // A page served before is served on its port again, if it is free.
         let earlier = self.remote_bind.map(|(_, port)| port);
         let served = self.remote.as_ref().map(remote::Server::addr);
@@ -2056,7 +2038,7 @@ impl Harness {
             start(
                 bind,
                 earlier,
-                key.clone(),
+                harness.gauges.pairing.clone(),
                 remote::Info {
                     model: harness.settings.describe(&harness.settings.main),
                     workspace: harness.settings.workspace.display().to_string(),
@@ -2067,7 +2049,6 @@ impl Harness {
                 harness.images.clone(),
                 harness.remote_actions.clone(),
                 harness.gauges.clone(),
-                Some(harness.session.dir.join(remote::SESSIONS_FILE)),
                 remote::Project {
                     workspace: harness.settings.workspace.clone(),
                     root: harness.root.clone(),
@@ -2088,7 +2069,7 @@ impl Harness {
                         };
                         match start(self, again, None) {
                             Ok(server) => {
-                                self.show_page(&server, &key);
+                                self.show_page(&server);
                                 self.remote = Some(server);
                             }
                             Err(_) => {
@@ -2103,8 +2084,8 @@ impl Harness {
             _ => (start(self, bind, earlier)?, self.remote.take()),
         };
         self.remote_bind = Some((bind, server.addr().port()));
-        let page = self.show_page(&server, &key);
-        self.announce_remote(server.addr(), &key);
+        self.show_page(&server);
+        let page = self.announce_remote(server.addr());
         self.remote = Some(server);
         if let Some(replaced) = replaced {
             replaced.stop().await;
@@ -2112,38 +2093,47 @@ impl Harness {
         Ok(page)
     }
 
-    /// The page `server` serves with `key`, in the status (before its links
-    /// are said, so a view that waits for the page finds it as they come).
-    fn show_page(&self, server: &remote::Server, key: &str) -> remote::Page {
-        let (links, note) = remote::links(server.addr(), key);
+    /// The page `server` serves, in the status (before its links are said,
+    /// so a view that waits for the page finds it as they come). The status
+    /// gives its links the code out when it's read.
+    fn show_page(&self, server: &remote::Server) {
+        let (links, note) = remote::links(server.addr(), "");
         let page = remote::Page {
             addr: server.addr(),
             links,
             note,
         };
-        *lock(&self.gauges.page) = Some(page.clone());
+        *lock(&self.gauges.page) = Some(page);
         self.gauges.touch();
         // The user can answer approvals there.
         self.asker.approvals.set_page_served(true);
-        page
     }
 
-    /// Stops the web page, and its streams end. Its saved sessions outlast
-    /// it, for when it starts again (see [`Self::stop_page`]).
+    /// Stops the web page, and its streams end, and so does its link's code.
+    /// Its saved sessions outlast it, for when it starts again (see
+    /// [`Self::stop_page`]).
     pub(crate) async fn stop_remote(&mut self) {
         if let Some(server) = self.remote.take() {
             lock(&self.gauges.page).take();
+            self.gauges.pairing.end_code();
             self.gauges.touch();
             self.asker.approvals.set_page_served(false);
             server.stop().await;
         }
     }
 
-    /// Prints the links to the page (with the key, which is never logged), best
-    /// first, and a QR code of the first that other devices can open.
-    pub(crate) fn announce_remote(&self, addr: std::net::SocketAddr, key: &str) {
+    /// Prints the links to the page with a new code, best first, and a QR
+    /// code of the first that other devices can open, and returns the page
+    /// with them.
+    pub(crate) fn announce_remote(&self, addr: std::net::SocketAddr) -> remote::Page {
         let out = &self.output;
-        let (links, note) = remote::links(addr, key);
+        let code = self.gauges.pairing.new_code();
+        let (links, note) = remote::links(addr, &code);
+        let page = remote::Page {
+            addr,
+            links: links.clone(),
+            note: note.clone(),
+        };
         if self.shows_page_links {
             // The page's clients read the transcript too, with where it serves,
             // without the key.
@@ -2152,12 +2142,9 @@ impl Harness {
                 let address = link.url.split('#').next().unwrap_or_default();
                 format!("  {address}")
             }));
-            lines.push(format!(
-                "Its links, with the session's key, are in {}.",
-                self.app_name
-            ));
+            lines.push(format!("Its links are in {}.", self.app_name));
             out.line(&lines.join("\n"));
-            return;
+            return page;
         }
         let mut lines = Vec::new();
         for (n, link) in links.iter().enumerate() {
@@ -2202,6 +2189,7 @@ impl Harness {
             // (The full-screen view shows it in an overlay that stays.)
             out.echo(&code.join("\n"));
         }
+        page
     }
 
     /// `/remote qr [INTERFACE]` shows the QR code of the page's first link that
@@ -2214,7 +2202,7 @@ impl Harness {
             return;
         };
         // The page's clients read the transcript too, and the link and its
-        // code hold the key.
+        // QR code hold the link's code.
         if self.shows_page_links {
             out.line(&format!(
                 "The web page's links and QR codes are in {}.",
@@ -2222,14 +2210,7 @@ impl Harness {
             ));
             return;
         }
-        let key = match self.remote_key(false) {
-            Ok(key) => key,
-            Err(error) => {
-                out.line(&out.error(&ui::sentence(&error)));
-                return;
-            }
-        };
-        let (links, note) = remote::links(addr, &key);
+        let (links, note) = remote::links(addr, &self.gauges.pairing.code());
         if interface.is_empty()
             && let Some(note) = note
         {
@@ -7554,6 +7535,7 @@ pub(crate) mod tests {
             background: background.clone(),
             feed: Some(feed.clone()),
             page: Mutex::default(),
+            pairing: Arc::new(remote::Pairing::open(&session.dir)),
             changed: Default::default(),
             title: Default::default(),
             published: Default::default(),
@@ -11449,12 +11431,12 @@ pub(crate) mod tests {
             })
             .await;
         let addr = harness.remote.as_ref().expect("the page is on").addr();
-        let key = std::fs::read_to_string(harness.session.dir.join(remote::KEY_FILE)).unwrap();
+        let code = harness.gauges.pairing.code();
         let http = arko_ai::http_client();
         let base = format!("http://{addr}");
         let response = http
             .post(format!("{base}/api/session"))
-            .body(serde_json::json!({ "key": key.trim() }).to_string())
+            .body(serde_json::json!({ "key": code }).to_string())
             .send()
             .await
             .unwrap();

@@ -1279,8 +1279,7 @@ async fn remote_qr_draws_the_code_or_says_why_not() {
         })
         .await;
     let addr = harness.remote.as_ref().unwrap().addr();
-    let key = std::fs::read_to_string(harness.session.dir.join(remote::KEY_FILE)).unwrap();
-    let (links, _) = remote::links(addr, key.trim());
+    let (links, _) = remote::links(addr, &harness.gauges.pairing.code());
     let code = shown(&mut harness, "");
     match links.iter().find(|link| !link.loopback) {
         // This machine has a network, so the code of its best link.
@@ -1363,7 +1362,7 @@ async fn the_web_page_answers_approvals_as_it_moves_to_another_port() {
 }
 
 /// The page's sessions are kept in the session's folder, so a page started
-/// again lets a browser in without the key, and `/remote off` ends them.
+/// again lets a browser in without a link, and `/remote off` ends them.
 #[tokio::test]
 async fn the_pages_sessions_outlast_a_restart_and_end_when_it_is_turned_off() {
     let temp = tempfile::tempdir().unwrap();
@@ -1374,12 +1373,12 @@ async fn the_pages_sessions_outlast_a_restart_and_end_when_it_is_turned_off() {
     };
     harness.start_remote(local).await;
     let base = format!("http://{}", harness.remote.as_ref().unwrap().addr());
-    let key = std::fs::read_to_string(harness.session.dir.join(remote::KEY_FILE)).unwrap();
+    let code = harness.gauges.pairing.code();
     let http = arko_ai::http_client();
     let opened = http
         .post(format!("{base}/api/session"))
         .header("content-type", "application/json")
-        .body(format!(r#"{{"key": "{}"}}"#, key.trim()))
+        .body(format!(r#"{{"key": "{code}"}}"#))
         .send()
         .await
         .unwrap();
@@ -1423,7 +1422,7 @@ async fn the_pages_sessions_outlast_a_restart_and_end_when_it_is_turned_off() {
 
 /// `/remote off` ends the page's saved sessions also when the page isn't
 /// on, as in a session resumed without it, and when they can't be deleted,
-/// the session gets a new key, which ends them.
+/// it says what to delete.
 #[tokio::test]
 async fn remote_off_ends_the_saved_sessions_when_the_page_isnt_on() {
     let temp = tempfile::tempdir().unwrap();
@@ -1434,13 +1433,12 @@ async fn remote_off_ends_the_saved_sessions_when_the_page_isnt_on() {
     };
     harness.start_remote(local).await;
     let addr = harness.remote.as_ref().unwrap().addr();
-    let key_path = harness.session.dir.join(remote::KEY_FILE);
-    let key = std::fs::read_to_string(&key_path).unwrap();
+    let code = harness.gauges.pairing.code();
     let http = arko_ai::http_client();
     let opened = http
         .post(format!("http://{addr}/api/session"))
         .header("content-type", "application/json")
-        .body(format!(r#"{{"key": "{}"}}"#, key.trim()))
+        .body(format!(r#"{{"key": "{code}"}}"#))
         .send()
         .await
         .unwrap();
@@ -1467,13 +1465,13 @@ async fn remote_off_ends_the_saved_sessions_when_the_page_isnt_on() {
 
     // A folder in the file's place can't be deleted.
     std::fs::create_dir(&saved).unwrap();
+    std::fs::write(saved.join("inside"), "").unwrap();
     harness.remote_command("/remote off").await;
-    assert_ne!(std::fs::read_to_string(&key_path).unwrap(), key);
     assert!(
         says(
             &harness.feed,
             "notice",
-            "Couldn't delete the web page's saved sessions"
+            "Couldn't end the web page's saved sessions"
         ),
         "{:?}",
         texts(&harness.feed, "notice")

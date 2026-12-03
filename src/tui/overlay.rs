@@ -1292,9 +1292,7 @@ fn flash_notice(frame: &mut Frame, app: &App, over: Rect, choice: usize) {
 
 /// The web page's links, ranked, while it runs.
 pub fn page_links(app: &App) -> Option<Vec<remote::Link>> {
-    let addr = app.reading.page.as_ref()?.addr;
-    let key = remote::session_key(&app.info.session_dir.join(remote::KEY_FILE)).ok()?;
-    Some(remote::links(addr, &key).0)
+    Some(app.reading.page.as_ref()?.links.clone())
 }
 
 fn page(frame: &mut Frame, app: &App, area: Rect, link: usize, since: Instant) {

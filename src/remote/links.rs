@@ -154,6 +154,15 @@ impl Link {
         }
     }
 
+    /// The link with `code` in its fragment, in place of the one it had.
+    pub fn with_code(&self, code: &str) -> Self {
+        let address = self.url.split('#').next().unwrap_or_default();
+        Link {
+            url: format!("{address}#key={code}"),
+            ..self.clone()
+        }
+    }
+
     /// Whether `host` (an interface's name or an address) names this link.
     pub fn is(&self, host: &str) -> bool {
         let host = host.trim();

@@ -83,7 +83,8 @@ pub struct Info {
     pub workspace: String,
     /// The handover size the session started with, until the status says.
     pub handover_at: usize,
-    /// The session's folder, where the web page's key is there.
+    /// The session's folder, which a snapshot of the screen names.
+    #[cfg_attr(not(feature = "dbg-snapshot"), allow(dead_code))]
     pub session_dir: PathBuf,
     /// Where the view's choices are remembered.
     pub prefs: Option<PathBuf>,

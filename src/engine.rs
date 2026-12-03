@@ -1044,6 +1044,7 @@ impl Engine {
             background: managers.background.clone(),
             feed: Some(feed.clone()),
             page: Mutex::default(),
+            pairing: Arc::new(remote::Pairing::open(&session.dir)),
             changed: Default::default(),
             title: Default::default(),
             published: Default::default(),
@@ -1560,10 +1561,8 @@ mod tests {
             "{notices:?}"
         );
         assert!(
-            notices
-                .iter()
-                .any(|text| text
-                    == "The session's key was changed, so the old links no longer work."),
+            notices.iter().any(|text| text
+                == "The web page has a new key, so the old links and sessions no longer work."),
             "{notices:?}"
         );
         assert_eq!(

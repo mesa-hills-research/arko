@@ -380,7 +380,7 @@ async fn remote_page_load() {
     let (actions, mut received) = mpsc::unbounded_channel();
     let server = Server::start(
         format!("127.0.0.1:{port}").parse().unwrap(),
-        KEY.into(),
+        Arc::new(crate::remote::Pairing::for_browsers(KEY)),
         Info {
             model: "claude-opus".into(),
             workspace: "/work".into(),
@@ -391,7 +391,6 @@ async fn remote_page_load() {
         Images::default(),
         actions,
         meter.clone(),
-        None,
         crate::remote::Project {
             workspace: std::env::temp_dir().join("arko-load-work"),
             root: std::env::temp_dir().join("arko-load-root"),
