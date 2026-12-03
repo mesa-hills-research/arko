@@ -34,7 +34,7 @@ text 13 "                        ┌ Voyage API key ─────────�
 style 13 25 41 bold
 text 14 "                        │                                                                      │"
 text 15 "                        │ Paste a Voyage API key (from dashboard.voyageai.com). Arko saves it  │"
-text 16 "                        │ in its .env (readable only by you) and uses it at once.              │"
+text 16 "                        │ in the keyring and uses it at once.                                  │"
 text 17 "                        │                                                                      │"
 text 18 "                        │ ›                                                                    │"
 style 18 26 28 fg=cyan

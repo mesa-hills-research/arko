@@ -482,6 +482,22 @@ impl Engine {
             Some(root) => root.clone(),
             None => session::data_root()?,
         };
+        // Keys an earlier Arko saved in its .env go to the keyring, which is
+        // read before anything asks for a key. Both may wait (for the user
+        // to unlock the keyring), so not on this task's thread.
+        let moved = {
+            let root = root.clone();
+            tokio::task::spawn_blocking(move || {
+                let said = credentials::move_to_keyring(&root);
+                crate::keyring::load(&root, false);
+                said
+            })
+            .await
+            .unwrap_or_default()
+        };
+        for (level, text) in moved {
+            prompter.note(level, &text);
+        }
         let remote_bind = options.remote;
         // Why the session doesn't run the last session's models, as Arko said
         // before the session started. The full-screen view opens over it, so
@@ -2681,6 +2697,158 @@ mod tests {
         quit(seam, running.ended).await;
     }
 
+    /// Keys Arko keeps, moved from its .env as the session starts or added
+    /// while it runs, never reach the agents' commands, the requests, the
+    /// transcript or any file. The move is said as the session opens.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn keys_arko_keeps_never_reach_the_agents_commands_the_transcript_or_any_file() {
+        struct Hearing(Mutex<Vec<String>>);
+        #[async_trait::async_trait]
+        impl Prompter for Hearing {
+            async fn need_credentials(&self, need: &credentials::Need) -> Result<(), String> {
+                Err(need.message())
+            }
+            async fn approve_project_mcp(
+                &self,
+                _approval: &crate::prompter::McpApproval,
+            ) -> Result<Option<bool>, String> {
+                Ok(None)
+            }
+            fn note(&self, _level: crate::remote::Level, text: &str) {
+                crate::lock(&self.0).push(text.to_string());
+            }
+        }
+        const MOVED: &str = "sk-ant-api03-movedSECRET0123456789";
+        const ADDED: &str = "sk-or-v1-addedSECRET0123456789abcdef";
+        let temp = tempfile::tempdir().unwrap();
+        let (root, project) = (temp.path().join("arko"), temp.path().join("project"));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&project).unwrap();
+        let keyring = Arc::new(crate::keyring::Memory::default());
+        crate::keyring::use_store(&root, keyring.clone());
+        std::fs::write(
+            root.join(".env"),
+            format!("ARKO_CACHE_1H=0\nANTHROPIC_API_KEY={MOVED}\n"),
+        )
+        .unwrap();
+        let bodies: Arc<Mutex<Vec<String>>> = Arc::default();
+        let server = ModelServer::start(Arc::new({
+            let bodies = bodies.clone();
+            move |index, body: String| {
+                bodies.lock().unwrap().push(body.clone());
+                Box::pin(async move {
+                    if body.contains("Show the environment.")
+                        && !body.contains("function_call_output")
+                    {
+                        tool_call(
+                            "env",
+                            crate::shell::SHELL_TOOL_NAME,
+                            serde_json::json!({"command": "env; echo listed"}),
+                        )
+                    } else {
+                        reply(&format!("r{index}"), "Done.")
+                    }
+                })
+            }
+        }))
+        .await;
+        let hearing = Arc::new(Hearing(Mutex::default()));
+        let running = spawn(
+            Options {
+                root: Some(root.clone()),
+                workspace: Some(project.clone()),
+                model: Some("luna".into()),
+                openai_auth: Some(OpenAiAuth::ApiKey),
+                cache_1h: Some(false),
+                text_replies: Some(true),
+                client: Some(GivenClient(Arc::new(server.client()))),
+                ..Options::default()
+            },
+            hearing.clone(),
+        );
+        let seam = tokio::time::timeout(Duration::from_secs(30), running.opened)
+            .await
+            .unwrap()
+            .unwrap()
+            .expect("the session opens");
+        let heard = crate::lock(&hearing.0).clone();
+        assert!(
+            heard.contains(&format!(
+                "Moved the Anthropic API key from {} into {}.",
+                root.join(".env").display(),
+                crate::keyring::NAME
+            )),
+            "{heard:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(".env")).unwrap(),
+            "ARKO_CACHE_1H=0\n"
+        );
+        // A key added while it runs, as an app's accounts page adds one.
+        let added = {
+            let root = root.clone();
+            tokio::task::spawn_blocking(move || {
+                crate::keys::add(
+                    &root,
+                    &credentials::OPENROUTER,
+                    crate::keys::Secret::new(ADDED),
+                )
+            })
+            .await
+            .unwrap()
+        };
+        assert!(
+            matches!(added, crate::keys::Outcome::Done { .. }),
+            "{added:?}"
+        );
+        assert_eq!(
+            keyring.entries().values().cloned().collect::<Vec<_>>(),
+            [MOVED, ADDED]
+        );
+
+        seam.input
+            .send(Input::Message(app_message("Show the environment.")))
+            .unwrap();
+        answered(&seam, &bodies, 2).await;
+        let sent = bodies.lock().unwrap().clone();
+        let output = sent
+            .iter()
+            .find(|body| body.contains("function_call_output"))
+            .expect("the command's output went back");
+        assert!(
+            output.contains("listed") && output.contains("PATH="),
+            "{output}"
+        );
+        let transcript = format!("{:?}", seam.feed.subscribe().0.items);
+        assert!(transcript.contains("listed"), "{transcript}");
+        for secret in [MOVED, ADDED] {
+            assert!(!transcript.contains(secret), "the transcript");
+            for body in &sent {
+                assert!(!body.contains(secret), "a request: {body}");
+            }
+        }
+        quit(seam, running.ended).await;
+        // Every file the session wrote, its log and its jobs' output included.
+        let mut folders = vec![temp.path().to_path_buf()];
+        let mut read = 0;
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if let Ok(bytes) = std::fs::read(&path) {
+                    read += 1;
+                    let text = String::from_utf8_lossy(&bytes);
+                    for secret in [MOVED, ADDED] {
+                        assert!(!text.contains(secret), "{}", path.display());
+                    }
+                }
+            }
+        }
+        assert!(read > 3, "the session's files were read");
+    }
+
     /// Whether the agent that started a worker gets a copy of the user's
     /// messages to it can be set for a new session, which keeps it, and again
     /// as it resumes. A new session has copies off, and a resume without the
@@ -2956,7 +3124,7 @@ mod tests {
     }
 
     /// A front end adds and removes a session's keys from any thread. They
-    /// are saved in the session's Arko folder, and read as the session reads
+    /// are saved for the session's Arko folder, and read as the session reads
     /// them (for a resumed session, its workspace's `.env`, not the current
     /// directory's).
     #[tokio::test]
@@ -2991,11 +3159,13 @@ mod tests {
             keys::Secret::new("sk-or-v1-0123456789abcdef0123456789abcdef"),
         );
         assert!(matches!(added, keys::Outcome::Done { .. }), "{added:?}");
-        let saved = std::fs::read_to_string(root.join(".env")).unwrap();
-        assert!(
-            saved.contains("OPENROUTER_API_KEY="),
-            "in the session's Arko folder"
+        assert_eq!(
+            crate::keyring::value(&root, credentials::OPENROUTER_KEY).as_deref(),
+            Some("sk-or-v1-0123456789abcdef0123456789abcdef"),
+            "for the session's Arko folder"
         );
+        let saved = std::fs::read_to_string(root.join(".env")).unwrap_or_default();
+        assert!(!saved.contains("OPENROUTER_API_KEY="), "{saved}");
         let removed = seam.keys.remove(key);
         let keys::Outcome::Done { said, .. } = removed else {
             panic!("{removed:?}");

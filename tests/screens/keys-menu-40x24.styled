@@ -15,51 +15,50 @@ style 2 4 15 fg=#9d9d9d bg=#131313
 style 2 15 36 fg=#dedede bg=#131313
 style 2 36 38 fg=#303030 bg=#131313
 style 2 38 40 fg=#dedede bg=#131313
-text 3 " ┌ API keys ──────────────────────────┐"
-style 3 0 1 fg=#dedede bg=#131313
-style 3 1 2 fg=#303030 bg=#101010
-style 3 2 12 fg=#dedede bg=#101010 bold
-style 3 12 39 fg=#303030 bg=#101010
-style 3 39 40 fg=#dedede bg=#131313
-text 4 " │                                    │"
+text 3 "  │ Workers    parallel workers      │"
+style 3 0 2 fg=#dedede bg=#131313
+style 3 2 4 fg=#303030 bg=#131313
+style 3 4 15 fg=#9d9d9d bg=#131313
+style 3 15 36 fg=#dedede bg=#131313
+style 3 36 38 fg=#303030 bg=#131313
+style 3 38 40 fg=#dedede bg=#131313
+text 4 " ┌ API keys ──────────────────────────┐"
 style 4 0 1 fg=#dedede bg=#131313
 style 4 1 2 fg=#303030 bg=#101010
-style 4 2 38 fg=#dedede bg=#101010
-style 4 38 39 fg=#303030 bg=#101010
+style 4 2 12 fg=#dedede bg=#101010 bold
+style 4 12 39 fg=#303030 bg=#101010
 style 4 39 40 fg=#dedede bg=#131313
-text 5 " │ ▸ Anthropic      sk-ant-…a1b2    s │"
+text 5 " │                                    │"
 style 5 0 1 fg=#dedede bg=#131313
 style 5 1 2 fg=#303030 bg=#101010
-style 5 2 3 fg=#dedede bg=#101010
-style 5 3 5 fg=#419cff bg=#101010
-style 5 5 20 fg=#419cff bg=#101010 bold
-style 5 20 36 fg=#dedede bg=#101010
-style 5 36 37 fg=#9d9d9d bg=#101010
-style 5 37 38 fg=#dedede bg=#101010
+style 5 2 38 fg=#dedede bg=#101010
 style 5 38 39 fg=#303030 bg=#101010
 style 5 39 40 fg=#dedede bg=#131313
-text 6 " │                  Saved by Arko in  │"
+text 6 " │ ▸ Anthropic      sk-ant-…a1b2    k │"
 style 6 0 1 fg=#dedede bg=#131313
 style 6 1 2 fg=#303030 bg=#101010
-style 6 2 20 fg=#dedede bg=#101010
-style 6 20 36 fg=#9d9d9d bg=#101010
-style 6 36 38 fg=#dedede bg=#101010
+style 6 2 3 fg=#dedede bg=#101010
+style 6 3 5 fg=#419cff bg=#101010
+style 6 5 20 fg=#419cff bg=#101010 bold
+style 6 20 36 fg=#dedede bg=#101010
+style 6 36 37 fg=#9d9d9d bg=#101010
+style 6 37 38 fg=#dedede bg=#101010
 style 6 38 39 fg=#303030 bg=#101010
 style 6 39 40 fg=#dedede bg=#131313
-text 7 " │                  /home/me/.local/s │"
+text 7 " │                  Saved by Arko in  │"
 style 7 0 1 fg=#dedede bg=#131313
 style 7 1 2 fg=#303030 bg=#101010
 style 7 2 20 fg=#dedede bg=#101010
-style 7 20 37 fg=#9d9d9d bg=#101010
-style 7 37 38 fg=#dedede bg=#101010
+style 7 20 36 fg=#9d9d9d bg=#101010
+style 7 36 38 fg=#dedede bg=#101010
 style 7 38 39 fg=#303030 bg=#101010
 style 7 39 40 fg=#dedede bg=#131313
-text 8 " │                  hare/arko/.env.   │"
+text 8 " │                  the keyring.      │"
 style 8 0 1 fg=#dedede bg=#131313
 style 8 1 2 fg=#303030 bg=#101010
 style 8 2 20 fg=#dedede bg=#101010
-style 8 20 35 fg=#9d9d9d bg=#101010
-style 8 35 38 fg=#dedede bg=#101010
+style 8 20 32 fg=#9d9d9d bg=#101010
+style 8 32 38 fg=#dedede bg=#101010
 style 8 38 39 fg=#303030 bg=#101010
 style 8 39 40 fg=#dedede bg=#131313
 text 9 " │   OpenAI         not set           │"

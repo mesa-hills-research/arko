@@ -1251,8 +1251,10 @@ mod tests {
         let rows = screen(&mut app, 80, 24);
         println!("{}", rows.join("\n"));
         assert!(
-            rows.iter()
-                .any(|row| row.contains("│ ▸ Anthropic      sk-ant-…a1b2    saved by Arko")),
+            rows.iter().any(|row| row.contains(&format!(
+                "│ ▸ Anthropic      sk-ant-…a1b2    {}",
+                crate::keyring::WORD
+            ))),
             "{rows:#?}"
         );
         app.open_keys("add voyage", None);

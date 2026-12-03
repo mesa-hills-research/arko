@@ -38,7 +38,7 @@ style 5 5 75 fg=#dedede bg=#101010
 style 5 75 76 fg=#303030 bg=#101010
 style 5 76 78 fg=#303030 bg=#131313
 style 5 78 80 fg=#dedede bg=#131313
-text 6 "  │ │ ▸ Anthropic      sk-ant-…a1b2    saved by Arko                       │ │"
+text 6 "  │ │ ▸ Anthropic      sk-ant-…a1b2    keyring                             │ │"
 style 6 0 2 fg=#dedede bg=#131313
 style 6 2 4 fg=#303030 bg=#131313
 style 6 4 5 fg=#303030 bg=#101010
@@ -46,18 +46,18 @@ style 6 5 6 fg=#dedede bg=#101010
 style 6 6 8 fg=#419cff bg=#101010
 style 6 8 23 fg=#419cff bg=#101010 bold
 style 6 23 39 fg=#dedede bg=#101010
-style 6 39 52 fg=#9d9d9d bg=#101010
-style 6 52 75 fg=#dedede bg=#101010
+style 6 39 46 fg=#9d9d9d bg=#101010
+style 6 46 75 fg=#dedede bg=#101010
 style 6 75 76 fg=#303030 bg=#101010
 style 6 76 78 fg=#303030 bg=#131313
 style 6 78 80 fg=#dedede bg=#131313
-text 7 "  │ │                  Saved by Arko in /home/me/.local/share/arko/.env.   │ │"
+text 7 "  │ │                  Saved by Arko in the keyring.                       │ │"
 style 7 0 2 fg=#dedede bg=#131313
 style 7 2 4 fg=#303030 bg=#131313
 style 7 4 5 fg=#303030 bg=#101010
 style 7 5 23 fg=#dedede bg=#101010
-style 7 23 72 fg=#9d9d9d bg=#101010
-style 7 72 75 fg=#dedede bg=#101010
+style 7 23 52 fg=#9d9d9d bg=#101010
+style 7 52 75 fg=#dedede bg=#101010
 style 7 75 76 fg=#303030 bg=#101010
 style 7 76 78 fg=#303030 bg=#131313
 style 7 78 80 fg=#dedede bg=#131313

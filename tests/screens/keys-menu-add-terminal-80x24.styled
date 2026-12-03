@@ -24,7 +24,7 @@ style 6 76 78 dim
 text 7 "  │ │ Paste a Voyage API key (from dashboard.voyageai.com). Arko saves it  │ │"
 style 7 2 4 dim
 style 7 76 78 dim
-text 8 "  └─│ in its .env (readable only by you) and uses it at once.              │─┘"
+text 8 "  └─│ in the keyring and uses it at once.                                  │─┘"
 style 8 2 4 dim
 style 8 76 78 dim
 text 9 "    │                                                                      │"

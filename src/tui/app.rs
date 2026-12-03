@@ -444,6 +444,9 @@ pub struct App {
     /// The API keys as they are now, without their values, for the keys
     /// menu.
     pub key_states: fn() -> Vec<KeyState>,
+    /// Why keys aren't saved in the keyring, when they aren't, for the keys
+    /// menu.
+    pub keyring_note: fn() -> Option<crate::credentials::KeyringNote>,
     /// Ends the check of what the ways of naming lack, which the session
     /// names menu asked for, when the menu closes before it is done.
     names_check: Option<Cancel>,
@@ -555,6 +558,7 @@ impl App {
             folded: None,
             model_needs: model_picker::needs,
             key_states: crate::credentials::key_states,
+            keyring_note: crate::credentials::keyring_note,
             names_check: None,
             login_paths: std::sync::Arc::new(|| {
                 crate::logins::paths_in_use_of(&crate::credentials::codex_auths(None))
@@ -713,6 +717,7 @@ impl App {
     pub fn open_keys(&mut self, words: &str, back_to: Option<usize>) {
         self.overlay = Some(Overlay::Keys(KeysMenu::open(
             (self.key_states)(),
+            (self.keyring_note)(),
             words,
             back_to,
         )));
@@ -787,7 +792,7 @@ impl App {
     /// or, closed, the status line.
     pub fn keys_done(&mut self, key: &'static Key, outcome: crate::keys::Outcome) {
         if let Some(Overlay::Keys(menu)) = &mut self.overlay {
-            menu.done(key, outcome, (self.key_states)());
+            menu.done(key, outcome, (self.key_states)(), (self.keyring_note)());
             return;
         }
         self.say(match outcome {

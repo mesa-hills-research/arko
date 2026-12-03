@@ -15,7 +15,7 @@ use termelon::text::{Line, Span};
 use super::overlay::{centred, footer, frame_box, put};
 use super::theme::Theme;
 use super::wrap;
-use crate::credentials::{self, Key, KeySource, KeyState};
+use crate::credentials::{self, Key, KeySource, KeyState, KeyringNote};
 use crate::glyphs;
 use crate::keys::{self, Secret};
 
@@ -47,6 +47,9 @@ pub struct Said {
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeysMenu {
     pub states: Vec<KeyState>,
+    /// Why keys aren't saved in the keyring, when they aren't
+    /// ([`credentials::keyring_note`]).
+    pub note: Option<KeyringNote>,
     pub selected: usize,
     pub step: Step,
     /// The settings' row it was opened from. Esc goes back there.
@@ -70,12 +73,19 @@ pub enum Action {
 }
 
 impl KeysMenu {
-    /// The menu on `states`. `words` are what followed `/keys`. `add
+    /// The menu on `states`, with `note` saying why keys aren't saved in the
+    /// keyring, when they aren't. `words` are what followed `/keys`. `add
     /// PROVIDER` opens that key's field, and `remove PROVIDER` asks to
     /// remove it.
-    pub fn open(states: Vec<KeyState>, words: &str, back_to: Option<usize>) -> Self {
+    pub fn open(
+        states: Vec<KeyState>,
+        note: Option<KeyringNote>,
+        words: &str,
+        back_to: Option<usize>,
+    ) -> Self {
         let mut menu = Self {
             states,
+            note,
             selected: 0,
             step: Step::List,
             back_to,
@@ -212,9 +222,17 @@ impl KeysMenu {
         }
     }
 
-    /// What the session did with `key`, where `states` are the keys after it.
-    pub fn done(&mut self, key: &'static Key, outcome: keys::Outcome, states: Vec<KeyState>) {
+    /// What the session did with `key`, where `states` are the keys after
+    /// it, and `note` why they aren't saved in the keyring, if they aren't.
+    pub fn done(
+        &mut self,
+        key: &'static Key,
+        outcome: keys::Outcome,
+        states: Vec<KeyState>,
+        note: Option<KeyringNote>,
+    ) {
         self.states = states;
+        self.note = note;
         let on_it = self.state().key == key;
         match outcome {
             keys::Outcome::Done { said, warnings } => {
@@ -260,7 +278,8 @@ impl KeysMenu {
 /// Where a key comes from, in a word or two for its row.
 fn source_word(source: &KeySource) -> &'static str {
     match source {
-        KeySource::Arko(_) => "saved by Arko",
+        KeySource::Keyring => crate::keyring::WORD,
+        KeySource::Arko(_) => "Arko's .env",
         KeySource::Environment => "environment",
         KeySource::DotEnv(_) => ".env file",
     }
@@ -271,6 +290,7 @@ fn source_word(source: &KeySource) -> &'static str {
 fn detail(state: &KeyState) -> String {
     match &state.source {
         None => state.key.purpose.to_string(),
+        Some(KeySource::Keyring) => format!("Saved by Arko in {}.", crate::keyring::NAME),
         Some(KeySource::Arko(path)) => {
             format!("Saved by Arko in {}.", path.display())
         }
@@ -351,6 +371,10 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, menu: &KeysMenu) {
                     }
                 }
             }
+            if let Some(note) = &menu.note {
+                lines.push(Line::default());
+                wrapped(&mut lines, &note.text, theme.dim(), 0);
+            }
             if let Some(said) = &menu.said {
                 lines.push(Line::default());
                 let style = if said.failed {
@@ -387,10 +411,14 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, menu: &KeysMenu) {
         }
         Step::Entering { value, error } => {
             let key = state.key;
+            let place = match &menu.note {
+                Some(note) if note.in_file => "its .env (readable only by you)",
+                _ => crate::keyring::NAME,
+            };
             wrapped(
                 &mut lines,
                 &format!(
-                    "Paste {} (from {}). Arko saves it in its .env (readable only by you) and uses it at once.",
+                    "Paste {} (from {}). Arko saves it in {place} and uses it at once.",
                     key.what, key.from
                 ),
                 theme.text(),
@@ -440,18 +468,15 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, menu: &KeysMenu) {
 pub(super) mod tests {
     use super::*;
 
-    /// Keys as a machine might have them, namely one Arko saved, one from the
-    /// environment under Gemini's older name, one from a project's `.env`.
+    /// Keys as a machine might have them, namely one Arko saved in the
+    /// keyring, one from the environment under Gemini's older name, one from
+    /// a project's `.env`.
     pub fn states() -> Vec<KeyState> {
         credentials::KEYS
             .into_iter()
             .map(|key| {
                 let (masked, variable, source) = match key.id {
-                    "anthropic" => (
-                        Some("sk-ant-…a1b2"),
-                        key.name,
-                        Some(KeySource::Arko("/home/me/.local/share/arko/.env".into())),
-                    ),
+                    "anthropic" => (Some("sk-ant-…a1b2"), key.name, Some(KeySource::Keyring)),
                     "gemini" => (
                         Some("AIza…x9Yz"),
                         credentials::GOOGLE_KEY,
@@ -493,13 +518,13 @@ pub(super) mod tests {
     /// says more under it. The footer offers what the chosen key allows.
     #[test]
     fn the_keys_show_masked_with_where_they_come_from() {
-        let mut menu = KeysMenu::open(states(), "", None);
+        let mut menu = KeysMenu::open(states(), None, "", None);
         let rows = screen(&menu, &Theme::terminal());
         let text = rows.join("\n");
         println!("{text}");
         for (row, label) in [
             (
-                "▸ Anthropic      sk-ant-…a1b2    saved by Arko",
+                &*format!("▸ Anthropic      sk-ant-…a1b2    {}", crate::keyring::WORD),
                 "Anthropic",
             ),
             ("  OpenAI         not set", "OpenAI"),
@@ -509,7 +534,7 @@ pub(super) mod tests {
         ] {
             assert!(text.contains(row), "{label}: {text}");
         }
-        assert!(text.contains("Saved by Arko in /home/me/.local/share/arko/.env."));
+        assert!(text.contains(&format!("Saved by Arko in {}.", crate::keyring::NAME)));
         assert!(text.contains("Enter  replace"), "{text}");
         assert!(text.contains("Delete  remove"), "{text}");
         assert!(text.contains("Esc  close"), "{text}");
@@ -552,7 +577,7 @@ pub(super) mod tests {
     #[test]
     fn the_key_field_counts_its_characters() {
         let shown = |pasted: &str| {
-            let mut menu = KeysMenu::open(states(), "add openai", None);
+            let mut menu = KeysMenu::open(states(), None, "add openai", None);
             menu.paste(pasted);
             screen(&menu, &Theme::terminal()).join("\n")
         };
@@ -566,7 +591,7 @@ pub(super) mod tests {
     /// that isn't saved brings the field back, empty, with why.
     #[test]
     fn a_pasted_key_shows_masked_and_goes_to_the_session() {
-        let mut menu = KeysMenu::open(states(), "add openai", None);
+        let mut menu = KeysMenu::open(states(), None, "add openai", None);
         assert!(matches!(menu.step, Step::Entering { .. }));
         let key = "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789wxyz";
         menu.paste(&format!("  {key}\n"));
@@ -575,7 +600,7 @@ pub(super) mod tests {
         let text = rows.join("\n");
         assert!(text.contains("OpenAI API key"), "{text}");
         assert!(
-            text.contains("saves it in its .env (readable only by you)"),
+            text.contains(&format!("saves it in {} and uses it", crate::keyring::NAME)),
             "{text}"
         );
         assert!(text.contains("› sk-…wxyz"), "{text}");
@@ -595,6 +620,7 @@ pub(super) mod tests {
             &credentials::OPENAI,
             keys::Outcome::Failed(failed.into()),
             states(),
+            None,
         );
         assert_eq!(
             menu.step,
@@ -622,6 +648,7 @@ pub(super) mod tests {
                 warnings: vec!["Note: OPENAI_API_KEY in your environment comes first in later runs. This run uses what you entered.".into()],
             },
             states(),
+            None,
         );
         assert_eq!(menu.step, Step::List);
         let text = screen(&menu, &Theme::terminal()).join("\n");
@@ -636,7 +663,7 @@ pub(super) mod tests {
     /// Delete asks before it removes a key Arko saved.
     #[test]
     fn removing_a_saved_key_asks_first() {
-        let mut menu = KeysMenu::open(states(), "", None);
+        let mut menu = KeysMenu::open(states(), None, "", None);
         assert_eq!(press(&mut menu, KeyCode::Backspace), Action::Stay);
         assert_eq!(menu.step, Step::Removing);
         let text = screen(&menu, &Theme::terminal()).join("\n");
@@ -652,10 +679,44 @@ pub(super) mod tests {
             press(&mut menu, KeyCode::Enter),
             Action::Remove(&credentials::ANTHROPIC)
         );
-        let menu = KeysMenu::open(states(), "remove anthropic", Some(7));
+        let menu = KeysMenu::open(states(), None, "remove anthropic", Some(7));
         assert_eq!(menu.step, Step::Removing);
-        let menu = KeysMenu::open(states(), "add nothing", None);
+        let menu = KeysMenu::open(states(), None, "add nothing", None);
         assert_eq!(menu.step, Step::List);
         assert!(menu.said.unwrap().failed);
+    }
+
+    /// With no keyring reachable, the list says where keys go instead, and
+    /// so does the field. A keyring that couldn't be read says why, and the
+    /// field still saves in it.
+    #[test]
+    fn without_a_keyring_the_menu_says_keys_go_in_the_env_file() {
+        let in_file = KeyringNote {
+            text: "No keyring is reachable here, so keys are saved in /home/me/.local/share/arko/.env, readable only by you.".into(),
+            in_file: true,
+        };
+        let menu = KeysMenu::open(states(), Some(in_file.clone()), "", None);
+        let text = screen(&menu, &Theme::terminal()).join("\n");
+        assert!(text.contains("No keyring is reachable here"), "{text}");
+        let menu = KeysMenu::open(states(), Some(in_file), "add openai", None);
+        let text = screen(&menu, &Theme::terminal()).join("\n");
+        assert!(
+            text.contains("saves it in its .env (readable only by you)"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("No keyring"),
+            "said once, in the list: {text}"
+        );
+        let locked = KeyringNote {
+            text: "Couldn't read the keyring (it's locked, or access was refused), so the keys saved there aren't used.".into(),
+            in_file: false,
+        };
+        let menu = KeysMenu::open(states(), Some(locked), "add openai", None);
+        let text = screen(&menu, &Theme::terminal()).join("\n");
+        assert!(
+            text.contains(&format!("saves it in {} and uses it", crate::keyring::NAME)),
+            "{text}"
+        );
     }
 }

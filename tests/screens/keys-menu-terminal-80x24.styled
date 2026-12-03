@@ -18,15 +18,15 @@ style 4 76 78 dim
 text 5 "  │ │                                                                      │ │"
 style 5 2 4 dim
 style 5 76 78 dim
-text 6 "  │ │ ▸ Anthropic      sk-ant-…a1b2    saved by Arko                       │ │"
+text 6 "  │ │ ▸ Anthropic      sk-ant-…a1b2    keyring                             │ │"
 style 6 2 4 dim
 style 6 6 8 fg=cyan
 style 6 8 23 fg=cyan bold
-style 6 39 52 dim
+style 6 39 46 dim
 style 6 76 78 dim
-text 7 "  │ │                  Saved by Arko in /home/me/.local/share/arko/.env.   │ │"
+text 7 "  │ │                  Saved by Arko in the keyring.                       │ │"
 style 7 2 4 dim
-style 7 23 72 dim
+style 7 23 52 dim
 style 7 76 78 dim
 text 8 "  └─│   OpenAI         not set                                             │─┘"
 style 8 2 4 dim
