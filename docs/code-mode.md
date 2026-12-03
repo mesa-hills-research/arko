@@ -11,10 +11,9 @@ arko --tools both
 `ARKO_TOOLS=both`, in the environment or a `.env` file, does the same for every new session.
 `classic`, without `run_code`, is the default.
 
-`--tools code` offers `run_code` in place of the tools code calls, so the agents reach the file
-tools, the shell and the index searches only from code. `run_code`'s description then declares
-each of them with its arguments. `index_create`, jobs, terminals, monitors, workers, questions,
-messages, notes, skills and MCP servers stay direct calls.
+`--tools code` offers `run_code` in place of the file tools, the shell and the index searches, so
+the agents reach those only from code. `run_code`'s description then declares each of them with
+its arguments. The agents' other tools stay direct calls, which code can make too.
 
 Use `/tools classic`, `/tools both` or `/tools code` between turns. The next message reads the
 whole conversation again without the prompt cache. If your message continues a turn stopped
@@ -47,14 +46,41 @@ for (const path of ["src/engine.rs", "src/harness.rs"]) {
 return hits.join("\n");
 ```
 
-Code can call `read_file`, `list_files`, `index_search`, `index_status`, `shell`, `write_file`
-and `edit_file`, or `apply_diff` in a session saved while the agents edited with it. Jobs that outlive a run, workers, questions, messages, skills, notes and MCP
-servers stay direct calls.
+Code calls every tool its agent has but `complete_task` and `handover_report`, which end the
+agent's turn or task. Each agent's code reaches only that agent's tools, so a worker's code starts
+workers only where the worker may.
 
-Each call passes the same checks as a call of the model's, meaning outside access, the command
-guard, the path and approval policies, and every hook. A call that would wait for your approval
-is refused at once. A failed or refused call throws an
-`Error` the code can catch, and the third refused call ends the run.
+Each call passes the checks a call of the model's does, meaning outside access, the command
+guard, the path and approval policies, and every hook. A call that the approval policy would
+hold for your approval is refused at once. A tool that asks you itself, such as for a worker
+billed per token or a new MCP server, asks as it does for the model, and the code waits. A failed
+or refused call throws an `Error` the code can catch, and the third refused call ends the run.
+
+Each call shows under the run's row, as it would as a direct call. A message the code sends with
+`message_user` shows as a message.
+
+## Calls that wait
+
+A call that waits, such as `wait_for_agents`, `terminal_control`'s wait or `ask_user`, waits
+within the run's `timeout_seconds`, and its wait isn't computing time. A message or note that
+reaches the agent ends the wait as it ends a direct one, with the tool's own result, and the agent
+reads it once the run ends.
+
+`ask_user` from code gives the code the user's answer, which then reaches the agent no other way.
+With `wait: false`, or when the run stops before the answer, the answer reaches the agent as a
+note.
+
+A stop, or the end of `timeout_seconds`, ends the call that runs. An index build that has
+started runs to its end, and one still waiting for another build doesn't start.
+
+## Loops that make no progress
+
+A call that comes back as an earlier call of the run did, with the same tool, arguments and
+result, at once and with no new call between, is a repeat. When one call has repeated 10 times,
+the run stops, and the error names the call and its result and says how to end the loop. A loop
+whose rounds bring something new runs to its end however long it is, and so does a repeat that
+took a second or more, such as a wait or a command that sleeps. A loop without calls ends at the
+computing limit.
 
 ## Limits
 
@@ -65,6 +91,7 @@ is refused at once. A failed or refused call throws an
 | Memory | 64 MB of JavaScript heap |
 | Tool calls | 500 |
 | Refused calls | 3 |
+| Repeats of one call with nothing new | 10 |
 | The code | 100 KB |
 | The result | 30,000 characters, cut with a line saying how much was left out |
 | One result into the code, one call's arguments | 8 MB each |

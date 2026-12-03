@@ -28,6 +28,19 @@
 
 ### Code mode
 
+- Code calls every tool its agent has but `complete_task` and `handover_report`, which end the
+  agent's turn or task. It called only the file tools, the shell and the index searches. Each call
+  passes the checks a direct one does and shows under the run's row, and a message the code sends
+  with `message_user` shows as a message.
+- `ask_user` from code gives the code the user's answer. A wait in code (`wait_for_agents`,
+  `terminal_control`'s wait, `ask_user`) ends when a message or note reaches the agent, as a direct
+  one does, with the tool's own result.
+- A run whose code makes the same call and gets the same result again and again, at once and with
+  no new call between, stops at the 11th, and the error names the call and says how to end the
+  loop. Loops whose rounds bring something new, and repeats that wait, run on.
+- `index_create`, `index_manage` and `index_search` stopped while another build of the index runs
+  change nothing. A build that has started runs to its end, and a call stopped meanwhile says
+  "The index build goes on in the background."
 - The code runner hands a tool's result to the code as a string, where its JavaScript engine
   parsed it from JSON again. With an 8 MB result, the runner's part of the run takes 23 ms where it
   took 33 ms, and its engine holds 8 MB of the result instead of 16 MB.
