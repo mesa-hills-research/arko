@@ -25,6 +25,7 @@ use arko_agents::terminal::{CommandGuard, TerminalManager};
 use arko_agents::{AgentConfig, Tool};
 use arko_workflows::hooks::context::HookContext;
 use arko_workflows::prelude::*;
+use arko_workflows::subagents::SubagentRecord;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -99,7 +100,7 @@ impl Outside {
     /// The `PreToolExecution` hook that judges the file tools' writes as the
     /// command guard judges a command's (see [`CommandGuard::check_write`]),
     /// and refuses, while outside access is off, workers started in a
-    /// directory outside the calling agent's working directory.
+    /// directory outside the caller's and the session's.
     pub fn hook(self: &Arc<Self>) -> HookCallback {
         let outside = Arc::downgrade(self);
         Arc::new(move |hook| match outside.upgrade() {
@@ -114,7 +115,7 @@ impl Outside {
             return HookResult::Continue;
         };
         let on = self.is_on();
-        let directory = self.directory_of(hook.agent_run_id);
+        let (directory, session) = self.places_of(hook.agent_run_id);
         if tool == START_AGENT {
             if on {
                 return HookResult::Continue;
@@ -125,16 +126,7 @@ impl Outside {
                 Some(Value::Number(number)) => number.to_string(),
                 _ => return HookResult::Continue,
             };
-            let dir = directory.display();
-            return match leaves(&path, &directory) {
-                None => HookResult::Continue,
-                Some(Leaves::Outside) => HookResult::Reject(format!(
-                    "Refused: the workspace `{path}` is outside your working directory `{dir}`, and the user hasn't turned on outside access. Give the worker a workspace inside your working directory, or say why the task needs that one."
-                )),
-                Some(Leaves::Maybe(reason)) => HookResult::Reject(format!(
-                    "Refused: the workspace `{path}` may lead outside your working directory `{dir}` ({reason}), and the user hasn't turned on outside access. Give the worker a workspace inside your working directory, or say why the task needs that one."
-                )),
-            };
+            return may_start_in(&path, &directory, session.as_deref());
         }
         // (`apply_diff` for sessions saved while the agents edited with it.)
         let definition = match tool {
@@ -148,7 +140,7 @@ impl Outside {
             let Some(path) = params.get(&parameter.name).and_then(Value::as_str) else {
                 continue;
             };
-            let result = write(tool, path, on, &directory, None);
+            let result = write(tool, path, on, &directory, session.as_deref());
             if !matches!(result, HookResult::Continue) {
                 return result;
             }
@@ -156,19 +148,14 @@ impl Outside {
         HookResult::Continue
     }
 
-    /// The working directory of run `run`, meaning a worker's own, else the
-    /// session's.
-    fn directory_of(&self, run: Option<Uuid>) -> PathBuf {
-        let workflow = crate::lock(&self.workflow).upgrade();
-        run.zip(workflow)
-            .and_then(|(run, workflow)| {
-                workflow
-                    .subagents()
-                    .into_iter()
-                    .find(|record| record.run_id == run)
-                    .map(|record| record.workspace)
-            })
-            .unwrap_or_else(|| self.workspace.clone())
+    /// Where run `run` works, and the session's working directory when its
+    /// writes may reach that too (see [`places`]).
+    fn places_of(&self, run: Option<Uuid>) -> (PathBuf, Option<PathBuf>) {
+        let records = crate::lock(&self.workflow)
+            .upgrade()
+            .map(|workflow| workflow.subagents())
+            .unwrap_or_default();
+        places(&records, run, &self.workspace)
     }
 
     /// What the agents are told of outside access as it is now, posted as
@@ -238,6 +225,29 @@ fn leaves(path: &str, directory: &Path) -> Option<Leaves> {
     }
 }
 
+/// Where run `run` works, with `records` as the workers, and `session`
+/// (the session's working directory) when its writes may reach that too. A
+/// worker works in its own workspace, and may change the session's folder
+/// as the session's agents may. A worker in an isolated workspace, or one it
+/// started, keeps to its own, so that it leaves the checkout the workspace
+/// was made from alone.
+fn places(
+    records: &[SubagentRecord],
+    run: Option<Uuid>,
+    session: &Path,
+) -> (PathBuf, Option<PathBuf>) {
+    let find = |run: Uuid| records.iter().find(|record| record.run_id == run);
+    let Some(record) = run.and_then(find) else {
+        return (session.to_path_buf(), None);
+    };
+    // (The main agent, which started the first workers, has no record.)
+    let isolated = std::iter::successors(Some(record), |record| find(record.caller_run_id))
+        .take(records.len())
+        .any(|record| record.isolated.is_some());
+    let session = (!isolated && record.workspace != session).then(|| session.to_path_buf());
+    (record.workspace.clone(), session)
+}
+
 /// Whether `tool` may write `path`, named by an agent working in
 /// `directory`, with `session` as the session's working directory when the
 /// agent's writes may reach that too, and outside access `on`.
@@ -269,6 +279,50 @@ pub fn command_guard() -> CommandGuard {
         outside_hint: Some(HINT.to_string()),
         ..CommandGuard::default()
     }
+}
+
+/// Whether a worker may start in `path`, named by its lead working in
+/// `directory`, while outside access is off. It may in the lead's directory
+/// or in the session's (`session`), unless a link leads out of them.
+fn may_start_in(path: &str, directory: &Path, session: Option<&Path>) -> HookResult {
+    let dir = directory.display();
+    let reason = match leaves(path, directory) {
+        None => return HookResult::Continue,
+        Some(Leaves::Maybe(reason)) => Some(reason),
+        Some(Leaves::Outside) => None,
+    };
+    let reason = match (reason, session) {
+        (None, Some(session)) => {
+            // (A `~` path is judged as written, as the tool may expand it.)
+            let trimmed = path.trim();
+            let absolute = if trimmed.starts_with('~') {
+                trimmed.to_string()
+            } else {
+                directory.join(trimmed).display().to_string()
+            };
+            match leaves(&absolute, session) {
+                None => return HookResult::Continue,
+                Some(Leaves::Maybe(reason)) => Some(reason),
+                Some(Leaves::Outside) => None,
+            }
+        }
+        (reason, _) => reason,
+    };
+    let place = match session {
+        Some(session) => format!(
+            "your working directory `{dir}` and the session's `{}`",
+            session.display()
+        ),
+        None => format!("your working directory `{dir}`"),
+    };
+    HookResult::Reject(match reason {
+        None => format!(
+            "Refused: the workspace `{path}` is outside {place}. Give the worker a workspace inside it, or say why the task needs that one. {HINT}"
+        ),
+        Some(reason) => format!(
+            "Refused: the workspace `{path}` may lead outside {place} ({reason}). Give the worker a workspace inside it, or say why the task needs that one. {HINT}"
+        ),
+    })
 }
 
 /// What the user is told in a session whose file tools don't follow the
@@ -519,6 +573,78 @@ mod tests {
         assert!(write("/etc/arko-probe.conf").is_some());
     }
 
+    /// With outside access off, a worker writes in its workspace and in the
+    /// session's working directory, as the session's agents may. One in an
+    /// isolated workspace keeps to its own.
+    #[test]
+    fn workers_write_in_the_sessions_working_directory() {
+        let Some(session) = beside_home() else {
+            return;
+        };
+        let own = session.join("wt/a");
+        let sibling = "../b/src/lib.rs";
+        let edit = |path: &str, session: Option<&Path>| {
+            refused(write(EDIT_FILE_TOOL_NAME, path, false, &own, session))
+        };
+        assert_eq!(edit(sibling, Some(&session)), None);
+        let reason = edit(sibling, None).expect("a path outside was let through");
+        assert!(reason.contains("outside the working directory"), "{reason}");
+        let reason =
+            edit("../../../x", Some(&session)).expect("a path outside both was let through");
+        assert!(
+            reason.contains("outside the working directories"),
+            "{reason}"
+        );
+        // And it may start its own workers there.
+        assert_eq!(refused(may_start_in("../b", &own, Some(&session))), None);
+        let reason =
+            refused(may_start_in("../b", &own, None)).expect("a workspace outside was let through");
+        assert!(reason.contains("/outside on"), "{reason}");
+    }
+
+    /// A worker's writes may reach the session's working directory, unless
+    /// it, or the worker that started it, works in an isolated workspace.
+    #[test]
+    fn isolated_workers_keep_to_their_workspace() {
+        let session = Path::new("/work/session");
+        let main = Uuid::new_v4();
+        let worker = |caller: Uuid, workspace: &str| SubagentRecord {
+            workspace: workspace.into(),
+            ..crate::crew::tests::record("r", caller)
+        };
+        let plain = worker(main, "/work/session/wt/a");
+        let mut isolated = worker(main, "/work/worktrees/r2");
+        isolated.isolated = Some(arko_workflows::subagents::IsolatedWorkspace::at(
+            "/work/worktrees/r2",
+        ));
+        let nested = worker(isolated.run_id, "/work/worktrees/r2/sub");
+        let here = worker(main, "/work/session");
+        let records = [
+            plain.clone(),
+            isolated.clone(),
+            nested.clone(),
+            here.clone(),
+        ];
+        assert_eq!(
+            places(&records, Some(main), session),
+            (session.to_path_buf(), None)
+        );
+        assert_eq!(
+            places(&records, Some(plain.run_id), session),
+            (plain.workspace.clone(), Some(session.to_path_buf()))
+        );
+        for record in [&isolated, &nested] {
+            assert_eq!(
+                places(&records, Some(record.run_id), session),
+                (record.workspace.clone(), None)
+            );
+        }
+        assert_eq!(
+            places(&records, Some(here.run_id), session),
+            (session.to_path_buf(), None)
+        );
+    }
+
     /// A working directory `work` holding `src`, `source -> src`, and the
     /// links `tools` and `7` to the directory `elsewhere` beside it, and
     /// `up -> ..`, with outside access off.
@@ -557,7 +683,7 @@ mod tests {
             let reason = start_in(&outside, workspace.into())
                 .unwrap_or_else(|| panic!("`{workspace}` was let through"));
             assert!(reason.contains("symbolic link"), "{reason}");
-            assert!(reason.contains("outside access"), "{reason}");
+            assert!(reason.contains("/outside on"), "{reason}");
         }
         // The tool reads a number as its digits.
         assert!(start_in(&outside, 7.into()).is_some());

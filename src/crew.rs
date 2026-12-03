@@ -2331,7 +2331,7 @@ impl Tool for LegacyTool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::agents::MAIN;
     use arko_agents::AgentLLMConfig;
@@ -2524,7 +2524,7 @@ mod tests {
     }
 
     /// A record of a worker `handle`, started by the run `caller`.
-    fn record(handle: &str, caller: Uuid) -> arko_workflows::subagents::SubagentRecord {
+    pub(crate) fn record(handle: &str, caller: Uuid) -> arko_workflows::subagents::SubagentRecord {
         let now = chrono::Utc::now();
         arko_workflows::subagents::SubagentRecord {
             run_id: Uuid::new_v4(),

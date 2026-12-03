@@ -276,7 +276,8 @@ async fn outside_access_changed_on_the_page_has_one_reply() {
 #[tokio::test]
 async fn a_session_started_with_outside_access_says_so_and_allows_it() {
     let temp = tempfile::tempdir().unwrap();
-    let target = temp.path().join("outside.txt");
+    let outside = OutsideDir::new();
+    let target = outside.0.join("outside.txt");
     let bodies: Bodies = Arc::default();
     let server = ModelServer::start(Arc::new({
         let bodies = bodies.clone();
@@ -325,7 +326,8 @@ async fn a_session_started_with_outside_access_says_so_and_allows_it() {
 #[tokio::test]
 async fn an_old_session_resumed_with_the_flag_gets_the_shell_part_and_says_so() {
     let temp = tempfile::tempdir().unwrap();
-    let target = temp.path().join("outside.txt");
+    let outside = OutsideDir::new();
+    let target = outside.0.join("outside.txt");
     let command = outside_command();
     let bodies: Bodies = Arc::default();
     let server = ModelServer::start(Arc::new({
@@ -421,7 +423,8 @@ async fn an_old_session_resumed_with_the_flag_gets_the_shell_part_and_says_so() 
 #[tokio::test]
 async fn a_new_session_resumed_with_the_flag_gets_both_parts() {
     let temp = tempfile::tempdir().unwrap();
-    let target = temp.path().join("outside.txt");
+    let outside = OutsideDir::new();
+    let target = outside.0.join("outside.txt");
     let command = outside_command();
     let bodies: Bodies = Arc::default();
     let server = ModelServer::start(Arc::new({
@@ -475,7 +478,8 @@ async fn a_new_session_resumed_with_the_flag_gets_both_parts() {
 #[tokio::test]
 async fn workers_started_before_and_after_a_change_follow_it() {
     let temp = tempfile::tempdir().unwrap();
-    let target = temp.path().join("outside.txt");
+    let outside = OutsideDir::new();
+    let target = outside.0.join("outside.txt");
     let elsewhere = temp.path().join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
     let bodies: Bodies = Arc::default();
