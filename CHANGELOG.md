@@ -36,8 +36,8 @@
   `terminal_control`'s wait, `ask_user`) ends when a message or note reaches the agent, as a direct
   one does, with the tool's own result.
 - A run whose code makes the same call and gets the same result again and again, at once and with
-  no new call between, stops at the 11th, and the error names the call and says how to end the
-  loop. Loops whose rounds bring something new, and repeats that wait, run on.
+  nothing new between, stops at the 11th, and the error names the call and says how to end the
+  loop. Loops whose rounds bring something new, or wait, run on.
 - `index_create`, `index_manage` and `index_search` stopped while another build of the index runs
   change nothing. A build that has started runs to its end, and a call stopped meanwhile says
   "The index build goes on in the background."

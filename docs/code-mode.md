@@ -76,11 +76,11 @@ started runs to its end, and one still waiting for another build doesn't start.
 ## Loops that make no progress
 
 A call that comes back as an earlier call of the run did, with the same tool, arguments and
-result, at once and with no new call between, is a repeat. When one call has repeated 10 times,
-the run stops, and the error names the call and its result and says how to end the loop. A loop
-whose rounds bring something new runs to its end however long it is, and so does a repeat that
-took a second or more, such as a wait or a command that sleeps. A loop without calls ends at the
-computing limit.
+result, at once and with nothing new between, is a repeat. When one call comes 11 times that way,
+the run stops, and the error names the call and its result and says how to end the loop. Something
+new is a call no earlier call matched, or a call that took a second or more, such as a wait or a
+command that sleeps. So a loop whose rounds bring something new, or wait, runs on until it ends or
+`timeout_seconds` does. A loop without calls ends at the computing limit.
 
 ## Limits
 
