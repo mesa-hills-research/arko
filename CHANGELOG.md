@@ -53,6 +53,8 @@
 - `/builtin-skills NAME auto|on-demand [MODEL]` and `/builtin-skills NAME default [MODEL]` change it,
   and `/builtin-skills` says each skill's choice. `/skills` marks a built-in skill always loaded
   when the conversation going on has it in its instructions.
+- ui-taste has a check for aligning by ink. Things line up on the centre or the baseline of what's
+  drawn, padding runs from a label's cap height and baseline, and icons align by their strokes.
 
 ### Handovers
 

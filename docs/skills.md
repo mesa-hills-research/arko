@@ -82,7 +82,7 @@ Arko has three skills built in, so no files are needed.
 | Skill | For |
 |---|---|
 | `prose` | Everything the agents write, from UI text and messages to READMEs, docs and commit messages |
-| `ui-taste` | Anything a person sees in an interface, graphical or terminal, designed, built or reviewed against sixteen checks |
+| `ui-taste` | Anything a person sees in an interface, graphical or terminal, designed, built or reviewed against seventeen checks |
 | `worker-choice` | Choosing a worker's model, effort and billing, within what `/worker-billing` allows |
 
 By default, `prose` is in the agents' instructions, and they load the others on demand like any
