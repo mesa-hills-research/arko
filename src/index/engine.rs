@@ -1716,14 +1716,20 @@ impl Indexes {
 
     // ----- building -----
 
+    /// Builds once it has the build lock, unless `stop` fires first. One
+    /// stopped before it has the lock writes nothing, and one stopped after
+    /// ends between files and publishes nothing.
     fn build(
         &self,
         entry: &Entry,
         manifest: &Manifest,
         caller: Caller,
+        stop: Option<&StopSignal>,
     ) -> Result<BuildRecord, String> {
-        let _guard = lock(&entry.build_lock);
-        self.build_locked(entry, manifest, caller, None)
+        let Some(_guard) = lock_unless_stopped(&entry.build_lock, stop) else {
+            return Err(stopped(stop));
+        };
+        self.build_locked(entry, manifest, caller, stop)
     }
 
     /// Builds with the build lock held, until `stop` fires. It records what the
@@ -2283,7 +2289,7 @@ impl Indexes {
                         .is_none_or(|at| at.elapsed() >= self.timing.min_interval)
             };
             if due && !stopped() {
-                match self.build(entry, &manifest, Caller::Background) {
+                match self.build(entry, &manifest, Caller::Background, None) {
                     Ok(record) => {
                         self.event(&format!(
                             "Rebuilt {name}, {} ({:.1} s)",
@@ -2391,7 +2397,7 @@ impl Indexes {
         if watch.active() {
             let quick = last_secs.is_some_and(|secs| secs <= self.timing.sync_rebuild_max);
             if dirty && quick {
-                match self.build(entry, manifest, Caller::Interactive) {
+                match self.build(entry, manifest, Caller::Interactive, None) {
                     Ok(_) => {
                         self.request_embed(entry, None, false);
                     }
@@ -3668,7 +3674,12 @@ impl Indexes {
         let name = found.manifest.name.clone();
         match action {
             Action::Rebuild => {
-                let record = self.build(&entry, &found.manifest, Caller::Interactive)?;
+                let record = self.build(
+                    &entry,
+                    &found.manifest,
+                    Caller::Interactive,
+                    stop.as_deref(),
+                )?;
                 let mut text = format!(
                     "Rebuilt {name} with {} ({:.1} s). {}.",
                     fmt_counted(record.chunks, "chunk", "chunks"),
@@ -3698,7 +3709,7 @@ impl Indexes {
                     ));
                 }
                 let mut lines = Vec::new();
-                let (manifest, record) = self.ensure_dense(&found)?;
+                let (manifest, record) = self.ensure_dense(&found, stop.as_deref())?;
                 if let Some(record) = record {
                     lines.push(format!(
                         "Rebuilt {name} with embeddings enabled ({}).",
@@ -3794,6 +3805,7 @@ impl Indexes {
     pub(crate) fn ensure_dense(
         &self,
         found: &Found,
+        stop: Option<&StopSignal>,
     ) -> Result<(Manifest, Option<BuildRecord>), String> {
         let entry = self.entry(&found.layout);
         let lexical = index2::dense_info(&entry.layout.state())
@@ -3803,13 +3815,18 @@ impl Indexes {
         if found.manifest.embed && !lexical {
             return Ok((found.manifest.clone(), None));
         }
+        // Turned on only once the build may run, so a stop before then
+        // changes nothing.
+        let Some(_guard) = lock_unless_stopped(&entry.build_lock, stop) else {
+            return Err(stopped(stop));
+        };
         let manifest = self
             .update_manifest(&found.layout, |m| {
                 m.embed = true;
                 m.cap_reached = false;
             })
             .ok_or("the index's manifest can't be read")?;
-        let record = self.build(&entry, &manifest, Caller::Interactive)?;
+        let record = self.build_locked(&entry, &manifest, Caller::Interactive, stop)?;
         Ok((manifest, Some(record)))
     }
 
@@ -3869,6 +3886,7 @@ impl Indexes {
             &self.entry(&found.layout),
             &found.manifest,
             Caller::Interactive,
+            None,
         )
     }
 

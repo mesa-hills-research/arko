@@ -501,7 +501,7 @@ async fn run(indexes: &Arc<Indexes>, cmd: IndexCommand, cwd: &Path) -> Result<Ex
             let (manifest, record) = if estimate {
                 (found.manifest.clone(), None)
             } else {
-                blocking(move || worker.ensure_dense(&target)).await?
+                blocking(move || worker.ensure_dense(&target, None)).await?
             };
             if let Some(record) = record {
                 println!(

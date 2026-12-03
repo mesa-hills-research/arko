@@ -350,3 +350,66 @@ fn a_stopped_creation_keeps_the_embedding_going() {
     assert!(manifest.embed);
     assert_eq!(run_stopped, None);
 }
+
+/// Opens the indexes of `root` in `data`, with no embedding model.
+fn open_indexes(data: &std::path::Path, root: &std::path::Path) -> Arc<Indexes> {
+    Indexes::open_with(data, root, Backend::Hash, false, Timing::default(), None).unwrap()
+}
+
+/// `index_manage` rebuilding, or turning embedding on before it embeds,
+/// stopped while another build runs changes nothing once that one ends.
+#[test]
+fn a_management_stopped_while_it_waits_for_the_build_lock_changes_nothing() {
+    use arko_agents::TaskContext;
+    use arko_agents::stop::StopSource;
+
+    for params in [
+        serde_json::json!({"action": "rebuild", "index": "first"}),
+        serde_json::json!({"action": "embed", "index": "first", "wait": true}),
+    ] {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let _entered = runtime.enter();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("proj");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("lib.rs"), "pub fn first() {}\n").unwrap();
+        let indexes = open_indexes(&temp.path().join("data"), &root);
+        let first = indexes.create_blocking(&first_index(&root)).unwrap();
+        std::fs::write(root.join("extra.rs"), "pub fn second() {}\n").unwrap();
+        let entry = indexes.entry(&first.layout);
+        let other_build = lock(&entry.build_lock);
+        let manage = indexes
+            .tools()
+            .into_iter()
+            .find(|tool| tool.name() == "index_manage")
+            .unwrap();
+        let stop = StopSource::new();
+        let mut context = TaskContext::new(uuid::Uuid::new_v4(), "main", "", &root);
+        context.stop = stop.signal();
+        let manifest = || store::load_manifest(&first.layout.dir).unwrap();
+        runtime.block_on(async {
+            let params = serde_json::from_value(params.clone()).unwrap();
+            tokio::select! {
+                answer = manage.execute(&context, params) => {
+                    // (Embedding without a key ends at once.)
+                    assert!(format!("{answer:?}").contains("embedding needs"), "{answer:?}");
+                }
+                () = tokio::time::sleep(Duration::from_millis(200)) => {}
+            }
+        });
+        stop.stop("The run was stopped.");
+        drop(other_build);
+        let built = runtime.block_on(tokio::time::timeout(Duration::from_millis(500), async {
+            loop {
+                if manifest().last_build.unwrap().files != 1 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }));
+        let embeds = manifest().embed;
+        runtime.block_on(indexes.shutdown());
+        assert!(built.is_err(), "{params}: a build ran after the stop");
+        assert!(!embeds, "{params}: embedding was turned on");
+    }
+}
