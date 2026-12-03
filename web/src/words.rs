@@ -75,7 +75,7 @@ pub const WORKER_BILLING: [(&str, &str, &str); 3] = [
     (
         "plans",
         "Plans only",
-        "Workers run only on your plans, the cc: models and the ChatGPT login.",
+        "Workers run only on your plans, through cc: or agy: models, or the ChatGPT login.",
     ),
     (
         "ask",

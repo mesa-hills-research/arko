@@ -83,7 +83,7 @@ impl WorkerBilling {
     pub fn about(self) -> &'static str {
         match self {
             WorkerBilling::Plans => {
-                "Workers run only on your plans, the cc: models and the ChatGPT login."
+                "Workers run only on your plans, through cc: or agy: models, or the ChatGPT login."
             }
             WorkerBilling::Ask => {
                 "A worker on a model billed per token starts only once you allow it."
