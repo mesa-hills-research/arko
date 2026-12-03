@@ -2012,7 +2012,8 @@ mod tests {
     }
 
     /// The words of the settings for what agents add on the page are the
-    /// library's.
+    /// library's, and so are those of a save in a general folder, which a
+    /// page built before them can't show.
     #[test]
     fn the_pages_approval_settings_use_the_librarys_words() {
         use crate::extension_prefs::*;
@@ -2026,6 +2027,8 @@ mod tests {
             REVIEW_SKILLS_ABOUT,
             KEEP_OUT_OF_GIT_NAME,
             KEEP_OUT_OF_GIT_ABOUT,
+            super::super::protocol::GENERAL_FOLDER,
+            "Only for this session",
         ] {
             assert!(page_has(text), "{text}");
         }
