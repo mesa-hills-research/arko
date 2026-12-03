@@ -886,6 +886,19 @@ struct Plan {
     why: String,
     /// What the agent gave as the source, for the record.
     source: String,
+    /// The project as the user reads it (`~`), when the skill is for it and
+    /// it is a general folder, whose every session would get it.
+    general: Option<String>,
+}
+
+impl Plan {
+    /// Who the skill reaches, as a phrase that follows "for".
+    fn reach(&self) -> String {
+        match &self.general {
+            Some(folder) => format!("every session started in {folder}"),
+            None => reach(self.scope).to_string(),
+        }
+    }
 }
 
 /// `add_skill`, or `edit_skill` with [`Mode::Edit`].
@@ -1098,6 +1111,18 @@ impl AddSkill {
                 ));
             }
         }
+        // A project that is a general folder reaches every session started
+        // there, so the user approves its skills.
+        let general = (scope == Scope::Project
+            && crate::arko_dir::general::is_general(&context.workspace))
+        .then(|| crate::arko_dir::general::shown(&context.workspace));
+        if let Some(folder) = &general
+            && !context.approver.can_answer()
+        {
+            return Err(refused(format!(
+                "{folder} is a general folder, so a skill saved for it reaches every session started there, and no one can approve that in this session. Tell the user what it would hold."
+            )));
+        }
         let dest = skill_dir(context, scope, name);
         // Where it would go, before anything is read.
         let target = open_target(context, scope, false).map_err(refused)?;
@@ -1187,6 +1212,7 @@ impl AddSkill {
             update,
             found,
             why: why.to_string(),
+            general,
         })
     }
 
@@ -1240,7 +1266,7 @@ impl AddSkill {
             update: plan.update.clone(),
             why: plan.why.clone(),
             files,
-            general: None,
+            general: plan.general.clone(),
         }
     }
 
@@ -1404,7 +1430,7 @@ impl AddSkill {
                 "saved"
             },
             plan.name,
-            reach(plan.scope)
+            plan.reach()
         );
         if plan.scope == Scope::User {
             let home = &context.home;
@@ -1430,22 +1456,22 @@ impl AddSkill {
             (None, false) => format!(
                 "Saved the skill {} for {}. load_skill loads it now, and your skill list shows it from the next conversation.",
                 plan.name,
-                reach(plan.scope)
+                plan.reach()
             ),
             (Some(_), false) => format!(
                 "Updated the skill {} for {}. load_skill loads the new version now.",
                 plan.name,
-                reach(plan.scope)
+                plan.reach()
             ),
             (None, true) => format!(
                 "Saved the skill {} for {}. It loads into every conversation from the next one on, and load_skill doesn't load it in this one.",
                 plan.name,
-                reach(plan.scope)
+                plan.reach()
             ),
             (Some(_), true) => format!(
                 "Updated the skill {} for {}. Every conversation from the next one on loads the new version, and load_skill doesn't load it in this one.",
                 plan.name,
-                reach(plan.scope)
+                plan.reach()
             ),
         };
         if !listed {
@@ -1476,7 +1502,7 @@ impl AddSkill {
     /// What the agent reads when the skill wasn't saved. Nothing was
     /// written, so nothing is deleted.
     fn not_saved(&self, plan: &Plan, answer: &Answer) -> String {
-        let reach = reach(plan.scope);
+        let reach = plan.reach();
         let (verb, tool) = (self.1.verb(), self.1.tool());
         match answer {
             Answer::Rejected { words: Some(words) } if !words.trim().is_empty() => {
@@ -1915,6 +1941,7 @@ impl Tool for AddSkill {
         let plan = self.plan(&params).await?;
         let downloaded = matches!(plan.draft.origin, Origin::Downloaded { .. });
         let asks = plan.scope == Scope::User
+            || plan.general.is_some()
             || downloaded
             || plan.parsed.auto_load
             || crate::extension_prefs::load(&self.0.root).review_project_skills;
