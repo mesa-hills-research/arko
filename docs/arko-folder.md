@@ -34,8 +34,9 @@ ignores the folder.
 
 A general folder holds many unrelated things rather than one project, such as your home folder.
 When Arko starts in one, its `.arko` is read by every session started there, so what an agent saves
-"for this project" reaches all of them. The session starts with a warning that says so and
-suggests your project's own folder. It is only a warning, and the session goes on as usual.
+"for this project" applies to all of them, and the safety checks protect less. The session starts
+with a warning that says so and suggests starting Arko in the folder you're working on. It is only
+a warning, and the session goes on as usual.
 
 | | Linux | macOS | Windows |
 |---|---|---|---|

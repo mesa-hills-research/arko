@@ -555,20 +555,20 @@ fn a_session_in_a_general_folder_starts_with_its_notice() {
         (
             (80, 24),
             &[
-                "! ~ is a general folder, not a project. The agents can change anything in it,",
-                "  and what they save for this project reaches every session started here. Start",
-                "  Arko in your project's folder instead.",
+                "! ~ is a general folder, not a project. What agents save for this project",
+                "  applies to every session started here, and the safety checks protect less.",
+                "  Consider starting Arko in the folder you're working on.",
             ],
         ),
         (
             (40, 24),
             &[
                 "! ~ is a general folder, not a project.",
-                "  The agents can change anything in it,",
-                "  and what they save for this project",
-                "  reaches every session started here.",
-                "  Start Arko in your project's folder",
-                "  instead.",
+                "  What agents save for this project",
+                "  applies to every session started here,",
+                "  and the safety checks protect less.",
+                "  Consider starting Arko in the folder",
+                "  you're working on.",
             ],
         ),
     ];
@@ -592,7 +592,7 @@ fn a_session_in_a_general_folder_starts_with_its_notice() {
 }
 
 /// What a session started in the home folder says, as the harness words it.
-const GENERAL_NOTICE: &str = "~ is a general folder, not a project. The agents can change anything in it, and what they save for this project reaches every session started here. Start Arko in your project's folder instead.";
+const GENERAL_NOTICE: &str = "~ is a general folder, not a project. What agents save for this project applies to every session started here, and the safety checks protect less. Consider starting Arko in the folder you're working on.";
 
 /// The first line where `old` and `new` differ.
 fn first_difference(old: &str, new: &str) -> String {

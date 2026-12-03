@@ -144,7 +144,7 @@ async fn a_session_in_a_general_folder_says_so_as_it_starts() {
     let workspace = harness.settings.workspace.clone();
     crate::arko_dir::general::tests::mark(&workspace);
     let notice = format!(
-        "{} is a general folder, not a project. The agents can change anything in it, and what they save for this project reaches every session started here. Start Arko in your project's folder instead.",
+        "{} is a general folder, not a project. What agents save for this project applies to every session started here, and the safety checks protect less. Consider starting Arko in the folder you're working on.",
         crate::arko_dir::general::shown(&workspace)
     );
     harness.banner(true, true);

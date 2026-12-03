@@ -6,9 +6,9 @@
 
 - Arko tells a general folder, such as the home folder, a drive's root, Desktop or the temp
   folder, from a project, on Linux, macOS and Windows, by the system's own names for its folders
-  (see `docs/arko-folder.md`). A session started in one opens with a warning that the agents can
-  change anything in it and that what they save for this project reaches every session started
-  there, and suggests the project's own folder.
+  (see `docs/arko-folder.md`). A session started in one opens with a warning that what agents
+  save for this project applies to every session started there and that the safety checks
+  protect less, and suggests starting Arko in the folder you're working on.
 - There, an agent's worker profile, skill or MCP server for the project waits for your approval
   whatever the switches say, and so does a `write_file`, `edit_file` or `apply_diff` into the
   folder's `.arko`, from the main agent, a worker or code. Before, a skill went into

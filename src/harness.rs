@@ -1507,7 +1507,7 @@ impl Harness {
         (self.settings.mode == Mode::Agent && crate::arko_dir::general::is_general(workspace))
             .then(|| {
                 format!(
-                    "{} is a general folder, not a project. The agents can change anything in it, and what they save for this project reaches every session started here. Start Arko in your project's folder instead.",
+                    "{} is a general folder, not a project. What agents save for this project applies to every session started here, and the safety checks protect less. Consider starting Arko in the folder you're working on.",
                     crate::arko_dir::general::shown(workspace)
                 )
             })
