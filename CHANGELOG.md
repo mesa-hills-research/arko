@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### API keys
+
+- The API keys you give Arko (on the setup screen, with `/keys`, in `/settings` or on an app's
+  accounts page) go in your system's keyring. That is the Keychain on macOS, Credential Manager on
+  Windows and the Secret Service (GNOME Keyring or KWallet) on Linux. They used to be saved in plain
+  text in the `.env` in Arko's folder. Each is an entry of the service `arko`, named by its
+  variable.
+- When a session starts, the keys in that `.env` move to the keyring, and Arko says which. The
+  file's other settings stay.
+- Where no keyring is reachable, such as on a server or over SSH, keys stay in the `.env` and new
+  ones are saved there, and `/keys` says so. A keyring that refuses (it stays locked) makes a save
+  fail rather than fall back to the file.
+- `/keys` says whether a key Arko saved is in the keyring or in its `.env`.
+  [API keys](docs/api-keys.md) says where keys come from, and what the keyring protects and what it
+  doesn't.
+- Changes to a `.env` take a setting out whole, as its reader reads it (a quoted value over several
+  lines, `export` and a tab), and leave the file as it was when the result wouldn't read back as
+  it should. A `.env` that is a link is changed where it leads.
+
+### Dependencies
+
+- keyring-core 1.1.0 with its Keychain store (apple-native-keyring-store 1.0.3) on macOS and its
+  Credential Manager store (windows-native-keyring-store 1.1.0) on Windows, and secret-service
+  6.0.0 on zbus 6.5.0, in pure Rust with Rust crypto, on Linux and the BSDs.
+
 ### Waiting
 
 - The main agent waits for its workers and jobs with `wait_for_agents` and `terminal_control wait`
