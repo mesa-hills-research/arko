@@ -294,6 +294,40 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// How often a wait for an index's build lock looks at its stop.
+const STOP_POLL: Duration = Duration::from_millis(20);
+
+/// Takes `build_lock`, waiting for it until `stop` fires, or `None` once it
+/// fired. Without a stop it waits as long as the lock is held.
+fn lock_unless_stopped<'a>(
+    build_lock: &'a Mutex<()>,
+    stop: Option<&StopSignal>,
+) -> Option<MutexGuard<'a, ()>> {
+    let Some(stop) = stop else {
+        return Some(lock(build_lock));
+    };
+    loop {
+        if stop.is_stopped() {
+            return None;
+        }
+        match build_lock.try_lock() {
+            Ok(guard) => return (!stop.is_stopped()).then_some(guard),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => {
+                return (!stop.is_stopped()).then(|| poisoned.into_inner());
+            }
+            Err(std::sync::TryLockError::WouldBlock) => std::thread::sleep(STOP_POLL),
+        }
+    }
+}
+
+/// What a creation stopped before it built says.
+fn stopped(stop: Option<&StopSignal>) -> String {
+    let why = stop
+        .and_then(StopSignal::reason)
+        .unwrap_or_else(|| "no reason given".into());
+    format!("the index wasn't built, since the call was stopped ({why})")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Caller {
     /// A tool call or command waits for another process's build.
@@ -1689,19 +1723,20 @@ impl Indexes {
         caller: Caller,
     ) -> Result<BuildRecord, String> {
         let _guard = lock(&entry.build_lock);
-        self.build_locked(entry, manifest, caller)
+        self.build_locked(entry, manifest, caller, None)
     }
 
-    /// Builds with the build lock held. It records what the build covers, and the
-    /// result in the manifest.
+    /// Builds with the build lock held, until `stop` fires. It records what the
+    /// build covers, and the result in the manifest.
     fn build_locked(
         &self,
         entry: &Entry,
         manifest: &Manifest,
         caller: Caller,
+        stop: Option<&StopSignal>,
     ) -> Result<BuildRecord, String> {
         let sequence = lock(&entry.live).delivered;
-        let result = self.run_build(entry, manifest, caller);
+        let result = self.run_build(entry, manifest, caller, stop);
         {
             let mut live = lock(&entry.live);
             live.last_build_end = Some(Instant::now());
@@ -1735,6 +1770,7 @@ impl Indexes {
         entry: &Entry,
         manifest: &Manifest,
         caller: Caller,
+        stop: Option<&StopSignal>,
     ) -> Result<BuildRecord, String> {
         let state = entry.layout.state();
         let options = chunk_options(manifest.kind);
@@ -1771,6 +1807,9 @@ impl Indexes {
             let mut settings = BuildOptions::default()
                 .with_threads(threads)
                 .with_rules(self.file_rules(manifest));
+            if let Some(stop) = stop {
+                settings = settings.with_stop(stop);
+            }
             if let Some(embedder) = &embedder {
                 settings = settings.with_dense(
                     DenseBuild::new(embedder.as_ref())
@@ -1793,7 +1832,8 @@ impl Indexes {
                 Err(error) => {
                     let error = error.to_string();
                     let busy = error.contains("already in use");
-                    if busy && Instant::now() < deadline && !self.stopping() {
+                    let stopped = self.stopping() || stop.is_some_and(StopSignal::is_stopped);
+                    if busy && Instant::now() < deadline && !stopped {
                         std::thread::sleep(Duration::from_millis(250));
                         continue;
                     }
@@ -2090,6 +2130,15 @@ impl Indexes {
     }
 
     /// Stops the index's watcher thread and returns it to join.
+    /// Watches the index again after a creation that stopped its watcher
+    /// ended early, as its `manifest` says.
+    fn watch_again(self: &Arc<Self>, entry: &Arc<Entry>, manifest: &Manifest) {
+        let lifetime = manifest.lifetime.clone().unwrap_or(Lifetime::Keep);
+        if self.should_watch(manifest, &lifetime) {
+            self.start_watch(entry);
+        }
+    }
+
     fn stop_watch(&self, entry: &Entry) -> Option<JoinHandle<()>> {
         let watch = lock(&entry.watcher).take()?;
         watch.stop.store(true, Ordering::SeqCst);
@@ -2297,7 +2346,7 @@ impl Indexes {
                 if built {
                     Ok(None)
                 } else {
-                    self.build_locked(entry, manifest, Caller::Interactive)
+                    self.build_locked(entry, manifest, Caller::Interactive, None)
                         .map(Some)
                 }
             }
@@ -2306,7 +2355,7 @@ impl Indexes {
                 if built && manifest.build_error.is_none() {
                     Ok(None)
                 } else {
-                    self.build_locked(entry, manifest, Caller::Interactive)
+                    self.build_locked(entry, manifest, Caller::Interactive, None)
                         .map(Some)
                 }
             }
@@ -2319,7 +2368,7 @@ impl Indexes {
                 }
                 let last = monitor::drain(changes.as_mut())?;
                 let record = if last.is_some() || !built || manifest.build_error.is_some() {
-                    Some(self.build_locked(entry, manifest, Caller::Interactive)?)
+                    Some(self.build_locked(entry, manifest, Caller::Interactive, None)?)
                 } else {
                     None
                 };
@@ -2477,13 +2526,13 @@ impl Indexes {
             let built = match opened {
                 Ok(mut changes) => {
                     let last = monitor::drain(changes.as_mut());
-                    let built = self.build_locked(&entry, &manifest, Caller::Interactive);
+                    let built = self.build_locked(&entry, &manifest, Caller::Interactive, None);
                     if let (Ok(Some(sequence)), Ok(_)) = (&last, &built) {
                         let _ = changes.ack(*sequence);
                     }
                     built
                 }
-                Err(_) => self.build_locked(&entry, &manifest, Caller::Interactive),
+                Err(_) => self.build_locked(&entry, &manifest, Caller::Interactive, None),
             };
             match built {
                 Ok(record) => {
@@ -3429,6 +3478,17 @@ impl Indexes {
                 run.stop("the index no longer embeds");
             }
         }
+        // Another build of the index may run, and a stop that comes while
+        // this waits for it leaves the index as it was.
+        let Some(build_guard) = lock_unless_stopped(&entry.build_lock, stop.as_deref()) else {
+            match &existing {
+                None => {
+                    lock(&self.entries).remove(&id);
+                }
+                Some(existing) => self.watch_again(&entry, existing),
+            }
+            return Err(stopped(stop.as_deref()));
+        };
         let model = self.backend().model_for(kind);
         let active_day = self.active_day();
         let manifest = {
@@ -3479,7 +3539,8 @@ impl Indexes {
         };
         let mut notes = Vec::new();
         let built = {
-            let _guard = lock(&entry.build_lock);
+            let _guard = build_guard;
+            let stop = stop.as_deref();
             // The watcher's state is brought up to date with the build, so that
             // watching (now or later) starts from it.
             let opened = monitor::open_changes(
@@ -3492,7 +3553,7 @@ impl Indexes {
             match opened {
                 Ok(mut changes) => {
                     let last = monitor::drain(changes.as_mut());
-                    let built = self.build_locked(&entry, &manifest, Caller::Interactive);
+                    let built = self.build_locked(&entry, &manifest, Caller::Interactive, stop);
                     match (&last, &built) {
                         (Ok(Some(sequence)), Ok(_)) => {
                             if let Err(error) = changes.ack(*sequence) {
@@ -3509,11 +3570,11 @@ impl Indexes {
                 Err(OpenError::Busy) => {
                     lock(&entry.live).watch = WatchState::Elsewhere;
                     notes.push("another Arko process is watching this index".into());
-                    self.build_locked(&entry, &manifest, Caller::Interactive)
+                    self.build_locked(&entry, &manifest, Caller::Interactive, stop)
                 }
                 Err(OpenError::Failed(error)) => {
                     notes.push(format!("the watcher failed ({error})"));
-                    self.build_locked(&entry, &manifest, Caller::Interactive)
+                    self.build_locked(&entry, &manifest, Caller::Interactive, stop)
                 }
             }
         };
@@ -3523,6 +3584,9 @@ impl Indexes {
                 if existing.is_none() {
                     let _ = std::fs::remove_dir_all(&layout.dir);
                     lock(&self.entries).remove(&id);
+                } else {
+                    // Its published generation stays, and so does watching it.
+                    self.watch_again(&entry, &manifest);
                 }
                 return Err(format!("building the index failed ({error})"));
             }

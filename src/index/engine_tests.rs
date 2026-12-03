@@ -163,3 +163,87 @@ fn concurrent_status_search_touch_and_sweep_all_finish() {
     }
     runtime.block_on(indexes.shutdown());
 }
+
+/// `index_create` stopped while it waits for another build of the index
+/// changes nothing: it doesn't rename the index, and no build runs once the
+/// other one ends.
+#[test]
+fn a_creation_stopped_while_it_waits_for_the_build_lock_changes_nothing() {
+    use arko_agents::TaskContext;
+    use arko_agents::stop::StopSource;
+
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let _entered = runtime.enter();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("proj");
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/lib.rs"), "pub fn first() {}\n").unwrap();
+    let indexes = Indexes::open_with(
+        &temp.path().join("data"),
+        &root,
+        Backend::Hash,
+        false,
+        Timing::default(),
+        None,
+    )
+    .unwrap();
+    let first = indexes
+        .create_blocking(&CreateArgs {
+            path: root.clone(),
+            cwd: root.clone(),
+            kind: Some(Kind::Code),
+            name: Some("first".into()),
+            include: Vec::new(),
+            exclude: Vec::new(),
+            monitor: false,
+            embed: Some(false),
+            max_embed_tokens: None,
+            lifetime: Some(Lifetime::Keep),
+            created_by_session: None,
+            created_by_run: None,
+            wait: false,
+            defer_embed: false,
+        })
+        .unwrap();
+    assert_eq!(first.record.files, 1);
+    std::fs::write(root.join("src/extra.rs"), "pub fn second() {}\n").unwrap();
+    let entry = indexes.entry(&first.layout);
+    // Another build holds the lock.
+    let other_build = lock(&entry.build_lock);
+    let create = indexes
+        .tools()
+        .into_iter()
+        .find(|tool| tool.name() == "index_create")
+        .unwrap();
+    let stop = StopSource::new();
+    let mut context = TaskContext::new(uuid::Uuid::new_v4(), "main", "", &root);
+    context.stop = stop.signal();
+    let params = serde_json::from_value(serde_json::json!({
+        "name": "renamed", "path": ".", "kind": "code", "lifetime": "keep",
+        "embed": false, "monitor": false
+    }))
+    .unwrap();
+    let manifest = || store::load_manifest(&first.layout.dir).unwrap();
+    runtime.block_on(async {
+        let running = create.execute(&context, params);
+        tokio::select! {
+            answer = running => panic!("index_create ended while the lock was held: {answer:?}"),
+            () = tokio::time::sleep(Duration::from_millis(200)) => {}
+        }
+    });
+    // The call was dropped, and its stop fires as the runtime fires it.
+    assert_eq!(manifest().name, "first");
+    stop.stop("The run was stopped.");
+    drop(other_build);
+    let built = runtime.block_on(tokio::time::timeout(Duration::from_millis(500), async {
+        loop {
+            if manifest().last_build.unwrap().files != 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }));
+    runtime.block_on(indexes.shutdown());
+    assert!(built.is_err(), "a build ran after the stop");
+    assert_eq!(manifest().name, "first");
+}
