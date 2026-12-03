@@ -102,10 +102,7 @@ impl KeysMenu {
             ([verb @ ("add" | "remove"), _], Some(chosen)) => {
                 menu.selected = chosen;
                 if *verb == "add" {
-                    menu.step = Step::Entering {
-                        value: Secret::default(),
-                        error: None,
-                    };
+                    menu.enter();
                 } else {
                     menu.remove();
                 }
@@ -123,6 +120,18 @@ impl KeysMenu {
 
     fn state(&self) -> &KeyState {
         &self.states[self.selected.min(self.states.len() - 1)]
+    }
+
+    /// Opens the chosen key's field, unless no keyring is reachable to save
+    /// it in, which the list says.
+    fn enter(&mut self) {
+        if self.note.as_ref().is_some_and(|note| note.unreachable) {
+            return;
+        }
+        self.step = Step::Entering {
+            value: Secret::default(),
+            error: None,
+        };
     }
 
     /// Asks to remove the chosen key, when Arko saved it, else says where it
@@ -161,10 +170,7 @@ impl KeysMenu {
                 KeyCode::End | KeyCode::PageDown => self.selected = self.states.len() - 1,
                 KeyCode::Enter | KeyCode::Right => {
                     self.said = None;
-                    self.step = Step::Entering {
-                        value: Secret::default(),
-                        error: None,
-                    }
+                    self.enter();
                 }
                 KeyCode::Delete | KeyCode::Backspace => {
                     self.said = None;
@@ -279,9 +285,7 @@ impl KeysMenu {
 fn source_word(source: &KeySource) -> &'static str {
     match source {
         KeySource::Keyring => crate::keyring::WORD,
-        KeySource::Arko(_) => "Arko's .env",
         KeySource::Environment => "environment",
-        KeySource::DotEnv(_) => ".env file",
     }
 }
 
@@ -291,17 +295,9 @@ fn detail(state: &KeyState) -> String {
     match &state.source {
         None => state.key.purpose.to_string(),
         Some(KeySource::Keyring) => format!("Saved by Arko in {}.", crate::keyring::NAME),
-        Some(KeySource::Arko(path)) => {
-            format!("Saved by Arko in {}.", path.display())
-        }
         Some(KeySource::Environment) => format!(
             "From {} in Arko's environment. Change it where it is set.",
             state.variable
-        ),
-        Some(KeySource::DotEnv(path)) => format!(
-            "From {} in {}. Change it there.",
-            state.variable,
-            path.display()
         ),
     }
 }
@@ -390,17 +386,18 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, menu: &KeysMenu) {
             match (&menu.step, menu.back_to.is_some()) {
                 (Step::Removing, _) => vec![("Enter", "remove"), ("Esc", "keep")],
                 (_, back) => {
-                    let mut keys = vec![
-                        ("↑ ↓", "choose"),
-                        (
+                    let mut keys = vec![("↑ ↓", "choose")];
+                    // (Without a keyring, a key can't be added here.)
+                    if !menu.note.as_ref().is_some_and(|note| note.unreachable) {
+                        keys.push((
                             "Enter",
                             if state.masked.is_some() {
                                 "replace"
                             } else {
                                 "add"
                             },
-                        ),
-                    ];
+                        ));
+                    }
                     if state.removable() {
                         keys.push(("Delete", "remove"));
                     }
@@ -411,15 +408,13 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, menu: &KeysMenu) {
         }
         Step::Entering { value, error } => {
             let key = state.key;
-            let place = match &menu.note {
-                Some(note) if note.in_file => "its .env (readable only by you)",
-                _ => crate::keyring::NAME,
-            };
             wrapped(
                 &mut lines,
                 &format!(
-                    "Paste {} (from {}). Arko saves it in {place} and uses it at once.",
-                    key.what, key.from
+                    "Paste {} (from {}). Arko saves it in {} and uses it at once.",
+                    key.what,
+                    key.from,
+                    crate::keyring::NAME
                 ),
                 theme.text(),
                 0,
@@ -469,8 +464,8 @@ pub(super) mod tests {
     use super::*;
 
     /// Keys as a machine might have them, namely one Arko saved in the
-    /// keyring, one from the environment under Gemini's older name, one from
-    /// a project's `.env`.
+    /// keyring, one from the environment under Gemini's older name, and one
+    /// from the environment under its own.
     pub fn states() -> Vec<KeyState> {
         credentials::KEYS
             .into_iter()
@@ -482,11 +477,7 @@ pub(super) mod tests {
                         credentials::GOOGLE_KEY,
                         Some(KeySource::Environment),
                     ),
-                    "openrouter" => (
-                        Some("sk-or-…77aa"),
-                        key.name,
-                        Some(KeySource::DotEnv("/home/me/project/.env".into())),
-                    ),
+                    "openrouter" => (Some("sk-or-…77aa"), key.name, Some(KeySource::Environment)),
                     _ => (None, key.name, None),
                 };
                 KeyState {
@@ -529,7 +520,7 @@ pub(super) mod tests {
             ),
             ("  OpenAI         not set", "OpenAI"),
             ("  Google Gemini  AIza…x9Yz       environment", "Gemini"),
-            ("  OpenRouter     sk-or-…77aa     .env file", "OpenRouter"),
+            ("  OpenRouter     sk-or-…77aa     environment", "OpenRouter"),
             ("  Voyage         not set", "Voyage"),
         ] {
             assert!(text.contains(row), "{label}: {text}");
@@ -686,31 +677,26 @@ pub(super) mod tests {
         assert!(menu.said.unwrap().failed);
     }
 
-    /// With no keyring reachable, the list says where keys go instead, and
-    /// so does the field. A keyring that couldn't be read says why, and the
-    /// field still saves in it.
+    /// With no keyring reachable, the list says to set keys in the
+    /// environment, and no field opens to add one. A keyring that couldn't
+    /// be read says why, and the field still saves in it.
     #[test]
-    fn without_a_keyring_the_menu_says_keys_go_in_the_env_file() {
-        let in_file = KeyringNote {
-            text: "No keyring is reachable here, so keys are saved in /home/me/.local/share/arko/.env, readable only by you.".into(),
-            in_file: true,
+    fn without_a_keyring_the_menu_offers_no_field_and_says_why() {
+        let unreachable = KeyringNote {
+            text: "No keyring is reachable here, so Arko can't save keys. Set them in the environment instead.".into(),
+            unreachable: true,
         };
-        let menu = KeysMenu::open(states(), Some(in_file.clone()), "", None);
+        let mut menu = KeysMenu::open(states(), Some(unreachable.clone()), "", None);
         let text = screen(&menu, &Theme::terminal()).join("\n");
         assert!(text.contains("No keyring is reachable here"), "{text}");
-        let menu = KeysMenu::open(states(), Some(in_file), "add openai", None);
-        let text = screen(&menu, &Theme::terminal()).join("\n");
-        assert!(
-            text.contains("saves it in its .env (readable only by you)"),
-            "{text}"
-        );
-        assert!(
-            !text.contains("No keyring"),
-            "said once, in the list: {text}"
-        );
+        assert!(!text.contains("Enter  replace"), "{text}");
+        assert_eq!(press(&mut menu, KeyCode::Enter), Action::Stay);
+        assert_eq!(menu.step, Step::List);
+        let menu = KeysMenu::open(states(), Some(unreachable), "add openai", None);
+        assert_eq!(menu.step, Step::List);
         let locked = KeyringNote {
             text: "Couldn't read the keyring (it's locked, or access was refused), so the keys saved there aren't used.".into(),
-            in_file: false,
+            unreachable: false,
         };
         let menu = KeysMenu::open(states(), Some(locked), "add openai", None);
         let text = screen(&menu, &Theme::terminal()).join("\n");

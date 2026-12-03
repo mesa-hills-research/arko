@@ -1,7 +1,7 @@
 //! The API keys while Arko runs. `/keys` lists the providers' keys, and adds,
 //! replaces and removes them. A key is saved in the keyring as the setup
-//! screen saves (in Arko's `.env` where no keyring is reachable), and used
-//! at once. The session's model client gets the
+//! screen saves, and used at once. Where no keyring is reachable, nothing is
+//! saved, and Arko says to set the key in the environment. The session's model client gets the
 //! provider for the agents' next requests, and the search indexes embed with
 //! a Voyage key. Nothing is sent to the provider until an agent or a search
 //! uses the key. It travels from the screen to here as a [`Secret`], so it
@@ -137,30 +137,30 @@ fn add_in(root: &std::path::Path, key: &'static Key, value: Secret) -> Outcome {
         said: format!(
             "Arko saved the {} in {}.",
             without_article(key.what),
-            saved.place
+            crate::keyring::NAME
         ),
         warnings,
     }
 }
 
 /// Removes `key` without a session, when Arko saved the one in use. It goes
-/// from where Arko saved it for its folder `root`, and from the sessions
-/// open on `root` (each goes by the next it reads, if any). It may wait for
-/// the keyring, so call it off a UI thread.
+/// from the keyring for Arko's folder `root`, and from the sessions open on
+/// `root` (each goes by the environment's, if any). It may wait for the
+/// keyring, so call it off a UI thread.
 pub fn remove(root: &std::path::Path, key: &'static Key) -> Outcome {
     let env = credentials::Env::for_folder_in(None, true, Some(root));
     crate::context::with_env(env, || remove_in(root, key))
 }
 
 fn remove_in(root: &std::path::Path, key: &'static Key) -> Outcome {
-    let (from, after) = match credentials::remove_key(key) {
-        Ok(removed) => removed,
+    let after = match credentials::remove_key(key) {
+        Ok(after) => after,
         Err(error) => return Outcome::Failed(capitalized(&error)),
     };
     log::info!("keys: {} removed", key.name);
     share(root, key, None);
     let what = without_article(key.what);
-    let from = removed_from(&from);
+    let from = crate::keyring::NAME;
     Outcome::Done {
         said: match &after.source {
             Some(source) => format!(
@@ -170,14 +170,6 @@ fn remove_in(root: &std::path::Path, key: &'static Key) -> Outcome {
             None => format!("Arko removed the {what} from {from}."),
         },
         warnings: Vec::new(),
-    }
-}
-
-/// Where a key Arko saved was removed from, as a sentence names it.
-fn removed_from(source: &KeySource) -> &'static str {
-    match source {
-        KeySource::Keyring => crate::keyring::NAME,
-        _ => "its .env",
     }
 }
 
@@ -468,7 +460,7 @@ impl Keys {
         let said = format!(
             "Arko saved the {} in {}. {now}",
             without_article(key.what),
-            saved.place
+            crate::keyring::NAME
         );
         let mut warnings: Vec<String> = credentials::prefix_note(value, key).into_iter().collect();
         warnings.extend(saved.note);
@@ -479,16 +471,16 @@ impl Keys {
         Outcome::Done { said, warnings }
     }
 
-    /// Removes `key`, when Arko saved the one in use, from where it saved it
-    /// and for what starts from now on. A key another source sets takes its
+    /// Removes `key`, when Arko saved the one in use, from the keyring and
+    /// for what starts from now on. A key the environment sets takes its
     /// place.
     pub fn remove(&self, key: &'static Key) -> Outcome {
         crate::context::within(self.context.clone(), || self.remove_here(key))
     }
 
     fn remove_here(&self, key: &'static Key) -> Outcome {
-        let (from, after) = match credentials::remove_key(key) {
-            Ok(removed) => removed,
+        let after = match credentials::remove_key(key) {
+            Ok(after) => after,
             Err(error) => return Outcome::Failed(capitalized(&error)),
         };
         log::info!("keys: {} removed", key.name);
@@ -496,7 +488,7 @@ impl Keys {
         let now = self.apply(key, value.as_deref());
         self.announce(key, None);
         let what = without_article(key.what);
-        let from = removed_from(&from);
+        let from = crate::keyring::NAME;
         let said = match (&after.source, value.is_some()) {
             (Some(source), true) => format!(
                 "Arko removed the {what} from {from}, and now uses {}.",
@@ -762,7 +754,6 @@ pub fn list(states: &[KeyState], values: bool) -> Vec<String> {
         let about = match &state.source {
             None => state.key.purpose.to_string(),
             Some(KeySource::Keyring) => format!("saved in {}", crate::keyring::NAME),
-            Some(KeySource::Arko(_)) => "saved in Arko's .env".to_string(),
             Some(source) => format!("from {}", credentials::source_text(source, state.variable)),
         };
         lines.push(format!("  {:<15}{shown:<16}{about}", state.key.provider));
@@ -789,6 +780,9 @@ pub fn added_at_prompt(line: &str) -> Option<&'static Key> {
 #[cfg(feature = "tui")]
 pub fn add_at_prompt(keys: &Keys, key: &'static Key) {
     let out = crate::ui::Output::new(None, false);
+    if let Some(note) = credentials::keyring_note().filter(|note| note.unreachable) {
+        return out.line(&out.warn(&note.text));
+    }
     let value = match credentials::read_key(&out, key) {
         Ok(Some(value)) => value,
         Ok(None) => return out.line(&out.dim("No key was added.")),
@@ -854,7 +848,7 @@ impl crate::Harness {
                     .to_string(),
             ),
             ["add", word] => key(word).and_then(|_| {
-                Err("/keys add reads the key with the input hidden, which needs a terminal. Set it in the environment or a .env file instead.".to_string())
+                Err("/keys add reads the key with the input hidden, which needs a terminal. Set it in the environment instead.".to_string())
             }),
             ["remove", word] => key(word).map(|key| self.keys.remove(key)),
             _ => Err(USAGE.to_string()),
@@ -1124,17 +1118,13 @@ mod tests {
         }
         // The keys of this Arko folder, read without changing what the
         // process reads.
-        std::fs::write(
-            root.join(".env"),
-            "VOYAGE_API_KEY=pa-0123456789abcdef0123\n",
-        )
-        .unwrap();
+        crate::keyring::save(&root, credentials::VOYAGE_KEY, "pa-0123456789abcdef0123").unwrap();
         if std::env::var_os(credentials::VOYAGE_KEY).is_none() {
             let voyage = credentials::key_states_in(&root)
                 .into_iter()
                 .find(|state| state.variable == credentials::VOYAGE_KEY)
                 .unwrap();
-            assert_eq!(voyage.source, Some(KeySource::Arko(root.join(".env"))));
+            assert_eq!(voyage.source, Some(KeySource::Keyring));
             assert_ne!(
                 credentials::current().arko_dotenv().ok(),
                 Some(root.join(".env"))
@@ -1157,7 +1147,7 @@ mod tests {
                 key: &credentials::ANTHROPIC,
                 masked: Some("sk-ant-…a1b2".into()),
                 variable: credentials::ANTHROPIC_KEY,
-                source: Some(KeySource::Arko("/home/me/.local/share/arko/.env".into())),
+                source: Some(KeySource::Keyring),
             },
             KeyState {
                 key: &credentials::GEMINI,
@@ -1175,22 +1165,19 @@ mod tests {
         let at_terminal = list(&states, true).join("\n");
         assert_eq!(
             at_terminal,
-            "API keys
-  Anthropic      sk-ant-…a1b2    saved in Arko's .env
-  Google Gemini  AIza…x9Yz       from GOOGLE_API_KEY in Arko's environment
-  Voyage         not set         The search indexes embed with it, to search by meaning."
-        );
-        let on_the_page = list(&states, false).join("\n");
-        assert!(!on_the_page.contains("a1b2") && !on_the_page.contains("x9Yz"));
-        assert!(on_the_page.contains("Anthropic      set             saved in Arko's .env"));
-        let mut in_keyring = states[0].clone();
-        in_keyring.source = Some(KeySource::Keyring);
-        assert_eq!(
-            list(&[in_keyring], true)[1],
             format!(
-                "  Anthropic      sk-ant-…a1b2    saved in {}",
+                "API keys
+  Anthropic      sk-ant-…a1b2    saved in {}
+  Google Gemini  AIza…x9Yz       from GOOGLE_API_KEY in Arko's environment
+  Voyage         not set         The search indexes embed with it, to search by meaning.",
                 crate::keyring::NAME
             )
         );
+        let on_the_page = list(&states, false).join("\n");
+        assert!(!on_the_page.contains("a1b2") && !on_the_page.contains("x9Yz"));
+        assert!(on_the_page.contains(&format!(
+            "Anthropic      set             saved in {}",
+            crate::keyring::NAME
+        )));
     }
 }

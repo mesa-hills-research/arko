@@ -108,12 +108,12 @@ style 17 59 70 fg=#9d9d9d bg=#101010
 style 17 70 95 fg=#dedede bg=#101010
 style 17 95 96 fg=#303030 bg=#101010
 style 17 96 120 fg=#dedede bg=#131313
-text 18 "                        │   OpenRouter     sk-or-…77aa     .env file                           │"
+text 18 "                        │   OpenRouter     sk-or-…77aa     environment                         │"
 style 18 0 24 fg=#dedede bg=#131313
 style 18 24 25 fg=#303030 bg=#101010
 style 18 25 59 fg=#dedede bg=#101010
-style 18 59 68 fg=#9d9d9d bg=#101010
-style 18 68 95 fg=#dedede bg=#101010
+style 18 59 70 fg=#9d9d9d bg=#101010
+style 18 70 95 fg=#dedede bg=#101010
 style 18 95 96 fg=#303030 bg=#101010
 style 18 96 120 fg=#dedede bg=#131313
 text 19 "                        │   Voyage         not set                                             │"

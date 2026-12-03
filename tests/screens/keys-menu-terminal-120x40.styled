@@ -42,8 +42,8 @@ text 16 "                        │   OpenAI         not set                   
 style 16 43 59 dim
 text 17 "                        │   Google Gemini  AIza…x9Yz       environment                         │"
 style 17 59 70 dim
-text 18 "                        │   OpenRouter     sk-or-…77aa     .env file                           │"
-style 18 59 68 dim
+text 18 "                        │   OpenRouter     sk-or-…77aa     environment                         │"
+style 18 59 70 dim
 text 19 "                        │   Voyage         not set                                             │"
 style 19 43 59 dim
 text 20 "                        │                                                                      │"
