@@ -1054,8 +1054,30 @@ pub fn key_states() -> Vec<KeyState> {
 /// they are now. What this process reads otherwise ([`use_env`]) stays as
 /// it is. It may wait for the keyring, so call it off a UI thread.
 pub fn key_states_in(root: &Path) -> Vec<KeyState> {
+    keys_in(root).states
+}
+
+/// The API keys of an Arko folder and the keyring's state, from one read of
+/// the keyring.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeysRead {
+    /// Every API key's state, in the keys menu's order.
+    pub states: Vec<KeyState>,
+    /// Why the keyring can't be used, when it can't ([`keyring_note`]).
+    pub keyring: Option<KeyringNote>,
+}
+
+/// The API keys for the sessions of Arko's folder `root`, as
+/// [`key_states_in`] gives them, and the keyring's state, as
+/// [`keyring_note_in`] gives it, from one read of the keyring, so a keyring
+/// that asks to be unlocked asks once. It may wait for the keyring, so call
+/// it off a UI thread.
+pub fn keys_in(root: &Path) -> KeysRead {
     crate::keyring::load(root, true);
-    crate::context::with_env(Env::for_folder_in(None, true, Some(root)), key_states)
+    crate::context::with_env(Env::for_folder_in(None, true, Some(root)), || KeysRead {
+        states: key_states(),
+        keyring: keyring_note(),
+    })
 }
 
 /// `key`'s state now.
@@ -1485,11 +1507,12 @@ pub struct KeyringNote {
     pub unreachable: bool,
 }
 
-/// [`keyring_note`] for Arko's folder `root`, as an app's accounts page
-/// says it, with the keyring read again. It may wait for the keyring, so
-/// call it off a UI thread.
+/// [`keyring_note`] for Arko's folder `root`, as the keyring was last read
+/// (as a session started there, say), or read now the first time. An app
+/// asks it before it offers to save a key. [`keys_in`] reads the keyring
+/// again. It may wait for the keyring, so call it off a UI thread.
 pub fn keyring_note_in(root: &Path) -> Option<KeyringNote> {
-    crate::keyring::load(root, true);
+    crate::keyring::load(root, false);
     crate::context::with_env(Env::for_folder_in(None, true, Some(root)), keyring_note)
 }
 
@@ -1802,9 +1825,11 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
 
 /// What to say as a session starts when the `.env` in Arko's folder `root`
 /// still holds API keys, where an earlier Arko saved them. Arko reads keys
-/// from the environment and the keyring only, so they're named for the user
-/// to add with `/keys`.
-pub(crate) fn old_keys_notice(root: &Path) -> Option<String> {
+/// from the keyring and the environment only, so they're named, with where
+/// to add them. That is `keys_place` (where the front end adds keys, see
+/// [`Options::keys_place`](crate::Options::keys_place)), else `/keys`, or
+/// the environment where no keyring is reachable.
+pub(crate) fn old_keys_notice(root: &Path, keys_place: Option<&str>) -> Option<String> {
     let dotenv = root.join(".env");
     let text = std::fs::read_to_string(&dotenv).ok()?;
     let mut names: Vec<String> = Vec::new();
@@ -1813,13 +1838,23 @@ pub(crate) fn old_keys_notice(root: &Path) -> Option<String> {
             names.push(name);
         }
     }
-    (!names.is_empty()).then(|| {
-        format!(
-            "Arko no longer reads API keys from {} ({}). Add them with /keys, then take them out of the file.",
-            dotenv.display(),
-            names.join(", ")
-        )
-    })
+    if names.is_empty() {
+        return None;
+    }
+    let add = match crate::keyring::problem(root) {
+        Some(crate::keyring::Problem::Unreachable(_)) => {
+            "No keyring is reachable here, so set them in the environment".to_string()
+        }
+        _ => match keys_place {
+            Some(place) => format!("Add them in {place}"),
+            None => "Add them with /keys".to_string(),
+        },
+    };
+    Some(format!(
+        "Arko no longer reads API keys from {} ({}). {add}, then take them out of the file.",
+        dotenv.display(),
+        names.join(", ")
+    ))
 }
 
 #[cfg(feature = "tui")]
@@ -2616,6 +2651,48 @@ mod tests {
         );
     }
 
+    /// An app's read of the keys and the keyring's state calls the keyring
+    /// once for each key, and a keyring that stays locked once in all, so
+    /// it asks to be unlocked at most once.
+    #[test]
+    fn one_read_of_the_keys_asks_the_keyring_once() {
+        struct Counting(crate::keyring::Memory, std::sync::atomic::AtomicUsize);
+        impl crate::keyring::Store for Counting {
+            fn get(&self, account: &str) -> Result<Option<String>, crate::keyring::Problem> {
+                self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                self.0.get(account)
+            }
+            fn set(
+                &self,
+                account: &str,
+                label: &str,
+                value: &str,
+            ) -> Result<(), crate::keyring::Problem> {
+                self.0.set(account, label, value)
+            }
+            fn delete(&self, account: &str) -> Result<(), crate::keyring::Problem> {
+                self.0.delete(account)
+            }
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("arko");
+        let store = Arc::new(Counting(
+            crate::keyring::Memory::failing(crate::keyring::Problem::Failed("it's locked".into())),
+            std::sync::atomic::AtomicUsize::new(0),
+        ));
+        crate::keyring::use_store(&root, store.clone());
+        let calls = || store.1.swap(0, std::sync::atomic::Ordering::SeqCst);
+        let read = keys_in(&root);
+        assert!(read.keyring.is_some_and(|note| !note.unreachable));
+        assert_eq!(read.states.len(), KEYS.len());
+        assert_eq!(calls(), 1, "one prompt");
+        // Unlocked, one call for each key.
+        store.0.fail(None);
+        let read = keys_in(&root);
+        assert_eq!(read.keyring, None);
+        assert_eq!(calls(), KEYS.len());
+    }
+
     /// A key added is saved in the keyring, and nowhere else. Removed, it
     /// goes from there, and one from the environment can't be removed.
     #[test]
@@ -2729,6 +2806,9 @@ mod tests {
         let note = keyring_note_in(&root).unwrap();
         assert!(!note.unreachable, "{note:?}");
         store.fail(None);
+        // As last read, until read again.
+        assert!(keyring_note_in(&root).is_some());
+        assert!(keys_in(&root).keyring.is_none());
         assert!(keyring_note_in(&root).is_none());
     }
 
@@ -2736,22 +2816,40 @@ mod tests {
     /// starts, for the user to add with /keys, and aren't read.
     #[test]
     fn keys_left_in_arkos_env_are_named_and_not_read() {
-        let (_temp, root, _store) = with_keyring(crate::keyring::Memory::default());
-        assert_eq!(old_keys_notice(&root), None);
+        let (_temp, root, store) = with_keyring(crate::keyring::Memory::default());
+        assert_eq!(old_keys_notice(&root, None), None);
         let dotenv = root.join(".env");
         std::fs::write(
             &dotenv,
             "ARKO_THEME=dark\nexport ANTHROPIC_API_KEY=sk-ant-api03-old0123456789\nGOOGLE_API_KEY=\nVOYAGE_API_KEY='pa-old0123456789'\n",
         )
         .unwrap();
+        let notice = |place| {
+            old_keys_notice(&root, place)
+                .map(|notice| notice.replace(&dotenv.display().to_string(), "FILE"))
+        };
+        // Where keys are added at the terminal, in an app, and where no
+        // keyring is reachable.
         assert_eq!(
-            old_keys_notice(&root).as_deref(),
+            notice(None).as_deref(),
             Some(
-                format!(
-                    "Arko no longer reads API keys from {} (ANTHROPIC_API_KEY, VOYAGE_API_KEY). Add them with /keys, then take them out of the file.",
-                    dotenv.display()
-                )
-                .as_str()
+                "Arko no longer reads API keys from FILE (ANTHROPIC_API_KEY, VOYAGE_API_KEY). Add them with /keys, then take them out of the file."
+            )
+        );
+        assert_eq!(
+            notice(Some("Settings › Models & accounts")).as_deref(),
+            Some(
+                "Arko no longer reads API keys from FILE (ANTHROPIC_API_KEY, VOYAGE_API_KEY). Add them in Settings › Models & accounts, then take them out of the file."
+            )
+        );
+        store.fail(Some(crate::keyring::Problem::Unreachable(
+            "no Secret Service".into(),
+        )));
+        crate::keyring::load(&root, true);
+        assert_eq!(
+            notice(Some("Settings › Models & accounts")).as_deref(),
+            Some(
+                "Arko no longer reads API keys from FILE (ANTHROPIC_API_KEY, VOYAGE_API_KEY). No keyring is reachable here, so set them in the environment, then take them out of the file."
             )
         );
         if unset_here(&[ANTHROPIC_KEY]) {
