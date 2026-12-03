@@ -1005,6 +1005,10 @@ html.keyboard .replying { align-self: flex-start; }
   .field textarea { field-sizing: content; overflow-y: auto; }
 }
 .field textarea::placeholder { color: var(--muted); }
+/* Beside Attach, the box reaches over the gap to the button, unseen, with
+   its text where it was. A tap between them goes to the box, where a
+   phone's tap correction would otherwise give it to the nearer button. */
+.attach + .field textarea { margin-left: -9px; padding-left: 23px; border-radius: 0 var(--r-inner) var(--r-inner) 0; }
 .compose.expanded textarea { min-height: calc(var(--page-height) * 0.5); max-height: calc(var(--page-height) * 0.7); }
 
 .expand { display: none; width: 30px; min-height: 30px; margin: 4px 5px 4px 0; border-radius: var(--r-full); color: var(--muted); }
