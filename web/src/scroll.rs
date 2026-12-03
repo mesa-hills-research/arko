@@ -567,24 +567,28 @@ fn top_line(rows: &Element, geometry: &Geometry, top: f64) -> Option<Top> {
     })
 }
 
-/// The row of `key` among the rows, if it's drawn.
+/// The row of `key` among the rows, if it's drawn. The browser looks, so
+/// the page doesn't ask each row for its key. (A key is letters, digits and
+/// colons, which stand in quotes as they are.)
 fn row_of(rows: &Element, key: &str) -> Option<Element> {
     if key.is_empty() {
         return None;
     }
-    children(rows)
-        .into_iter()
-        .find(|row| row.get_attribute("data-row").as_deref() == Some(key))
+    rows.query_selector(&format!(":scope > [data-row=\"{key}\"]"))
+        .ok()
+        .flatten()
 }
 
 /// The last row that isn't "Working…" or a note waiting, and the end's
-/// place below its bottom.
+/// place below its bottom. It's found from the end, where it is.
 fn baseline(rows: &Element, geometry: &Geometry) -> Option<Baseline> {
-    let all = children(rows);
-    let index = all
-        .iter()
-        .rposition(|row| !row.matches(".working, .user.pending").unwrap_or(false))?;
-    let row = &all[index];
+    let mut last = rows.last_element_child();
+    while let Some(row) = &last
+        && row.matches(".working, .user.pending").unwrap_or(false)
+    {
+        last = row.previous_element_sibling();
+    }
+    let row = &last?;
     let anchor = Anchor::of(row)?;
     let height = row.get_bounding_client_rect().height();
     let count_through = if row.class_list().contains("count") {
@@ -595,14 +599,14 @@ fn baseline(rows: &Element, geometry: &Geometry) -> Option<Baseline> {
     use crate::spacing::{Below, Class};
     let edge = baseline_edge(row, geometry, height);
     let tail = geometry.end - edge;
-    let (gap, below) = match all.get(index + 1) {
+    let (gap, below) = match row.next_element_sibling() {
         Some(next) => {
             let class = if next.class_list().contains("user") {
                 Class::User
             } else {
                 Class::Work
             };
-            (geometry.at(next) - edge, Below::Row(class))
+            (geometry.at(&next) - edge, Below::Row(class))
         }
         None => (tail, Below::Composer),
     };
