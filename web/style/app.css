@@ -1012,10 +1012,13 @@ html.keyboard .replying { align-self: flex-start; }
   .expand.shown { display: inline-flex; }
 }
 
-/* The Attach button, a 40 px circle like Send, holds the file picker's
-   input over itself, unseen, so a tap opens the picker without a script. */
+/* The Attach button, a 40 px circle like Send, is the label of the file
+   picker's input, so a tap or a click on it opens the picker without a
+   script. The input sits on it unseen, for the keyboard's focus, and takes
+   no taps itself. WebKit lays out the input's own button wider than the
+   circle, which would take taps on the start of the message box. */
 .compose .attach { position: relative; flex: 0 0 40px; width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; color: var(--muted); }
-.attach .picker { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.attach .picker { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
 .attach:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
 .attach .picker:focus-visible { outline: 0; }
 

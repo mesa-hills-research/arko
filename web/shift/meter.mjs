@@ -4132,6 +4132,48 @@ async function pixelCases(cdp, agent) {
       }
     }
   }
+  // A tap or a click on the Attach button opens the file picker, and one on
+  // the start of the message box goes to the box. The picker's input sits on
+  // the button unseen and takes no hits, since WebKit lays out the input's
+  // own button wider than the circle, over the start of the box.
+  for (const [touch, ratio] of [[false, 1], [true, 3]]) {
+    await play(ratio, `${touch ? 'touch: ' : ''}only the Attach button opens the file picker`, async (run) => {
+      await run.metrics(390, 844);
+      await run.settle(null);
+      const at = await run.evaluate(`(() => {
+        const button = document.querySelector('.compose .attach');
+        const box = document.querySelector('.compose textarea');
+        if (!button || !box) return null;
+        const picker = button.querySelector('input[type=file]');
+        const b = button.getBoundingClientRect();
+        const t = box.getBoundingClientRect();
+        let taken = 0;
+        for (let y = b.top + 1; y < b.bottom; y += 2) {
+          for (let x = 1; x < t.right; x += 2) if (document.elementFromPoint(x, y) === picker) taken++;
+        }
+        return { button: [b.left + b.width / 2, b.top + b.height / 2], box: [t.left + 12, t.top + t.height / 2], taken };
+      })()`);
+      if (!at) return 'no Attach button or message box';
+      if (at.taken) return `the file input took the hit test at ${at.taken} points of the row`;
+      await run.cdp.send('Page.setInterceptFileChooserDialog', { enabled: true }, run.session);
+      let opened = 0;
+      run.cdp.on(run.session, 'Page.fileChooserOpened', () => { opened++; });
+      const press = async ([x, y]) => {
+        if (!touch) return run.click(x, y);
+        await run.during(() => run.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }, run.session));
+        await run.during(() => run.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, run.session));
+      };
+      const how = touch ? 'tap' : 'click';
+      await press(at.button);
+      await run.settle(null);
+      if (opened !== 1) return `a ${how} on the button opened the picker ${opened} times`;
+      await press(at.box);
+      await run.settle(null);
+      if (opened !== 1) return `a ${how} on the message box opened the picker`;
+      const focused = await run.evaluate(`document.activeElement === document.querySelector('.compose textarea')`);
+      return focused ? null : `a ${how} on the message box left the focus elsewhere`;
+    });
+  }
   return { failures, count, skipped };
 }
 
