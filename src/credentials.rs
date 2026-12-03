@@ -1837,69 +1837,56 @@ fn dotenv_get(name: &str) -> Option<PathBuf> {
     current().file_entry(name).map(|(_, path)| path)
 }
 
-/// Sets `name` to `value` in the `.env` file at `path`, keeping its other
-/// lines. The file is created readable only by the user.
+/// Sets `name` to `value` in the `.env` file at `path`, in place of the
+/// settings of `name` there, keeping its other lines. The file is created
+/// readable only by the user.
 fn save(path: &Path, name: &str, value: &str) -> Result<(), String> {
-    let line = format!("{name}={}", quote(value));
-    change_dotenv(path, |text| {
-        let mut lines = Vec::new();
-        let mut replaced = false;
-        for existing in text.unwrap_or_default().lines() {
-            if sets(existing, name) {
-                if !replaced {
-                    lines.push(line.clone());
-                    replaced = true;
-                }
-            } else {
-                lines.push(existing.to_string());
-            }
-        }
-        if !replaced {
-            lines.push(line);
-        }
-        let mut text = lines.join("\n");
-        text.push('\n');
-        Some(text)
+    with_dotenv(path, |text, file| {
+        file.write(&rewritten(
+            &text.unwrap_or_default(),
+            &[],
+            Some((name, value)),
+        )?)
     })
-    .map_err(|error| format!("could not save {} ({error})", path.display()))
+    .map_err(|why| format!("could not save {} ({why})", path.display()))
 }
 
-/// Removes the lines that set `name` from the `.env` file at `path`,
-/// keeping its other lines. A file without one is left alone.
+/// Removes the settings of `name` from the `.env` file at `path`, keeping
+/// its other lines. A file without one is left alone.
 fn unset(path: &Path, name: &str) -> Result<(), String> {
     if !path.exists() {
         return Ok(());
     }
-    change_dotenv(path, |text| {
-        let text = text?;
-        if !text.lines().any(|line| sets(line, name)) {
-            return None;
-        }
-        let mut kept: String = text
-            .lines()
-            .filter(|line| !sets(line, name))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if !kept.is_empty() {
-            kept.push('\n');
-        }
-        Some(kept)
+    with_dotenv(path, |text, file| match text {
+        Some(text) if holds(&text, name) => file.write(&rewritten(&text, &[name], None)?),
+        _ => Ok(()),
     })
-    .map_err(|error| format!("could not change {} ({error})", path.display()))
+    .map_err(|why| format!("could not change {} ({why})", path.display()))
 }
 
-/// Changes the `.env` file at `path`. `change` gets its text (`None`
-/// when there is no file) and gives the new one, or `None` to leave it
-/// alone. It runs under a lock on the file `.env.lock` beside it, held
-/// from the reading to the writing, so programs that change the file at
-/// once (an app and Arko in a terminal, or two sessions) each read what
-/// the other wrote, and none loses a setting.
-fn change_dotenv(
+/// The file a change of a `.env` writes, while its lock is held.
+struct Written(PathBuf);
+
+impl Written {
+    fn write(&self, text: &str) -> Result<(), String> {
+        write_private(&self.0, text).map_err(|error| error.to_string())
+    }
+}
+
+/// Changes the `.env` file at `path` with `work`, which gets its text
+/// (`None` when there is no file) and writes the new one, if any. It runs
+/// under a lock on the file `.env.lock` beside it, held from the reading to
+/// the writing, so programs that change the file at once (an app and Arko in
+/// a terminal, or two sessions) each read what the other wrote, and none
+/// loses a setting. A `.env` that is a link is changed where it leads, so
+/// the link stays. The error says why, for a sentence's parentheses.
+fn with_dotenv<T>(
     path: &Path,
-    change: impl FnOnce(Option<String>) -> Option<String>,
-) -> std::io::Result<()> {
+    work: impl FnOnce(Option<String>, &Written) -> Result<T, String>,
+) -> Result<T, String> {
+    let path = written_path(path)?;
     if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)?;
+        std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     }
     let name = path
         .file_name()
@@ -1909,17 +1896,182 @@ fn change_dotenv(
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let lock = options.open(path.with_file_name(format!("{name}.lock")))?;
+    let lock = options
+        .open(path.with_file_name(format!("{name}.lock")))
+        .map_err(|error| error.to_string())?;
     // (Released when `lock` is dropped, at the end.)
-    lock.lock()?;
-    let text = match std::fs::read_to_string(path) {
+    lock.lock().map_err(|error| error.to_string())?;
+    let text = match std::fs::read_to_string(&path) {
         Ok(text) => Some(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.to_string()),
     };
-    match change(text) {
-        Some(text) => write_private(path, &text),
-        None => Ok(()),
+    work(text, &Written(path))
+}
+
+/// The file a change of the `.env` at `path` writes, the one a link there
+/// leads to (else `path`).
+fn written_path(path: &Path) -> Result<PathBuf, String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => std::fs::canonicalize(path).map_err(|_| {
+            let target = std::fs::read_link(path).unwrap_or_default();
+            format!("it's a link to {}, which isn't there", target.display())
+        }),
+        _ => Ok(path.to_path_buf()),
+    }
+}
+
+/// Where the `.env` reader (dotenvy) stands at the end of a line, which
+/// says whether the setting goes on over the next. A value in quotes can.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    Complete,
+    Escape,
+    Strong,
+    StrongEscape,
+    Weak,
+    WeakEscape,
+    Space,
+}
+
+/// Where the reader stands after `line`, read on from `state`, or `None`
+/// once the rest of the line is a comment. As dotenvy's own reading does.
+fn read_on(mut state: Reading, line: &str) -> Option<Reading> {
+    for c in line.chars() {
+        state = match state {
+            Reading::Space => match c {
+                '#' => return None,
+                '\\' => Reading::Escape,
+                '"' => Reading::Weak,
+                '\'' => Reading::Strong,
+                _ => Reading::Complete,
+            },
+            Reading::Escape => Reading::Complete,
+            Reading::Complete => match c {
+                c if c.is_whitespace() && c != '\n' && c != '\r' => Reading::Space,
+                '\\' => Reading::Escape,
+                '"' => Reading::Weak,
+                '\'' => Reading::Strong,
+                _ => Reading::Complete,
+            },
+            Reading::Weak => match c {
+                '\\' => Reading::WeakEscape,
+                '"' => Reading::Complete,
+                _ => Reading::Weak,
+            },
+            Reading::WeakEscape => Reading::Weak,
+            Reading::Strong => match c {
+                '\\' => Reading::StrongEscape,
+                '\'' => Reading::Complete,
+                _ => Reading::Strong,
+            },
+            Reading::StrongEscape => Reading::Strong,
+        };
+    }
+    Some(state)
+}
+
+/// The settings of a `.env` `text`, one for each group of lines the reader
+/// takes as one, with the bytes they take (their line ends too) and the
+/// name set there. The name is `None` for a comment, a blank line and what
+/// the reader refuses, such as a quote never closed.
+fn assignments(text: &str) -> Vec<(std::ops::Range<usize>, Option<String>)> {
+    let mut found = Vec::new();
+    let (mut start, mut end) = (0, 0);
+    let mut state = Reading::Complete;
+    for line in text.split_inclusive('\n') {
+        end += line.len();
+        let group = &text[start..end];
+        let done = group.trim_start().starts_with('#')
+            || match read_on(state, line) {
+                None | Some(Reading::Complete) => true,
+                Some(next) => {
+                    state = next;
+                    false
+                }
+            };
+        if done {
+            let name = (!group.trim_start().starts_with('#'))
+                .then(|| dotenvy::from_read_iter(group.as_bytes()).next())
+                .flatten()
+                .and_then(Result::ok)
+                .map(|(name, _)| name);
+            found.push((start..end, name));
+            start = end;
+            state = Reading::Complete;
+        }
+    }
+    if start < text.len() {
+        found.push((start..text.len(), None));
+    }
+    found
+}
+
+/// Whether the `.env` `text` sets `name`.
+fn holds(text: &str, name: &str) -> bool {
+    assignments(text)
+        .iter()
+        .any(|(_, set)| set.as_deref() == Some(name))
+}
+
+/// The settings the reader takes from the `.env` `text`, in order.
+fn settings_in(text: &str) -> Vec<(String, String)> {
+    dotenvy::from_read_iter(text.as_bytes())
+        .filter_map(Result::ok)
+        .collect()
+}
+
+/// The `.env` `text` without the settings of `names`, and with `set`'s name
+/// set to its value, in place of the first setting of that name or at the
+/// end. The other lines stay as they are. It fails when the result wouldn't
+/// read back as it should, so the file is left as it was. That is when the
+/// others would read differently (one that takes its value from a setting
+/// taken out), or a setting taken out would still be read.
+fn rewritten(text: &str, names: &[&str], set: Option<(&str, &str)>) -> Result<String, String> {
+    let mut out = String::new();
+    let mut placed = false;
+    for (bytes, name) in assignments(text) {
+        let name = name.as_deref();
+        match set {
+            Some((set_name, value)) if name == Some(set_name) => {
+                if !placed {
+                    out.push_str(&format!("{set_name}={}\n", quote(value)));
+                    placed = true;
+                }
+            }
+            _ if name.is_some_and(|name| names.contains(&name)) => {}
+            _ => out.push_str(&text[bytes]),
+        }
+    }
+    if let Some((set_name, value)) = set
+        && !placed
+    {
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&format!("{set_name}={}\n", quote(value)));
+    }
+    let changed = |name: &str| names.contains(&name) || set.is_some_and(|(set, _)| set == name);
+    let others = |text: &str| {
+        settings_in(text)
+            .into_iter()
+            .filter(|(name, _)| !changed(name))
+            .collect::<Vec<_>>()
+    };
+    let after = settings_in(&out);
+    let kept = others(text) == others(&out);
+    let gone = !after.iter().any(|(name, _)| names.contains(&name.as_str()));
+    let right = set.is_none_or(|(set_name, value)| {
+        after
+            .iter()
+            .filter(|(name, _)| name == set_name)
+            .map(|(_, set)| set.as_str())
+            .eq([value])
+    });
+    if kept && gone && right {
+        Ok(out)
+    } else {
+        Err("the change wouldn't read back as written, so it was left as it was".into())
     }
 }
 
@@ -1990,8 +2142,10 @@ pub(crate) fn move_to_keyring(root: &Path) -> Vec<(crate::remote::Level, String)
     let mut moved: Vec<&'static str> = Vec::new();
     let mut stayed: Vec<&'static str> = Vec::new();
     let mut why = None;
-    let changed = change_dotenv(&dotenv, |text| {
-        let text = text?;
+    let changed = with_dotenv(&dotenv, |text, file| {
+        let Some(text) = text else {
+            return Ok(());
+        };
         for (name, value) in held(&text) {
             if why.is_some() {
                 stayed.push(name);
@@ -1999,7 +2153,7 @@ pub(crate) fn move_to_keyring(root: &Path) -> Vec<(crate::remote::Level, String)
             }
             match crate::keyring::save(root, name, &value) {
                 Ok(()) => moved.push(name),
-                Err(crate::keyring::Problem::Unreachable(_)) => return None,
+                Err(crate::keyring::Problem::Unreachable(_)) => return Ok(()),
                 Err(crate::keyring::Problem::Failed(problem)) => {
                     why = Some(problem);
                     stayed.push(name);
@@ -2007,17 +2161,9 @@ pub(crate) fn move_to_keyring(root: &Path) -> Vec<(crate::remote::Level, String)
             }
         }
         if moved.is_empty() {
-            return None;
+            return Ok(());
         }
-        let mut kept: String = text
-            .lines()
-            .filter(|line| !moved.iter().any(|name| sets(line, name)))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if !kept.is_empty() {
-            kept.push('\n');
-        }
-        Some(kept)
+        file.write(&rewritten(&text, &moved, None)?)
     });
     let mut said = Vec::new();
     if let Err(error) = changed {
@@ -2090,14 +2236,6 @@ fn keys_named(names: &[&str]) -> String {
     }
     let plural = if providers.len() == 1 { "key" } else { "keys" };
     format!("the {} API {plural}", crate::and_list(&providers))
-}
-
-/// Whether a `.env` line sets `name`.
-fn sets(line: &str, name: &str) -> bool {
-    let line = line.trim_start();
-    let line = line.strip_prefix("export ").map_or(line, str::trim_start);
-    line.strip_prefix(name)
-        .is_some_and(|rest| rest.trim_start().starts_with('='))
 }
 
 /// A value as a `.env` file writes it, bare when it can be, else quoted.
@@ -2753,10 +2891,93 @@ mod tests {
 
     #[test]
     fn a_setting_line_is_recognised() {
-        assert!(sets("ANTHROPIC_API_KEY=x", ANTHROPIC_KEY));
-        assert!(sets("  export ANTHROPIC_API_KEY = x", ANTHROPIC_KEY));
-        assert!(!sets("ANTHROPIC_API_KEY_OLD=x", ANTHROPIC_KEY));
-        assert!(!sets("# ANTHROPIC_API_KEY=x", ANTHROPIC_KEY));
+        assert!(holds("ANTHROPIC_API_KEY=x", ANTHROPIC_KEY));
+        assert!(holds("  export ANTHROPIC_API_KEY = x", ANTHROPIC_KEY));
+        assert!(holds("export\tANTHROPIC_API_KEY=x\n", ANTHROPIC_KEY));
+        assert!(!holds("ANTHROPIC_API_KEY_OLD=x", ANTHROPIC_KEY));
+        assert!(!holds("# ANTHROPIC_API_KEY=x", ANTHROPIC_KEY));
+        assert!(!holds("OTHER='a\nANTHROPIC_API_KEY=x\n'\n", ANTHROPIC_KEY));
+    }
+
+    /// A setting is taken out whole, as the reader reads it: after `export`
+    /// and a tab, and with a quoted value over several lines. The other
+    /// settings stay as they were, a quoted value over lines too.
+    #[test]
+    fn a_setting_is_taken_out_as_the_reader_reads_it() {
+        let text = "export\tANTHROPIC_API_KEY=sk-ant-tab\nOTHER=\"one\ntwo\"\nOPENAI_API_KEY='sk-first\nsk-second'\n# end\n";
+        assert_eq!(
+            settings_in(text),
+            [
+                ("ANTHROPIC_API_KEY".to_string(), "sk-ant-tab".to_string()),
+                ("OTHER".to_string(), "one\ntwo".to_string()),
+                (
+                    "OPENAI_API_KEY".to_string(),
+                    "sk-first\nsk-second".to_string()
+                ),
+            ]
+        );
+        let kept = rewritten(text, &[ANTHROPIC_KEY, OPENAI_KEY], None).unwrap();
+        assert_eq!(kept, "OTHER=\"one\ntwo\"\n# end\n");
+        let replaced = rewritten(text, &[], Some((OPENAI_KEY, "sk-new"))).unwrap();
+        assert_eq!(
+            replaced,
+            "export\tANTHROPIC_API_KEY=sk-ant-tab\nOTHER=\"one\ntwo\"\nOPENAI_API_KEY=sk-new\n# end\n"
+        );
+    }
+
+    /// A change that would change another setting, one that takes its value
+    /// from a key taken out, leaves the file as it was and says why.
+    #[test]
+    fn a_change_that_would_read_back_otherwise_is_refused() {
+        let text = "OPENROUTER_API_KEY=sk-or-x\nMIRROR=${OPENROUTER_API_KEY}\n";
+        let refused = rewritten(text, &[OPENROUTER_KEY], None).unwrap_err();
+        assert!(refused.contains("wouldn't read back"), "{refused}");
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join(".env");
+        std::fs::write(&path, text).unwrap();
+        let error = unset(&path, OPENROUTER_KEY).unwrap_err();
+        assert!(error.starts_with("could not change"), "{error}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+
+    /// A `.env` that is a link is changed where it leads, and the link
+    /// stays. One that leads nowhere is refused, with where it leads.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_env_file_is_changed_where_it_leads() {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("dotfiles").join("arko.env");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, "ARKO_THEME=dark\nVOYAGE_API_KEY=pa-old\n").unwrap();
+        let link = temp.path().join(".env");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        unset(&link, VOYAGE_KEY).unwrap();
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "ARKO_THEME=dark\n"
+        );
+        save(&link, VOYAGE_KEY, "pa-new").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "ARKO_THEME=dark\nVOYAGE_API_KEY=pa-new\n"
+        );
+        let leftovers: Vec<_> = std::fs::read_dir(target.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+        let nowhere = temp.path().join("nowhere.env");
+        std::os::unix::fs::symlink(temp.path().join("missing"), &nowhere).unwrap();
+        let error = save(&nowhere, VOYAGE_KEY, "pa-new").unwrap_err();
+        assert!(error.contains("which isn't there"), "{error}");
     }
 
     /// An Arko folder with a keyring of its own, in memory.
