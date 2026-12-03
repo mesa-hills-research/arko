@@ -409,6 +409,8 @@ struct WaitClaimInner {
     /// The wait is a call's (code that asked), which takes the answer
     /// itself, so it reaches the agent no other way.
     in_call: bool,
+    /// The kept note held for it, until it takes it or lets it go.
+    held: std::sync::Mutex<Option<uuid::Uuid>>,
 }
 
 const WAIT_OPEN: u8 = 0;
@@ -449,6 +451,16 @@ impl WaitClaim {
             .state
             .compare_exchange(WAIT_OPEN, WAIT_WOKEN, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
+    }
+
+    /// The kept note `id` is held for this wait.
+    pub(crate) fn hold(&self, id: uuid::Uuid) {
+        *crate::lock(&self.0.held) = Some(id);
+    }
+
+    /// The kept note held for this wait, which it now takes or lets go.
+    pub(crate) fn take_held(&self) -> Option<uuid::Uuid> {
+        crate::lock(&self.0.held).take()
     }
 
     /// Whether `Asker` woke this wait on `context_arrived`.
@@ -517,6 +529,13 @@ impl Answering {
     pub(crate) fn mark_registered(&self) {
         if let Self::Claimed(_, claim) = self {
             claim.mark_registered();
+        }
+    }
+
+    /// The kept note `id` is held for this wait, a call's.
+    pub(crate) fn hold_note(&self, id: uuid::Uuid) {
+        if let Self::Claimed(_, claim) = self {
+            claim.hold(id);
         }
     }
 
@@ -610,11 +629,24 @@ impl Asker {
         if questions.send(question).is_err() {
             return Ok(CANT_ASK.to_string());
         }
+        // A call's wait takes the note the harness holds for it only once
+        // the answer is here, and a wait dropped first lets it go as a note.
+        let held = Held {
+            claim: claim.clone(),
+            feed: self.feed.clone(),
+        };
+        let took = |answer: Result<String, oneshot::error::RecvError>| match answer {
+            Ok(answer) => {
+                held.taken();
+                answer
+            }
+            Err(_) => NO_ANSWER.to_string(),
+        };
         loop {
             tokio::select! {
                 biased;
                 answer = &mut answered => {
-                    return Ok(answer.unwrap_or_else(|_| NO_ANSWER.to_string()));
+                    return Ok(took(answer));
                 }
                 () = context_arrived.arrived() => {
                     // If one of these questions was already settled before
@@ -630,7 +662,7 @@ impl Asker {
                         tokio::select! {
                             biased;
                             answer = &mut answered => {
-                                return Ok(answer.unwrap_or_else(|_| NO_ANSWER.to_string()));
+                                return Ok(took(answer));
                             }
                             () = claim.registered() => continue,
                         }
@@ -638,7 +670,7 @@ impl Asker {
                     if !claim.claim_wake() {
                         // Harness already claimed this wait to send an answer
                         // (posting the answer note fired context_arrived first).
-                        return Ok(answered.await.unwrap_or_else(|_| NO_ANSWER.to_string()));
+                        return Ok(took(answered.await));
                     }
                     if let Some(feed) = &self.feed {
                         feed.questions_unwaited(&ids);
@@ -650,6 +682,31 @@ impl Asker {
                     });
                 }
             }
+        }
+    }
+}
+
+/// The kept note the harness holds for a call's wait, which the wait takes
+/// once its answer arrives. Dropped before that (the call was stopped), it
+/// lets the note go, which then reaches the agent as a note.
+struct Held {
+    claim: WaitClaim,
+    feed: Option<crate::remote::Feed>,
+}
+
+impl Held {
+    /// The answer arrived, so its note goes no other way.
+    fn taken(&self) {
+        if let (Some(id), Some(feed)) = (self.claim.take_held(), &self.feed) {
+            feed.ack_notes(&[id]);
+        }
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let (Some(id), Some(feed)) = (self.claim.take_held(), &self.feed) {
+            feed.release_note(id);
         }
     }
 }

@@ -178,8 +178,7 @@ impl Harness {
             if !settled.is_empty() {
                 if self.note_unread(run, &settled) {
                     if answer.claim_answer() {
-                        self.post_kept_notes_or_say(run);
-                        answer.send(WAIT_ANSWERED.to_string());
+                        self.answer_early(answer, run, &settled);
                     }
                     if !open.is_empty() {
                         self.feed.questions_unwaited(&open);
@@ -204,18 +203,21 @@ impl Harness {
     }
 
     /// Answers `wait`, claimed for `pending`'s questions, with their note.
-    /// A call's wait (code that asked) gets the note itself, which then
-    /// goes to the agent no other way. Any other gets [`WAIT_ANSWERED`] once
-    /// the note is posted. Returns why a note couldn't be posted, if one
-    /// couldn't, and whether a wait took the answer.
+    /// A call's wait (code that asked) gets the note itself, held for it
+    /// until it takes it, after which it goes to the agent no other way. A
+    /// call stopped first lets it go, and it goes as a note after all. Any
+    /// other wait gets [`WAIT_ANSWERED`] once the note is posted. Returns
+    /// why a note couldn't be posted, if one couldn't, and whether a wait
+    /// took the answer.
     fn deliver(&self, wait: Option<Answering>, pending: &Pending) -> (Option<String>, bool) {
         match wait {
             Some(wait) if wait.in_call() => {
+                self.feed.hold_note(pending.id);
+                wait.hold_note(pending.id);
                 let took = wait.send(pending.note.clone());
-                if took {
-                    self.feed.ack_notes(&[pending.id]);
+                if !took {
+                    self.feed.release_note(pending.id);
                 }
-                // (A call gone meanwhile leaves the note to be posted.)
                 (self.post_kept_notes(pending.run).err(), took)
             }
             Some(wait) => {
@@ -223,6 +225,30 @@ impl Harness {
                 (not_posted, wait.send(WAIT_ANSWERED.to_string()))
             }
             None => (self.post_kept_notes(pending.run).err(), false),
+        }
+    }
+
+    /// Answers `answer`, a wait claimed for questions `settled` of run `run`
+    /// that were answered before it came, with their note the agent hasn't
+    /// read. A call's wait gets the note itself, also one posted already,
+    /// which the agent then reads too. Any other gets [`WAIT_ANSWERED`].
+    fn answer_early(&self, answer: Answering, run: Uuid, settled: &[String]) {
+        let note = self.feed.queued_notes(run).into_iter().find(|pending| {
+            pending.ids.is_empty() || pending.ids.iter().any(|id| settled.contains(id))
+        });
+        match note {
+            Some(pending) if answer.in_call() && pending.posted.is_none() => {
+                if let Some(why) = self.deliver(Some(answer), &pending).0 {
+                    self.say(Level::Error, &why);
+                }
+            }
+            Some(pending) if answer.in_call() => {
+                answer.send(pending.note);
+            }
+            _ => {
+                self.post_kept_notes_or_say(run);
+                answer.send(WAIT_ANSWERED.to_string());
+            }
         }
     }
 

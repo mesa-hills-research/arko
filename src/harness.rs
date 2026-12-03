@@ -9545,14 +9545,22 @@ pub(crate) mod tests {
     }
 
     /// Code that asks and waits gets the answer itself, as its call's
-    /// result, and the agent gets no note of it, where a wait of the
-    /// agent's own gets WAIT_ANSWERED and the note follows.
+    /// result, and the agent gets no note of it. A call stopped after the
+    /// answer came and before it took it lets the note go, so the agent
+    /// gets the answer as a note after all. A wait of the agent's own gets
+    /// WAIT_ANSWERED and the note.
     #[tokio::test]
     async fn a_wait_in_code_gets_the_answer_itself_and_no_note() {
         let temp = tempfile::tempdir().unwrap();
         let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
         let run = uuid::Uuid::new_v4();
         harness.feed.questions_run(Some(run));
+        let (sender, mut questions) = mpsc::unbounded_channel();
+        let asker = Arc::new(Asker {
+            questions: Some(sender),
+            feed: Some(harness.feed.clone()),
+            approvals: crate::approvals::Approvals::none(),
+        });
         let notes_of = |harness: &Harness| {
             harness
                 .workflow()
@@ -9562,18 +9570,26 @@ pub(crate) mod tests {
                 .map(|posted| posted.note.text)
                 .collect::<Vec<_>>()
         };
-        for (id, in_call) in [("q1", true), ("q2", false)] {
-            let (answer, mut answered) = tokio::sync::oneshot::channel();
-            let claim = if in_call {
-                crate::inputs::WaitClaim::in_call()
-            } else {
-                crate::inputs::WaitClaim::new()
-            };
-            harness.question_asked(Question {
-                run,
-                asked: one_question(id, "Tabs?"),
-                answer: Some(crate::inputs::Answering::Claimed(answer, claim)),
+        let mut posted = Vec::new();
+        for (id, in_call, stopped) in [
+            ("q1", true, false),
+            ("q2", true, true),
+            ("q3", false, false),
+        ] {
+            let mut req = request("Tabs?");
+            req.agent_run_id = run;
+            req.asked = one_question(id, "Tabs?");
+            let asking = tokio::spawn({
+                let asker = asker.clone();
+                async move {
+                    if in_call {
+                        asker.respond_in_call(req).await
+                    } else {
+                        asker.respond(req).await
+                    }
+                }
             });
+            harness.question_asked(questions.recv().await.unwrap());
             assert!(
                 harness
                     .answer_questions(
@@ -9583,18 +9599,64 @@ pub(crate) mod tests {
                     .is_some()
             );
             let note = format!("The user answered {id}.\n{id} Tabs? Tabs");
-            if in_call {
-                assert_eq!(answered.try_recv().unwrap(), note);
-                assert!(harness.feed.queued_notes(run).is_empty());
-                assert!(notes_of(&harness).is_empty());
+            if stopped {
+                // Stopped with the answer sent and not read.
+                asking.abort();
+                let _ = asking.await;
             } else {
+                let got = asking.await.unwrap().unwrap();
                 assert_eq!(
-                    answered.try_recv().unwrap(),
-                    crate::questions::WAIT_ANSWERED
+                    got,
+                    if in_call {
+                        note.clone()
+                    } else {
+                        crate::questions::WAIT_ANSWERED.to_string()
+                    }
                 );
-                assert_eq!(notes_of(&harness), [note]);
             }
+            harness.settle_answer_notes();
+            if stopped || !in_call {
+                posted.push(note);
+            }
+            assert_eq!(notes_of(&harness), posted, "{id}");
         }
+    }
+
+    /// Code whose question was answered just after the task recorded it,
+    /// before its wait came, still gets the answer itself.
+    #[tokio::test]
+    async fn a_wait_in_code_that_comes_after_its_answer_gets_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+        let run = uuid::Uuid::new_v4();
+        harness.feed.questions_run(Some(run));
+        let (sender, mut questions) = mpsc::unbounded_channel();
+        let asker = Arc::new(Asker {
+            questions: Some(sender),
+            feed: Some(harness.feed.clone()),
+            approvals: crate::approvals::Approvals::none(),
+        });
+        harness.feed.record_asked(run, &one_question("q1", "Tabs?"));
+        assert!(
+            harness
+                .answer_questions(
+                    answers(vec![text_answer("q1", "Tabs")]),
+                    &mut crate::sending::Reply::default()
+                )
+                .is_some()
+        );
+        let mut req = request("Tabs?");
+        req.agent_run_id = run;
+        req.asked = one_question("q1", "Tabs?");
+        let asking = tokio::spawn({
+            let asker = asker.clone();
+            async move { asker.respond_in_call(req).await }
+        });
+        harness.question_asked(questions.recv().await.unwrap());
+        assert_eq!(
+            asking.await.unwrap().unwrap(),
+            "The user answered q1.\nq1 Tabs? Tabs"
+        );
     }
 
     /// The agent's question `id` of conversation `run`, asked without

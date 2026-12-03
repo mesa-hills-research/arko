@@ -4236,6 +4236,18 @@ impl Feed {
         state.questions.save();
     }
 
+    /// A call's wait holds the kept note `id`, which no one posts until it
+    /// takes it ([`ack_notes`](Self::ack_notes)) or lets it go
+    /// ([`release_note`](Self::release_note)).
+    pub(crate) fn hold_note(&self, id: Uuid) {
+        self.lock().questions.hold(id);
+    }
+
+    /// The call's wait let the kept note `id` go, so it goes as a note.
+    pub(crate) fn release_note(&self, id: Uuid) {
+        self.lock().questions.release(id);
+    }
+
     /// The runs have been given the kept notes `ids`.
     pub(crate) fn ack_notes(&self, ids: &[Uuid]) {
         let mut state = self.lock();
