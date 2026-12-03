@@ -3049,11 +3049,12 @@ impl Feed {
                     }
                 };
                 // (In the row of Claude Code's warning that said it, where
-                // there's one, and in none where the run's failure did.)
-                let ends = Some((Level::Warn, false));
+                // there's one, and in none where the run's failure did. It's
+                // an error's row, which waits for the reset.)
+                let ends = Some((Level::Error, false));
                 if state.told(&agent, error_message) {
                 } else if !self.fail_in_place(&mut state, &agent, error_message, ends, words) {
-                    let id = self.push(&mut state, notice(words(error_message), Level::Warn));
+                    let id = self.push(&mut state, notice(words(error_message), Level::Error));
                     let failure = Failure::new(id, error_message);
                     state.failures.insert(agent.clone(), failure);
                 }
@@ -7680,7 +7681,7 @@ mod tests {
                 ("notice", "warn", note),
                 (
                     "notice",
-                    "warn",
+                    "error",
                     "usage limit reached (You've hit your limit. It resets at 3pm.)"
                 ),
                 ("notice", "error", "the model is overloaded"),

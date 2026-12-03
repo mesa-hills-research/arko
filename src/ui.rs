@@ -712,6 +712,7 @@ pub async fn print_events(
     let mut printer = EventPrinter::new(output, stats, show_thinking, None);
     printer.hold_text = text_replies;
     loop {
+        let due = printer.held_due();
         tokio::select! {
             biased;
             event = events.recv() => match event {
@@ -776,7 +777,9 @@ pub async fn print_events(
                 }
                 None => break,
             },
-            () = tokio::time::sleep(HOLD), if printer.held.is_some() => printer.flush_held(),
+            () = tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)), if due.is_some() => {
+                printer.flush_due();
+            }
         }
     }
     printer.flush_held();
@@ -839,9 +842,10 @@ struct EventPrinter {
     /// The text of each run's latest usage limit, which the error that
     /// waits for its reset doesn't repeat either.
     limited: HashMap<Uuid, String>,
-    /// A line about a failed request, held for [`HOLD`] or until the next
-    /// event, which may say more of the same failure.
-    held: Option<Held>,
+    /// The lines about failed requests held, each for [`HOLD`] or until the
+    /// next event of its run, which may say more of the same failure. Other
+    /// runs' events leave them held.
+    held: Vec<Held>,
 }
 
 /// How long a line about a failed request waits for the event that may say
@@ -853,6 +857,8 @@ const HOLD: std::time::Duration = std::time::Duration::from_millis(300);
 /// line ([`EventPrinter::joined`]).
 struct Held {
     run: Uuid,
+    /// When it came, so it prints [`HOLD`] later at the latest.
+    at: tokio::time::Instant,
     /// The worker it's about, as its line names it ("r2: ").
     who: String,
     /// The text it came with, which an error about the same failure carries.
@@ -889,25 +895,37 @@ impl EventPrinter {
             subagent_request: false,
             warned: HashMap::new(),
             limited: HashMap::new(),
-            held: None,
+            held: Vec::new(),
         }
     }
 
-    /// Prints the line held, if any.
+    /// Prints the lines held.
     fn flush_held(&mut self) {
-        let Some(held) = self.held.take() else {
-            return;
-        };
-        match held.limit {
-            Some(_) => {
-                let line = format!("  … {}{}", held.who, held.words);
-                self.output.echo(&self.output.warn(&line));
-            }
-            None => {
-                let line = format!("  ! {}{}", held.who, held.words);
-                self.output.echo(&self.output.error(&line));
-            }
+        for held in std::mem::take(&mut self.held) {
+            self.print_held(held);
         }
+    }
+
+    /// Prints the lines held for [`HOLD`] or longer.
+    fn flush_due(&mut self) {
+        let now = tokio::time::Instant::now();
+        let (due, waiting) = std::mem::take(&mut self.held)
+            .into_iter()
+            .partition(|held| held.at + HOLD <= now);
+        self.held = waiting;
+        for held in due {
+            self.print_held(held);
+        }
+    }
+
+    /// When the first line held is due.
+    fn held_due(&self) -> Option<tokio::time::Instant> {
+        self.held.iter().map(|held| held.at + HOLD).min()
+    }
+
+    fn print_held(&self, held: Held) {
+        let line = format!("  ! {}{}", held.who, held.words);
+        self.output.echo(&self.output.error(&line));
     }
 
     /// Prints `held` with `event` in one line where the event says more of
@@ -1009,14 +1027,19 @@ impl EventPrinter {
     fn event(&mut self, event: WorkflowEvent) {
         let main = event.agent_name == MAIN;
         let at = event.timestamp.timestamp_millis();
-        // A line held prints now, with this event where it says more of the
-        // same failure.
-        if let Some(held) = self.held.take() {
+        // A line held for this event's run prints now, with this event where
+        // it says more of the same failure.
+        self.flush_due();
+        if let Some(at) = self
+            .held
+            .iter()
+            .position(|held| held.run == event.agent_run_id)
+        {
+            let held = self.held.remove(at);
             if self.joined(&held, &event) {
                 return;
             }
-            self.held = Some(held);
-            self.flush_held();
+            self.print_held(held);
         }
         // A failure's warning and its error come before the next request.
         if matches!(
@@ -1128,15 +1151,16 @@ impl EventPrinter {
                     let message = remote::error_words(&message);
                     // (A retry may follow one that doesn't wait for the user.)
                     if !message.is_empty() {
-                        self.held = Some(Held {
+                        self.held.push(Held {
                             run: event.agent_run_id,
+                            at: tokio::time::Instant::now(),
                             who,
                             came: error_message,
                             words: cut(&message, 400),
                             limit: None,
                         });
-                        if requires_approval_to_retry {
-                            self.flush_held();
+                        if requires_approval_to_retry && let Some(held) = self.held.pop() {
+                            self.print_held(held);
                         }
                     }
                 }
@@ -1213,8 +1237,9 @@ impl EventPrinter {
                 };
                 // (The error that waits for its reset says it in red with
                 // the reset, where one follows.)
-                self.held = Some(Held {
+                self.held.push(Held {
                     run: event.agent_run_id,
+                    at: tokio::time::Instant::now(),
                     who,
                     came: error_message.clone(),
                     words,
@@ -3138,10 +3163,11 @@ mod tests {
         assert_eq!(without_warning("build failed:", note), "build failed:");
     }
 
-    /// A failed request prints once, in one line, without the wrappers in
-    /// front of its error. Its retry goes on its line, as does the error
-    /// that waits for a usage limit's reset, which says when it resets. An
-    /// error nothing more follows prints as it is.
+    /// A failed request prints once, in one line, in red, without the
+    /// wrappers in front of its error. Its retry goes on its line, also with
+    /// other runs' events between them, as does the error that waits for a
+    /// usage limit's reset, which says when it resets. An error or a usage
+    /// limit nothing more follows prints as it is.
     #[tokio::test]
     async fn a_failed_request_prints_once_in_one_line() {
         let printed = Printed::default();
@@ -3162,6 +3188,12 @@ mod tests {
         };
         let server = r#"Provider error (status Some(500), code None): OpenAI request failed: {"error":{"message":"The server had an error"}}"#;
         printer.event(event(failed(format!("The request failed. {server}"))));
+        // (A worker's events between the error and its retry leave it held.)
+        printer.event(WorkflowEvent {
+            agent_name: "worker".into(),
+            agent_run_id: Uuid::from_u128(1),
+            ..event(AgentEvent::AssistantResponseChunk("Reading.".into()))
+        });
         printer.event(event(AgentEvent::RetryScheduled {
             attempt: 1,
             delay_ms: 2000,
@@ -3180,6 +3212,20 @@ mod tests {
         printer.event(event(failed(format!(
             "Gave up after 10 attempts. {server}"
         ))));
+        // A usage limit alone, after the next request, as when the wait for
+        // its reset says no more.
+        printer.event(event(AgentEvent::ModelRequestStarted {
+            model: "gpt-6-luna".into(),
+            subagent: None,
+            sizes: None,
+            bytes_per_token: 3.0,
+            sent_at: None,
+        }));
+        printer.event(event(AgentEvent::UsageLimitReached {
+            resets_at_unix_ms: Some(resets as u64),
+            waiting_until_unix_ms: None,
+            error_message: limit.into(),
+        }));
         printer.flush_held();
         let at = {
             use chrono::TimeZone as _;
@@ -3196,6 +3242,7 @@ mod tests {
                     .to_string(),
                 format!("  ! {limit} Resets at {at}."),
                 "  ! Gave up after 10 attempts. The server had an error".to_string(),
+                format!("  ! usage limit reached ({limit} Resets at {at}.)"),
             ]
         );
     }
