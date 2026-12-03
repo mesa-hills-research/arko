@@ -565,14 +565,15 @@ fn busy(items: &[ItemData], agent: &str, since: i64) -> Busy {
 /// What shows that the agent of a view is under way, besides its calls, namely
 /// the ID of its thinking that streams, whose label moves, and whether a
 /// "Working…" row stands at the end while it waits on its model with
-/// nothing else to show. `now` is this device's time, as the store's
-/// `grown` has it.
+/// nothing else to show. `now` gives this device's time, as the store's
+/// `grown` has it, and is asked only while text streams, the one case the
+/// time decides.
 pub fn motion(
     store: &Store,
     status: &StatusData,
     view: View,
     worker: Option<&str>,
-    now: f64,
+    now: impl FnOnce() -> f64,
 ) -> (Option<u64>, bool) {
     let still = (None, false);
     let Some(since) = under_way(store, status, worker) else {
@@ -581,6 +582,7 @@ pub fn motion(
     match busy(&store.items, worker.unwrap_or(MAIN), since) {
         Busy::Model => (None, true),
         Busy::Text(id) => {
+            let now = now();
             let grown = store.grown.get(&id).copied().unwrap_or(now);
             (None, now - grown >= QUIET_MS)
         }
@@ -649,7 +651,7 @@ pub fn live_line(
     status: &StatusData,
     view: View,
     worker: Option<&str>,
-    now: f64,
+    now: impl FnOnce() -> f64,
 ) -> (Option<u64>, bool) {
     let (thinking, working) = motion(store, status, view, worker, now);
     let tool = under_way(store, status, worker)
@@ -1167,25 +1169,28 @@ mod tests {
             ..StatusData::default()
         };
         store.add(item(1, Kind::User, MAIN, "go"), 0.0);
-        assert_eq!(motion(&store, &status, View::Full, None, 0.0), (None, true));
+        assert_eq!(
+            motion(&store, &status, View::Full, None, || 0.0),
+            (None, true)
+        );
         store.add(item(2, Kind::Thinking, MAIN, "hmm"), 0.0);
         assert_eq!(
-            motion(&store, &status, View::Full, None, 0.0),
+            motion(&store, &status, View::Full, None, || 0.0),
             (Some(2), false)
         );
         // (Messages shows the Working row unless its open count shows the
         // thinking, which the transcript's rows say.)
         assert_eq!(
-            motion(&store, &status, View::Messages, None, 0.0),
+            motion(&store, &status, View::Messages, None, || 0.0),
             (Some(2), true)
         );
         store.add(item(3, Kind::Text, MAIN, "So"), 100.0);
         assert_eq!(
-            motion(&store, &status, View::Full, None, 500.0),
+            motion(&store, &status, View::Full, None, || 500.0),
             (None, false)
         );
         assert_eq!(
-            motion(&store, &status, View::Full, None, 100.0 + QUIET_MS),
+            motion(&store, &status, View::Full, None, || 100.0 + QUIET_MS),
             (None, true)
         );
         let mut call = item(4, Kind::Call, MAIN, "ls");
@@ -1197,23 +1202,26 @@ mod tests {
         });
         store.add(call.clone(), 0.0);
         assert_eq!(
-            motion(&store, &status, View::Full, None, 0.0),
+            motion(&store, &status, View::Full, None, || 0.0),
             (None, false)
         );
         // The Messages view counts calls, so its line at the end says what
         // the call that runs does.
         assert_eq!(
-            motion(&store, &status, View::Messages, None, 0.0),
+            motion(&store, &status, View::Messages, None, || 0.0),
             (None, true)
         );
         assert_eq!(working_label(&store, None, View::Messages), "Running ls…");
         call.status = Some(CallStatus::Ok);
         store.change(call, 0.0);
-        assert_eq!(motion(&store, &status, View::Full, None, 0.0), (None, true));
+        assert_eq!(
+            motion(&store, &status, View::Full, None, || 0.0),
+            (None, true)
+        );
         assert_eq!(working_label(&store, None, View::Messages), "Working…");
         store.add(item(5, Kind::Reply, MAIN, "done"), 0.0);
         assert_eq!(
-            motion(&store, &status, View::Full, None, 0.0),
+            motion(&store, &status, View::Full, None, || 0.0),
             (None, false)
         );
         // While it asks, it waits on the user.
@@ -1225,7 +1233,7 @@ mod tests {
             ..status
         };
         assert_eq!(
-            motion(&store, &asking, View::Full, None, 0.0),
+            motion(&store, &asking, View::Full, None, || 0.0),
             (None, false)
         );
     }
@@ -1272,14 +1280,14 @@ mod tests {
             0.0,
         );
         assert_eq!(
-            motion(&store, &at_work(None), View::Full, None, QUIET_MS),
+            motion(&store, &at_work(None), View::Full, None, || QUIET_MS),
             (None, true)
         );
         store.add(card(3, "open", true), 0.0);
         for view in [View::Quiet, View::Full, View::Messages] {
             for status in [at_work(None), at_work(Some(3))] {
                 assert_eq!(
-                    motion(&store, &status, view, None, QUIET_MS),
+                    motion(&store, &status, view, None, || QUIET_MS),
                     (None, false),
                     "{view:?}, the status naming {:?}",
                     status.question.as_ref().map(|question| question.id)
@@ -1290,7 +1298,7 @@ mod tests {
         store.change(card(3, "answered", false), 0.0);
         for status in [at_work(Some(3)), at_work(None)] {
             assert_eq!(
-                motion(&store, &status, View::Full, None, QUIET_MS),
+                motion(&store, &status, View::Full, None, || QUIET_MS),
                 (None, true)
             );
         }
@@ -1309,7 +1317,7 @@ mod tests {
         store.add(card(3, "open", true), 0.0);
         store.add(item(4, Kind::Result, MAIN, "asked"), 0.0);
         assert_eq!(
-            motion(&store, &at_work(None), View::Full, None, 0.0),
+            motion(&store, &at_work(None), View::Full, None, || 0.0),
             (None, false)
         );
         store.add(
@@ -1321,7 +1329,7 @@ mod tests {
             0.0,
         );
         assert_eq!(
-            motion(&store, &at_work(None), View::Full, None, 0.0),
+            motion(&store, &at_work(None), View::Full, None, || 0.0),
             (None, false)
         );
     }
@@ -1336,13 +1344,13 @@ mod tests {
         store.add(item(1, Kind::User, MAIN, "go"), 0.0);
         store.add(card(2, "open", false), 0.0);
         assert_eq!(
-            motion(&store, &at_work(None), View::Full, None, 0.0),
+            motion(&store, &at_work(None), View::Full, None, || 0.0),
             (None, true)
         );
         store.change(card(2, "open", true), 0.0);
         store.worker(worker("r1"));
         assert_eq!(
-            motion(&store, &at_work(Some(2)), View::Full, Some("r1"), 0.0),
+            motion(&store, &at_work(Some(2)), View::Full, Some("r1"), || 0.0),
             (None, true)
         );
         store.add(
@@ -1353,7 +1361,10 @@ mod tests {
             0.0,
         );
         for status in [at_work(Some(2)), at_work(None)] {
-            assert_eq!(motion(&store, &status, View::Full, None, 0.0), (None, true));
+            assert_eq!(
+                motion(&store, &status, View::Full, None, || 0.0),
+                (None, true)
+            );
         }
     }
 
@@ -1365,16 +1376,16 @@ mod tests {
         let mut store = Store::default();
         store.add(item(1, Kind::User, MAIN, "go"), 0.0);
         assert_eq!(
-            motion(&store, &at_work(Some(9)), View::Full, None, 0.0),
+            motion(&store, &at_work(Some(9)), View::Full, None, || 0.0),
             (None, false)
         );
         store.add(item(2, Kind::Question, MAIN, "Arko asked a question"), 0.0);
         assert_eq!(
-            motion(&store, &at_work(None), View::Full, None, 0.0),
+            motion(&store, &at_work(None), View::Full, None, || 0.0),
             (None, true)
         );
         assert_eq!(
-            motion(&store, &at_work(Some(2)), View::Full, None, 0.0),
+            motion(&store, &at_work(Some(2)), View::Full, None, || 0.0),
             (None, false)
         );
     }
@@ -1404,7 +1415,7 @@ mod tests {
         store.add(item(1, Kind::User, MAIN, "go"), 0.0);
         let line = |store: &Store, view| {
             let rows = layout(&store.items, view, None);
-            live_line(&rows, store, &status, view, None, 0.0).1
+            live_line(&rows, store, &status, view, None, || 0.0).1
         };
         for view in [View::Quiet, View::Full] {
             assert!(line(&store, view), "{view:?}");
@@ -1528,7 +1539,7 @@ mod tests {
                     ids(&rows)
                 );
             }
-            let (_, working) = live_line(&rows, store, &status, View::Quiet, None, 0.0);
+            let (_, working) = live_line(&rows, store, &status, View::Quiet, None, || 0.0);
             let runs_last =
                 matches!(rows.last(), Some(Row::Quiet { row, .. }) if row.words.running);
             assert!(
@@ -1589,7 +1600,7 @@ mod tests {
         store.add(item(1, Kind::User, "r1", "task"), 0.0);
         let status = StatusData::default();
         assert_eq!(
-            motion(&store, &status, View::Full, Some("r1"), 0.0),
+            motion(&store, &status, View::Full, Some("r1"), || 0.0),
             (None, true)
         );
         store.worker(crate::protocol::WorkerData {
@@ -1597,7 +1608,7 @@ mod tests {
             ..worker("r1")
         });
         assert_eq!(
-            motion(&store, &status, View::Full, Some("r1"), 0.0),
+            motion(&store, &status, View::Full, Some("r1"), || 0.0),
             (None, false)
         );
     }

@@ -30,31 +30,38 @@ pub fn Transcript() -> impl IntoView {
     let log: NodeRef<leptos::html::Main> = NodeRef::new();
     log.on_load(move |log| scroll::attach(log.into(), page.scroll, page.width));
     let laid_out = laid_out(page.version, page.view, page.worker);
-    // The rows with the Working row where it stands ([`layout::live_line`]),
-    // and the thinking that streams.
+    // The thinking that streams, and whether the Working row stands at the
+    // end ([`layout::live_line`]). The clock wakes it only while text
+    // streams, the one case the time decides.
     let live = Memo::new(move |_| {
-        let (feed, rows) = laid_out.get();
         page.version.track();
         page.workers.track();
-        page.now.track();
         let view = page.view.get();
         let worker = page.worker.get();
-        let (thinking, shown) = if page.connection.get() == words::Connection::Live {
+        if page.connection.get() != words::Connection::Live {
+            return (None, false);
+        }
+        laid_out.with(|(_, rows)| {
             page.status.with(|status| {
                 STORE.with(|store| {
                     let store = store.borrow();
-                    let now = js_sys::Date::now();
-                    layout::live_line(&rows, &store, status, view, worker.as_deref(), now)
+                    let now = || {
+                        page.now.track();
+                        js_sys::Date::now()
+                    };
+                    layout::live_line(rows, &store, status, view, worker.as_deref(), now)
                 })
             })
-        } else {
-            (None, false)
-        };
-        let rows = layout::with_working(rows, shown);
-        (feed, rows, thinking)
+        })
     });
-    let rows = Memo::new(move |_| live.with(|(feed, rows, _)| (*feed, rows.clone())));
-    let thinking = Memo::new(move |_| live.with(|(_, _, thinking)| *thinking));
+    let thinking = Memo::new(move |_| live.with(|(thinking, _)| *thinking));
+    let working = Memo::new(move |_| live.with(|(_, shown)| *shown));
+    // The rows with the Working row where it stands.
+    let rows = Memo::new(move |_| {
+        let shown = working.get();
+        let (feed, rows) = laid_out.get();
+        (feed, layout::with_working(rows, shown))
+    });
     // The space around each row, from the shared table, which the rows read
     // ([`Spaced`]). A call's content that its closed call hides takes none.
     // The lines on an open Quiet row's rail are spaced by it too.
