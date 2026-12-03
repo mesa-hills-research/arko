@@ -2491,8 +2491,9 @@ impl Transcript {
 
     /// The line of `block` that the keyboard is on when it's on `target`,
     /// if `target` is there. That is a block's first line below a surface's
-    /// edge, or inside an open Quiet row the line that opens and closes a
-    /// call, a thinking or a content ([`Self::inner_line`]). Its highlight,
+    /// edge, a content's door, or inside an open Quiet row the line that
+    /// opens and closes a call, a thinking or a content
+    /// ([`Self::inner_line`]). Its highlight,
     /// what comes into sight and where the keyboard comes in all go by it.
     fn target_line(
         &mut self,
@@ -2503,6 +2504,22 @@ impl Transcript {
         own: bool,
     ) -> Option<usize> {
         match target {
+            // A long content folds at its door, its last line, where the
+            // keyboard goes as the mouse does. (A code run's code keeps the
+            // line below its surface's edge.)
+            Target::Block(key)
+                if key == block.key
+                    && let Shown::Entry(index) = block.shown
+                    && self.entries[index].item.kind == Kind::Result
+                    && self.entries[index].item.more.is_some()
+                    && self.entries[index].item.content != Some(ContentKind::Code) =>
+            {
+                let after = self.run_lines(index, theme, width);
+                Some(
+                    self.new_rows(block, theme, width, own)
+                        .saturating_sub(1 + after),
+                )
+            }
             Target::Block(key) if key == block.key => {
                 let body = self.body(block, theme, width, own);
                 let edges = body.iter().take_while(|line| line.edge).count();

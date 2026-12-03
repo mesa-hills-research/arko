@@ -1124,6 +1124,59 @@ fn a_long_door_keeps_its_row_as_it_opens_and_closes() {
     assert!(run.following());
 }
 
+/// The keyboard opens and closes a long output's door as the mouse does.
+/// Ctrl+G comes in on the door, which keeps its row as Enter opens it and
+/// as Enter closes it again, for a follower and for a reader, and what it
+/// opened counts as nothing new.
+#[test]
+fn the_keyboard_keeps_a_long_doors_row_as_the_mouse_does() {
+    for reading in [false, true] {
+        let mut run = Run::sized(View::Full, 70, 18);
+        let mut call = run.s.command("example");
+        call.status = Some(CallStatus::Ok);
+        let call = run.s.add(call);
+        let output = (1..=80)
+            .map(|line| format!("Output line {line}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let (preview, more) = crate::remote::content::preview(&output);
+        let mut result = run.s.item(Kind::Result, &preview);
+        result.content = Some(ContentKind::Plain);
+        result.more = more;
+        result.whole = Some(output.into());
+        result.call = Some(call);
+        run.s.add(result);
+        run.output(4);
+        run.draw();
+        if reading {
+            run.steps(MouseEventKind::ScrollUp, 1);
+            run.draw();
+        }
+        let what = if reading { "a reader" } else { "a follower" };
+        let door = run
+            .row_of("… 64 more lines")
+            .unwrap_or_else(|| panic!("{what}: the preview's door\n{}", run.rows.join("\n")));
+        run.key(KeyCode::Char('g'), KeyModifiers::CONTROL);
+        run.draw();
+        assert_eq!(run.row_of("… 64 more lines"), Some(door), "{what}: Ctrl+G");
+        run.key(KeyCode::Enter, KeyModifiers::NONE);
+        run.draw();
+        run.check(&format!("{what}: opened"));
+        assert_eq!(
+            run.row_of("↑ show the first lines only"),
+            Some(door),
+            "{what}\n{}",
+            run.rows.join("\n")
+        );
+        assert!(run.row_of("Output line 80").is_some_and(|y| y + 1 == door));
+        assert_eq!(run.new_lines().unwrap_or(0), 0, "{what}: nothing new");
+        run.key(KeyCode::Enter, KeyModifiers::NONE);
+        run.draw();
+        run.check(&format!("{what}: closed"));
+        assert_eq!(run.row_of("… 64 more lines"), Some(door), "{what}");
+    }
+}
+
 /// A double click on a tall thought's line opens and closes it and selects
 /// a word, and a follower follows on.
 #[test]
