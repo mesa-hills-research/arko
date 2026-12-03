@@ -396,6 +396,27 @@ async fn a_dangling_link_is_never_written_through() {
     );
     assert!(fixture.feed.approvals().is_empty());
 
+    // A link outside the folder with no target can't be placed, so it is
+    // refused too.
+    let into = fixture.project.join("link-to-mcp");
+    std::os::unix::fs::symlink(arko.join("mcp.json"), &into).unwrap();
+    let error = within(fixture.call(
+        "write_file",
+        &fixture.project,
+        json!({"path": "link-to-mcp", "content": "redirected"}),
+    ))
+    .await
+    .unwrap()
+    .unwrap_err();
+    assert_eq!(
+        error,
+        format!(
+            "{} goes through a link whose target doesn't exist, so nothing was written.",
+            general::shown(&into)
+        )
+    );
+    assert!(!arko.join("mcp.json").exists());
+
     let writing = fixture.call(
         "write_file",
         &fixture.home,

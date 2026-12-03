@@ -157,6 +157,17 @@ impl Guarded {
                 .and_then(general_arko)
                 .or_else(|| general_arko(&path))
             else {
+                // (Where a link with no target leads can't be told, and a
+                // write would make its target, so it is refused anywhere.)
+                if real
+                    .as_ref()
+                    .is_err_and(|why| why.kind() == std::io::ErrorKind::InvalidInput)
+                {
+                    return Err(ToolError::Refused(format!(
+                        "{} goes through a link whose target doesn't exist, so nothing was written.",
+                        general::shown(&path)
+                    )));
+                }
                 continue;
             };
             let real = real.map_err(|why| {
