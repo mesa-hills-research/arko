@@ -125,8 +125,8 @@
     ]);
   };
 
-  const settle = (text) => {
-    const { id, ok, text: result, refused } = parse(text);
+  // The host passes the answer's parts as they are, the result as a string.
+  const settle = (id, ok, result, refused) => {
     const entry = pending.get(id);
     if (entry === undefined) return;
     pending.delete(id);

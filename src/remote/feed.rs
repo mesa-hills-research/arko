@@ -2426,6 +2426,16 @@ impl Feed {
             output,
             whole,
         );
+        // A message to the user from code reaches them as one from a call
+        // of the agent's does, and so does a message to a worker, in the
+        // worker's transcript.
+        let message = (went_well && nested.tool == crate::message::MESSAGE_USER)
+            .then(|| render::call(&nested.tool, &nested.parameters, MAIN_AGENT))
+            .flatten();
+        let to_worker = went_well
+            .then(|| render::message(&nested.tool, &nested.parameters))
+            .flatten()
+            .zip(render::sent_to(output));
         if went_well && let Some(act) = nested.act.take() {
             run.done.push(act);
         }
@@ -2451,6 +2461,14 @@ impl Feed {
         });
         if let Some(item) = changed {
             self.publish(state, Update::Change(item));
+        }
+        if let Some((message, to)) = to_worker {
+            let mut item = Item::new(Kind::Message, message).agent(to);
+            item.from = Some(agent.clone());
+            self.push(state, item);
+        }
+        if let Some(message) = message {
+            self.push(state, message.agent(agent));
         }
     }
 
@@ -4234,6 +4252,18 @@ impl Feed {
         let mut state = self.lock();
         state.questions.posted(id, posted);
         state.questions.save();
+    }
+
+    /// A call's wait holds the kept note `id`, which no one posts until it
+    /// takes it ([`ack_notes`](Self::ack_notes)) or lets it go
+    /// ([`release_note`](Self::release_note)).
+    pub(crate) fn hold_note(&self, id: Uuid) {
+        self.lock().questions.hold(id);
+    }
+
+    /// The call's wait let the kept note `id` go, so it goes as a note.
+    pub(crate) fn release_note(&self, id: Uuid) {
+        self.lock().questions.release(id);
     }
 
     /// The runs have been given the kept notes `ids`.

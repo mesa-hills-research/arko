@@ -379,6 +379,10 @@ pub(crate) struct Book {
     closed_early: Vec<(Uuid, String, QuestionState)>,
     /// The file said how many numbers it gave out.
     counted: bool,
+    /// The kept notes a call's wait (code that asked) holds, which no one
+    /// posts until it takes them or lets them go. Never saved, so a note a
+    /// crash left held is posted as the session opens.
+    held: std::collections::HashSet<Uuid>,
 }
 
 /// How many settled questions of other conversations a session keeps.
@@ -737,14 +741,29 @@ impl Book {
     pub(crate) fn queued(&self, run: Uuid) -> Vec<Pending> {
         self.pending
             .iter()
-            .filter(|pending| pending.run == run)
+            .filter(|pending| pending.run == run && !self.held.contains(&pending.id))
             .cloned()
             .collect()
     }
 
     /// Every kept note, oldest first.
     pub(crate) fn all_queued(&self) -> Vec<Pending> {
-        self.pending.clone()
+        self.pending
+            .iter()
+            .filter(|pending| !self.held.contains(&pending.id))
+            .cloned()
+            .collect()
+    }
+
+    /// A call's wait holds the kept note `id`, which no one posts until it
+    /// takes it ([`ack`](Self::ack)) or lets it go ([`release`](Self::release)).
+    pub(crate) fn hold(&mut self, id: Uuid) {
+        self.held.insert(id);
+    }
+
+    /// The call's wait let the kept note `id` go, so it goes as a note.
+    pub(crate) fn release(&mut self, id: Uuid) {
+        self.held.remove(&id);
     }
 
     /// The kept note `id` travels as the workflow note `note`, numbered
@@ -758,6 +777,7 @@ impl Book {
     /// The runs have been given the notes `ids`. Returns whether any was
     /// kept.
     pub(crate) fn ack(&mut self, ids: &[Uuid]) -> bool {
+        self.held.retain(|id| !ids.contains(id));
         let before = self.pending.len();
         self.pending.retain(|pending| !ids.contains(&pending.id));
         self.pending.len() != before

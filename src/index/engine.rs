@@ -294,6 +294,56 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// How often a wait for an index's build lock looks at its stop.
+const STOP_POLL: Duration = Duration::from_millis(20);
+
+/// Takes `build_lock`, the admission of a build, waiting for it until
+/// `stop` fires, or `None` once it fired. Without a stop it waits as long
+/// as the lock is held. A caller does nothing a build needs before it has
+/// the lock, so one stopped while it waits changes nothing, and once it has
+/// the lock its build runs to its end.
+fn lock_unless_stopped<'a>(
+    build_lock: &'a Mutex<()>,
+    stop: Option<&StopSignal>,
+) -> Option<MutexGuard<'a, ()>> {
+    match stop {
+        Some(stop) => lock_unless(build_lock, || stop.is_stopped()),
+        None => Some(lock(build_lock)),
+    }
+}
+
+/// [`lock_unless_stopped`] for a caller whose stop `stopped` tells.
+fn lock_unless(build_lock: &Mutex<()>, stopped: impl Fn() -> bool) -> Option<MutexGuard<'_, ()>> {
+    loop {
+        if stopped() {
+            return None;
+        }
+        match build_lock.try_lock() {
+            Ok(guard) => return (!stopped()).then_some(guard),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => {
+                return (!stopped()).then(|| poisoned.into_inner());
+            }
+            Err(std::sync::TryLockError::WouldBlock) => std::thread::sleep(STOP_POLL),
+        }
+    }
+}
+
+/// An error once `stop` has fired, for work that ends there.
+pub(crate) fn check_stop(stop: Option<&StopSignal>) -> Result<(), String> {
+    match stop {
+        Some(stop) if stop.is_stopped() => Err(stopped(Some(stop))),
+        _ => Ok(()),
+    }
+}
+
+/// What a creation stopped before it built says.
+fn stopped(stop: Option<&StopSignal>) -> String {
+    let why = stop
+        .and_then(StopSignal::reason)
+        .unwrap_or_else(|| "no reason given".into());
+    format!("the index wasn't built, since the call was stopped ({why})")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Caller {
     /// A tool call or command waits for another process's build.
@@ -1682,13 +1732,19 @@ impl Indexes {
 
     // ----- building -----
 
+    /// Builds once it has the build lock, unless `stop` fires first, so a
+    /// call stopped before then changes nothing. Once it has the lock, the
+    /// build runs to its end.
     fn build(
         &self,
         entry: &Entry,
         manifest: &Manifest,
         caller: Caller,
+        stop: Option<&StopSignal>,
     ) -> Result<BuildRecord, String> {
-        let _guard = lock(&entry.build_lock);
+        let Some(_guard) = lock_unless_stopped(&entry.build_lock, stop) else {
+            return Err(stopped(stop));
+        };
         self.build_locked(entry, manifest, caller)
     }
 
@@ -2090,6 +2146,15 @@ impl Indexes {
     }
 
     /// Stops the index's watcher thread and returns it to join.
+    /// Watches the index again after a creation that stopped its watcher
+    /// ended early, as its `manifest` says.
+    fn watch_again(self: &Arc<Self>, entry: &Arc<Entry>, manifest: &Manifest) {
+        let lifetime = manifest.lifetime.clone().unwrap_or(Lifetime::Keep);
+        if self.should_watch(manifest, &lifetime) {
+            self.start_watch(entry);
+        }
+    }
+
     fn stop_watch(&self, entry: &Entry) -> Option<JoinHandle<()>> {
         let watch = lock(&entry.watcher).take()?;
         watch.stop.store(true, Ordering::SeqCst);
@@ -2123,8 +2188,12 @@ impl Indexes {
                     std::thread::sleep(Duration::from_millis(200));
                     continue;
                 }
+                // (A creation may stop this watcher while it holds the lock,
+                // and changes the settings it read.)
                 let opened = {
-                    let _guard = lock(&entry.build_lock);
+                    let Some(_guard) = lock_unless(&entry.build_lock, stopped) else {
+                        break;
+                    };
                     monitor::open_changes(
                         &manifest.root,
                         &entry.layout,
@@ -2233,8 +2302,10 @@ impl Indexes {
                         .last_build_end
                         .is_none_or(|at| at.elapsed() >= self.timing.min_interval)
             };
-            if due && !stopped() {
-                match self.build(entry, &manifest, Caller::Background) {
+            if due && let Some(guard) = lock_unless(&entry.build_lock, stopped) {
+                let built = self.build_locked(entry, &manifest, Caller::Background);
+                drop(guard);
+                match built {
                     Ok(record) => {
                         self.event(&format!(
                             "Rebuilt {name}, {} ({:.1} s)",
@@ -2268,8 +2339,15 @@ impl Indexes {
     /// rebuilds when anything did, and acknowledges. Skipped when this process
     /// watches it, when another process does, or when it was reconciled recently.
     /// The build, if one ran.
-    fn reconcile(&self, entry: &Entry, manifest: &Manifest) -> Result<Option<BuildRecord>, String> {
-        let _guard = lock(&entry.build_lock);
+    fn reconcile(
+        &self,
+        entry: &Entry,
+        manifest: &Manifest,
+        stop: Option<&StopSignal>,
+    ) -> Result<Option<BuildRecord>, String> {
+        let Some(_guard) = lock_unless_stopped(&entry.build_lock, stop) else {
+            return Err(stopped(stop));
+        };
         {
             let mut live = lock(&entry.live);
             if live.watch.active() {
@@ -2333,7 +2411,14 @@ impl Indexes {
 
     /// Before a search, rebuilds a watched index with pending changes when its
     /// builds are quick, or reconciles an unwatched one. Notes go to `notes`.
-    fn freshen(self: &Arc<Self>, entry: &Arc<Entry>, manifest: &Manifest, notes: &mut Vec<String>) {
+    fn freshen(
+        self: &Arc<Self>,
+        entry: &Arc<Entry>,
+        manifest: &Manifest,
+        notes: &mut Vec<String>,
+        stop: Option<&Arc<StopSignal>>,
+    ) {
+        let check = stop.map(Arc::as_ref);
         let (watch, dirty, last_secs) = {
             let live = lock(&entry.live);
             (live.watch.clone(), live.dirty, live.last_build_secs)
@@ -2342,7 +2427,7 @@ impl Indexes {
         if watch.active() {
             let quick = last_secs.is_some_and(|secs| secs <= self.timing.sync_rebuild_max);
             if dirty && quick {
-                match self.build(entry, manifest, Caller::Interactive) {
+                match self.build(entry, manifest, Caller::Interactive, check) {
                     Ok(_) => {
                         self.request_embed(entry, None, false);
                     }
@@ -2351,7 +2436,7 @@ impl Indexes {
             }
             return;
         }
-        match self.reconcile(entry, manifest) {
+        match self.reconcile(entry, manifest, check) {
             Ok(Some(record)) => {
                 notes.push(format!(
                     "{name} was rebuilt before searching, as files changed since it was last built ({:.1} s)",
@@ -2369,7 +2454,7 @@ impl Indexes {
                         FRESHEN_EMBED_TOKENS,
                         RecordMode::SpendOnly,
                         None,
-                        None,
+                        stop.cloned(),
                     ) {
                         Ok(summary) if summary.cap_reached => notes.push(format!(
                             "{name} has vectors for {}/{} chunks, and the rest are found by keywords until an interactive Arko monitors it (or `arko index embed`)",
@@ -2411,6 +2496,7 @@ impl Indexes {
         session: Option<&str>,
         run: Option<&str>,
         notes: &mut Vec<String>,
+        stop: Option<&Arc<StopSignal>>,
     ) -> Result<Found, String> {
         let kind = main.manifest.kind;
         let id = store::index_id(wt_index_root, kind);
@@ -2422,7 +2508,11 @@ impl Indexes {
         }
         let entry = self.entry(&layout);
         let created_manifest = {
-            let _build_guard = lock(&entry.build_lock);
+            // (Its entry stays, since another search may hold it.)
+            let check = stop.map(Arc::as_ref);
+            let Some(_build_guard) = lock_unless_stopped(&entry.build_lock, check) else {
+                return Err(stopped(check));
+            };
             // Re-check under build_lock in case a concurrent search just created it.
             if let Ok(manifest) = store::load_manifest(&layout.dir)
                 && manifest.last_build.is_some()
@@ -2503,9 +2593,9 @@ impl Indexes {
                     store::load_manifest(&layout.dir).unwrap_or(manifest)
                 }
                 Err(error) => {
+                    // (Its entry stays, since another search may wait on it.)
                     if !error.contains("already in use") {
                         let _ = std::fs::remove_dir_all(&layout.dir);
-                        lock(&self.entries).remove(&id);
                     }
                     return Err(format!(
                         "building worktree index {} failed ({error})",
@@ -2527,7 +2617,7 @@ impl Indexes {
                     FRESHEN_EMBED_TOKENS,
                     RecordMode::SpendOnly,
                     None,
-                    None,
+                    stop.cloned(),
                 ) {
                     Ok(summary) if summary.cap_reached => notes.push(format!(
                         "{} has vectors for {}/{} chunks, and the rest are found by keywords until `arko index embed` runs",
@@ -2561,6 +2651,7 @@ impl Indexes {
         session: Option<&str>,
         run: Option<&str>,
         notes: &mut Vec<String>,
+        stop: Option<&Arc<StopSignal>>,
     ) -> Result<Vec<Found>, String> {
         let all = self.all();
         if let Some(name) = named {
@@ -2623,7 +2714,7 @@ impl Indexes {
                             let wt_root = wt_root_for_main(&wt, &main.manifest.root);
                             if wt_root.is_dir() {
                                 targets.push(self.ensure_worktree_index(
-                                    main, &wt, &wt_root, session, run, notes,
+                                    main, &wt, &wt_root, session, run, notes, stop,
                                 )?);
                             }
                         }
@@ -2651,7 +2742,7 @@ impl Indexes {
                 let wt_root = wt_root_for_main(&wt, &main.manifest.root);
                 if wt_root.is_dir() && (place.starts_with(&wt_root) || wt_root.starts_with(place)) {
                     let ensured =
-                        self.ensure_worktree_index(main, &wt, &wt_root, session, run, notes)?;
+                        self.ensure_worktree_index(main, &wt, &wt_root, session, run, notes, stop)?;
                     if seen_ids.insert(ensured.layout.id()) {
                         targets.push(ensured);
                     }
@@ -2698,6 +2789,18 @@ impl Indexes {
         self: &Arc<Self>,
         args: &SearchArgs,
     ) -> Result<SearchOutput, String> {
+        self.search_stopping_with(args, None)
+    }
+
+    /// [`search_blocking`](Self::search_blocking), whose builds before it
+    /// searches stop when `stop` fires (the call was stopped).
+    pub(crate) fn search_stopping_with(
+        self: &Arc<Self>,
+        args: &SearchArgs,
+        stop: Option<&Arc<StopSignal>>,
+    ) -> Result<SearchOutput, String> {
+        let check = || check_stop(stop.map(Arc::as_ref));
+        check()?;
         let query = args.query.trim();
         if query.is_empty() {
             return Err("the query is empty".into());
@@ -2752,7 +2855,9 @@ impl Indexes {
             args.created_by_session.as_deref(),
             args.created_by_run.as_deref(),
             &mut output.notes,
+            stop,
         )?;
+        check()?;
         let language = args
             .language
             .as_deref()
@@ -2787,9 +2892,10 @@ impl Indexes {
             if let Some(language) = language {
                 filter = filter.with_language(language.to_ascii_lowercase());
             }
-            self.touch_last_search(&target.layout);
             let entry = self.entry(&target.layout);
-            self.freshen(&entry, &target.manifest, &mut output.notes);
+            self.freshen(&entry, &target.manifest, &mut output.notes, stop);
+            check()?;
+            self.touch_last_search(&target.layout);
             let manifest = store::load_manifest(&target.layout.dir)
                 .unwrap_or_else(|_| target.manifest.clone());
             let query = Query {
@@ -2839,10 +2945,13 @@ impl Indexes {
             && output.hits.is_empty()
             && let Some(language) = language
         {
-            let mut wider = self.search_blocking(&SearchArgs {
-                language: None,
-                ..args.clone()
-            })?;
+            let mut wider = self.search_stopping_with(
+                &SearchArgs {
+                    language: None,
+                    ..args.clone()
+                },
+                stop,
+            )?;
             if !wider.hits.is_empty() {
                 wider.query_tokens += output.query_tokens;
                 wider.notes.push(format!(
@@ -3417,10 +3526,18 @@ impl Indexes {
             .embed
             .unwrap_or_else(|| existing.as_ref().is_none_or(|manifest| manifest.embed));
         let entry = self.entry(&layout);
-        // A watcher with the old settings stops, and it restarts with the new ones.
-        if let Some(thread) = self.stop_watch(&entry) {
-            let _ = thread.join();
-        }
+        // Another build of the index may run, and a stop that comes while
+        // this waits for it leaves the index as it was.
+        let Some(build_guard) = lock_unless_stopped(&entry.build_lock, stop.as_deref()) else {
+            return Err(stopped(stop.as_deref()));
+        };
+        // Read again with the lock held, since a creation before this one may
+        // have built the index meanwhile.
+        let existing = store::load_manifest(&layout.dir).ok();
+        // A watcher with the old settings stops, and it restarts with the new
+        // ones. It waits for the lock watching its stop, so it ends once the
+        // build is done.
+        let old_watcher = self.stop_watch(&entry);
         if existing
             .as_ref()
             .is_some_and(|manifest| manifest.embed && !embed)
@@ -3479,7 +3596,7 @@ impl Indexes {
         };
         let mut notes = Vec::new();
         let built = {
-            let _guard = lock(&entry.build_lock);
+            let _guard = build_guard;
             // The watcher's state is brought up to date with the build, so that
             // watching (now or later) starts from it.
             let opened = monitor::open_changes(
@@ -3489,7 +3606,7 @@ impl Indexes {
                 kind == Kind::Docs,
                 self.timing.force_polling,
             );
-            match opened {
+            let built = match opened {
                 Ok(mut changes) => {
                     let last = monitor::drain(changes.as_mut());
                     let built = self.build_locked(&entry, &manifest, Caller::Interactive);
@@ -3515,14 +3632,24 @@ impl Indexes {
                     notes.push(format!("the watcher failed ({error})"));
                     self.build_locked(&entry, &manifest, Caller::Interactive)
                 }
+            };
+            // A first build that failed leaves nothing, removed while the
+            // lock is held, so a creation after it keeps what it builds. (The
+            // entry stays, since another creation may wait on it.)
+            if built.is_err() && existing.is_none() {
+                let _ = std::fs::remove_dir_all(&layout.dir);
             }
+            built
         };
+        if let Some(thread) = old_watcher {
+            let _ = thread.join();
+        }
         let record = match built {
             Ok(record) => record,
             Err(error) => {
-                if existing.is_none() {
-                    let _ = std::fs::remove_dir_all(&layout.dir);
-                    lock(&self.entries).remove(&id);
+                if existing.is_some() {
+                    // Its published generation stays, and so does watching it.
+                    self.watch_again(&entry, &manifest);
                 }
                 return Err(format!("building the index failed ({error})"));
             }
@@ -3606,7 +3733,12 @@ impl Indexes {
         let name = found.manifest.name.clone();
         match action {
             Action::Rebuild => {
-                let record = self.build(&entry, &found.manifest, Caller::Interactive)?;
+                let record = self.build(
+                    &entry,
+                    &found.manifest,
+                    Caller::Interactive,
+                    stop.as_deref(),
+                )?;
                 let mut text = format!(
                     "Rebuilt {name} with {} ({:.1} s). {}.",
                     fmt_counted(record.chunks, "chunk", "chunks"),
@@ -3636,7 +3768,7 @@ impl Indexes {
                     ));
                 }
                 let mut lines = Vec::new();
-                let (manifest, record) = self.ensure_dense(&found)?;
+                let (manifest, record) = self.ensure_dense(&found, stop.as_deref())?;
                 if let Some(record) = record {
                     lines.push(format!(
                         "Rebuilt {name} with embeddings enabled ({}).",
@@ -3732,6 +3864,7 @@ impl Indexes {
     pub(crate) fn ensure_dense(
         &self,
         found: &Found,
+        stop: Option<&StopSignal>,
     ) -> Result<(Manifest, Option<BuildRecord>), String> {
         let entry = self.entry(&found.layout);
         let lexical = index2::dense_info(&entry.layout.state())
@@ -3741,13 +3874,18 @@ impl Indexes {
         if found.manifest.embed && !lexical {
             return Ok((found.manifest.clone(), None));
         }
+        // Turned on only once the build may run, so a stop before then
+        // changes nothing.
+        let Some(_guard) = lock_unless_stopped(&entry.build_lock, stop) else {
+            return Err(stopped(stop));
+        };
         let manifest = self
             .update_manifest(&found.layout, |m| {
                 m.embed = true;
                 m.cap_reached = false;
             })
             .ok_or("the index's manifest can't be read")?;
-        let record = self.build(&entry, &manifest, Caller::Interactive)?;
+        let record = self.build_locked(&entry, &manifest, Caller::Interactive)?;
         Ok((manifest, Some(record)))
     }
 
@@ -3798,7 +3936,7 @@ impl Indexes {
     pub(crate) fn update_of(&self, found: &Found) -> Result<Option<BuildRecord>, String> {
         let entry = self.entry(&found.layout);
         lock(&entry.live).last_reconcile = None;
-        self.reconcile(&entry, &found.manifest)
+        self.reconcile(&entry, &found.manifest, None)
     }
 
     #[cfg(feature = "tui")]
@@ -3807,6 +3945,7 @@ impl Indexes {
             &self.entry(&found.layout),
             &found.manifest,
             Caller::Interactive,
+            None,
         )
     }
 

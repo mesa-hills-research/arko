@@ -185,8 +185,12 @@ async fn run_and_show(code: &str) -> (String, Vec<String>) {
 /// limit on the code's size counts the blank lines too.
 #[tokio::test]
 async fn code_runs_as_written_and_its_errors_count_lines_as_its_block_shows_them() {
-    let (result, shown) = run_and_show("\n  \n  const a = 1;\n\n  throw new Error('boom');\n\n").await;
-    assert!(result.contains("The code threw on line 3: Error: boom"), "{result}");
+    let (result, shown) =
+        run_and_show("\n  \n  const a = 1;\n\n  throw new Error('boom');\n\n").await;
+    assert!(
+        result.contains("The code threw on line 3: Error: boom"),
+        "{result}"
+    );
     assert_eq!(shown, ["  const a = 1;\n\n  throw new Error('boom');"]);
     let (result, shown) = run_and_show("\n  --> a comment\nreturn 42;\n").await;
     assert_eq!(result, "42");
@@ -200,13 +204,22 @@ async fn code_runs_as_written_and_its_errors_count_lines_as_its_block_shows_them
     assert_eq!(shown, ["  return JSON.stringify(`a  \n\n b`);"]);
     // An unfinished statement's error comes after the last line shown.
     let (result, shown) = run_and_show("\n\nconst a =\n  \n\n\n\n").await;
-    assert!(result.contains("The code has a syntax error at its end ("), "{result}");
+    assert!(
+        result.contains("The code has a syntax error at its end ("),
+        "{result}"
+    );
     assert_eq!(shown, ["const a ="]);
     // A line separator in a string stays, so the block runs as the code.
     let code = "return `a\u{2028}b`.charCodeAt(1);";
     let (result, shown) = run_and_show(code).await;
-    assert_eq!((result.as_str(), &shown[..]), ("8232", &[code.to_string()][..]));
-    let code = format!("{}\nreturn 42;", " ".repeat(crate::code_mode::MAX_CODE_BYTES));
+    assert_eq!(
+        (result.as_str(), &shown[..]),
+        ("8232", &[code.to_string()][..])
+    );
+    let code = format!(
+        "{}\nreturn 42;",
+        " ".repeat(crate::code_mode::MAX_CODE_BYTES)
+    );
     let (result, _) = run_and_show(&code).await;
     assert!(result.contains("over the 100 KB"), "{result}");
 }
@@ -270,7 +283,7 @@ async fn a_session_with_code_reaches_the_tools_code_calls_only_from_code() {
     let first = bodies.lock().unwrap()[0].clone();
     let tools = offered(&first);
     assert!(tools.contains(&RUN_CODE.to_string()), "{tools:?}");
-    for name in crate::code_mode::CALLABLE {
+    for name in crate::code_mode::CODE_ONLY {
         assert!(!tools.contains(&name.to_string()), "{name}: {tools:?}");
     }
     let description = offered_description(&first, RUN_CODE);
@@ -1213,4 +1226,51 @@ async fn from_code_a_call_that_needs_approval_is_refused_instead_of_waiting() {
         "{result}"
     );
     assert!(!harness.settings.workspace.join("approved.txt").exists());
+}
+
+/// Code calls every tool its agent has but those that end its turn or task:
+/// here it keeps a note, which the session keeps as it keeps the agent's.
+#[tokio::test]
+async fn code_calls_every_tool_but_those_that_end_the_turn() {
+    let temp = tempfile::tempdir().unwrap();
+    let bodies: Bodies = Arc::default();
+    let server = model_running(
+        "const names = Object.keys(tools).sort();\n\
+         const kept = await tools.keep_note({ text: 'Check the build.' });\n\
+         return JSON.stringify({ names, kept });",
+        &bodies,
+    )
+    .await;
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
+    let _managers = equip(&mut harness, Tools::Both, |_| {});
+    run_turn(&mut harness, &mut inputs).await;
+    let result: serde_json::Value = serde_json::from_str(&run_result(&bodies)).unwrap();
+    let names: Vec<&str> = result["names"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| name.as_str().unwrap())
+        .collect();
+    for name in [
+        "ask_user",
+        "close_questions",
+        "keep_note",
+        "mcp",
+        "message_user",
+        "read_file",
+        "shell",
+        "terminal_start",
+    ] {
+        assert!(names.contains(&name), "{name}: {names:?}");
+    }
+    for name in [RUN_CODE, "complete_task", "handover_report"] {
+        assert!(!names.contains(&name), "{name}: {names:?}");
+    }
+    let kept = result["kept"].as_str().unwrap();
+    assert!(kept.contains("1"), "{kept}");
+    let notes = harness.kept.list().unwrap();
+    assert!(
+        notes.iter().any(|note| note.text == "Check the build."),
+        "{notes:?}"
+    );
 }

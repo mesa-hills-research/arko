@@ -62,6 +62,25 @@
 
 ### Code mode
 
+- Code calls every tool its agent has but `complete_task` and `handover_report`, which end the
+  agent's turn or task. It called only the file tools, the shell and the index searches. Each call
+  passes the checks a direct one does and shows under the run's row, and a message the code sends
+  with `message_user` shows as a message.
+- `ask_user` from code gives the code the user's answer. A wait in code (`wait_for_agents`,
+  `terminal_control`'s wait, `ask_user`) ends when a message or note reaches the agent, as a direct
+  one does, with the tool's own result.
+- A run whose code makes the same call and gets the same result again and again, at once and with
+  nothing new between, stops at the 11th, and the error names the call and says how to end the
+  loop. Loops whose rounds bring something new, or wait, run on.
+- `index_create`, `index_manage` and `index_search` stopped while another build of the index runs
+  change nothing. A build that has started runs to its end, and a call stopped meanwhile says
+  "The index build goes on in the background."
+- The code runner hands a tool's result to the code as a string, where its JavaScript engine
+  parsed it from JSON again. With an 8 MB result, the runner's part of the run takes 23 ms where it
+  took 33 ms, and its engine holds 8 MB of the result instead of 16 MB.
+- On Sandbolt 0.2.0, ten million loop steps take 123 ms (126 ms before), a run starts in 2.5 ms
+  (2.6 ms) and making an 8 MB string takes 17.4 ms (17.8 ms). A JSON round trip of 100,000
+  objects takes 80 ms, up from 77 ms. Code has Temporal, with the ISO calendar, and still no Intl.
 - `/tools classic|both|code` changes the tools in a running conversation. The next message reads
   the whole conversation without the prompt cache. New workers get the new tools.
 - A code run's block shows its code without the blank lines it starts with and the white space it
@@ -95,6 +114,11 @@
   either way.
 - A double click on "… N more lines" selects a word and leaves the view where it was. It used to
   move the view up by the lines the first click opened.
+
+### Dependencies
+
+- Sandbolt 0.2.0 in place of 0.1.1, built without Intl, which would add about 13 MB to the
+  program.
 
 ### For apps
 

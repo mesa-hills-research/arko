@@ -145,6 +145,9 @@ fn runner() {
 struct FakeGate {
     records: Mutex<Vec<NestedRecord>>,
     calls: AtomicUsize,
+    /// The calls of `poll`, which says "running" nine times, then "almost"
+    /// nine times, then "done".
+    polls: AtomicUsize,
     blocked: AtomicBool,
     dropped: Arc<AtomicBool>,
     release: tokio::sync::Notify,
@@ -173,6 +176,14 @@ impl Gate for FakeGate {
         let text = serde_json::to_string(&params).unwrap();
         match tool {
             "refuse" => NestedOutcome::Refused("Refused: not from here.".into()),
+            "fail" => NestedOutcome::Failed("No such file.".into()),
+            "poll" => NestedOutcome::Finished(ToolOutput::text(
+                match self.polls.fetch_add(1, Ordering::SeqCst) + 1 {
+                    1..=9 => "running",
+                    10..=18 => "almost",
+                    _ => "done",
+                },
+            )),
             "halt" => NestedOutcome::Halted("Budget exhausted.".into()),
             "big" => NestedOutcome::Finished(ToolOutput::text("x".repeat(9 * MB as usize))),
             "large" => NestedOutcome::Finished(ToolOutput::text("x".repeat(7 * MB as usize))),
@@ -229,6 +240,8 @@ fn start(code: &str, limits: Limits) -> Start {
         code: code.into(),
         tools: [
             "echo",
+            "poll",
+            "fail",
             "block",
             "refuse",
             "halt",
@@ -1026,4 +1039,186 @@ async fn start_time() {
         "a run of `return 1` in a child, 20 runs: median {:?}, fastest {:?}, slowest {:?}",
         times[10], times[0], times[19]
     );
+}
+
+/// Runs `code` with `gate`, under the usual limits.
+async fn run_on(code: &str, gate: &FakeGate) -> Run {
+    run_with(code, limits(), gate, Duration::from_secs(60)).await
+}
+
+/// The call that repeated in a run `ran` that made no progress.
+fn repeated(ran: &Run) -> &super::Repeated {
+    match &ran.outcome {
+        Outcome::NoProgress(repeated) => repeated,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Code that makes the same call and gets the same answer at once over and
+/// over is stopped after eleven of them, and the error names the call and
+/// its result and says how to end the loop. A failing call counts too.
+#[tokio::test]
+async fn the_same_call_over_and_over_stops_the_run() {
+    let gate = FakeGate::default();
+    let ran = run_on(
+        "while (true) { await tools.echo({ message: 'Still here.' }); }",
+        &gate,
+    )
+    .await;
+    let call = repeated(&ran);
+    assert_eq!(
+        (call.tool.as_str(), call.times, call.failed),
+        ("echo", super::REPEATS + 1, false)
+    );
+    assert_eq!(gate.calls.load(Ordering::SeqCst), 11);
+    let error =
+        crate::code_mode::tool::words::result(&ran, 60, &crate::code_mode::shown("x")).unwrap_err();
+    assert!(
+        error.starts_with("The run was stopped, since the code made the same call 11 times and got the same result each time"),
+        "{error}"
+    );
+    assert!(
+        error.contains(
+            r#"tools.echo({"message":"Still here."}), and it returned "{"message":"Still here."}""#
+        ),
+        "{error}"
+    );
+    assert!(
+        error.contains("bound the loop (for (let i = 0; i < 5; i++))"),
+        "{error}"
+    );
+    let gate = FakeGate::default();
+    let ran = run_on(
+        "while (true) { try { await tools.fail({ path: 'a.txt' }); } catch (e) {} }",
+        &gate,
+    )
+    .await;
+    let call = repeated(&ran);
+    assert!(call.failed && call.result == "No such file.", "{call:?}");
+}
+
+/// A loop of two calls whose results never change, such as a message sent
+/// and a poll, is stopped after eleven rounds.
+#[tokio::test]
+async fn a_cycle_that_never_changes_stops_the_run() {
+    let gate = FakeGate::default();
+    let ran = run_on(
+        "while (true) {\n  await tools.echo({ send: 'ping' });\n  await tools.echo({ poll: 1 });\n}",
+        &gate,
+    )
+    .await;
+    assert_eq!(repeated(&ran).args, r#"{"poll":1}"#);
+    assert_eq!(gate.calls.load(Ordering::SeqCst), 22);
+}
+
+/// Loops whose rounds bring something new never stop, however long they
+/// run: one over a range whose calls use its index, one over a list of
+/// files, and a send and poll whose poll changes and then ends.
+#[tokio::test]
+async fn loops_that_make_progress_run_to_their_end() {
+    let gate = FakeGate::default();
+    let ran = run_on(
+        "for (let i = 0; i < 20; i++) { await tools.echo({ page: i }); }\nreturn 'paged';",
+        &gate,
+    )
+    .await;
+    assert_eq!(returned(&ran), "paged");
+    let ran = run_on(
+        "const files = Array.from({ length: 40 }, (_, i) => `src/f${i}.rs`);\n\
+         for (const path of files) { await tools.echo({ path }); await tools.echo({ list: 'src' }); }\n\
+         return files.length;",
+        &gate,
+    )
+    .await;
+    assert_eq!(returned(&ran), "40");
+    let ran = run_on(
+        "let rounds = 0;\nlet state;\n\
+         do {\n  await tools.echo({ send: 'ping' });\n  state = await tools.poll({});\n  rounds++;\n} while (state !== 'done');\n\
+         return rounds;",
+        &gate,
+    )
+    .await;
+    assert_eq!(returned(&ran), "19");
+}
+
+/// A repeat that waited, such as a poll that sleeps between tries, counts
+/// for nothing, since time passed between its rounds, and a new call
+/// starts the count again.
+#[test]
+fn a_repeat_that_waited_or_a_new_call_starts_nothing_and_ends_the_count() {
+    let answer = |text: &str| crate::code_mode::protocol::Answer {
+        id: 1,
+        ok: true,
+        text: text.into(),
+        refused: false,
+    };
+    let asked = || super::Asked {
+        tool: "shell".into(),
+        args: r#"{"command":"sleep 5; cat state"}"#.into(),
+    };
+    let mut progress = super::Progress::default();
+    for _ in 0..100 {
+        assert!(
+            progress
+                .after(asked(), &answer("running"), super::WAITED)
+                .is_none()
+        );
+    }
+    let mut progress = super::Progress::default();
+    let quick = Duration::from_millis(5);
+    for round in 0..50 {
+        // Nine repeats, then something new.
+        let text = format!("state {}", round / 10);
+        assert!(
+            progress.after(asked(), &answer(&text), quick).is_none(),
+            "{round}"
+        );
+    }
+}
+
+/// A loop that waits between its quick checks is a poll, which runs on
+/// while time passes. Ten calls in a row of one seen long before pass, and
+/// the eleventh stops the run.
+#[test]
+fn a_wait_starts_the_count_again_and_eleven_in_a_row_stop() {
+    let answer = |text: &str| crate::code_mode::protocol::Answer {
+        id: 1,
+        ok: true,
+        text: text.into(),
+        refused: false,
+    };
+    let asked = |tool: &str| super::Asked {
+        tool: tool.into(),
+        args: "{}".into(),
+    };
+    let quick = Duration::from_millis(5);
+    let mut progress = super::Progress::default();
+    for round in 0..50 {
+        let check = progress.after(asked("terminal_status"), &answer("running"), quick);
+        assert!(check.is_none(), "round {round}");
+        let wait = progress.after(asked("terminal_control"), &answer("running"), super::WAITED);
+        assert!(wait.is_none(), "round {round}");
+    }
+    let mut progress = super::Progress::default();
+    assert!(
+        progress
+            .after(asked("check"), &answer("once"), quick)
+            .is_none()
+    );
+    for other in 0..20 {
+        let new = asked(&format!("other {other}"));
+        assert!(progress.after(new, &answer("new"), quick).is_none());
+    }
+    for time in 1..=10 {
+        assert!(
+            progress
+                .after(asked("check"), &answer("once"), quick)
+                .is_none(),
+            "call {time}"
+        );
+    }
+    let stopped = progress
+        .after(asked("check"), &answer("once"), quick)
+        .unwrap();
+    assert_eq!(stopped.times, 11);
 }

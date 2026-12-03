@@ -991,6 +991,7 @@ impl Engine {
         let asker = Arc::new(Asker {
             questions: interactive.then_some(questions_sender),
             feed: Some(feed.clone()),
+            workflow: Default::default(),
             approvals: crate::approvals::Approvals::new(
                 Some(feed.clone()),
                 interactive,

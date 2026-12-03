@@ -271,7 +271,8 @@ fn a_promise_nothing_settles_ends_the_run() {
 /// The global object holds the language's own names, the few of the web's
 /// that Sandbolt has as QuickJS-ng does (`performance`, `DOMException`,
 /// `atob`, `btoa`, `queueMicrotask`), and the prelude's. An engine update
-/// that adds a name fails here.
+/// that adds a name fails here. (`ShadowRealm` imports through the module
+/// loader, and the engine has none.)
 #[test]
 fn the_global_object_holds_only_the_allowed_names() {
     let names = returned(&run(
@@ -283,8 +284,9 @@ fn the_global_object_holds_only_the_allowed_names() {
          BigUint64Array Boolean DOMException DataView Date DisposableStack Error EvalError \
          FinalizationRegistry Float16Array Float32Array Float64Array Function Infinity \
          Int16Array Int32Array Int8Array InternalError Iterator JSON Map Math NaN Number Object \
-         Promise Proxy RangeError ReferenceError Reflect RegExp Set SharedArrayBuffer String \
-         SuppressedError Symbol SyntaxError TypeError URIError Uint16Array Uint32Array \
+         Promise Proxy RangeError ReferenceError Reflect RegExp Set ShadowRealm \
+         SharedArrayBuffer String SuppressedError Symbol SyntaxError Temporal TypeError \
+         URIError Uint16Array Uint32Array \
          Uint8Array Uint8ClampedArray WeakMap WeakRef WeakSet __rethrow __run __settle atob btoa \
          console decodeURI decodeURIComponent encodeURI encodeURIComponent escape eval \
          globalThis isFinite isNaN parseFloat parseInt performance queueMicrotask tools \
@@ -300,6 +302,10 @@ fn the_global_object_holds_only_the_allowed_names() {
 fn import_rejects_and_atomics_wait_throws() {
     let ran = run("try { await import('fs'); return 'loaded'; } catch (e) { return 'rejected'; }");
     assert_eq!(returned(&ran), "rejected");
+    let ran = run(
+        "try { await new ShadowRealm().importValue('fs', 'readFileSync'); return 'loaded'; } catch (e) { return e.constructor.name; }",
+    );
+    assert_eq!(returned(&ran), "TypeError");
     let ran = run(
         "try { return Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); } catch (e) { return 'threw'; }",
     );

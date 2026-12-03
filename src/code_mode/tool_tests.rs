@@ -80,7 +80,7 @@ fn under_code_the_description_declares_the_tools_and_is_its_golden() {
     let tool = RunCodeTool::new(arko_definitions());
     let definition = tool.offered_definition(&tool_config(super::super::Tools::Code));
     let description = &definition.description;
-    for name in super::super::CALLABLE
+    for name in super::super::CODE_ONLY
         .iter()
         .filter(|name| **name != arko_agents::builtins::APPLY_DIFF_TOOL_NAME)
     {
@@ -143,13 +143,23 @@ fn the_description_is_its_golden() {
     assert!(!definition.read_only && !definition.parallel_safe);
 }
 
+/// Code calls every tool its agent has, so the description names only those
+/// it can't call, under either setting.
 #[test]
-fn the_description_names_only_the_tools_the_session_has() {
-    let tool = RunCodeTool::new(["read_file", "shell", "terminal_start"].map(named));
-    assert!(
-        tool.description()
-            .contains("The tools it can call are read_file and shell.")
-    );
+fn the_description_names_the_tools_code_cant_call() {
+    let tool = RunCodeTool::new(arko_definitions());
+    for tools in [super::super::Tools::Both, super::super::Tools::Code] {
+        let description = tool.offered_definition(&tool_config(tools)).description;
+        assert!(
+            description
+                .contains("but complete_task and handover_report, which end your turn or task."),
+            "{tools:?}"
+        );
+        assert!(
+            !description.contains("The tools it can call are"),
+            "{tools:?}"
+        );
+    }
 }
 
 #[test]

@@ -406,6 +406,23 @@ struct WaitClaimInner {
     state: AtomicU8,
     registered: AtomicBool,
     notify: Notify,
+    /// The wait is a call's (code that asked), which takes the answer
+    /// itself, so it reaches the agent no other way.
+    in_call: bool,
+    /// The kept notes held for it, until it takes them or lets them go.
+    held: std::sync::Mutex<Holding>,
+}
+
+/// Where a call's wait stands with the notes held for it.
+#[derive(Debug, Default)]
+enum Holding {
+    /// None held yet, and it can take some.
+    #[default]
+    Open,
+    /// These are held for it.
+    Held(Vec<uuid::Uuid>),
+    /// It took them, or is gone, so nothing more is held for it.
+    Gone,
 }
 
 const WAIT_OPEN: u8 = 0;
@@ -415,6 +432,14 @@ const WAIT_WOKEN: u8 = 2;
 impl WaitClaim {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    /// The claim of a call's wait, which takes the answer itself.
+    pub(crate) fn in_call() -> Self {
+        Self(Arc::new(WaitClaimInner {
+            in_call: true,
+            ..WaitClaimInner::default()
+        }))
     }
 
     /// `Harness` claims the wait before posting the answer note so
@@ -438,6 +463,32 @@ impl WaitClaim {
             .state
             .compare_exchange(WAIT_OPEN, WAIT_WOKEN, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
+    }
+
+    /// The kept notes `ids` are held for this wait. False when the wait is
+    /// gone, so nothing can be held for it.
+    pub(crate) fn hold(&self, ids: &[uuid::Uuid]) -> bool {
+        let mut holding = crate::lock(&self.0.held);
+        match &mut *holding {
+            Holding::Gone => false,
+            Holding::Held(held) => {
+                held.extend_from_slice(ids);
+                true
+            }
+            Holding::Open => {
+                *holding = Holding::Held(ids.to_vec());
+                true
+            }
+        }
+    }
+
+    /// The kept notes held for this wait, which it now takes or lets go.
+    /// Nothing is held for it after this.
+    pub(crate) fn take_held(&self) -> Vec<uuid::Uuid> {
+        match std::mem::replace(&mut *crate::lock(&self.0.held), Holding::Gone) {
+            Holding::Held(ids) => ids,
+            Holding::Open | Holding::Gone => Vec::new(),
+        }
     }
 
     /// Whether `Asker` woke this wait on `context_arrived`.
@@ -509,6 +560,32 @@ impl Answering {
         }
     }
 
+    /// The kept notes `ids` are held for this wait, a call's. False when it
+    /// is gone, or isn't a call's.
+    pub(crate) fn hold_notes(&self, ids: &[uuid::Uuid]) -> bool {
+        match self {
+            Self::Claimed(_, claim) => claim.hold(ids),
+            Self::Text(_) => false,
+        }
+    }
+
+    /// The claim of an agent question's wait, which outlives a send.
+    pub(crate) fn claim(&self) -> Option<WaitClaim> {
+        match self {
+            Self::Claimed(_, claim) => Some(claim.clone()),
+            Self::Text(_) => None,
+        }
+    }
+
+    /// Whether the wait is a call's (code that asked), which takes the
+    /// answer itself.
+    pub(crate) fn in_call(&self) -> bool {
+        match self {
+            Self::Text(_) => false,
+            Self::Claimed(_, claim) => claim.0.in_call,
+        }
+    }
+
     /// Sends `text` to the waiting caller. Returns whether it was delivered.
     pub(crate) fn send(self, text: String) -> bool {
         match self {
@@ -548,6 +625,9 @@ pub(crate) struct Asker {
     pub(crate) questions: Option<mpsc::UnboundedSender<Question>>,
     /// The feed, which says which questions are still open.
     pub(crate) feed: Option<crate::remote::Feed>,
+    /// The session's workflow, once open, where an answer a call's wait let
+    /// go is posted as a note at once.
+    pub(crate) workflow: std::sync::Mutex<std::sync::Weak<arko_workflows::Workflow>>,
     /// The approval tray.
     pub(crate) approvals: crate::approvals::Approvals,
 }
@@ -561,6 +641,7 @@ impl Asker {
         run: uuid::Uuid,
         asked: Vec<arko_agents::questions::AskedQuestion>,
         context_arrived: arko_agents::ContextSignal,
+        claim: WaitClaim,
     ) -> Result<String, String> {
         let Some(questions) = &self.questions else {
             return Ok(CANT_ASK.to_string());
@@ -568,8 +649,8 @@ impl Asker {
         let plain = !asked
             .iter()
             .all(|question| crate::questions::is_agent_id(&question.id));
-        let (answer, mut answered) = oneshot::channel();
         if plain {
+            let (answer, answered) = oneshot::channel();
             let question = Question {
                 run,
                 asked,
@@ -581,7 +662,16 @@ impl Asker {
             return Ok(answered.await.unwrap_or_else(|_| NO_ANSWER.to_string()));
         }
         let ids: Vec<String> = asked.iter().map(|asked| asked.id.clone()).collect();
-        let claim = WaitClaim::new();
+        // A call's wait takes the notes the harness holds for it only once
+        // the answer is here, and a wait dropped first lets them go as
+        // notes. (Declared before the answer, so the answer goes first.)
+        let held = Held {
+            run,
+            claim: claim.clone(),
+            feed: self.feed.clone(),
+            workflow: crate::lock(&self.workflow).clone(),
+        };
+        let (answer, mut answered) = oneshot::channel();
         let question = Question {
             run,
             asked,
@@ -590,11 +680,18 @@ impl Asker {
         if questions.send(question).is_err() {
             return Ok(CANT_ASK.to_string());
         }
+        let took = |answer: Result<String, oneshot::error::RecvError>| match answer {
+            Ok(answer) => {
+                held.taken();
+                answer
+            }
+            Err(_) => NO_ANSWER.to_string(),
+        };
         loop {
             tokio::select! {
                 biased;
                 answer = &mut answered => {
-                    return Ok(answer.unwrap_or_else(|_| NO_ANSWER.to_string()));
+                    return Ok(took(answer));
                 }
                 () = context_arrived.arrived() => {
                     // If one of these questions was already settled before
@@ -610,7 +707,7 @@ impl Asker {
                         tokio::select! {
                             biased;
                             answer = &mut answered => {
-                                return Ok(answer.unwrap_or_else(|_| NO_ANSWER.to_string()));
+                                return Ok(took(answer));
                             }
                             () = claim.registered() => continue,
                         }
@@ -618,7 +715,7 @@ impl Asker {
                     if !claim.claim_wake() {
                         // Harness already claimed this wait to send an answer
                         // (posting the answer note fired context_arrived first).
-                        return Ok(answered.await.unwrap_or_else(|_| NO_ANSWER.to_string()));
+                        return Ok(took(answered.await));
                     }
                     if let Some(feed) = &self.feed {
                         feed.questions_unwaited(&ids);
@@ -634,6 +731,53 @@ impl Asker {
     }
 }
 
+/// The kept note the harness holds for a call's wait, which the wait takes
+/// once its answer arrives. Dropped before that (the call was stopped), it
+/// lets the note go, which then reaches the agent as a note.
+struct Held {
+    run: uuid::Uuid,
+    claim: WaitClaim,
+    feed: Option<crate::remote::Feed>,
+    workflow: std::sync::Weak<arko_workflows::Workflow>,
+}
+
+impl Held {
+    /// The answer arrived, so its notes go no other way.
+    fn taken(&self) {
+        let ids = self.claim.take_held();
+        if let Some(feed) = &self.feed
+            && !ids.is_empty()
+        {
+            feed.ack_notes(&ids);
+        }
+    }
+}
+
+impl Drop for Held {
+    /// The wait went without its answer, so its notes are posted now, for
+    /// the agent to read at its next step.
+    fn drop(&mut self) {
+        let ids = self.claim.take_held();
+        let Some(feed) = &self.feed else {
+            return;
+        };
+        if ids.is_empty() {
+            return;
+        }
+        for id in &ids {
+            feed.release_note(*id);
+        }
+        if let Some(workflow) = self.workflow.upgrade() {
+            let posted = crate::asking::post_kept_notes_to(feed, self.run, |note, id| {
+                workflow.post_note_once(id, note)
+            });
+            if let Err(why) = posted {
+                log::warn!("{why}");
+            }
+        }
+    }
+}
+
 /// The answer when the question went unanswered (the turn stopped).
 pub(crate) const NO_ANSWER: &str = "(The user didn't answer.)";
 
@@ -644,8 +788,26 @@ pub(crate) const CANT_ASK: &str = "No one can answer questions in this session (
 impl UserInputHandler for Asker {
     async fn respond(&self, request: UserInputRequest) -> Result<String, String> {
         let asked = asked_of(&request);
-        self.put(request.agent_run_id, asked, request.context_arrived)
-            .await
+        self.put(
+            request.agent_run_id,
+            asked,
+            request.context_arrived,
+            WaitClaim::new(),
+        )
+        .await
+    }
+
+    /// Code waits for the answer, which it gets itself, as its call's
+    /// result, and which then reaches the agent no other way.
+    async fn respond_in_call(&self, request: UserInputRequest) -> Result<String, String> {
+        let asked = asked_of(&request);
+        self.put(
+            request.agent_run_id,
+            asked,
+            request.context_arrived,
+            WaitClaim::in_call(),
+        )
+        .await
     }
 
     /// The questions go to the user, and their answers reach the agent

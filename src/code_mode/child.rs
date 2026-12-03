@@ -101,8 +101,94 @@ pub enum Outcome {
     Died { status: String, stderr: String },
     /// The runner held more memory than it may, and Arko ended it.
     OverMemory,
+    /// The code made the same call and got the same result over and over,
+    /// with no other new call between, so it made no progress.
+    NoProgress(Repeated),
     /// The runner couldn't start, or said something Arko couldn't read.
     Broken(String),
+}
+
+/// The times one call may come back the same way, quickly, with nothing new
+/// between, before the run is taken to make no progress. Code that repeats
+/// a call and gets the same answer at once learns nothing new each time,
+/// so a loop around it never ends unless something bounds it. Ten lets a
+/// bounded retry or a short fixed loop pass, and stops an endless one (such
+/// as a message sent again and again) at its eleventh call.
+pub(super) const REPEATS: u32 = 10;
+
+/// How long a call takes to count as one that waited (a wait with a
+/// timeout, a command that sleeps). Time passed, so the loop around it is
+/// a poll, which the run's own time limit bounds, and the count starts
+/// again.
+pub(super) const WAITED: Duration = Duration::from_secs(1);
+
+/// A call as the progress check knows it, its tool and arguments.
+struct Asked {
+    tool: String,
+    args: String,
+}
+
+impl Asked {
+    fn of(call: &Call) -> Self {
+        Self {
+            tool: call.tool.clone(),
+            args: call.args.to_string(),
+        }
+    }
+}
+
+/// The call that came back the same way over and over, and its result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Repeated {
+    pub tool: String,
+    /// Its arguments as JSON.
+    pub args: String,
+    /// It failed, with `result` saying why.
+    pub failed: bool,
+    pub result: String,
+    /// The times it came the same way with nothing new between.
+    pub times: u32,
+}
+
+/// Whether a run's calls still bring anything new. Something new is a call
+/// whose tool, arguments and result no earlier call of the run had, or a
+/// call that waited. Each counts afresh the calls that follow it, each call
+/// by its tool, arguments and result, and one that comes more than
+/// [`REPEATS`] times stops the run.
+#[derive(Default)]
+struct Progress {
+    /// Each call made, by its tool, arguments and result.
+    seen: std::collections::HashSet<u64>,
+    /// The times each call came since the last new one, by call.
+    times: HashMap<u64, u32>,
+}
+
+impl Progress {
+    /// Counts `asked`, answered with `answer` after `took`. Returns the call
+    /// that came more than [`REPEATS`] times, once one did.
+    fn after(&mut self, asked: Asked, answer: &Answer, took: Duration) -> Option<Repeated> {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (&asked.tool, &asked.args, answer.ok, &answer.text).hash(&mut hasher);
+        let call = hasher.finish();
+        let new = self.seen.insert(call);
+        if new || took >= WAITED {
+            self.times.clear();
+            if new {
+                self.times.insert(call, 1);
+            }
+            return None;
+        }
+        let times = self.times.entry(call).or_default();
+        *times += 1;
+        (*times > REPEATS).then(|| Repeated {
+            tool: asked.tool,
+            args: asked.args,
+            failed: !answer.ok,
+            result: answer.text.clone(),
+            times: *times,
+        })
+    }
 }
 
 /// What a run's calls changed, counted from the calls of tools that don't
@@ -195,6 +281,7 @@ pub async fn run(
     let held = Arc::new(Held::default());
     let mut session = Session {
         gate,
+        progress: Progress::default(),
         allowed: start.tools.clone(),
         calls: 0,
         refusals: 0,
@@ -218,6 +305,8 @@ pub async fn run(
 /// A run's count of its calls.
 struct Session<'a> {
     gate: &'a dyn Gate,
+    /// Whether the code still learns anything from its calls.
+    progress: Progress,
     allowed: Vec<String>,
     calls: u32,
     refusals: u32,
@@ -349,6 +438,8 @@ impl Session<'_> {
                     "The code runner sent more than {MAX_CALLS} calls."
                 ));
             }
+            let asked = Asked::of(&call);
+            let began = Instant::now();
             let answered = tokio::select! {
                 answered = self.answer(call) => answered,
                 // The runner ended while the call ran, so the call is
@@ -358,6 +449,9 @@ impl Session<'_> {
             self.held.give_back(bytes);
             match answered {
                 Answered::Answer(answer) => {
+                    if let Some(repeated) = self.progress.after(asked, &answer, began.elapsed()) {
+                        return Outcome::NoProgress(repeated);
+                    }
                     if let Err(error) = send(&mut pipes.input, &ToChild::Answer(answer)).await {
                         return pipes
                             .ended(format!("Arko couldn't send an answer ({error})"))

@@ -6,9 +6,9 @@
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use sandbolt::api::{EvalOptions, JsEngine};
+use sandbolt::{EvalOptions, JsEngine};
 
-use super::engine::{EngineError, EngineLimits, Frame, Interpreter};
+use super::engine::{Arg, EngineError, EngineLimits, Frame, Interpreter};
 
 /// A Sandbolt engine with its one realm.
 pub struct Sandbolt {
@@ -20,8 +20,8 @@ pub struct Sandbolt {
 impl Interpreter for Sandbolt {
     fn start(
         limits: EngineLimits,
-        stop: Box<dyn FnMut() -> bool>,
-        to_host: Box<dyn FnMut(&str) -> String>,
+        stop: Box<dyn FnMut() -> bool + Send>,
+        to_host: Box<dyn FnMut(&str) -> String + Send>,
     ) -> Result<Self, EngineError> {
         let limits = sandbolt::EngineLimits {
             heap_bytes: limits.heap_bytes,
@@ -46,17 +46,28 @@ impl Interpreter for Sandbolt {
     }
 
     fn eval(&mut self, file: &str, source: &str) -> Result<(), EngineError> {
-        let options = EvalOptions {
-            filename: file.to_string(),
-            strict: true,
-            module: false,
-            ..EvalOptions::default()
-        };
+        let options = EvalOptions::default().with_filename(file).with_strict(true);
         self.run(|engine| engine.eval(source, options))
     }
 
-    fn call(&mut self, function: &str, text: &str) -> Result<(), EngineError> {
-        self.run(|engine| engine.call_global(function, text))
+    fn call(&mut self, function: &str, args: &[Arg<'_>]) -> Result<(), EngineError> {
+        self.run(|engine| {
+            engine.scope(|scope| {
+                let global = scope.global()?;
+                let callee = scope.get(global, function)?;
+                let this = scope.undefined()?;
+                let mut values = Vec::with_capacity(args.len());
+                for arg in args {
+                    values.push(match *arg {
+                        Arg::Text(text) => scope.new_string(text)?,
+                        Arg::Number(number) => scope.number(number)?,
+                        Arg::Bool(value) => scope.boolean(value)?,
+                    });
+                }
+                scope.call(callee, this, &values)?;
+                Ok(())
+            })
+        })
     }
 
     fn run_jobs(&mut self) -> Result<(), EngineError> {
@@ -148,7 +159,7 @@ mod tests {
             .eval("prelude.js", "globalThis.f = () => __host('x');")
             .unwrap();
         assert_eq!(
-            engine.call("f", ""),
+            engine.call("f", &[]),
             Err(EngineError::Failed(
                 "The engine failed (the host broke).".into()
             ))
@@ -158,6 +169,43 @@ mod tests {
             Err(EngineError::Failed(
                 "The engine failed earlier in the run.".into()
             ))
+        );
+    }
+
+    #[test]
+    fn a_call_passes_text_numbers_and_booleans_as_they_are() {
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let mut engine = Sandbolt::start(
+            limits(),
+            Box::new(|| false),
+            Box::new({
+                let heard = heard.clone();
+                move |text: &str| {
+                    *heard.lock().unwrap() = text.to_string();
+                    String::new()
+                }
+            }),
+        )
+        .unwrap();
+        engine
+            .eval(
+                "prelude.js",
+                "globalThis.f = (...args) => __host(JSON.stringify(args.map((a) => [typeof a, a])));",
+            )
+            .unwrap();
+        engine
+            .call(
+                "f",
+                &[
+                    Arg::Text("a \"quoted\"\nline"),
+                    Arg::Number(7.5),
+                    Arg::Bool(true),
+                ],
+            )
+            .unwrap();
+        assert_eq!(
+            *heard.lock().unwrap(),
+            r#"[["string","a \"quoted\"\nline"],["number",7.5],["boolean",true]]"#
         );
     }
 

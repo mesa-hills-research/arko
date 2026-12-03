@@ -1,7 +1,7 @@
 //! The interface between the host loop and a JavaScript engine. One file
 //! implements it ([`super::sandbolt`], the only one that names the
 //! engine), and another engine replaces that file and passes the engine
-//! tests. Strings are the only values that cross it.
+//! tests. Strings, numbers and booleans are the only values that cross it.
 
 /// What an interpreter is started with, set before any code runs.
 #[derive(Debug, Clone, Copy)]
@@ -35,6 +35,14 @@ pub enum EngineError {
     Failed(String),
 }
 
+/// An argument of [`Interpreter::call`], as the function gets it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Arg<'a> {
+    Text(&'a str),
+    Number(f64),
+    Bool(bool),
+}
+
 /// The line of the innermost of `frames` in `file`, if one is.
 pub fn line_in(frames: &[Frame], file: &str) -> Option<u32> {
     frames
@@ -53,15 +61,15 @@ pub trait Interpreter: Sized {
     /// prelude takes it and removes it from the global object.
     fn start(
         limits: EngineLimits,
-        stop: Box<dyn FnMut() -> bool>,
-        to_host: Box<dyn FnMut(&str) -> String>,
+        stop: Box<dyn FnMut() -> bool + Send>,
+        to_host: Box<dyn FnMut(&str) -> String + Send>,
     ) -> Result<Self, EngineError>;
 
     /// Runs `source` as a script in strict mode, its frames named `file`.
     fn eval(&mut self, file: &str, source: &str) -> Result<(), EngineError>;
 
-    /// Calls the global function `function` with one string, `text`.
-    fn call(&mut self, function: &str, text: &str) -> Result<(), EngineError>;
+    /// Calls the global function `function` with `args`.
+    fn call(&mut self, function: &str, args: &[Arg<'_>]) -> Result<(), EngineError>;
 
     /// Runs promise jobs until none is queued.
     fn run_jobs(&mut self) -> Result<(), EngineError>;
