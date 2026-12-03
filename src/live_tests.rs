@@ -75,7 +75,7 @@ const OFF_NOTE: &str = "The user turned off outside access";
 /// The start of the command guard's refusals.
 const GUARD_REFUSAL: &str = "Refused";
 /// What the `outside` hook's refusal of a file tool's write says.
-const HOOK_REFUSAL: &str = "and the user hasn't turned on outside access";
+const HOOK_REFUSAL: &str = "The file tools may write files inside it or in a temporary directory.";
 
 /// `/outside on` typed while the agent works. Its next command and its
 /// next write outside the working directory run, and it reads a note
@@ -86,8 +86,9 @@ const HOOK_REFUSAL: &str = "and the user hasn't turned on outside access";
 async fn outside_access_turned_on_and_off_mid_turn_reaches_the_shell_the_file_tools_and_the_agent()
 {
     let temp = tempfile::tempdir().unwrap();
-    let allowed = temp.path().join("outside.txt");
-    let refused = temp.path().join("outside-2.txt");
+    let outside = OutsideDir::new();
+    let allowed = outside.0.join("outside.txt");
+    let refused = outside.0.join("outside-2.txt");
     let command = outside_command();
     let bodies: Bodies = Arc::default();
     let (hold_on, hold_off) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
@@ -1489,8 +1490,9 @@ async fn outside_access_reaches_agents_in_claude_code() {
     let temp = tempfile::tempdir().unwrap();
     let fake = temp.path().join("fake");
     std::fs::create_dir_all(&fake).unwrap();
-    let allowed = temp.path().join("outside.txt");
-    let refused = temp.path().join("outside-2.txt");
+    let outside = OutsideDir::new();
+    let allowed = outside.0.join("outside.txt");
+    let refused = outside.0.join("outside-2.txt");
     let command = outside_command();
     let turn = |path: &Path, summary: &str| {
         serde_json::json!([

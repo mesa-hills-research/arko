@@ -76,6 +76,7 @@ impl Managers {
             .with_memory_max_bytes(crate::command_memory::limit()?);
         config.shell = shell.program.clone();
         config.shell_args = shell.job_args.clone();
+        config.command_guard = outside::command_guard();
         let jobs = TerminalManager::new(config).map_err(|error| {
             format!("could not open the session's terminal ({error}). Is it open in another Arko?")
         })?;
@@ -6015,6 +6016,28 @@ pub(crate) mod tests {
     use crate::shell::WindowsShell;
     use crate::start::*;
     use clap::Parser;
+
+    /// A new folder in the home directory, for the writes outside access
+    /// decides, removed when dropped. The temporary directories won't do,
+    /// as the agents may write there with outside access off.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    struct OutsideDir(PathBuf);
+
+    impl OutsideDir {
+        fn new() -> Self {
+            let home = std::env::home_dir().expect("a home directory");
+            Self(home.join(format!(
+                "arko-outside-test-{}",
+                uuid::Uuid::new_v4().simple()
+            )))
+        }
+    }
+
+    impl Drop for OutsideDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 
     /// The live settings' end-to-end tests, in their own file. Most run
     /// only on Unix, so their helpers go unused elsewhere.
