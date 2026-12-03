@@ -1095,7 +1095,8 @@ async fn a_saved_conversation_keeps_its_tools_when_the_setting_changes() {
 #[tokio::test]
 async fn from_code_the_outside_hook_and_the_guard_refuse_and_the_third_refusal_ends_the_run() {
     let temp = tempfile::tempdir().unwrap();
-    let outside = temp.path().join("outside.txt");
+    let folder = OutsideDir::new();
+    let outside = folder.0.join("outside.txt");
     let guarded = format!(
         "true || rm -rf ~/arko-code-mode-test-{}",
         uuid::Uuid::new_v4().simple()
@@ -1129,7 +1130,9 @@ async fn from_code_the_outside_hook_and_the_guard_refuse_and_the_third_refusal_e
 #[tokio::test]
 async fn from_code_an_edit_outside_the_working_directory_is_refused() {
     let temp = tempfile::tempdir().unwrap();
-    let outside = temp.path().join("outside.txt");
+    let folder = OutsideDir::new();
+    std::fs::create_dir(&folder.0).unwrap();
+    let outside = folder.0.join("outside.txt");
     std::fs::write(&outside, b"keep\r\nme\n").unwrap();
     let code = format!(
         "try {{ await tools.edit_file({{ path: {outside:?}, old_string: 'keep', new_string: 'changed' }}); return 'edited'; }} catch (e) {{ return `${{e.refused}} ${{e.message}}`; }}",

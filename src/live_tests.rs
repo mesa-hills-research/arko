@@ -75,7 +75,7 @@ const OFF_NOTE: &str = "The user turned off outside access";
 /// The start of the command guard's refusals.
 const GUARD_REFUSAL: &str = "Refused";
 /// What the `outside` hook's refusal of a file tool's write says.
-const HOOK_REFUSAL: &str = "and the user hasn't turned on outside access";
+const HOOK_REFUSAL: &str = "The file tools may write files inside it or in a temporary directory.";
 
 /// `/outside on` typed while the agent works. Its next command and its
 /// next write outside the working directory run, and it reads a note
@@ -86,8 +86,9 @@ const HOOK_REFUSAL: &str = "and the user hasn't turned on outside access";
 async fn outside_access_turned_on_and_off_mid_turn_reaches_the_shell_the_file_tools_and_the_agent()
 {
     let temp = tempfile::tempdir().unwrap();
-    let allowed = temp.path().join("outside.txt");
-    let refused = temp.path().join("outside-2.txt");
+    let outside = OutsideDir::new();
+    let allowed = outside.0.join("outside.txt");
+    let refused = outside.0.join("outside-2.txt");
     let command = outside_command();
     let bodies: Bodies = Arc::default();
     let (hold_on, hold_off) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
@@ -273,7 +274,8 @@ async fn outside_access_changed_on_the_page_has_one_reply() {
 #[tokio::test]
 async fn a_session_started_with_outside_access_says_so_and_allows_it() {
     let temp = tempfile::tempdir().unwrap();
-    let target = temp.path().join("outside.txt");
+    let outside = OutsideDir::new();
+    let target = outside.0.join("outside.txt");
     let bodies: Bodies = Arc::default();
     let server = ModelServer::start(Arc::new({
         let bodies = bodies.clone();
@@ -322,7 +324,8 @@ async fn a_session_started_with_outside_access_says_so_and_allows_it() {
 #[tokio::test]
 async fn an_old_session_resumed_with_the_flag_gets_the_shell_part_and_says_so() {
     let temp = tempfile::tempdir().unwrap();
-    let target = temp.path().join("outside.txt");
+    let outside = OutsideDir::new();
+    let target = outside.0.join("outside.txt");
     let command = outside_command();
     let bodies: Bodies = Arc::default();
     let server = ModelServer::start(Arc::new({
@@ -418,7 +421,8 @@ async fn an_old_session_resumed_with_the_flag_gets_the_shell_part_and_says_so() 
 #[tokio::test]
 async fn a_new_session_resumed_with_the_flag_gets_both_parts() {
     let temp = tempfile::tempdir().unwrap();
-    let target = temp.path().join("outside.txt");
+    let outside = OutsideDir::new();
+    let target = outside.0.join("outside.txt");
     let command = outside_command();
     let bodies: Bodies = Arc::default();
     let server = ModelServer::start(Arc::new({
@@ -472,17 +476,18 @@ async fn a_new_session_resumed_with_the_flag_gets_both_parts() {
 #[tokio::test]
 async fn workers_started_before_and_after_a_change_follow_it() {
     let temp = tempfile::tempdir().unwrap();
-    let target = temp.path().join("outside.txt");
-    let elsewhere = temp.path().join("elsewhere");
+    let outside = OutsideDir::new();
+    let target = outside.0.join("outside.txt");
+    let elsewhere = outside.0.join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
     let bodies: Bodies = Arc::default();
     let hold = Arc::new(Notify::new());
     let server = ModelServer::start(Arc::new({
         let (bodies, hold) = (bodies.clone(), hold.clone());
-        let target = target.display().to_string();
+        let (target, place) = (target.display().to_string(), elsewhere.display().to_string());
         move |_, body: String| {
             bodies.lock().unwrap().push(body.clone());
-            let (hold, target) = (hold.clone(), target.clone());
+            let (hold, target, place) = (hold.clone(), target.clone(), place.clone());
             Box::pin(async move {
                 if body.contains("You are agent run r1") {
                     if body.contains("call_w1") {
@@ -499,14 +504,14 @@ async fn workers_started_before_and_after_a_change_follow_it() {
                     let n = body.matches("call_m5").count();
                     tool_call(&format!("m5_{n}"), crew::WAIT_FOR_AGENTS, serde_json::json!({"timeout_seconds": 20}))
                 } else if body.contains("Wrote it.") {
-                    tool_call("m4", crew::START_AGENT, serde_json::json!({"agent": WORKER, "task": "Second.", "workspace": "../elsewhere"}))
+                    tool_call("m4", crew::START_AGENT, serde_json::json!({"agent": WORKER, "task": "Second.", "workspace": place}))
                 } else if body.contains("call_m2") {
                     let n = body.matches("call_m3").count();
                     tool_call(&format!("m3_{n}"), crew::WAIT_FOR_AGENTS, serde_json::json!({"timeout_seconds": 20}))
                 } else if body.contains("call_m1") {
                     tool_call("m2", crew::START_AGENT, serde_json::json!({"agent": WORKER, "task": "Write outside."}))
                 } else {
-                    tool_call("m1", crew::START_AGENT, serde_json::json!({"agent": WORKER, "task": "Write outside.", "workspace": "../elsewhere"}))
+                    tool_call("m1", crew::START_AGENT, serde_json::json!({"agent": WORKER, "task": "Write outside.", "workspace": place}))
                 }
             })
         }
@@ -547,7 +552,7 @@ async fn workers_started_before_and_after_a_change_follow_it() {
     assert_eq!(summary(&harness), "All done.");
     // Off, so the workspace outside was refused.
     let refusal = body(&bodies, "call_m1", "call_m2");
-    assert!(refusal.contains("Refused: the workspace"), "{refusal}");
+    assert!(refusal.contains("would start a worker in"), "{refusal}");
     // r1 started before the change, wrote after it, and was told.
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "x");
     let r1 = body(&bodies, "call_w1", "");
@@ -1636,8 +1641,9 @@ async fn outside_access_reaches_agents_in_claude_code() {
     let temp = tempfile::tempdir().unwrap();
     let fake = temp.path().join("fake");
     std::fs::create_dir_all(&fake).unwrap();
-    let allowed = temp.path().join("outside.txt");
-    let refused = temp.path().join("outside-2.txt");
+    let outside = OutsideDir::new();
+    let allowed = outside.0.join("outside.txt");
+    let refused = outside.0.join("outside-2.txt");
     let command = outside_command();
     let turn = |path: &Path, summary: &str| {
         serde_json::json!([
