@@ -211,7 +211,9 @@ of single lines under it.
   End, Esc, the marker or sending follows and brings the end down to the last row, and another
   view brings it down while the reader reads on. A scroll down otherwise stops where the end
   reaches the last row. A panel below the transcript that opens and closes again puts every line back on its
-  row. Reading, the row at the top keeps its text through streaming, folds elsewhere,
+  row. Reading, a view that gets taller (a panel below that closed) shows earlier rows at its top
+  rather than blank below the end while rows are hidden above, the lines being read coming down by
+  as much, and the reader reads on. Reading, the row at the top keeps its text through streaming, folds elsewhere,
   another width and another view, and output fills the blank rows. Once it passes the bottom row,
   the marker counts the new rows below the last row. A reader's fold opened or closed, with a
   click or a key, otherwise keeps its line on its row.

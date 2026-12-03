@@ -2699,12 +2699,16 @@ impl Transcript {
         // on the frame that applies it.
         let switched = std::mem::take(&mut rows.t.switched);
         let wants = rows.t.choice == Choice::Follow;
+        // (Taller than the last frame, as when a panel below closed.)
+        let was = rows.t.drawn.area.height;
+        let grew = u32::from(area.height.saturating_sub(was)) * u32::from(was > 0);
         if toward_end.is_some()
             || pinned.is_some()
             || acted.released.is_some()
             || acted.reveal
             || rows.t.hold
             || switched
+            || grew > 0
             || wants != view.feed().is_following()
         {
             // (The area the render draws in.)
@@ -2766,6 +2770,17 @@ impl Transcript {
                     }
                 }
                 None if shown.following => feed.stay(),
+                // A taller view (a panel below that closed) shows earlier
+                // rows at its top rather than blank below the end while rows
+                // are hidden above, the rows the reader reads coming down by
+                // as much, and the reader reads on.
+                None if grew > 0 && !switched && shown.gap > 0 && hidden_above(feed, &shown) => {
+                    if let Some(last) = shown.items.last() {
+                        let down = i64::from(grew.min(shown.gap));
+                        let row = last.y + i64::from(last.height) - 1 + down;
+                        feed.place(last.item, last.height.saturating_sub(1), row);
+                    }
+                }
                 // In another view, the end comes down to the last row rather
                 // than stand above it with lines hidden above.
                 None if switched && ends && shown.gap > 0 && hidden_above(feed, &shown) => {

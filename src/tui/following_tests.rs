@@ -1689,6 +1689,43 @@ fn a_scroll_down_from_reading_with_the_end_in_sight_brings_the_end_down() {
     }
 }
 
+/// The answer panel opens, the reader scrolls up a notch, a row comes, and
+/// the question is settled elsewhere. As the panel goes, the rows it gives
+/// back show earlier rows at the top rather than blank below the end, the
+/// lines the reader reads coming down alike and staying on the screen, and
+/// the reader reads on.
+#[test]
+fn a_panel_that_closes_while_reading_leaves_no_blank_below_the_end() {
+    use crate::remote::Reading;
+    let mut run = Run::new(View::Full);
+    run.app().set_reading(super::app::tests::asking());
+    run.draw();
+    assert!(run.s.app.panel.open);
+    run.steps(MouseEventKind::ScrollUp, 1);
+    run.draw();
+    assert!(run.reading());
+    run.output(1);
+    let before = run.draw();
+    run.app().set_reading(Reading::default());
+    let after = run.draw();
+    assert!(!run.s.app.panel.open);
+    run.check("closed");
+    assert!(run.reading());
+    assert_eq!(
+        run.gap(),
+        0,
+        "blank rows below the end\n{}",
+        after.join("\n")
+    );
+    let moves = moved(&before, &after);
+    assert!(
+        !moves.is_empty() && moves.iter().all(|by| *by == moves[0] && *by > 0),
+        "{moves:?}\n{}\n---\n{}",
+        before.join("\n"),
+        after.join("\n")
+    );
+}
+
 /// A panel below the transcript opens and closes, and every line is back
 /// on its row, after the end got 0 to 6 rows shorter, and with a click or a
 /// fold opened and closed between. A taller window brings every line down
