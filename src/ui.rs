@@ -833,6 +833,9 @@ struct EventPrinter {
     /// The text of each run's latest `ServiceWarning`, which the error that
     /// follows it doesn't repeat.
     warned: HashMap<Uuid, String>,
+    /// The text of each run's latest usage limit, which the error that
+    /// waits for its reset doesn't repeat either.
+    limited: HashMap<Uuid, String>,
 }
 
 impl EventPrinter {
@@ -859,15 +862,19 @@ impl EventPrinter {
             printed_since_request: (false, false),
             subagent_request: false,
             warned: HashMap::new(),
+            limited: HashMap::new(),
         }
     }
 
-    /// `message` without the text of the run's latest warning.
+    /// `message` without the text of the run's latest warning and usage
+    /// limit.
     fn unrepeated(&self, run: Uuid, message: &str) -> String {
-        match self.warned.get(&run) {
-            Some(warning) => without_warning(message, warning),
-            None => message.to_string(),
-        }
+        [&self.warned, &self.limited]
+            .into_iter()
+            .filter_map(|said| said.get(&run))
+            .fold(message.to_string(), |message, said| {
+                without_warning(&message, said)
+            })
     }
 
     fn worker(&mut self, run: Uuid) -> String {
@@ -921,6 +928,7 @@ impl EventPrinter {
             AgentEvent::ModelRequestStarted { subagent: None, .. }
         ) {
             self.warned.remove(&event.agent_run_id);
+            self.limited.remove(&event.agent_run_id);
         }
         match event.event {
             AgentEvent::AssistantResponseChunk(text) if main => {
@@ -1020,6 +1028,7 @@ impl EventPrinter {
                 } else {
                     let message = crate::providers::explain_error(&error_message);
                     let message = self.unrepeated(event.agent_run_id, &message);
+                    let message = remote::error_words(&message);
                     if !message.is_empty() {
                         let line = format!("  ! {who}{}", cut(&message, 400));
                         self.output.echo(&self.output.error(&line));
@@ -1082,11 +1091,13 @@ impl EventPrinter {
             }
             AgentEvent::UsageLimitReached { error_message, .. } => {
                 let why = self.unrepeated(event.agent_run_id, &error_message);
+                let why = remote::error_words(&why);
                 let line = match why.is_empty() {
                     true => "  … usage limit reached".to_string(),
                     false => format!("  … usage limit reached ({})", cut(&why, 300)),
                 };
                 self.output.echo(&self.output.warn(&line));
+                self.limited.insert(event.agent_run_id, error_message);
             }
             AgentEvent::OutputTokenLimitReached { output_tokens, .. } if main => {
                 // Held text may be the reply, which the turn's end shows.
@@ -3002,6 +3013,49 @@ mod tests {
         assert!(lines[4].contains("  ! worker 1: API Error"), "{lines:?}");
         // A message without the warning's text stays as it is.
         assert_eq!(without_warning("build failed:", note), "build failed:");
+    }
+
+    /// A failed request prints its error once, without the wrappers in
+    /// front of it, and the error that waits for a usage limit's reset
+    /// leaves out the limit's reason, which its line said.
+    #[tokio::test]
+    async fn a_failed_requests_error_prints_once_in_its_own_words() {
+        let printed = Printed::default();
+        let output = Arc::new(Output::new(Some(Box::new(printed.clone())), false));
+        let mut printer = EventPrinter::new(output, Arc::default(), false, None);
+        let event = |event: AgentEvent| WorkflowEvent {
+            timestamp: chrono::Utc::now(),
+            workflow_run_id: Uuid::nil(),
+            agent_name: MAIN.into(),
+            agent_run_id: Uuid::nil(),
+            event,
+        };
+        let failed = |text: String| AgentEvent::ErrorEncountered {
+            error_message: text,
+            requires_approval_to_retry: false,
+            tool_call_id: None,
+            error_kind: None,
+        };
+        printer.event(event(failed(
+            r#"LLM error (attempt 1/10): Provider error (status Some(500), code None): OpenAI request failed: {"error":{"message":"The server had an error"}}"#.into(),
+        )));
+        let limit = "Individual quota reached. Resets in 1h35m.";
+        printer.event(event(AgentEvent::UsageLimitReached {
+            resets_at_unix_ms: None,
+            waiting_until_unix_ms: None,
+            error_message: limit.into(),
+        }));
+        printer.event(event(failed(format!(
+            "Usage limit reached (resets in about 2 h). Waiting 2 h before retrying. {limit}"
+        ))));
+        assert_eq!(
+            *printed.0.lock().unwrap(),
+            [
+                "  ! The server had an error",
+                "  … usage limit reached (Individual quota reached. Resets in 1h35m.)",
+                "  ! Usage limit reached (resets in about 2 h). Waiting 2 h before retrying.",
+            ]
+        );
     }
 
     /// With text replies, the main agent's text is held, and printed as

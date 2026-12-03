@@ -4651,13 +4651,11 @@ impl Harness {
                 TurnEnd::Stopped
             }
             Err(error) => {
-                self.say(
-                    Level::Error,
-                    &format!(
-                        "The turn failed. {}",
-                        ui::sentence(&self.feed.unrepeated(&error.to_string()))
-                    ),
-                );
+                // In the row of the error that ended it, where that shows,
+                // and printed after its line.
+                let (said, in_its_row) = self.feed.turn_failed(&error.to_string());
+                let line = if in_its_row { "The turn failed." } else { &said };
+                self.echo_line(Level::Error, line);
                 self.keep_unread(unread_notes(&notes, &workflow), false);
                 self.recover_after_error(&workflow);
                 self.tell_stopped_jobs_again(told_stopped_jobs);
@@ -6129,6 +6127,13 @@ pub(crate) mod tests {
     mod peer_notices {
         use super::*;
         include!("peer_tests.rs");
+    }
+
+    /// How a failed turn and a failed worker show, end to end, in their own
+    /// file.
+    mod failed_turns {
+        use super::*;
+        include!("failed_turn_tests.rs");
     }
 
     /// `/resume`'s end-to-end tests, in their own file.
