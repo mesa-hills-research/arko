@@ -1077,7 +1077,12 @@ async fn the_same_call_over_and_over_stops_the_run() {
         error.starts_with("The run was stopped, since the code made the same call 11 times and got the same result each time"),
         "{error}"
     );
-    assert!(error.contains(r#"tools.echo({"message":"Still here."}), and it returned "{"message":"Still here."}""#), "{error}");
+    assert!(
+        error.contains(
+            r#"tools.echo({"message":"Still here."}), and it returned "{"message":"Still here."}""#
+        ),
+        "{error}"
+    );
     assert!(
         error.contains("bound the loop (for (let i = 0; i < 5; i++))"),
         "{error}"
