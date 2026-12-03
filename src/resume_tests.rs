@@ -835,6 +835,54 @@ async fn a_failed_conversation_stays_current_when_the_workflow_is_rebuilt() {
     harness.crew.as_ref().unwrap().shutdown().await;
 }
 
+/// A turn that pauses at a usage limit with no known reset fails, and the
+/// next message goes on in the same conversation, with what was said
+/// before it.
+#[tokio::test]
+async fn the_message_after_a_usage_limit_with_no_reset_keeps_the_conversation() {
+    let bodies: Bodies = Arc::default();
+    let seen = bodies.clone();
+    let server = ModelServer::start(Arc::new(move |index, body: String| {
+        seen.lock().unwrap().push(body);
+        Box::pin(async move {
+            if index == 0 {
+                let body = r#"{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached"}}"#;
+                format!(
+                    "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+            } else {
+                complete("m1", "The word was marble.")
+            }
+        })
+    }))
+    .await;
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
+    harness.open(false).unwrap();
+    let end = harness
+        .turn(Prompt::User("Remember the word marble.".into()), &mut inputs)
+        .await;
+    assert!(matches!(end, TurnEnd::Failed));
+    // It goes on with the user's next message, and no news wakes it.
+    assert!(matches!(harness.conversation, Conversation::Answered(_)));
+    assert!(!harness.conversation.replied());
+    assert!(
+        !texts(&harness.feed, "notice")
+            .iter()
+            .any(|text| text.contains("starts it over"))
+    );
+    let end = harness
+        .turn(Prompt::User("What was the word?".into()), &mut inputs)
+        .await;
+    assert!(matches!(end, TurnEnd::Answered));
+    let sent = bodies.lock().unwrap().clone();
+    assert_eq!(sent.len(), 2, "{sent:#?}");
+    assert!(sent[1].contains("Remember the word marble."));
+    assert!(sent[1].contains("What was the word?"));
+    harness.crew.as_ref().unwrap().shutdown().await;
+}
+
 /// The JSON files under `dir`, at any depth.
 fn json_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut files = Vec::new();

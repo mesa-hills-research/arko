@@ -551,10 +551,20 @@ pub(crate) fn unoffered_with(
 pub(crate) enum Conversation {
     /// The next message starts a conversation.
     New,
-    /// The last turn ended with a reply, so the next message continues it.
+    /// The last turn ended with a reply, or paused at an error, so the next
+    /// message continues it.
     Answered(AgentResult),
     /// The last turn was stopped, so the next message reopens it.
     Stopped(StoppedRun),
+}
+
+impl Conversation {
+    /// The last turn ended with a reply, so news (a worker's report, a
+    /// finished job, a monitor's alert) starts a turn. A run paused at an
+    /// error waits for the user's next message instead.
+    pub(crate) fn replied(&self) -> bool {
+        matches!(self, Self::Answered(result) if result.status != AgentRunStatus::Paused)
+    }
 }
 
 /// A change the next message makes to the conversation's prompt prefix.
@@ -2449,6 +2459,11 @@ impl Harness {
     ) -> Option<(&'a AgentResult, Reconfiguration)> {
         let result = match conversation {
             Conversation::New => return None,
+            // A run paused at an error goes on with the message alone. The
+            // message after it changes it.
+            Conversation::Answered(result) if result.status == AgentRunStatus::Paused => {
+                return None;
+            }
             Conversation::Answered(result) => result,
             // A run recovered takes no message, and one reopened keeps its
             // configuration. The message after it changes it.
@@ -4732,7 +4747,7 @@ impl Harness {
             if !crew.has_mail() {
                 return News::Done;
             }
-            if !matches!(self.conversation, Conversation::Answered(_)) {
+            if !self.conversation.replied() {
                 if !self.news_hint_shown && !self.one_shot {
                     self.news_hint_shown = true;
                     self.say(
@@ -4769,7 +4784,7 @@ impl Harness {
         if finished.owner != run {
             return News::Done;
         }
-        if !matches!(self.conversation, Conversation::Answered(_)) {
+        if !self.conversation.replied() {
             self.say(
                 Level::Info,
                 "  (a background job finished, and its update goes with your next message)",
@@ -4815,7 +4830,7 @@ impl Harness {
         {
             return News::Done;
         }
-        if !matches!(self.conversation, Conversation::Answered(_)) {
+        if !self.conversation.replied() {
             // A monitor alerts again each minute while its news comes. The
             // user is told once until their next message.
             if alert.ends_soon {
@@ -5746,7 +5761,17 @@ pub(crate) fn conversation_of(workflow: &Workflow, run: Option<uuid::Uuid>) -> C
     {
         return Conversation::Stopped(run);
     }
-    if latest.status == AgentRunStatus::Completed {
+    // A run paused at an error goes on with the next message, in the same
+    // conversation, whatever paused it (a usage limit with no known reset,
+    // say).
+    let paused_at_error = latest.status == AgentRunStatus::Paused
+        && latest.task().is_ok_and(|task| {
+            matches!(
+                arko_workflows::policy::AgentPause::of(&task.current_state),
+                Some(arko_workflows::policy::AgentPause::ErrorRecovery { .. })
+            )
+        });
+    if latest.status == AgentRunStatus::Completed || paused_at_error {
         Conversation::Answered(latest)
     } else {
         Conversation::New
