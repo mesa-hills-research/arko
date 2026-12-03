@@ -55,6 +55,44 @@ async fn a_failed_turn_shows_its_error_once() {
     );
 }
 
+/// A request the provider turns away for a moment and that goes through
+/// when retried shows in one row, the provider's words and the retry.
+#[tokio::test]
+async fn a_retried_request_shows_in_one_row() {
+    let server = ModelServer::start(Arc::new(|index, _| {
+        Box::pin(async move {
+            if index == 0 {
+                let body = r#"{"error":{"message":"Rate limit reached for requests","type":"rate_limit_exceeded","code":"rate_limit_exceeded"}}"#;
+                format!(
+                    "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+            } else {
+                complete("m1", "Done.")
+            }
+        })
+    }))
+    .await;
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
+    let end = tokio::time::timeout(
+        Duration::from_secs(30),
+        harness.turn(Prompt::User("Start.".into()), &mut inputs),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(end, TurnEnd::Answered));
+    let notices = notices(&harness.feed, remote::MAIN_AGENT);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    let (level, text) = &notices[0];
+    assert_eq!(*level, Some(remote::Level::Warn));
+    assert!(
+        text.starts_with("Rate limit reached for requests. Retrying in ")
+            && text.ends_with(" s (attempt 1)"),
+        "{text}"
+    );
+}
+
 /// A worker whose request the provider refuses says so once in its own
 /// transcript, and its line says the provider's words.
 #[tokio::test]

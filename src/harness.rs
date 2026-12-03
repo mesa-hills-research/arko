@@ -1829,7 +1829,7 @@ impl Harness {
         self.feed.turn_opening(text, beside_rows.as_deref());
     }
 
-    fn echo_line(&self, level: Level, text: &str) {
+    pub(crate) fn echo_line(&self, level: Level, text: &str) {
         let out = &self.output;
         out.echo(&match level {
             Level::Info => out.dim(text),
@@ -4654,7 +4654,11 @@ impl Harness {
                 // In the row of the error that ended it, where that shows,
                 // and printed after its line.
                 let (said, in_its_row) = self.feed.turn_failed(&error.to_string());
-                let line = if in_its_row { "The turn failed." } else { &said };
+                let line = if in_its_row {
+                    "The turn failed."
+                } else {
+                    &said
+                };
                 self.echo_line(Level::Error, line);
                 self.keep_unread(unread_notes(&notes, &workflow), false);
                 self.recover_after_error(&workflow);

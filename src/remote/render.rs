@@ -2335,8 +2335,8 @@ const ERROR_WRAPPERS: &[&str] = &[
     "Retry attempt limit exhausted. ",
 ];
 
-/// The wrappers of [`ERROR_WRAPPERS`] that name the agent or the attempt,
-/// each as its start and the words that end it.
+/// The wrappers of [`ERROR_WRAPPERS`] that name the agent, the attempt or
+/// the cause, each as its start and the words that end it.
 const ERROR_WRAPPERS_NAMING: &[(&str, &str)] = &[
     ("Agent '", "' was interrupted: "),
     ("LLM error (attempt ", "): "),
@@ -2367,6 +2367,15 @@ pub fn error_words(error: &str) -> String {
                 rest = inner.trim_start();
             }
         }
+        // "Agent 'main' paused, awaiting error-recovery approval
+        // (usage_limit): …"
+        if let Some((_, inner)) = rest
+            .strip_prefix("Agent '")
+            .and_then(|after| after.split_once("' paused, awaiting error-recovery approval ("))
+            .and_then(|(_, after)| after.split_once("): "))
+        {
+            rest = inner.trim_start();
+        }
         if rest == before {
             break;
         }
@@ -2377,7 +2386,39 @@ pub fn error_words(error: &str) -> String {
         rest = &rest[..at];
     }
     let rest = rest.trim();
+    // A provider's error after words of Arko's own ("Usage limit reached
+    // (resets in about 15 min). Provider error (…): …") keeps them.
+    const PROVIDER: &str = "Provider error (status ";
+    if let Some(at) = rest.find(PROVIDER).filter(|at| *at > 0)
+        && let Some((_, error)) = rest[at + PROVIDER.len()..].split_once("): ")
+    {
+        let error = provider_message(error).unwrap_or_else(|| error.to_string());
+        return format!("{}{error}", &rest[..at]);
+    }
     provider_message(rest).unwrap_or_else(|| rest.to_string())
+}
+
+/// `words` about a usage limit, with when it resets (`at`, Unix
+/// milliseconds) where they don't say ("Resets at 14:35").
+pub fn with_reset(words: &str, at: Option<u64>) -> String {
+    use chrono::TimeZone as _;
+    let at = at
+        .and_then(|at| i64::try_from(at).ok())
+        .and_then(|at| chrono::Local.timestamp_millis_opt(at).single());
+    let Some(at) = at.filter(|_| !words.is_empty() && !words.to_lowercase().contains("reset"))
+    else {
+        return words.to_string();
+    };
+    let when = if at.date_naive() == chrono::Local::now().date_naive() {
+        at.format("%H:%M")
+    } else {
+        at.format("%b %-d %H:%M")
+    };
+    let words = words.trim_end();
+    match words.ends_with(['.', '!', '?']) {
+        true => format!("{words} Resets at {when}."),
+        false => format!("{words}. Resets at {when}."),
+    }
 }
 
 /// The message of a provider's error body after its label ("OpenAI request
@@ -2410,6 +2451,10 @@ mod tests {
         assert_eq!(error_words(&failed), "The request failed");
         let interrupted = format!("Agent 'main' was interrupted: {raw}");
         assert_eq!(error_words(&interrupted), "The request failed");
+        let paused = format!(
+            "Agent 'main' paused, awaiting error-recovery approval (usage_limit, billing): {raw}"
+        );
+        assert_eq!(error_words(&paused), "The request failed");
         // A body that isn't JSON, or has no message, stays as it is.
         assert_eq!(
             error_words(
@@ -2432,7 +2477,16 @@ mod tests {
         );
         // Words of Arko's own stay, also before a provider's error.
         let shortened = "The request was over the model's input limit, so the result of big was shortened and the request is sent again (1/2): Provider error (status Some(400), code None): OpenAI request failed: {\"error\":{\"message\":\"Too long\"}}";
-        assert_eq!(error_words(shortened), shortened);
+        assert_eq!(
+            error_words(shortened),
+            "The request was over the model's input limit, so the result of big was shortened and the request is sent again (1/2): Too long"
+        );
+        assert_eq!(
+            error_words(
+                "Usage limit reached (resets in about 14m 59s). Provider error (status Some(429), code Some(\"usage_limit_reached\")): OpenAI request failed: {\"error\":{\"message\":\"The usage limit has been reached\"}}"
+            ),
+            "Usage limit reached (resets in about 14m 59s). The usage limit has been reached"
+        );
         let limit = "Usage limit reached (resets in about 2 h). Waiting 2 h before retrying. You've hit your limit.";
         assert_eq!(error_words(limit), limit);
         assert_eq!(error_words("Agent error: "), "");

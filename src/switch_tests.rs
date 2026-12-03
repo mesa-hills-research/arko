@@ -395,8 +395,9 @@ async fn new_continue_carries_the_conversation_over_and_a_plain_new_starts_clean
 }
 
 /// Ctrl-C while the old model writes its report skips it, and the switch
-/// goes on from the brief alone. A report that fails says why, and the
-/// switch goes on too. The old conversation stays as it was.
+/// goes on from the brief alone. A report that fails says why once, in the
+/// row of its request's error, and the switch goes on too. The old
+/// conversation stays as it was.
 #[tokio::test]
 async fn the_report_is_skipped_with_ctrl_c_and_a_failed_one_falls_back_to_the_brief() {
     let bodies: Bodies = Arc::default();
@@ -469,6 +470,7 @@ async fn the_report_is_skipped_with_ctrl_c_and_a_failed_one_falls_back_to_the_br
         said.contains("gpt-6-luna couldn't write a report (its key or login was refused)."),
         "{said}"
     );
+    assert!(!said.contains("Incorrect API key provided."), "{said}");
     assert!(
         said.contains(
             "New conversation on gpt-6.2-sol (high effort), from a brief of conversation 1."

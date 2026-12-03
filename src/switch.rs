@@ -159,6 +159,10 @@ pub(crate) fn report_failure(error: &WorkflowError) -> String {
     }
 }
 
+/// Why the old model wrote no report, with the error its request ended in
+/// where it failed (`None` when there's nothing to say).
+type NoReport = Option<(String, Option<String>)>;
+
 /// How a run that can't write a report on request ended, for the line that
 /// says why there is none. `None` for a run that can.
 fn unable(result: &AgentResult) -> Option<&'static str> {
@@ -372,11 +376,17 @@ impl Harness {
         let report = match report {
             Ok(report) => report,
             Err(why) => {
-                if let Some(why) = why {
-                    self.say(
-                        Level::Warn,
-                        &format!("{old_model} couldn't write a report ({why})."),
-                    );
+                if let Some((why, error)) = why {
+                    let text = format!("{old_model} couldn't write a report ({why}).");
+                    match error {
+                        // In the row of the error its request ended in,
+                        // where that shows, and printed after its line.
+                        Some(error) => {
+                            self.feed.main_failed(&error, Level::Warn, |_| text.clone());
+                            self.echo_line(Level::Warn, &text);
+                        }
+                        None => self.say(Level::Warn, &text),
+                    }
                 }
                 None
             }
@@ -488,17 +498,21 @@ impl Harness {
     /// report for the new conversation (on `to`, when the switch changes
     /// the model), unless it can't or has nothing new to say. The line says
     /// it asks, and Ctrl-C (or the page's stop) skips it. Returns the
-    /// report, or why there is none (`None` means nothing to say), and whether
-    /// the user quit meanwhile.
+    /// report, or why there is none (`None` means nothing to say) with the
+    /// error its request ended in where it failed, and whether the user quit
+    /// meanwhile.
     async fn old_report(
         &mut self,
         latest: &AgentResult,
         old_model: &str,
         to: Option<&str>,
         input: &mut Inputs,
-    ) -> (Result<Option<String>, Option<String>>, bool) {
+    ) -> (Result<Option<String>, NoReport>, bool) {
         let Ok(task) = latest.task() else {
-            return (Err(Some("its messages can't be read".into())), false);
+            return (
+                Err(Some(("its messages can't be read".into(), None))),
+                false,
+            );
         };
         if !worked_since_report(task) {
             // Its latest handover report is the brief's.
@@ -506,10 +520,10 @@ impl Harness {
         }
         let config = &latest.info().agent_config;
         if let Some(needs) = self.needs(&config.llm_config.model) {
-            return (Err(Some(crate::ui::cut(&needs, 160))), false);
+            return (Err(Some((crate::ui::cut(&needs, 160), None))), false);
         }
         if let Some(why) = unable(latest) {
-            return (Err(Some(why.to_string())), false);
+            return (Err(Some((why.to_string(), None))), false);
         }
         let with_tool = config.handover.is_some() && !config.runs_in_cli();
         let request = report_request(with_tool, to);
@@ -638,7 +652,7 @@ impl Harness {
                 }
                 Err(None)
             }
-            Err(error) => Err(Some(report_failure(&error))),
+            Err(error) => Err(Some((report_failure(&error), Some(error.to_string())))),
         };
         (report, quit)
     }

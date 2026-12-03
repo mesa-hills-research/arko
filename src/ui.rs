@@ -1089,9 +1089,13 @@ impl EventPrinter {
                     delay_ms as f64 / 1000.0
                 )));
             }
-            AgentEvent::UsageLimitReached { error_message, .. } => {
+            AgentEvent::UsageLimitReached {
+                error_message,
+                resets_at_unix_ms,
+                ..
+            } => {
                 let why = self.unrepeated(event.agent_run_id, &error_message);
-                let why = remote::error_words(&why);
+                let why = remote::with_reset(&remote::error_words(&why), resets_at_unix_ms);
                 let line = match why.is_empty() {
                     true => "  … usage limit reached".to_string(),
                     false => format!("  … usage limit reached ({})", cut(&why, 300)),

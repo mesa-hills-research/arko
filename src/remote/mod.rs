@@ -77,8 +77,8 @@ pub use protocol::{
     Confirm, FileLine, Partial, Refusal, RefusalKind, Verdict, duration, noun, plural,
 };
 pub(crate) use render::duration_words;
-pub(crate) use render::error_words;
 pub(crate) use render::outcome as call_outcome;
+pub(crate) use render::{error_words, with_reset};
 #[cfg(feature = "remote")]
 pub use server::Server;
 
