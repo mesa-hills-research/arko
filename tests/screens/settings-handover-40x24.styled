@@ -90,36 +90,36 @@ style 10 23 31 fg=#9d9d9d bg=#101010
 style 10 31 38 fg=#dedede bg=#101010
 style 10 38 39 fg=#303030 bg=#101010
 style 10 39 40 fg=#dedede bg=#131313
-text 11 "▎│                     report of its  │"
+text 11 "▎│                     report and     │"
 style 11 0 1 fg=#419cff bg=#202020
 style 11 1 2 fg=#303030 bg=#101010
 style 11 2 23 fg=#dedede bg=#101010
-style 11 23 36 fg=#9d9d9d bg=#101010
-style 11 36 38 fg=#dedede bg=#101010
+style 11 23 33 fg=#9d9d9d bg=#101010
+style 11 33 38 fg=#dedede bg=#101010
 style 11 38 39 fg=#303030 bg=#101010
 style 11 39 40 fg=#dedede bg=#202020
-text 12 " │                     work and goes  │"
+text 12 " │                     goes on from   │"
 style 12 0 1 fg=#dedede bg=#131313
 style 12 1 2 fg=#303030 bg=#101010
 style 12 2 23 fg=#dedede bg=#101010
-style 12 23 36 fg=#9d9d9d bg=#101010
-style 12 36 38 fg=#dedede bg=#101010
+style 12 23 35 fg=#9d9d9d bg=#101010
+style 12 35 38 fg=#dedede bg=#101010
 style 12 38 39 fg=#303030 bg=#101010
 style 12 39 40 fg=#dedede bg=#131313
-text 13 " │                     on from it,    │"
+text 13 " │                     it in a fresh  │"
 style 13 0 1 fg=#dedede bg=#131313
 style 13 1 2 fg=#303030 bg=#101010
 style 13 2 23 fg=#dedede bg=#101010
-style 13 23 34 fg=#9d9d9d bg=#101010
-style 13 34 38 fg=#dedede bg=#101010
+style 13 23 36 fg=#9d9d9d bg=#101010
+style 13 36 38 fg=#dedede bg=#101010
 style 13 38 39 fg=#303030 bg=#101010
 style 13 39 40 fg=#dedede bg=#131313
-text 14 " │                     fresh.         │"
+text 14 " │                     conversation.  │"
 style 14 0 1 fg=#dedede bg=#131313
 style 14 1 2 fg=#303030 bg=#101010
 style 14 2 23 fg=#dedede bg=#101010
-style 14 23 29 fg=#9d9d9d bg=#101010
-style 14 29 38 fg=#dedede bg=#101010
+style 14 23 36 fg=#9d9d9d bg=#101010
+style 14 36 38 fg=#dedede bg=#101010
 style 14 38 39 fg=#303030 bg=#101010
 style 14 39 40 fg=#dedede bg=#131313
 text 15 " │                     /handover does │"

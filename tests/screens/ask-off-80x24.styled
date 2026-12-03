@@ -49,7 +49,7 @@ style 6 69 70 fg=#303030 bg=#101010
 style 6 70 76 fg=#dedede bg=#131313
 style 6 76 78 fg=#303030 bg=#131313
 style 6 78 80 fg=#dedede bg=#131313
-text 7 "  │ Tools │ Agents will add MCP servers without asking. A server     │       │"
+text 7 "  │ Tools │ Agents add MCP servers without asking. A server runs a   │       │"
 style 7 0 2 fg=#dedede bg=#131313
 style 7 2 4 fg=#303030 bg=#131313
 style 7 4 10 fg=#9d9d9d bg=#131313
@@ -59,7 +59,7 @@ style 7 69 70 fg=#303030 bg=#101010
 style 7 70 76 fg=#dedede bg=#131313
 style 7 76 78 fg=#303030 bg=#131313
 style 7 78 80 fg=#dedede bg=#131313
-text 8 "  └───────│ runs a program the agent chose, with your permissions    │───────┘"
+text 8 "  └───────│ program the agent chose, with your permissions and       │───────┘"
 style 8 0 2 fg=#dedede bg=#131313
 style 8 2 10 fg=#303030 bg=#131313
 style 8 10 11 fg=#303030 bg=#101010
@@ -67,7 +67,7 @@ style 8 11 69 fg=#dedede bg=#101010
 style 8 69 70 fg=#303030 bg=#101010
 style 8 70 78 fg=#303030 bg=#131313
 style 8 78 80 fg=#dedede bg=#131313
-text 9 "          │ and outside the command guard.                           │"
+text 9 "          │ outside the command guard.                               │"
 style 9 0 10 fg=#dedede bg=#131313
 style 9 10 11 fg=#303030 bg=#101010
 style 9 11 69 fg=#dedede bg=#101010

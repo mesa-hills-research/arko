@@ -833,7 +833,7 @@ fn SettingsBody() -> impl IntoView {
             <div class="setting">
                 <div class="setting-text">
                     <span class="setting-name">"Move to the background after"</span>
-                    <span class="setting-about">"A shell command or another long call still running after this long goes on as a job, and the agent goes on with its work."</span>
+                    <span class="setting-about">"A shell command or other long call still running after this long moves to the background as a job, and the agent carries on."</span>
                 </div>
                 <span class="setting-value">{move || { let after = s().background_after; if after > 0 { words::seconds_words(after) } else { "Off".into() } }}</span>
             </div>

@@ -90,10 +90,10 @@ style 26 48 54 reverse
 style 26 54 56 dim
 text 27 "                        │                     The input size at which the main agent writes    │"
 style 27 46 91 dim
-text 28 "                        │                     a report of its work and goes on from it,        │"
-style 28 46 87 dim
-text 29 "                        │                     fresh. /handover does it now.                    │"
-style 29 46 75 dim
+text 28 "                        │                     a report and goes on from it in a fresh          │"
+style 28 46 85 dim
+text 29 "                        │                     conversation. /handover does it now.             │"
+style 29 46 82 dim
 text 30 "                        │                                                                      │"
 text 31 "                        │ Project instructions                                                 │"
 style 31 26 46 bold dim

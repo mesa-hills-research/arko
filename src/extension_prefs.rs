@@ -25,7 +25,7 @@ pub const ASK_MCP_NAME: &str = "Ask before adding MCP servers";
 pub const ASK_MCP_ABOUT: &str =
     "Agents ask before they add a server, for this project or every project.";
 /// What turning it off warns of, before it asks to be sure.
-pub const ASK_MCP_OFF: &str = "Agents will add MCP servers without asking. A server runs a program the agent chose, with your permissions and outside the command guard.";
+pub const ASK_MCP_OFF: &str = "Agents add MCP servers without asking. A server runs a program the agent chose, with your permissions and outside the command guard.";
 /// The buttons of that question.
 pub const TURN_OFF: &str = "Turn off";
 pub const CANCEL: &str = "Cancel";

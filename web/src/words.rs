@@ -75,7 +75,7 @@ pub const WORKER_BILLING: [(&str, &str, &str); 3] = [
     (
         "plans",
         "Plans only",
-        "Workers run only on your plans, the cc: models and the ChatGPT login.",
+        "Workers run only on your plans, through cc: or agy: models, or the ChatGPT login.",
     ),
     (
         "ask",
@@ -94,7 +94,7 @@ pub const WORKER_BILLING: [(&str, &str, &str); 3] = [
 /// Why a message to the main agent waits in the box, as the old model writes
 /// its report for a switch of the main agent's model. (The session says the
 /// same when one comes anyway.)
-pub const REPORTING: &str = "The report is being written. Stopping skips it.";
+pub const REPORTING: &str = "Writing the report. Stopping skips it.";
 
 pub const WORKER_BILLING_ABOUT: &str = "Whether workers may run on models billed per token. A change applies to the next worker started.";
 
@@ -155,7 +155,7 @@ pub fn builtin_skills_about(started: bool) -> String {
 pub const ASK_MCP_NAME: &str = "Ask before adding MCP servers";
 pub const ASK_MCP_ABOUT: &str =
     "Agents ask before they add a server, for this project or every project.";
-pub const ASK_MCP_OFF: &str = "Agents will add MCP servers without asking. A server runs a program the agent chose, with your permissions and outside the command guard.";
+pub const ASK_MCP_OFF: &str = "Agents add MCP servers without asking. A server runs a program the agent chose, with your permissions and outside the command guard.";
 pub const REVIEW_SKILLS_NAME: &str = "Review project skills";
 pub const REVIEW_SKILLS_ABOUT: &str = "Agents ask before they save a skill in the project too. Skills for every project, downloaded skills and skills that load into every conversation always ask. A skill folder an agent writes with its file tools or the shell loads as before, without asking.";
 pub const KEEP_OUT_OF_GIT_NAME: &str = "Keep agents' project files out of git";

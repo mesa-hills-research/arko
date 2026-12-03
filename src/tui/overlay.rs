@@ -770,9 +770,9 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                     Span::styled(format!(" {}", glyphs::render("→")), theme.dim()),
                 ],
                 if app.cc_compact() {
-                    "The input size at which the main agent writes a report of its work and goes on from it, fresh. On cc: models, Claude Code compacts the conversation at that size instead. /handover does it now."
+                    "The input size at which the main agent writes a report and goes on from it in a fresh conversation. On cc: models, Claude Code compacts the conversation at that size instead. /handover does it now."
                 } else {
-                    "The input size at which the main agent writes a report of its work and goes on from it, fresh. /handover does it now."
+                    "The input size at which the main agent writes a report and goes on from it in a fresh conversation. /handover does it now."
                 }
                 .to_string(),
             ),
@@ -813,7 +813,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 match app.background_after() {
                     0 => "Shell commands and other long calls stay in the foreground until they finish. Ctrl+B moves one to the background at once.".to_string(),
                     after => format!(
-                        "A shell command or another long call (an MCP tool, index_create) still running after {} moves to the background, where it goes on as a job and the agent goes on with its work. Ctrl+B moves one at once.",
+                        "A shell command or other long call (an MCP tool, index_create) still running after {} moves to the background as a job, and the agent carries on. Ctrl+B moves one at once.",
                         crate::shell::background_after_words(after)
                     ),
                 },

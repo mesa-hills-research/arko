@@ -60,10 +60,10 @@ style 13 28 34 reverse
 style 13 34 36 dim
 text 14 "    │                     The input size at which the main agent writes    │"
 style 14 26 71 dim
-text 15 "    │                     a report of its work and goes on from it,        │"
-style 15 26 67 dim
-text 16 "    │                     fresh. /handover does it now.                    │"
-style 16 26 55 dim
+text 15 "    │                     a report and goes on from it in a fresh          │"
+style 15 26 65 dim
+text 16 "    │                     conversation. /handover does it now.             │"
+style 16 26 62 dim
 text 17 "    │                                                                      │"
 text 18 "    └───────────────────────────── ↑ ↓  choose   ← →  change   Esc  close ─┘"
 style 18 34 39 reverse
