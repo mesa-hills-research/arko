@@ -1577,7 +1577,7 @@ async fn alerts_while_the_turn_is_stopped_wait_for_the_next_message() {
     assert_eq!(bodies.lock().unwrap().len(), requests, "no turn started");
     let hints = shown(&harness.feed)
         .into_iter()
-        .filter(|(_, text, _)| text.contains("a monitor alerted, and its alert goes with your next message"))
+        .filter(|(_, text, _)| text.contains("a monitor's alert goes with your next message"))
         .count();
     assert_eq!(hints, 1);
     harness

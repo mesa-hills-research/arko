@@ -402,6 +402,135 @@ async fn a_reconfigured_antigravity_session_gets_a_shortened_record() {
     assert!(record.ends_with("Continue the task."), "{record}");
 }
 
+/// agy's message for a reached plan quota.
+const QUOTA: &str =
+    "Individual quota reached. Please upgrade your subscription to increase your limits.";
+
+/// Arko on agy:neon in a folder of its own, against the fake agy playing
+/// `turns`.
+struct QuotaSession {
+    _temp: tempfile::TempDir,
+    root: std::path::PathBuf,
+}
+
+impl QuotaSession {
+    fn new(turns: Value) -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        for dir in ["home", "bin", "proj"] {
+            std::fs::create_dir(root.join(dir)).unwrap();
+        }
+        let agy = root.join("bin/agy");
+        std::fs::write(
+            &agy,
+            "#!/bin/sh\nexec \"$TEST_PYTHON\" \"$TEST_FIXTURE\" \"$@\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(
+            root.join("turns.json"),
+            json!({ "turns": turns }).to_string(),
+        )
+        .unwrap();
+        Self { _temp: temp, root }
+    }
+
+    /// Runs Arko with `args`, and returns its output and how long it took.
+    async fn run(&self, args: &[&str]) -> (Output, Duration) {
+        let started = std::time::Instant::now();
+        let output = run(Command::new(ARKO)
+            .env_clear()
+            .env("HOME", self.root.join("home"))
+            .env("ARKO_HOME", self.root.join("arko"))
+            .env(
+                "PATH",
+                std::env::join_paths([
+                    &self.root.join("bin"),
+                    Path::new("/usr/bin"),
+                    Path::new("/bin"),
+                ])
+                .unwrap(),
+            )
+            .env(
+                "TEST_PYTHON",
+                std::env::var("ARKO_TEST_PYTHON").unwrap_or_else(|_| "python3".to_string()),
+            )
+            .env(
+                "TEST_FIXTURE",
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_agy_agent.py"),
+            )
+            .env("FAKE_AGY_SCRIPT", self.root.join("turns.json"))
+            .env("FAKE_AGY_LOG", self.root.join("fake.jsonl"))
+            .current_dir(self.root.join("proj"))
+            .args(["--tools", "classic", "-m", "agy:neon"])
+            .args(args))
+        .await;
+        (output, started.elapsed())
+    }
+
+    /// The text of each prompt agy got.
+    fn prompts(&self) -> Vec<String> {
+        std::fs::read_to_string(self.root.join("fake.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|entry| entry["event"] == "prompt")
+            .map(|entry| entry["text"].as_str().unwrap_or_default().to_string())
+            .collect()
+    }
+}
+
+/// At a reached quota the turn waits for the reset agy gives, without a
+/// new session or a retry before it, and then goes on.
+#[tokio::test]
+async fn antigravity_waits_for_a_reached_quota_to_reset() {
+    let session = QuotaSession::new(json!([
+        [{"fail": format!("{QUOTA} Resets in 1s.")}],
+        [{"tool": "complete_task", "input": {"summary": "Done after the reset."}}]
+    ]));
+    let (output, took) = session.run(&["-p", "Do it."]).await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Done after the reset."));
+    assert_eq!(session.prompts().len(), 2, "{stderr}");
+    // The reset, and the margin a workflow waits past it.
+    assert!(took >= Duration::from_secs(6), "{took:?}");
+    assert!(stderr.contains("Resets in 1s."), "{stderr}");
+    assert!(!stderr.contains("new session"), "{stderr}");
+}
+
+/// When neither agy nor the plan's usage says when the quota resets, the
+/// turn stops at the error rather than sending the request again. The next
+/// message goes on in the same conversation.
+#[tokio::test]
+async fn antigravity_stops_at_a_quota_with_no_reset_and_the_next_message_goes_on() {
+    let session = QuotaSession::new(json!([
+        {"match": "Remember the word marble.", "steps": [{"fail": QUOTA}]},
+        {"match": "What was the word?", "steps": [
+            {"tool": "complete_task", "input": {"summary": "The word was marble."}}
+        ]}
+    ]));
+    let (output, _) = session.run(&["-p", "Remember the word marble."]).await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains(QUOTA), "{stderr}");
+    assert!(!stderr.contains("starts it over"), "{stderr}");
+    assert_eq!(session.prompts().len(), 1, "{stderr}");
+
+    let (output, _) = session.run(&["-c", "-p", "What was the word?"]).await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("The word was marble."));
+    let prompts = session.prompts();
+    assert_eq!(prompts.len(), 2, "{stderr}");
+    assert!(
+        prompts[1].contains("Remember the word marble.")
+            && prompts[1].contains("What was the word?"),
+        "{}",
+        prompts[1]
+    );
+}
+
 #[tokio::test]
 async fn antigravity_helper_is_not_in_public_help() {
     let help = run(Command::new(ARKO).arg("--help")).await;

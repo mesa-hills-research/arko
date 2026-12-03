@@ -4448,7 +4448,7 @@ mod tests {
         );
         for other in [
             "There's an issue with the selected model (claude-opus-5-5). It may not exist or you may not have access to it.",
-            "Claude Code's request failed (server_error, status 500). It retries (attempt 1 of 10).",
+            "Claude Code's request failed (server_error, status 500).",
         ] {
             assert_eq!(explain_error(other), other);
         }

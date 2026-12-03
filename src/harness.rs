@@ -551,10 +551,20 @@ pub(crate) fn unoffered_with(
 pub(crate) enum Conversation {
     /// The next message starts a conversation.
     New,
-    /// The last turn ended with a reply, so the next message continues it.
+    /// The last turn ended with a reply, or paused at an error, so the next
+    /// message continues it.
     Answered(AgentResult),
     /// The last turn was stopped, so the next message reopens it.
     Stopped(StoppedRun),
+}
+
+impl Conversation {
+    /// The last turn ended with a reply, so news (a worker's report, a
+    /// finished job, a monitor's alert) starts a turn. A run paused at an
+    /// error waits for the user's next message instead.
+    pub(crate) fn replied(&self) -> bool {
+        matches!(self, Self::Answered(result) if result.status != AgentRunStatus::Paused)
+    }
 }
 
 /// A change the next message makes to the conversation's prompt prefix.
@@ -2449,6 +2459,11 @@ impl Harness {
     ) -> Option<(&'a AgentResult, Reconfiguration)> {
         let result = match conversation {
             Conversation::New => return None,
+            // A run paused at an error goes on with the message alone. The
+            // message after it changes it.
+            Conversation::Answered(result) if result.status == AgentRunStatus::Paused => {
+                return None;
+            }
             Conversation::Answered(result) => result,
             // A run recovered takes no message, and one reopened keeps its
             // configuration. The message after it changes it.
@@ -4194,7 +4209,7 @@ impl Harness {
                     self.keep_unread(vec![(read, images)], true);
                     self.say(
                         Level::Info,
-                        "  (the interrupted turn couldn't go on, so your message goes with your next one)",
+                        "  (the turn still can't go on, so this message waits for your next one)",
                     );
                 }
                 return recovered;
@@ -4280,10 +4295,7 @@ impl Harness {
             self.say_opening(&format!("  {notice}"), opening.beside_rows(&about));
         }
         if resumes {
-            self.say(
-                Level::Info,
-                "  ✎ added to the stopped task, which the agent resumes where it stopped",
-            );
+            self.say(Level::Info, "  ✎ added. The agent resumes where it stopped");
         }
         let spent_before = self.spent();
         let started = Instant::now();
@@ -4732,12 +4744,12 @@ impl Harness {
             if !crew.has_mail() {
                 return News::Done;
             }
-            if !matches!(self.conversation, Conversation::Answered(_)) {
+            if !self.conversation.replied() {
                 if !self.news_hint_shown && !self.one_shot {
                     self.news_hint_shown = true;
                     self.say(
                         Level::Info,
-                        "  (the workers have news for the agent, which goes with your next message)",
+                        "  (the workers' news goes with your next message)",
                     );
                 }
                 return News::Waiting;
@@ -4769,10 +4781,10 @@ impl Harness {
         if finished.owner != run {
             return News::Done;
         }
-        if !matches!(self.conversation, Conversation::Answered(_)) {
+        if !self.conversation.replied() {
             self.say(
                 Level::Info,
-                "  (a background job finished, and its update goes with your next message)",
+                "  (a job finished. Its update goes with your next message)",
             );
             return News::Waiting;
         }
@@ -4815,19 +4827,19 @@ impl Harness {
         {
             return News::Done;
         }
-        if !matches!(self.conversation, Conversation::Answered(_)) {
+        if !self.conversation.replied() {
             // A monitor alerts again each minute while its news comes. The
             // user is told once until their next message.
             if alert.ends_soon {
                 self.say(
                     Level::Info,
-                    "  (a monitor is about to end, and its notice goes with your next message)",
+                    "  (a monitor is about to end. Its notice goes with your next message)",
                 );
             } else if !self.alert_hint_shown {
                 self.alert_hint_shown = true;
                 self.say(
                     Level::Info,
-                    "  (a monitor alerted, and its alert goes with your next message)",
+                    "  (a monitor's alert goes with your next message)",
                 );
             }
             return News::Waiting;
@@ -5572,7 +5584,7 @@ impl Harness {
         if !now {
             self.say(
                 Level::Info,
-                "  (what you typed during the turn, which the agent didn't read, goes with your next message)",
+                "  (your pending messages go with your next one)",
             );
         }
         // (Their images are saved, to go with the next message too.)
@@ -5746,7 +5758,17 @@ pub(crate) fn conversation_of(workflow: &Workflow, run: Option<uuid::Uuid>) -> C
     {
         return Conversation::Stopped(run);
     }
-    if latest.status == AgentRunStatus::Completed {
+    // A run paused at an error goes on with the next message, in the same
+    // conversation, whatever paused it (a usage limit with no known reset,
+    // say).
+    let paused_at_error = latest.status == AgentRunStatus::Paused
+        && latest.task().is_ok_and(|task| {
+            matches!(
+                arko_workflows::policy::AgentPause::of(&task.current_state),
+                Some(arko_workflows::policy::AgentPause::ErrorRecovery { .. })
+            )
+        });
+    if latest.status == AgentRunStatus::Completed || paused_at_error {
         Conversation::Answered(latest)
     } else {
         Conversation::New

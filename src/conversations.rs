@@ -679,7 +679,7 @@ impl Harness {
         if !self.unread.is_empty() {
             self.say(
                 Level::Info,
-                "  (what you typed during its last turn, which the agent didn't read, goes with your next message)",
+                "  (your pending messages go with your next one)",
             );
         }
     }

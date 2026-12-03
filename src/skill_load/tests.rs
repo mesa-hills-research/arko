@@ -18,26 +18,27 @@ fn settings(json: &str) -> LoadSettings {
     settings
 }
 
-/// Without a choice a skill loads as the table says, on demand for each
-/// built-in skill today, for every model and for an agent whose model has no
-/// names.
+/// Without a choice a skill loads as the table says, automatically for prose
+/// and on demand for the others, for every model and for an agent whose model
+/// has no names.
 #[test]
 fn without_a_choice_a_skill_loads_as_the_table_says() {
+    let pre_loaded: Vec<&str> = BUILTIN
+        .iter()
+        .filter(|skill| skill.pre_loaded)
+        .map(|skill| skill.name)
+        .collect();
+    assert_eq!(pre_loaded, ["prose"]);
     for skill in &BUILTIN {
-        assert!(!skill.pre_loaded, "{}", skill.name);
+        let load = if skill.pre_loaded {
+            Load::Auto
+        } else {
+            Load::OnDemand
+        };
         for names in [names_of("opus"), names_of("gemini-4-neon"), Vec::new()] {
-            assert_eq!(NO_CHOICE.load_of(skill, &names), Load::OnDemand);
+            assert_eq!(NO_CHOICE.load_of(skill, &names), load, "{}", skill.name);
         }
     }
-    let table_auto = Builtin {
-        name: "prose",
-        text: "",
-        pre_loaded: true,
-    };
-    assert_eq!(
-        NO_CHOICE.load_of(&table_auto, &names_of("opus")),
-        Load::Auto
-    );
 }
 
 /// The owner's example: prose auto-loaded for Claude Opus 5.5 and not for
@@ -45,7 +46,8 @@ fn without_a_choice_a_skill_loads_as_the_table_says() {
 /// without a prefix is for the API, and `cc:` for the plan.
 #[test]
 fn a_model_pattern_decides_for_its_models_and_load_for_the_rest() {
-    let api = settings(r#"{"prose": {"models": {"claude-opus-5-5": "auto"}}}"#);
+    let api =
+        settings(r#"{"prose": {"load": "on_demand", "models": {"claude-opus-5-5": "auto"}}}"#);
     assert_eq!(api.load_of(prose(), &names_of("opus")), Load::Auto);
     assert_eq!(api.load_of(prose(), &names_of("cc:opus")), Load::OnDemand);
     assert_eq!(
@@ -363,11 +365,11 @@ fn two_spellings_of_a_pattern_are_one() {
 #[test]
 fn a_pattern_of_any_characters_is_read() {
     let (settings, warnings) = LoadSettings::parse(
-        r#"{"prose": {"models": {"éé": "auto", "ccé:x": "auto", "çç:é": "auto"}}}"#,
+        r#"{"prose": {"models": {"éé": "on_demand", "ccé:x": "on_demand", "çç:é": "on_demand"}}}"#,
     );
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(settings.skills["prose"].models.len(), 3);
-    assert_eq!(settings.load_of(prose(), &names_of("opus")), Load::OnDemand);
+    assert_eq!(settings.load_of(prose(), &names_of("opus")), Load::Auto);
     assert_eq!(canonical("ÉÉ"), "éé");
     assert_eq!(route("éé:x"), ("", "éé:x"));
 }

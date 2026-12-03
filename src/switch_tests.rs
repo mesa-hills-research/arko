@@ -789,9 +789,9 @@ async fn messages_during_the_report_are_refused_and_controls_still_work() {
             .unwrap();
         until(|| {
             let said = lines(&feed);
-            said.contains("“Hello from the page.” wasn't sent. The report is being written. Stopping skips it.")
-                && said.contains("“Hello from the app.” wasn't sent. The report is being written. Stopping skips it.")
-                && said.contains("Your message wasn't sent. The report is being written. Stopping skips it.")
+            said.contains("“Hello from the page.” wasn't sent. Writing the report. Stopping skips it.")
+                && said.contains("“Hello from the app.” wasn't sent. Writing the report. Stopping skips it.")
+                && said.contains("Your message wasn't sent. Writing the report. Stopping skips it.")
                 && said.contains("Those approvals are no longer open.")
                 && said.contains("No workers yet.")
         })

@@ -245,7 +245,7 @@ async fn while_the_report_is_written_a_message_is_refused_and_a_command_goes() {
     assert!(harness.admit(sent, Phase::Reporting).is_none());
     assert_eq!(
         notices(&harness),
-        ["“Go on.” wasn't sent. The report is being written. Stopping skips it."]
+        ["“Go on.” wasn't sent. Writing the report. Stopping skips it."]
     );
     let event = Event::Input(Some(message("/workers")));
     let untracked = crate::sending::Reply::default();
@@ -601,7 +601,7 @@ async fn refusals_read_as_before_without_a_verdict_and_as_kinds_with_one() {
                 Event::Input(Some(message("Go on."))),
                 true,
                 Some(RefusalKind::Reporting),
-                Some("“Go on.” wasn't sent. The report is being written. Stopping skips it.".into()),
+                Some("“Go on.” wasn't sent. Writing the report. Stopping skips it.".into()),
             ),
             // While the report is written, a space before the slash leaves it a
             // command, which doesn't exist.
