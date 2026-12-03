@@ -122,6 +122,34 @@ fn the_folder_that_holds_a_home_elsewhere_is_a_project() {
     );
 }
 
+/// A mounted drive's root is one by its shape whatever bytes its name has,
+/// and with separators doubled.
+#[cfg(unix)]
+#[test]
+fn a_mounts_shape_holds_for_any_name() {
+    use std::os::unix::ffi::OsStrExt;
+    let raw = |bytes: &[u8]| PathBuf::from(std::ffi::OsStr::from_bytes(bytes));
+    let places = Places {
+        style: Style::Unix,
+        home: None,
+        standard: Vec::new(),
+        temp: Vec::new(),
+        on_disk: false,
+    };
+    for path in [
+        raw(b"/mnt/disk-\xff"),
+        raw(b"/media/ada/usb-\xff"),
+        raw(b"/run/media/ada/\xfe"),
+        raw(b"/mnt//data"),
+        raw(b"//media///ada//usb/"),
+    ] {
+        assert!(places.is_general(&path), "{}", path.display());
+    }
+    for path in [raw(b"/mnt/disk-\xff/app"), raw(b"/mnt//data//app")] {
+        assert!(!places.is_general(&path), "{}", path.display());
+    }
+}
+
 /// A name that isn't UTF-8 matches only itself, byte for byte.
 #[cfg(unix)]
 #[test]
@@ -285,6 +313,31 @@ fn a_folder_on_disk_is_compared_as_the_disk_knows_it() {
         ..places
     };
     assert!(by_name.is_general(&home.join("desktop")));
+}
+
+/// A home folder that is a link makes the real path of a usual folder in it
+/// general before that folder is made.
+#[cfg(unix)]
+#[test]
+fn a_home_that_is_a_link_covers_folders_not_made_yet() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = std::fs::canonicalize(temp.path()).unwrap();
+    let real_home = base.join("real-home");
+    std::fs::create_dir_all(&real_home).unwrap();
+    let home = base.join("link-home");
+    std::os::unix::fs::symlink(&real_home, &home).unwrap();
+    let places = Places {
+        style: Style::NATIVE,
+        home: Some(home.clone()),
+        standard: Vec::new(),
+        temp: Vec::new(),
+        on_disk: true,
+    }
+    .with_real_paths();
+    assert!(places.is_general(&home.join("Desktop")));
+    assert!(places.is_general(&real_home.join("Desktop")));
+    assert!(places.is_general(&real_home));
+    assert!(!places.is_general(&real_home.join("Desktop").join("app")));
 }
 
 /// A folder a test marks is general to that test, as the home folder is.

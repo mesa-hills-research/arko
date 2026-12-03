@@ -13,7 +13,7 @@
 //! | The home folder | `/home/ada` | `/Users/ada` | `C:\Users\ada` |
 //! | The folder of homes | `/home` | `/Users` | `C:\Users`, and `Users` on any drive |
 //! | Standard folders | the XDG user dirs (Desktop, Documents, Downloads, Music, Pictures, Videos, Public, Templates), under their own names | Desktop, Documents, Downloads, Movies, Music, Pictures, Public, iCloud Drive | the Known Folders (Desktop, Documents, Downloads, Music, Pictures, Videos, Public, Templates), OneDrive's root |
-//! | Temp folders | `$TMPDIR` or `/tmp`, `/var/tmp` | `$TMPDIR`, `/tmp` | `%TEMP%` |
+//! | Temp folders | `$TMPDIR` or `/tmp`, `/var/tmp` | `$TMPDIR`, `/tmp`, `/var/tmp` | `%TEMP%` |
 //!
 //! `Desktop`, `Documents` and `Downloads` in the home folder count too, so a
 //! system without XDG user dirs has them. A folder below any of these, such
@@ -120,19 +120,19 @@ impl Places {
         .with_real_paths()
     }
 
-    /// These folders with the real path of each that exists, where it
-    /// differs, among the standard ones, so a folder that is a link (macOS's
+    /// These folders with the real path of each, as far as it exists, where
+    /// it differs, among the standard ones, so a folder that is a link (macOS's
     /// `/tmp`, a Desktop moved to another disk) matches by what it leads to
     /// as well.
     pub fn with_real_paths(mut self) -> Self {
+        // (A folder not made yet, such as a Desktop in a home folder that is
+        // a link, takes the real path of the folder that will hold it.)
         let real: Vec<PathBuf> = self
             .general()
             .into_iter()
-            .filter_map(|path| {
-                std::fs::canonicalize(&path)
-                    .ok()
-                    .filter(|real| *real != path)
-            })
+            .map(|path| (crate::agent_added::real_path(&path), path))
+            .filter(|(real, path)| real != path)
+            .map(|(real, _)| real)
             .collect();
         self.standard.extend(real);
         self
@@ -280,28 +280,32 @@ fn trim_end(bytes: &[u8], separator: u8) -> &[u8] {
 /// volume's), a folder that holds drives (`/Volumes`, `/media/ada`), or the
 /// folder that holds the users' homes (`/home`, `/Users`, `C:\Users`).
 fn by_shape(key: &[u8], style: Style) -> bool {
-    let Ok(text) = std::str::from_utf8(key) else {
-        return false;
-    };
     match style {
         Style::Unix | Style::Mac => {
             // (A relative path is no root, nor in one by its first names.)
-            let Some(inside) = text.strip_prefix('/') else {
+            let Some(inside) = key.strip_prefix(b"/") else {
                 return false;
             };
-            let parts: Vec<&str> = inside.split('/').collect();
-            inside.is_empty()
+            // The names, by their bytes, so a mount's name needn't be UTF-8.
+            let parts: Vec<&[u8]> = inside
+                .split(|byte| *byte == b'/')
+                .filter(|part| !part.is_empty())
+                .collect();
+            parts.is_empty()
                 || if style == Style::Mac {
-                    matches!(parts.as_slice(), ["users"])
-                        || matches!(parts.as_slice(), ["volumes", rest @ ..] if rest.len() <= 1)
+                    matches!(parts.as_slice(), [b"users"])
+                        || matches!(parts.as_slice(), [b"volumes", rest @ ..] if rest.len() <= 1)
                 } else {
-                    matches!(parts.as_slice(), ["home"])
-                        || matches!(parts.as_slice(), ["mnt", rest @ ..] if rest.len() <= 1)
-                        || matches!(parts.as_slice(), ["media", rest @ ..] if rest.len() <= 2)
-                        || matches!(parts.as_slice(), ["run", "media", rest @ ..] if rest.len() <= 2)
+                    matches!(parts.as_slice(), [b"home"])
+                        || matches!(parts.as_slice(), [b"mnt", rest @ ..] if rest.len() <= 1)
+                        || matches!(parts.as_slice(), [b"media", rest @ ..] if rest.len() <= 2)
+                        || matches!(parts.as_slice(), [b"run", b"media", rest @ ..] if rest.len() <= 2)
                 }
         }
         Style::Windows => {
+            let Ok(text) = std::str::from_utf8(key) else {
+                return false;
+            };
             let bytes = text.as_bytes();
             let drive = bytes.len() >= 3
                 && bytes[0].is_ascii_alphabetic()
