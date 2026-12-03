@@ -4,17 +4,18 @@
 //! them when the chosen model has none or its file fails. The screen also
 //! checks Claude Code, whose own login Arko uses.
 //!
-//! An API key comes from the environment, else from the system's keyring
-//! (see [`crate::keyring`]), and never from a file. The keys the setup
-//! screen, the keys menu (`/keys`, see `keys`) and an app's accounts take
-//! are saved in the keyring and used at once. Where no keyring is
-//! reachable, nothing is saved, and the key goes in the environment.
+//! An API key comes from the system's keyring (see [`crate::keyring`]),
+//! else from the environment, and never from a file ([`in_use`]). The keys
+//! the setup screen, the keys menu (`/keys`, see `keys`) and an app's
+//! accounts take are saved in the keyring and used at once. Where no
+//! keyring is reachable, nothing is saved, and the key goes in the
+//! environment.
 //!
-//! Other settings come from the environment or `.env` files: the long
-//! prompt cache (ARKO_CACHE_1H), how sessions reach OpenAI models
-//! (ARKO_OPENAI_AUTH), the shell on Windows (ARKO_SHELL) and more. Nothing
-//! read here is put in the environment, so the commands the agents run
-//! don't see it.
+//! Other settings come from the environment or `.env` files, such as the
+//! long prompt cache (ARKO_CACHE_1H), how sessions reach OpenAI models
+//! (ARKO_OPENAI_AUTH) and the shell on Windows (ARKO_SHELL). Nothing read
+//! here is put in the environment, so the commands the agents run don't
+//! see it.
 
 #[cfg(feature = "tui")]
 use std::borrow::Cow;
@@ -1015,7 +1016,7 @@ pub fn key_named(word: &str) -> Option<&'static Key> {
 pub enum KeySource {
     /// The keyring, where the setup screen and the keys menu save keys.
     Keyring,
-    /// Arko's environment, which comes first.
+    /// Arko's environment, where no key is saved.
     Environment,
 }
 
@@ -1177,8 +1178,8 @@ pub fn check_pasted(value: &str, key: &Key) -> Result<(), String> {
     Ok(())
 }
 
-/// What saving a key says, meaning what was done, and a note on what comes
-/// before it.
+/// What saving a key says, meaning what was done, and a note on a key the
+/// environment sets, which isn't used.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Saved {
     pub said: String,
@@ -1740,7 +1741,8 @@ fn ask_login(out: &Output, editor: &mut Editor) -> Result<(), String> {
     Ok(())
 }
 
-/// Says where the setting was saved, and what comes before it in later runs.
+/// Says where the key was saved, and which key in the environment it is used
+/// in place of.
 #[cfg(feature = "tui")]
 fn show_saved(out: &Output, saved: &Saved) {
     out.line(&saved.said);
