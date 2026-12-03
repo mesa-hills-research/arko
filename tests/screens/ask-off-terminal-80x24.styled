@@ -21,13 +21,13 @@ style 5 76 78 dim
 text 6 "  │ Projec│                                                          │       │"
 style 6 2 10 dim
 style 6 76 78 dim
-text 7 "  │ Tools │ Agents will add MCP servers without asking. A server     │       │"
+text 7 "  │ Tools │ Agents add MCP servers without asking. A server runs a   │       │"
 style 7 2 10 dim
 style 7 76 78 dim
-text 8 "  └───────│ runs a program the agent chose, with your permissions    │───────┘"
+text 8 "  └───────│ program the agent chose, with your permissions and       │───────┘"
 style 8 2 10 dim
 style 8 70 78 dim
-text 9 "          │ and outside the command guard.                           │"
+text 9 "          │ outside the command guard.                               │"
 text 10 "▎ Add a RE│                                                          │"
 style 10 0 2 fg=cyan
 text 11 "          │  Turn off    Cancel                                      │"

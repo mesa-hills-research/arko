@@ -33,9 +33,9 @@ text 12 "  Done. The README has an install section and a usage example."
 text 13 "                              ┌ Ask before adding MCP servers ───────────────────────────┐"
 style 13 31 62 bold
 text 14 "                              │                                                          │"
-text 15 "                              │ Agents will add MCP servers without asking. A server     │"
-text 16 "                              │ runs a program the agent chose, with your permissions    │"
-text 17 "                              │ and outside the command guard.                           │"
+text 15 "                              │ Agents add MCP servers without asking. A server runs a   │"
+text 16 "                              │ program the agent chose, with your permissions and       │"
+text 17 "                              │ outside the command guard.                               │"
 text 18 "                              │                                                          │"
 text 19 "                              │  Turn off    Cancel                                      │"
 style 19 32 42 reverse

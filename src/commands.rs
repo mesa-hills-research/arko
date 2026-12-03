@@ -234,7 +234,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "/background-after",
         args: "DURATION|off",
-        about: "how long a shell command or another long call runs before it moves to the background, where it goes on as a job and the agent goes on with its work",
+        about: "how long a shell command or other long call runs before it moves to the background as a job",
         aliases: &[],
         runs: Runs::Session,
     },

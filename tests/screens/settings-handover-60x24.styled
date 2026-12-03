@@ -126,7 +126,7 @@ style 13 23 55 fg=#9d9d9d bg=#101010
 style 13 55 58 fg=#dedede bg=#101010
 style 13 58 59 fg=#303030 bg=#101010
 style 13 59 60 fg=#dedede bg=#131313
-text 14 " │                     agent writes a report of its work  │"
+text 14 " │                     agent writes a report and goes on  │"
 style 14 0 1 fg=#dedede bg=#131313
 style 14 1 2 fg=#303030 bg=#101010
 style 14 2 23 fg=#dedede bg=#101010
@@ -134,12 +134,12 @@ style 14 23 56 fg=#9d9d9d bg=#101010
 style 14 56 58 fg=#dedede bg=#101010
 style 14 58 59 fg=#303030 bg=#101010
 style 14 59 60 fg=#dedede bg=#131313
-text 15 " │                     and goes on from it, fresh.        │"
+text 15 " │                     from it in a fresh conversation.   │"
 style 15 0 1 fg=#dedede bg=#131313
 style 15 1 2 fg=#303030 bg=#101010
 style 15 2 23 fg=#dedede bg=#101010
-style 15 23 50 fg=#9d9d9d bg=#101010
-style 15 50 58 fg=#dedede bg=#101010
+style 15 23 55 fg=#9d9d9d bg=#101010
+style 15 55 58 fg=#dedede bg=#101010
 style 15 58 59 fg=#303030 bg=#101010
 style 15 59 60 fg=#dedede bg=#131313
 text 16 " │                     /handover does it now.             │"

@@ -169,20 +169,20 @@ style 14 46 91 fg=#9d9d9d bg=#101010
 style 14 91 95 fg=#dedede bg=#101010
 style 14 95 96 fg=#303030 bg=#101010
 style 14 96 120 fg=#dedede bg=#131313
-text 15 "                        │                     a report of its work and goes on from it,        │"
+text 15 "                        │                     a report and goes on from it in a fresh          │"
 style 15 0 24 fg=#dedede bg=#131313
 style 15 24 25 fg=#303030 bg=#101010
 style 15 25 46 fg=#dedede bg=#101010
-style 15 46 87 fg=#9d9d9d bg=#101010
-style 15 87 95 fg=#dedede bg=#101010
+style 15 46 85 fg=#9d9d9d bg=#101010
+style 15 85 95 fg=#dedede bg=#101010
 style 15 95 96 fg=#303030 bg=#101010
 style 15 96 120 fg=#dedede bg=#131313
-text 16 "                        │                     fresh. /handover does it now.                    │"
+text 16 "                        │                     conversation. /handover does it now.             │"
 style 16 0 24 fg=#dedede bg=#131313
 style 16 24 25 fg=#303030 bg=#101010
 style 16 25 46 fg=#dedede bg=#101010
-style 16 46 75 fg=#9d9d9d bg=#101010
-style 16 75 95 fg=#dedede bg=#101010
+style 16 46 82 fg=#9d9d9d bg=#101010
+style 16 82 95 fg=#dedede bg=#101010
 style 16 95 96 fg=#303030 bg=#101010
 style 16 96 120 fg=#dedede bg=#131313
 text 17 "                        │                                                                      │"
