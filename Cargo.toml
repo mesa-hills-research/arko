@@ -149,6 +149,9 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Stora
 sha2 = "0.10.9"
 
 [dev-dependencies]
+# A TLS server for the test that arko_ai's client offers the post-quantum key
+# exchange first, with the provider arko_ai uses.
+rustls = { version = "0.23.27", default-features = false, features = ["aws_lc_rs", "std"] }
 tempfile = "3"
 # The full-screen view's tests draw on its terminal in memory, which reads
 # each frame as a terminal would.
