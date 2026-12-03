@@ -118,8 +118,9 @@ pulldown-cmark = { version = "0.13.5", default-features = false, optional = true
 # Built as arko_ai builds it, for OpenRouter's model list.
 reqwest = { version = "0.13.5", default-features = false }
 # run_code's JavaScript engine, in safe Rust, with no dependencies outside
-# its own crates. Code on it has no file, network or process access.
-sandbolt = { version = "0.1.1", optional = true }
+# its own crates. Code on it has no file, network or process access. Intl
+# would add about 13 MB of locale data to the program.
+sandbolt = { version = "=0.2.0", default-features = false, optional = true }
 serde = { version = "1.0.197", features = ["derive"] }
 serde_json = "1.0.115"
 # The web page keeps its session cookies by their SHA-256, never as they are.

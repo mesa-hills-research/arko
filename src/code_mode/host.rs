@@ -4,17 +4,16 @@
 //! process, and in the engine tests. It decides why a run ended from its
 //! own flags, never from the engine's text.
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use super::engine::{EngineError, EngineLimits, Interpreter, line_in};
+use super::engine::{Arg, EngineError, EngineLimits, Interpreter, line_in};
 use super::protocol::{Answer, Call, Done, Ended, Limits, Start};
 use super::{MAX_CALL_BYTES, MAX_LOG_BYTES, MAX_MESSAGE_CHARS, MAX_RESULT_CHARS, MAX_UNREAD};
+use crate::lock;
 
 /// The prelude's file name in stacks.
 const PRELUDE_FILE: &str = "prelude.js";
@@ -23,7 +22,7 @@ const CODE_FILE: &str = "code.js";
 const PRELUDE: &str = include_str!("prelude.js");
 
 /// Where the code's calls go and their answers come from.
-pub trait Calls {
+pub trait Calls: Send {
     /// Sends `call` on. False when nobody takes it.
     fn send(&mut self, call: Call) -> bool;
     /// Waits for the next answer. `None` when none will come.
@@ -77,42 +76,81 @@ struct State {
     garbled: Option<String>,
 }
 
-/// How long the code has computed, and whether it may go on.
+/// How long the code has computed, and whether it may go on. The engine's
+/// `stop` reads it as the code runs, and the host loop and `__host` keep
+/// it, all on the interpreter's thread.
 struct Clock {
     limit: Duration,
-    spent: Cell<Duration>,
-    since: Cell<Option<Instant>>,
-    stopped: Cell<Option<Stopped>>,
+    times: Mutex<Times>,
+}
+
+#[derive(Default)]
+struct Times {
+    spent: Duration,
+    /// When the code began computing, while it computes.
+    since: Option<Instant>,
+    stopped: Option<Stopped>,
+}
+
+impl Times {
+    fn used(&self) -> Duration {
+        self.spent + self.since.map_or(Duration::ZERO, |since| since.elapsed())
+    }
 }
 
 impl Clock {
     fn used(&self) -> Duration {
-        self.spent.get()
-            + self
-                .since
-                .get()
-                .map_or(Duration::ZERO, |since| since.elapsed())
+        lock(&self.times).used()
+    }
+
+    fn stopped(&self) -> Option<Stopped> {
+        lock(&self.times).stopped
+    }
+
+    fn stop(&self, why: Stopped) {
+        lock(&self.times).stopped = Some(why);
+    }
+
+    /// Whether the code stops now, as the engine polls it. It stops once it
+    /// was stopped, when `asked` says so, or once it computed past the limit.
+    fn poll(&self, asked: bool) -> bool {
+        let mut times = lock(&self.times);
+        if times.stopped.is_none() {
+            times.stopped = if asked {
+                Some(Stopped::Asked)
+            } else if times.used() > self.limit {
+                Some(Stopped::ComputeLimit)
+            } else {
+                None
+            };
+        }
+        times.stopped.is_some()
     }
 
     /// Times `f`, which runs code.
     fn computing<T>(&self, f: impl FnOnce() -> T) -> T {
-        self.since.set(Some(Instant::now()));
+        lock(&self.times).since = Some(Instant::now());
         let result = f();
-        self.spent.set(self.used());
-        self.since.set(None);
+        let mut times = lock(&self.times);
+        times.spent = times.used();
+        times.since = None;
         result
     }
 
     /// Runs `f`, which may wait (for room in Arko's pipe), off the clock.
     fn waiting<T>(&self, f: impl FnOnce() -> T) -> T {
-        let computing = self.since.get().is_some();
-        if computing {
-            self.spent.set(self.used());
-            self.since.set(None);
-        }
+        let computing = {
+            let mut times = lock(&self.times);
+            let computing = times.since.is_some();
+            if computing {
+                times.spent = times.used();
+                times.since = None;
+            }
+            computing
+        };
         let result = f();
         if computing {
-            self.since.set(Some(Instant::now()));
+            lock(&self.times).since = Some(Instant::now());
         }
         result
     }
@@ -127,30 +165,15 @@ pub fn run<E: Interpreter>(
     stop: Arc<AtomicBool>,
 ) -> Done {
     let limits = start.limits;
-    let state = Rc::new(RefCell::new(State::default()));
-    let clock = Rc::new(Clock {
+    let state = Arc::new(Mutex::new(State::default()));
+    let clock = Arc::new(Clock {
         limit: Duration::from_millis(limits.compute_ms),
-        spent: Cell::new(Duration::ZERO),
-        since: Cell::new(None),
-        stopped: Cell::new(None),
+        times: Mutex::default(),
     });
-    let calls = Rc::new(RefCell::new(calls));
+    let calls = Arc::new(Mutex::new(calls));
     let polled = {
         let clock = clock.clone();
-        move || {
-            if clock.stopped.get().is_some() {
-                return true;
-            }
-            let why = if stop.load(Ordering::Relaxed) {
-                Some(Stopped::Asked)
-            } else if clock.used() > clock.limit {
-                Some(Stopped::ComputeLimit)
-            } else {
-                None
-            };
-            clock.stopped.set(why);
-            why.is_some()
-        }
+        move || clock.poll(stop.load(Ordering::Relaxed))
     };
     let to_host = {
         let (state, clock, calls) = (state.clone(), clock.clone(), calls.clone());
@@ -160,16 +183,14 @@ pub fn run<E: Interpreter>(
         heap_bytes: usize::try_from(limits.heap_bytes).unwrap_or(usize::MAX),
         stack_bytes: usize::try_from(limits.stack_bytes).unwrap_or(usize::MAX),
     };
-    let ended = match E::start(engine_limits, Box::new(polled), Box::new(to_host)) {
+    let (ended, heap_bytes) = match E::start(engine_limits, Box::new(polled), Box::new(to_host)) {
         Ok(mut engine) => {
             let ended = drive(&mut engine, start, &state, &clock, &calls);
-            let heap = engine.heap_bytes();
-            (ended, heap)
+            (ended, engine.heap_bytes())
         }
         Err(error) => (failed(error), 0),
     };
-    let (ended, heap_bytes) = ended;
-    let state = state.take();
+    let state = std::mem::take(&mut *lock(&state));
     Done {
         ended,
         log: state.log,
@@ -181,18 +202,30 @@ pub fn run<E: Interpreter>(
     }
 }
 
+/// What the host loop finds after the engine ran.
+enum Next {
+    Ended(Ended),
+    /// The code failed, and the prelude kept what it threw.
+    Rethrow {
+        refused: bool,
+        tool: Option<String>,
+    },
+    /// It waits for an answer.
+    Answer,
+}
+
 /// The prelude, the code, and then answers in until the code ends.
 fn drive<E: Interpreter>(
     engine: &mut E,
     start: &Start,
-    state: &RefCell<State>,
+    state: &Mutex<State>,
     clock: &Clock,
-    calls: &RefCell<impl Calls>,
+    calls: &Mutex<impl Calls>,
 ) -> Ended {
-    let setup = engine.eval(PRELUDE_FILE, PRELUDE).and_then(|()| {
-        let names = serde_json::to_string(&start.tools).unwrap_or_else(|_| "[]".into());
-        engine.call("__setup", &names)
-    });
+    let names = serde_json::to_string(&start.tools).unwrap_or_else(|_| "[]".into());
+    let setup = engine
+        .eval(PRELUDE_FILE, PRELUDE)
+        .and_then(|()| engine.call("__setup", &[Arg::Text(&names)]));
     if let Err(error) = setup {
         return Ended::Failed {
             message: format!("The prelude failed: {error:?}"),
@@ -207,54 +240,65 @@ fn drive<E: Interpreter>(
         if let Err(error) = clock.computing(|| engine.run_jobs()) {
             return ended_by(error, false, clock);
         }
-        if let Some(stopped) = clock.stopped.get() {
+        if let Some(stopped) = clock.stopped() {
             return limit_ended(stopped);
         }
-        let mut current = state.borrow_mut();
-        if let Some(message) = current.garbled.take() {
-            return Ended::Failed { message };
-        }
-        if let Some(done) = current.done.take() {
-            return done;
-        }
-        if let Some((refused, tool)) = current.failed.take() {
-            drop(current);
+        let next = {
+            let mut current = lock(state);
+            if let Some(message) = current.garbled.take() {
+                Next::Ended(Ended::Failed { message })
+            } else if let Some(done) = current.done.take() {
+                Next::Ended(done)
+            } else if let Some((refused, tool)) = current.failed.take() {
+                Next::Rethrow { refused, tool }
+            } else if current.outstanding == 0 {
+                Next::Ended(Ended::Unsettled)
+            } else {
+                Next::Answer
+            }
+        };
+        match next {
+            Next::Ended(ended) => return ended,
             // The prelude kept what the code threw, for the engine to tell.
-            return match clock.computing(|| engine.call("__rethrow", "")) {
-                Err(EngineError::Thrown {
-                    message: text,
-                    frames,
-                }) => Ended::Threw {
-                    line: line_in(&frames, CODE_FILE),
-                    message: message(text),
-                    compiling: false,
-                    refused,
-                    tool,
-                },
-                Err(error) => ended_by(error, false, clock),
-                Ok(()) => Ended::Failed {
-                    message: "The code failed with nothing thrown.".into(),
-                },
-            };
+            Next::Rethrow { refused, tool } => {
+                return match clock.computing(|| engine.call("__rethrow", &[])) {
+                    Err(EngineError::Thrown {
+                        message: text,
+                        frames,
+                    }) => Ended::Threw {
+                        line: line_in(&frames, CODE_FILE),
+                        message: message(text),
+                        compiling: false,
+                        refused,
+                        tool,
+                    },
+                    Err(error) => ended_by(error, false, clock),
+                    Ok(()) => Ended::Failed {
+                        message: "The code failed with nothing thrown.".into(),
+                    },
+                };
+            }
+            Next::Answer => {}
         }
-        if current.outstanding == 0 {
-            return Ended::Unsettled;
-        }
-        drop(current);
-        let Some(answer) = calls.borrow_mut().answer() else {
+        let Some(answer) = lock(calls).answer() else {
             return Ended::Failed {
                 message: "Arko stopped answering.".into(),
             };
         };
-        state.borrow_mut().outstanding -= 1;
-        let text = serde_json::json!({
-            "id": answer.id,
-            "ok": answer.ok,
-            "text": answer.text,
-            "refused": answer.refused,
-        })
-        .to_string();
-        if let Err(error) = clock.computing(|| engine.call("__settle", &text)) {
+        lock(state).outstanding -= 1;
+        // The result goes in as a string of its own, never through JSON.
+        let settled = clock.computing(|| {
+            engine.call(
+                "__settle",
+                &[
+                    Arg::Number(answer.id as f64),
+                    Arg::Bool(answer.ok),
+                    Arg::Text(&answer.text),
+                    Arg::Bool(answer.refused),
+                ],
+            )
+        });
+        if let Err(error) = settled {
             return ended_by(error, false, clock);
         }
     }
@@ -264,25 +308,24 @@ fn drive<E: Interpreter>(
 /// a call the host refuses, why.
 fn hear(
     text: &str,
-    state: &RefCell<State>,
+    state: &Mutex<State>,
     clock: &Clock,
-    calls: &RefCell<impl Calls>,
+    calls: &Mutex<impl Calls>,
     limits: Limits,
 ) -> String {
     let too_long = text.len() > MAX_CALL_BYTES;
     let message = match serde_json::from_str::<FromPrelude>(text) {
         Ok(message) => message,
         Err(error) => {
-            state.borrow_mut().garbled =
-                Some(format!("The prelude said something unreadable ({error})."));
+            lock(state).garbled = Some(format!("The prelude said something unreadable ({error})."));
             return String::new();
         }
     };
-    let mut state = state.borrow_mut();
     match message {
         FromPrelude::Call { id, tool, args } => {
-            if state.calls >= limits.calls {
-                clock.stopped.set(Some(Stopped::CallLimit));
+            let made = lock(state).calls;
+            if made >= limits.calls {
+                clock.stop(Stopped::CallLimit);
                 return format!(
                     "The code made {} tool calls, the most a run may make.",
                     limits.calls
@@ -295,14 +338,15 @@ fn hear(
                     MAX_CALL_BYTES / (1024 * 1024)
                 );
             }
-            state.calls += 1;
+            lock(state).calls += 1;
             // Arko may take a while to read it, which isn't computing.
-            if !clock.waiting(|| calls.borrow_mut().send(Call { id, tool, args })) {
+            if !clock.waiting(|| lock(calls).send(Call { id, tool, args })) {
                 return "Arko stopped taking calls.".into();
             }
-            state.outstanding += 1;
+            lock(state).outstanding += 1;
         }
         FromPrelude::Log { line } => {
+            let mut state = lock(state);
             if state.log_bytes + line.len() <= MAX_LOG_BYTES {
                 state.log_bytes += line.len();
                 state.log.push(line);
@@ -311,19 +355,20 @@ fn hear(
             }
         }
         FromPrelude::Done { value, unread } => {
-            let value = value.map(|value| {
-                let (kept, left_out) = cut(&value, MAX_RESULT_CHARS);
-                state.value_left_out = left_out;
-                kept
-            });
+            let value = value.map(|value| cut(&value, MAX_RESULT_CHARS));
             let unread = unread
                 .iter()
                 .take(MAX_UNREAD)
                 .map(|line| cut(line, MAX_MESSAGE_CHARS).0)
                 .collect();
+            let mut state = lock(state);
+            let value = value.map(|(kept, left_out)| {
+                state.value_left_out = left_out;
+                kept
+            });
             state.done = Some(Ended::Returned { value, unread });
         }
-        FromPrelude::Failed { refused, tool } => state.failed = Some((refused, tool)),
+        FromPrelude::Failed { refused, tool } => lock(state).failed = Some((refused, tool)),
     }
     String::new()
 }
@@ -331,7 +376,7 @@ fn hear(
 /// How the run ended at `error`, from the host's own flags first.
 /// `compiling` says the error came as the code was read.
 fn ended_by(error: EngineError, compiling: bool, clock: &Clock) -> Ended {
-    if let Some(stopped) = clock.stopped.get() {
+    if let Some(stopped) = clock.stopped() {
         return limit_ended(stopped);
     }
     match error {
