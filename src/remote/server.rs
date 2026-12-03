@@ -26,7 +26,7 @@ use tokio::task::JoinHandle;
 
 use super::feed::{Activity, Feed, Following, Item, Kind, Received, Snapshot, Update};
 use super::highlight;
-use super::pairing::{Pairing, SESSION_LIFETIME, digest, now_secs};
+use super::pairing::{Pairing, SESSION_LIFETIME, Standing, WAIT_LIFETIME, digest, now_secs};
 use super::protocol::{IMAGE_TYPES, ImageData, UploadCreated};
 use super::uploads::{Refused as UploadRefused, Uploads};
 use super::{Action, Info, Meter, Reading, RefusalKind, Verdict};
@@ -281,6 +281,7 @@ fn router(app: Arc<App>) -> Router {
             get(|| async { ([(header::CONTENT_TYPE, "image/png")], APPLE_ICON).into_response() }),
         )
         .route("/api/session", get(session_check).post(session_open))
+        .route("/api/devices", axum::routing::post(answer_device))
         .route("/api/events", get(events))
         .route("/api/ping", axum::routing::post(ping))
         .route("/api/message", axum::routing::post(message))
@@ -553,6 +554,7 @@ impl App {
     }
 
     /// A new session, opened at `now`, and its cookie.
+    #[cfg(test)]
     fn new_session(&self, now: u64) -> String {
         let token = super::random_token(32);
         self.pairing.add(digest(&token), now);
@@ -639,12 +641,19 @@ fn cross_site(headers: &HeaderMap) -> bool {
 
 type Peer = ConnectInfo<SocketAddr>;
 
-/// `GET /api/session` gives 204 with a session, else 401. The session's cookie
-/// is renewed.
+/// `GET /api/session` gives 204 with a session, whose cookie is renewed, 202
+/// while its device waits for the user to let it in, else 401.
 async fn session_check(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
-    match app.authorize(&headers) {
-        Ok(()) => renewed(&app, &headers, StatusCode::NO_CONTENT.into_response()),
-        Err(refusal) => refusal.into_response(),
+    if cross_site(&headers) {
+        return Refusal::CrossSite.into_response();
+    }
+    let standing = cookie(&headers, &app.cookie).map_or(Standing::Out, |token| {
+        app.pairing.standing(&digest(token), now_secs())
+    });
+    match standing {
+        Standing::In => renewed(&app, &headers, StatusCode::NO_CONTENT.into_response()),
+        Standing::Waiting => StatusCode::ACCEPTED.into_response(),
+        Standing::Out => Refusal::Unauthorized.into_response(),
     }
 }
 
@@ -665,7 +674,8 @@ struct KeyBody {
 }
 
 /// `POST /api/session` with `{"key": ...}` trades the link's code for a
-/// session cookie. The code works once.
+/// session cookie, which waits until the user lets the device in (202). The
+/// code works once.
 async fn session_open(
     State(app): State<Arc<App>>,
     ConnectInfo(peer): Peer,
@@ -681,8 +691,52 @@ async fn session_open(
     if let Err(refusal) = app.trade_code(peer.ip(), body.key.trim()) {
         return refusal.into_response();
     }
-    let cookie = app.set_cookie(&app.new_session(now_secs()), SESSION_LIFETIME.as_secs());
-    (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
+    let token = super::random_token(32);
+    let agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    let (status, max_age) =
+        match app
+            .pairing
+            .admit(digest(&token), agent, peer.ip(), Instant::now())
+        {
+            Standing::In => (StatusCode::NO_CONTENT, SESSION_LIFETIME),
+            _ => (StatusCode::ACCEPTED, WAIT_LIFETIME),
+        };
+    let cookie = app.set_cookie(&token, max_age.as_secs());
+    (status, [(header::SET_COOKIE, cookie)]).into_response()
+}
+
+#[derive(Deserialize)]
+struct DeviceAnswer {
+    id: u64,
+    allow: bool,
+}
+
+/// `POST /api/devices` with `{"id": N, "allow": true}` lets in the device
+/// that waits as request N, or with `false` turns it away. Only a device let
+/// in before can answer, so none answers for itself. 404 when no device
+/// waits by that number.
+async fn answer_device(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(refusal) = app.authorize(&headers) {
+        return refusal.into_response();
+    }
+    let Ok(answer) = serde_json::from_slice::<DeviceAnswer>(&body) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            error_body("send {\"id\": N, \"allow\": true}"),
+        )
+            .into_response();
+    };
+    match app.pairing.answer(answer.id, answer.allow) {
+        Some(_) => StatusCode::NO_CONTENT.into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            error_body("no device waits by that number"),
+        )
+            .into_response(),
+    }
 }
 
 /// `GET /api/events` is the stream. It starts with `reset` (the history, the
@@ -1824,7 +1878,7 @@ mod tests {
         FILE_VERSION, MAX_SESSIONS, MAX_SESSIONS_FILE, PageSession, SAVE_RENEWAL_AFTER,
         SESSION_CAP, SessionsFile, kept_sessions,
     };
-    use super::super::{Confirm, Refusal};
+    use super::super::{Confirm, DeviceRequest, Refusal};
     use super::*;
 
     /// The items of the session `ARKO_SCENARIO` names as the page gets
@@ -2238,11 +2292,14 @@ mod tests {
             serde_json::json!({ "key": self.pairing.code() }).to_string()
         }
 
-        /// Trades the link's code for a session cookie, as `name=value`.
+        /// Trades the link's code for a session cookie, as `name=value`,
+        /// and lets its device in, as the user would.
         async fn login(&self) -> String {
             let response = self.post("/api/session", None, &self.code()).await;
-            assert_eq!(response.status(), StatusCode::NO_CONTENT);
+            assert_eq!(response.status(), StatusCode::ACCEPTED);
             let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+            let request = self.pairing.requests().pop().expect("the device waits");
+            self.pairing.answer(request.id, true).unwrap();
             cookie.split(';').next().unwrap().to_string()
         }
     }
@@ -3100,7 +3157,7 @@ mod tests {
 
         let code = served.code();
         let response = served.post("/api/session", None, &code).await;
-        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
         let set = response.headers()[header::SET_COOKIE].to_str().unwrap();
         let port = served.server.addr().port();
         assert!(set.starts_with(&format!("arko_remote_{port}=")), "{set}");
@@ -3108,14 +3165,43 @@ mod tests {
             set.contains("HttpOnly") && set.contains("SameSite=Strict"),
             "{set}"
         );
-        // It lasts 12 hours, so a browser that closes the page keeps it.
-        assert!(set.contains("Max-Age=43200"), "{set}");
+        // It waits 10 minutes at most for the user to let the device in.
+        assert!(set.contains("Max-Age=600"), "{set}");
         assert!(!code.contains(set.split(';').next().unwrap()));
         let cookie = set.split(';').next().unwrap();
         // The code works once.
         let response = served.post("/api/session", None, &code).await;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         assert!(response.headers().get(header::SET_COOKIE).is_none());
+        // While it waits, the cookie gets nothing, its own request's answer
+        // included.
+        let response = served.get("/api/session", Some(cookie)).await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        assert!(response.headers().get(header::SET_COOKIE).is_none());
+        let request = served.pairing.requests().pop().unwrap();
+        for (path, body) in [
+            ("/api/message", r#"{"text": "/outside on"}"#.to_string()),
+            (
+                "/api/approvals",
+                r#"{"choices": [{"id": "a1", "approve": true}]}"#.to_string(),
+            ),
+            (
+                "/api/devices",
+                format!(r#"{{"id": {}, "allow": true}}"#, request.id),
+            ),
+        ] {
+            let response = served.post(path, Some(cookie), &body).await;
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
+        for path in ["/api/events", "/api/links", "/api/commands"] {
+            let response = served.get(path, Some(cookie)).await;
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
+        assert!(served.actions.try_recv().is_err());
+        assert_eq!(served.pairing.requests(), std::slice::from_ref(&request));
+        // Let in, it opens the page and lasts 12 hours, so a browser that
+        // closes the page keeps it.
+        served.pairing.answer(request.id, true).unwrap();
         let response = served.get("/api/session", Some(cookie)).await;
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
         // The page's check renews the cookie for another 12 hours.
@@ -3164,6 +3250,80 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
         assert!(served.actions.try_recv().is_err());
+    }
+
+    /// A device let in answers for another that waits, which then opens the
+    /// page or is turned away for good. The device is named by its browser
+    /// and where it asked from.
+    #[tokio::test]
+    async fn a_device_let_in_answers_for_a_new_one() {
+        let feed = Feed::new("main");
+        let served = &serve(&feed);
+        let phone = served.login().await;
+        let ask = |agent: &'static str| {
+            let body = served.code();
+            async move {
+                let response = served
+                    .http
+                    .post(format!("{}/api/session", served.base))
+                    .header(header::USER_AGENT, agent)
+                    .body(body)
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::ACCEPTED);
+                let set = response.headers()[header::SET_COOKIE].to_str().unwrap();
+                set.split(';').next().unwrap().to_string()
+            }
+        };
+        let laptop =
+            ask("Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0").await;
+        let script = ask("curl/8.5.0").await;
+        let waiting = served.pairing.requests();
+        assert_eq!(
+            waiting.iter().map(DeviceRequest::named).collect::<Vec<_>>(),
+            ["Firefox on Linux (this computer)", "curl (this computer)"]
+        );
+        let answer = |id: u64, allow: bool, cookie: &str| {
+            let body = serde_json::json!({ "id": id, "allow": allow }).to_string();
+            let cookie = cookie.to_string();
+            async move {
+                served
+                    .post("/api/devices", Some(&cookie), &body)
+                    .await
+                    .status()
+            }
+        };
+        assert_eq!(
+            answer(waiting[0].id, true, &phone).await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            answer(waiting[1].id, false, &phone).await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            answer(waiting[1].id, true, &phone).await,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            served.get("/api/session", Some(&laptop)).await.status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            served.get("/api/session", Some(&script)).await.status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let cross = served
+            .http
+            .post(format!("{}/api/devices", served.base))
+            .header(header::COOKIE, &phone)
+            .header("sec-fetch-site", "cross-site")
+            .body(r#"{"id": 9, "allow": true}"#)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cross.status(), StatusCode::FORBIDDEN);
     }
 
     /// After three wrong codes, an address waits, longer after each other

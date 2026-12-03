@@ -138,7 +138,8 @@ impl Gauges {
             .background
             .manager()
             .map(|jobs| jobs.watch_foreground_calls());
-        // The page's links change with their code, also when one expires.
+        // The page's links change with their code, and the devices waiting
+        // come and go, also as a code or a wait expires.
         let pairing = self.pairing.clone();
         let mut codes = pairing.changes();
         tokio::spawn(async move {
@@ -162,7 +163,7 @@ impl Gauges {
                     }
                 };
                 let served = lock(&this.page).is_some();
-                let expires = pairing.code_expires().filter(|_| served);
+                let expires = pairing.next_expiry().filter(|_| served);
                 let expiry = async {
                     match expires {
                         Some(at) => tokio::time::sleep_until(at.into()).await,
@@ -325,6 +326,7 @@ impl remote::Meter for Gauges {
         let page = lock(&self.page).clone();
         let title = lock(&self.title).clone();
         let page = page.map(|page| page.with_code(&self.pairing.code()));
+        let devices = self.pairing.requests();
         // What new workers hand over at, on their model (as the workflow
         // has them until the crew is told).
         reading("reading the workers' sizes");
@@ -480,6 +482,7 @@ impl remote::Meter for Gauges {
             conversations,
             questions,
             approvals,
+            devices,
             page,
             title,
             context_window: stats.context_window,

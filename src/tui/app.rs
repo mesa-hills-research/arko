@@ -1736,7 +1736,8 @@ impl App {
                 ("/remote", _) => {
                     // The page starts (or stops) in the session. Its links
                     // show in an overlay that stays (`qr IFACE` is that one's).
-                    if !matches!(rest, "off" | "new-key") {
+                    let word = rest.split_whitespace().next();
+                    if !matches!(word, Some("off" | "new-key" | "allow" | "deny")) {
                         let interface = rest.strip_prefix("qr").map(str::trim);
                         let link = interface
                             .filter(|name| !name.is_empty())

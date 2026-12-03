@@ -1382,6 +1382,9 @@ async fn the_pages_sessions_outlast_a_restart_and_end_when_it_is_turned_off() {
         .send()
         .await
         .unwrap();
+    assert_eq!(opened.status(), 202);
+    let pairing = &harness.gauges.pairing;
+    pairing.answer(pairing.requests()[0].id, true).unwrap();
     let cookie = opened.headers()["set-cookie"]
         .to_str()
         .unwrap()
@@ -1420,6 +1423,88 @@ async fn the_pages_sessions_outlast_a_restart_and_end_when_it_is_turned_off() {
     harness.stop_remote().await;
 }
 
+/// A device that opens a link waits until `/remote allow` lets it in or
+/// `/remote deny` turns it away. With several waiting, each is answered
+/// by its number.
+#[tokio::test]
+async fn remote_allow_and_deny_answer_the_devices_that_wait() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+    harness
+        .start_remote(remote::Bind {
+            ip: std::net::Ipv4Addr::LOCALHOST.into(),
+            port: Some(0),
+        })
+        .await;
+    let base = format!("http://{}", harness.remote.as_ref().unwrap().addr());
+    let http = arko_ai::http_client();
+    let opens = |harness: &Harness, agent: &str| {
+        let request = http
+            .post(format!("{base}/api/session"))
+            .header("user-agent", agent)
+            .body(serde_json::json!({ "key": harness.gauges.pairing.code() }).to_string());
+        async move {
+            let response = request.send().await.unwrap();
+            assert_eq!(response.status(), 202);
+            let cookie = response.headers()["set-cookie"].to_str().unwrap();
+            cookie.split(';').next().unwrap().to_string()
+        }
+    };
+    let standing = |cookie: String| {
+        let request = http
+            .get(format!("{base}/api/session"))
+            .header("cookie", cookie);
+        async move { request.send().await.unwrap().status().as_u16() }
+    };
+    let says = |harness: &mut Harness, command: &str| {
+        harness.mirrored(|harness| harness.answer_device(command));
+        texts(&harness.feed, "output")
+            .last()
+            .cloned()
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        says(&mut harness, "allow"),
+        "No device asks to open the web page."
+    );
+    let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1";
+    let phone = opens(&harness, iphone).await;
+    assert_eq!(standing(phone.clone()).await, 202);
+    harness.mirrored(|harness| harness.answer_device("allow"));
+    assert_eq!(standing(phone).await, 204);
+    assert!(
+        texts(&harness.feed, "notice")
+            .contains(&"Safari on iPhone (this computer) can open the web page.".to_string())
+    );
+
+    let laptop = opens(
+        &harness,
+        "Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0",
+    )
+    .await;
+    let script = opens(&harness, "curl/8.5.0").await;
+    assert_eq!(
+        says(&mut harness, "allow"),
+        "2 devices ask to open the web page. /remote allow N lets one in, and /remote deny N turns it away.\n  2  Firefox on Linux (this computer)\n  3  curl (this computer)"
+    );
+    assert_eq!(
+        says(&mut harness, "deny 3"),
+        "Turned away curl (this computer)."
+    );
+    assert_eq!(standing(script).await, 401);
+    harness.mirrored(|harness| harness.answer_device("allow 2"));
+    assert_eq!(standing(laptop).await, 204);
+    assert_eq!(
+        says(&mut harness, "allow 9"),
+        "No device asks as request 9."
+    );
+    assert_eq!(
+        says(&mut harness, "deny x"),
+        "`x` isn't a request's number."
+    );
+    harness.stop_remote().await;
+}
+
 /// `/remote off` ends the page's saved sessions also when the page isn't
 /// on, as in a session resumed without it, and when they can't be deleted,
 /// it says what to delete.
@@ -1442,7 +1527,9 @@ async fn remote_off_ends_the_saved_sessions_when_the_page_isnt_on() {
         .send()
         .await
         .unwrap();
-    assert_eq!(opened.status(), 204);
+    assert_eq!(opened.status(), 202);
+    let pairing = &harness.gauges.pairing;
+    pairing.answer(pairing.requests()[0].id, true).unwrap();
     let token = opened.headers()["set-cookie"].to_str().unwrap();
     let token = token.split(';').next().unwrap().split_once('=').unwrap().1;
     let token = token.to_string();

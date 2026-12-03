@@ -74,9 +74,10 @@ pub use links::Kind as LinkKind;
 pub use links::{HOST_VARIABLE, Interface, Link};
 #[cfg(not(feature = "remote"))]
 pub use no_server::Server;
-pub use pairing::{CODE_LIFETIME, Pairing};
+pub use pairing::{CODE_LIFETIME, Pairing, WAIT_LIFETIME};
 pub use protocol::{
-    Confirm, FileLine, Partial, Refusal, RefusalKind, Verdict, duration, noun, plural,
+    ALLOW_DEVICE, Confirm, DENY_DEVICE, DEVICE_ALLOWS, DeviceRequest, FileLine, LINK_WORKS_ONCE,
+    Partial, Refusal, RefusalKind, Verdict, duration, noun, plural,
 };
 pub(crate) use render::duration_words;
 pub(crate) use render::outcome as call_outcome;
@@ -267,6 +268,10 @@ pub struct Reading {
     /// The requests in the approval tray, which wait for the user, in the
     /// order they came. See [`crate::approvals`].
     pub approvals: Vec<crate::approvals::ApprovalRequest>,
+    /// The devices that opened a link to the web page and wait for the user
+    /// to let them in, oldest first ([`Pairing::answer`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub devices: Vec<DeviceRequest>,
     /// The session's conversations with the main agent, newest first, for
     /// the full-screen view's `/resume` picker. (The page lists them with
     /// `/resume`.)

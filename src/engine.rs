@@ -116,6 +116,10 @@ pub struct Seam {
     pub requests: mpsc::UnboundedSender<Request>,
     /// The API keys, which the front end can add and remove.
     pub keys: Arc<keys::Keys>,
+    /// The web page's link code and the devices that wait to be let in,
+    /// which the front end shows ([`remote::Reading::devices`]) and answers
+    /// ([`remote::Pairing::answer`]).
+    pub pairing: Arc<remote::Pairing>,
     /// The background jobs quitting would stop, to ask the user about when
     /// the front end asks before quitting ([`FrontEnd::asks_to_quit`]).
     pub quit_asks: mpsc::UnboundedReceiver<crate::ui::QuitAsk>,
@@ -196,8 +200,9 @@ pub enum Request {
     },
     /// Serves the session's web page on `bind` (an address, a port, or
     /// both, as `--remote` takes them), in place of the one served, and
-    /// replies its links, with the session's key, the local network's
-    /// first. `None` serves it to the network, whatever it was served on
+    /// replies its links, with a new code, the local network's first. The
+    /// status has the links with the code out from then on, since a code
+    /// works once and for 10 minutes ([`remote::Pairing`]). `None` serves it to the network, whatever it was served on
     /// before. It listens on every address of this computer (0.0.0.0), on
     /// the port the page had if it was served before and the port is free,
     /// else 8765, else any free one. Any device on the computer's networks
@@ -215,9 +220,9 @@ pub enum Request {
     /// Stops the session's web page, so its links and the sessions of its
     /// clients no longer work. Its clients are told it was done in the app.
     StopWebPage { reply: Reply<()> },
-    /// Gives the session's web page a new key, so that the old links no
-    /// longer work. A page that is served goes on with the new key on its
-    /// port, and the reply has its new links (`None` when it isn't served).
+    /// Ends the links to the session's web page and the sessions of its
+    /// clients. A page that is served goes on with a new code on its port,
+    /// and the reply has its new links (`None` when it isn't served).
     NewWebPageKey { reply: Reply<Option<remote::Page>> },
     /// Keeps the main agent's prompt cache warm between turns. Where the
     /// provider allows, it does so out of band (nothing joins the
@@ -442,6 +447,8 @@ pub struct Engine {
     _alone: Option<Alone>,
     /// Sends the status as it changes.
     publisher: tokio::task::JoinHandle<()>,
+    /// Prints at the line prompt the devices that ask to open the web page.
+    devices: tokio::task::JoinHandle<()>,
     /// Keeps the feed's background jobs in step with the terminal's.
     jobs: tokio::task::JoinHandle<()>,
     harness: Harness,
@@ -1044,7 +1051,7 @@ impl Engine {
             background: managers.background.clone(),
             feed: Some(feed.clone()),
             page: Mutex::default(),
-            pairing: Arc::new(remote::Pairing::open(&session.dir)),
+            pairing: Arc::new(remote::Pairing::open(&session.dir).with_feed(feed.clone())),
             changed: Default::default(),
             title: Default::default(),
             published: Default::default(),
@@ -1273,6 +1280,7 @@ impl Engine {
             input: input_sender,
             requests: requests_sender,
             keys: harness.keys.clone(),
+            pairing: harness.gauges.pairing.clone(),
             quit_asks,
             // (With what Arko said before the front end opened.)
             banner: harness.header(model_note),
@@ -1285,10 +1293,13 @@ impl Engine {
         };
         let publisher = harness.gauges.publish(&harness.feed);
         let jobs = crate::jobs::follower(&harness.gauges, &harness.feed);
+        let devices =
+            crate::harness::follow_devices(harness.gauges.pairing.clone(), harness.output.clone());
         let engine = Engine {
             _lock: lock,
             _alone: alone,
             publisher,
+            devices,
             jobs,
             harness,
             inputs,
@@ -1375,6 +1386,7 @@ impl Engine {
     /// terminal's jobs. The session is saved as it goes.
     pub async fn shutdown(self) {
         self.publisher.abort();
+        self.devices.abort();
         self.jobs.abort();
         let mut harness = self.harness;
         let output = harness.output.clone();
@@ -1596,7 +1608,7 @@ mod tests {
     }
 
     /// A front end that shows the web page's links itself keeps the
-    /// session's key out of the transcript, which the page's clients get
+    /// link's code out of the transcript, which the page's clients get
     /// too.
     #[tokio::test]
     async fn the_transcript_says_where_the_page_is_without_its_key() {

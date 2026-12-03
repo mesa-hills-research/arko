@@ -191,7 +191,7 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "/remote",
-        args: "ADDR|qr [INTERFACE]|off|new-key",
+        args: "ADDR|qr [INTERFACE]|allow [N]|deny [N]|off|new-key",
         about: "the web page, for a phone or browser",
         aliases: &[],
         runs: Runs::Session,
@@ -544,7 +544,7 @@ const CHOICES: &[(&str, &[&str], &[&str])] = &[
         &["one", "both", "off", "workers"],
     ),
     ("/project-instructions", &["workers"], ON_OFF),
-    ("/remote", &[], &["qr", "off", "new-key"]),
+    ("/remote", &[], &["qr", "allow", "deny", "off", "new-key"]),
     ("/handover-at", &[], &["main", "workers"]),
     ("/keys", &[], &["add", "remove"]),
     (

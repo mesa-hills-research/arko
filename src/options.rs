@@ -167,7 +167,7 @@ pub struct Options {
     pub app_name: &'static str,
     /// The front end shows the web page's links itself. The transcript
     /// (which the page's clients get too) then says where the page is
-    /// served, without the session's key, and where the links and their QR
+    /// served, without the link's code, and where the links and their QR
     /// codes are.
     pub shows_page_links: bool,
     /// Where the user's input comes from (the terminal or an app).

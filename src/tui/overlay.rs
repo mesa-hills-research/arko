@@ -1300,7 +1300,10 @@ fn page(frame: &mut Frame, app: &App, area: Rect, link: usize, since: Instant) {
     let mut lines: Vec<Line<'static>> = Vec::new();
     let links = page_links(app);
     let warning = Line::from(Span::styled(
-        "The link holds the session's key. The page isn't encrypted, so on a network you don't trust, use an SSH tunnel or Tailscale.",
+        format!(
+            "{} The page isn't encrypted, so on a network you don't trust, use an SSH tunnel or Tailscale.",
+            remote::LINK_WORKS_ONCE
+        ),
         theme.warning(),
     ));
     match links {

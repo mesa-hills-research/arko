@@ -1908,7 +1908,8 @@ impl Harness {
         match argument {
             "" if self.remote.is_some() => {
                 if let Some(addr) = self.remote.as_ref().map(remote::Server::addr) {
-                    self.announce_remote(addr);
+                    let code = self.gauges.pairing.new_code();
+                    self.announce_remote(addr, &code);
                 }
             }
             "" | "on" => {
@@ -1916,6 +1917,13 @@ impl Harness {
                 self.start_remote(bind).await;
             }
             qr if qr == "qr" || qr.starts_with("qr ") => self.remote_qr(qr[2..].trim()),
+            answer
+                if ["allow", "deny"]
+                    .iter()
+                    .any(|word| answer.split_whitespace().next() == Some(*word)) =>
+            {
+                self.answer_device(answer)
+            }
             "off" => {
                 let was_on = self.remote.is_some();
                 // Its saved sessions end also when it isn't on.
@@ -1944,6 +1952,41 @@ impl Harness {
                         .error(&format!("{error}. /remote also takes qr, off or new-key.")),
                 ),
             },
+        }
+    }
+
+    /// `/remote allow [N]` lets in the device that waits as request N, or the
+    /// only one waiting, and `/remote deny [N]` turns it away.
+    pub(crate) fn answer_device(&self, argument: &str) {
+        let out = &self.output;
+        let mut words = argument.split_whitespace();
+        let allow = words.next() == Some("allow");
+        let waiting = self.gauges.pairing.requests();
+        let id = match (words.next(), waiting.as_slice()) {
+            (Some(number), _) => match number.parse::<u64>() {
+                Ok(id) => id,
+                Err(_) => {
+                    out.line(&out.error(&format!("`{number}` isn't a request's number.")));
+                    return;
+                }
+            },
+            (None, [request]) => request.id,
+            (None, []) => {
+                out.line("No device asks to open the web page.");
+                return;
+            }
+            (None, more) => {
+                out.line(&device_requests(more));
+                return;
+            }
+        };
+        match self.gauges.pairing.answer(id, allow) {
+            // (The transcript says so, and the line prompt here.)
+            Some(request) if allow => {
+                out.echo(&format!("{} can open the web page.", request.named()));
+            }
+            Some(request) => out.line(&format!("Turned away {}.", request.named())),
+            None => out.line(&out.error(&format!("No device asks as request {id}."))),
         }
     }
 
@@ -2084,8 +2127,11 @@ impl Harness {
             _ => (start(self, bind, earlier)?, self.remote.take()),
         };
         self.remote_bind = Some((bind, server.addr().port()));
+        // A new code before the status has the page, so no reading of it
+        // shows a code about to give way.
+        let code = self.gauges.pairing.new_code();
         self.show_page(&server);
-        let page = self.announce_remote(server.addr());
+        let page = self.announce_remote(server.addr(), &code);
         self.remote = Some(server);
         if let Some(replaced) = replaced {
             replaced.stop().await;
@@ -2122,13 +2168,12 @@ impl Harness {
         }
     }
 
-    /// Prints the links to the page with a new code, best first, and a QR
-    /// code of the first that other devices can open, and returns the page
-    /// with them.
-    pub(crate) fn announce_remote(&self, addr: std::net::SocketAddr) -> remote::Page {
+    /// Prints the links to the page with `code`, a new one, best first, and
+    /// a QR code of the first that other devices can open, and returns the
+    /// page with them.
+    pub(crate) fn announce_remote(&self, addr: std::net::SocketAddr, code: &str) -> remote::Page {
         let out = &self.output;
-        let code = self.gauges.pairing.new_code();
-        let (links, note) = remote::links(addr, &code);
+        let (links, note) = remote::links(addr, code);
         let page = remote::Page {
             addr,
             links: links.clone(),
@@ -2172,9 +2217,10 @@ impl Harness {
                 "Only this machine can open it. For a phone, use /remote 0.0.0.0 (the network's devices, Tailscale's too) or an SSH tunnel.",
             ));
         }
-        out.line(&out.warn(
-            "The link holds the session's key, so whoever has it can follow this session and act in it. The page isn't encrypted, so on a network you don't trust, use an SSH tunnel or Tailscale. /remote off stops the page.",
-        ));
+        out.line(&out.warn(&format!(
+            "{} The page isn't encrypted, so on a network you don't trust, use an SSH tunnel or Tailscale. /remote off stops the page.",
+            remote::LINK_WORKS_ONCE
+        )));
         let others = links.iter().filter(|link| !link.loopback).count();
         if glyphs::symbols() != glyphs::Symbols::Ascii
             && let Some(link) = links.iter().find(|link| !link.loopback)
@@ -5757,6 +5803,57 @@ pub(crate) fn is_remote_command(text: &str) -> bool {
     text == "/remote" || text.starts_with("/remote ")
 }
 
+/// What the line prompt says of the devices that ask to open the web page,
+/// with how to answer.
+pub(crate) fn device_requests(requests: &[remote::DeviceRequest]) -> String {
+    if let [request] = requests {
+        return format!(
+            "{}. /remote allow lets it in, and /remote deny turns it away.",
+            request.asks()
+        );
+    }
+    let mut lines = vec![format!(
+        "{} devices ask to open the web page. /remote allow N lets one in, and /remote deny N turns it away.",
+        requests.len()
+    )];
+    lines.extend(
+        requests
+            .iter()
+            .map(|request| format!("  {}  {}", request.id, request.named())),
+    );
+    lines.join("\n")
+}
+
+/// Prints at the line prompt each device that asks to open the web page, as
+/// it asks. The full-screen view and an app show them from the status.
+pub(crate) fn follow_devices(
+    pairing: Arc<remote::Pairing>,
+    output: Arc<Output>,
+) -> tokio::task::JoinHandle<()> {
+    let mut changes = pairing.changes();
+    tokio::spawn(async move {
+        let mut told = 0;
+        loop {
+            let waiting = pairing.requests();
+            let newest = waiting.iter().map(|request| request.id).max();
+            if let Some(newest) = newest.filter(|newest| *newest > told) {
+                told = newest;
+                if output.at_line_prompt() {
+                    let output = output.clone();
+                    // (A write to the terminal may wait.)
+                    let _ = tokio::task::spawn_blocking(move || {
+                        output.line(&output.warn(&device_requests(&waiting)));
+                    })
+                    .await;
+                }
+            }
+            if changes.changed().await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
 /// The link `/remote qr` shows, meaning the first other devices can open, or the
 /// one on `interface` (a name or an address). `Err` with what to tell the
 /// user when there is none, of a server on `addr`.
@@ -7535,7 +7632,7 @@ pub(crate) mod tests {
             background: background.clone(),
             feed: Some(feed.clone()),
             page: Mutex::default(),
-            pairing: Arc::new(remote::Pairing::open(&session.dir)),
+            pairing: Arc::new(remote::Pairing::open(&session.dir).with_feed(feed.clone())),
             changed: Default::default(),
             title: Default::default(),
             published: Default::default(),
@@ -11440,10 +11537,70 @@ pub(crate) mod tests {
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), 204);
+        assert_eq!(response.status(), 202);
         let cookie = response.headers()["set-cookie"].to_str().unwrap();
         let cookie = cookie.split(';').next().unwrap().to_string();
+        // The user lets the device in.
+        let pairing = &harness.gauges.pairing;
+        let request = pairing.requests().pop().expect("the device waits");
+        pairing.answer(request.id, true).unwrap();
         (http, base, cookie)
+    }
+
+    /// The line prompt says each device that asks to open the web page as it
+    /// asks, with how to answer. A full-screen view or an app shows them from
+    /// the status instead.
+    #[tokio::test]
+    async fn the_line_prompt_says_which_devices_ask() {
+        struct Printed(Arc<std::sync::Mutex<Vec<String>>>);
+        impl ui::Printer for Printed {
+            fn print(&mut self, text: String) -> Result<(), ()> {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .extend(text.lines().map(str::to_string));
+                Ok(())
+            }
+        }
+        let lines: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let output = Arc::new(Output::new(Some(Box::new(Printed(lines.clone()))), false));
+        let pairing = Arc::new(remote::Pairing::default());
+        let follower = follow_devices(pairing.clone(), output.clone());
+        let lan: std::net::IpAddr = "192.168.1.23".parse().unwrap();
+        let printed = |count: usize| {
+            let lines = lines.clone();
+            async move {
+                tokio::time::timeout(Duration::from_secs(5), async {
+                    while lines.lock().unwrap().len() < count {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                })
+                .await
+                .expect("the line prompt says it");
+                lines.lock().unwrap().clone()
+            }
+        };
+        let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) Safari/604.1";
+        pairing.admit("a".repeat(64), iphone, lan, std::time::Instant::now());
+        assert_eq!(
+            printed(1).await,
+            [
+                "Safari on iPhone (192.168.1.23) asks to open the web page. /remote allow lets it in, and /remote deny turns it away."
+            ]
+        );
+        // An answer says nothing more, and a second device lists both.
+        pairing.new_code();
+        pairing.admit("b".repeat(64), "curl/8.5.0", lan, std::time::Instant::now());
+        let lines = printed(4).await;
+        assert_eq!(
+            lines[1..],
+            [
+                "2 devices ask to open the web page. /remote allow N lets one in, and /remote deny N turns it away.",
+                "  1  Safari on iPhone (192.168.1.23)",
+                "  2  curl (192.168.1.23)",
+            ]
+        );
+        follower.abort();
     }
 
     /// The page's history, as (kind, text, delivery).

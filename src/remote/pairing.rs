@@ -7,12 +7,19 @@
 //! code that's traded or expires gives way to a new one, and showing the
 //! links makes a new one too.
 //!
+//! The cookie waits until the user lets the device in, at the terminal, in
+//! the app or on a device let in before ([`Pairing::answer`]). Every front
+//! end shows the devices waiting ([`Pairing::requests`]). A waiting cookie
+//! gets nothing else, so a link that leaked lets no one in by itself, and
+//! after [`WAIT_LIFETIME`] without an answer, the device is turned away.
+//!
 //! The cookies outlast the codes. Their SHA-256 hashes are kept in the
 //! session's [`SESSIONS_FILE`](super::SESSIONS_FILE), so a browser goes on
 //! after a restart without a new link, for 12 hours after it last opened the
 //! page and 7 days at most.
 
 use std::collections::VecDeque;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -21,8 +28,12 @@ use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 use tokio::sync::watch;
 
+use super::protocol::DeviceRequest;
+
 /// How long a link's code works, unless it's traded first.
 pub const CODE_LIFETIME: Duration = Duration::from_secs(10 * 60);
+/// How long a device that traded a code waits for the user's answer.
+pub const WAIT_LIFETIME: Duration = Duration::from_secs(10 * 60);
 /// A code's random bytes, 192 bits.
 const CODE_BYTES: usize = 24;
 /// Session cookies kept. The ones opened first end first.
@@ -218,17 +229,62 @@ struct Kept {
     file: Option<PathBuf>,
 }
 
+/// A device waiting for the user's answer.
+struct Asking {
+    request: DeviceRequest,
+    /// Its cookie's SHA-256.
+    hash: String,
+    since: Instant,
+}
+
+impl Asking {
+    fn expired(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.since) >= WAIT_LIFETIME
+    }
+}
+
+/// The devices waiting, oldest first.
+#[derive(Default)]
+struct Asked {
+    list: Vec<Asking>,
+    /// The last request's number.
+    last: u64,
+}
+
+impl Asked {
+    /// Forgets the requests no one answered in time.
+    fn prune(&mut self, now: Instant) {
+        self.list.retain(|asking| !asking.expired(now));
+    }
+}
+
+/// Where a cookie stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Standing {
+    /// Let in.
+    In,
+    /// Its device waits for the user's answer.
+    Waiting,
+    /// Neither, as a cookie that was turned away, ended or never was.
+    Out,
+}
+
 /// The session's link code and the page's sessions, which every server of
 /// the session's page shares (the old and the new one, while the page moves
 /// to another port).
 ///
-/// Its two locks are never held together.
+/// Its locks are never held together.
 pub struct Pairing {
     /// The link's code.
     code: Mutex<Option<Code>>,
+    /// The devices waiting for the user.
+    asked: Mutex<Asked>,
     /// The sessions let in.
     kept: Mutex<Kept>,
-    /// Counts the changes the status shows (a code traded or made).
+    /// Where a device let in is told, for every client and the transcript.
+    feed: Option<super::Feed>,
+    /// Counts the changes the status shows (a code traded or made, a device
+    /// waiting or answered).
     changed: watch::Sender<u64>,
     /// How many times the file was written.
     #[cfg(test)]
@@ -255,7 +311,9 @@ impl Pairing {
     fn with_sessions(sessions: VecDeque<PageSession>, file: Option<PathBuf>) -> Self {
         Self {
             code: Mutex::new(None),
+            asked: Mutex::default(),
             kept: Mutex::new(Kept { sessions, file }),
+            feed: None,
             changed: watch::Sender::new(0),
             #[cfg(test)]
             writes: Default::default(),
@@ -305,6 +363,12 @@ impl Pairing {
         Self::with_sessions(sessions, Some(file))
     }
 
+    /// The same pairing, telling `feed` of each device let in.
+    pub fn with_feed(mut self, feed: super::Feed) -> Self {
+        self.feed = Some(feed);
+        self
+    }
+
     /// The link's code now. One that was traded or expired gives way to a
     /// new one.
     pub fn code(&self) -> String {
@@ -334,17 +398,26 @@ impl Pairing {
         text
     }
 
-    /// Ends the link's code, as when the page stops.
+    /// Ends the link's code and turns away the devices waiting, as when the
+    /// page stops.
     pub fn end_code(&self) {
         lock(&self.code).take();
+        lock(&self.asked).list.clear();
         self.ring();
     }
 
-    /// When the code out expires, if one is out.
-    pub fn code_expires(&self) -> Option<Instant> {
-        lock(&self.code)
+    /// When the status changes next with no one asking, as the code out
+    /// expires or a device's wait does.
+    pub fn next_expiry(&self) -> Option<Instant> {
+        let code = lock(&self.code)
             .as_ref()
-            .map(|code| code.made + CODE_LIFETIME)
+            .map(|code| code.made + CODE_LIFETIME);
+        let wait = lock(&self.asked)
+            .list
+            .iter()
+            .map(|asking| asking.since + WAIT_LIFETIME)
+            .min();
+        code.into_iter().chain(wait).min()
     }
 
     /// Takes `text` as the link's code, if it is the one out and hasn't
@@ -370,9 +443,103 @@ impl Pairing {
         traded
     }
 
-    /// Changes as the code changes, for a status that shows the links.
+    /// Changes as the code and the devices waiting change, for a status
+    /// that shows them.
     pub fn changes(&self) -> watch::Receiver<u64> {
         self.changed.subscribe()
+    }
+
+    /// Has the device whose cookie's hash is `hash`, which traded the code
+    /// just now, wait for the user, and says where it stands. `agent` is its
+    /// User-Agent header and `ip` its address.
+    pub(crate) fn admit(&self, hash: String, agent: &str, ip: IpAddr, now: Instant) -> Standing {
+        // (A test's browsers go straight in.)
+        #[cfg(test)]
+        if self.fixed.is_some() {
+            self.add(hash, now_secs());
+            return Standing::In;
+        }
+        {
+            let mut asked = lock(&self.asked);
+            asked.prune(now);
+            asked.last += 1;
+            let request = DeviceRequest {
+                id: asked.last,
+                device: device_name(agent),
+                from: place(ip),
+            };
+            asked.list.push(Asking {
+                request,
+                hash,
+                since: now,
+            });
+        }
+        self.ring();
+        Standing::Waiting
+    }
+
+    /// The devices waiting for the user, oldest first.
+    pub fn requests(&self) -> Vec<DeviceRequest> {
+        self.requests_at(Instant::now())
+    }
+
+    fn requests_at(&self, now: Instant) -> Vec<DeviceRequest> {
+        let mut asked = lock(&self.asked);
+        asked.prune(now);
+        asked
+            .list
+            .iter()
+            .map(|asking| asking.request.clone())
+            .collect()
+    }
+
+    /// Lets in the device of request `id` when `allow`, else turns it away.
+    /// Returns the request, or `None` when no device waits by that number
+    /// (it was answered, or waited too long). Who answers is the user, at the
+    /// terminal, in the app or on a device let in before, never the device
+    /// itself.
+    pub fn answer(&self, id: u64, allow: bool) -> Option<DeviceRequest> {
+        self.answer_at(id, allow, Instant::now())
+    }
+
+    fn answer_at(&self, id: u64, allow: bool, now: Instant) -> Option<DeviceRequest> {
+        let asking = {
+            let mut asked = lock(&self.asked);
+            asked.prune(now);
+            let index = asked
+                .list
+                .iter()
+                .position(|asking| asking.request.id == id)?;
+            asked.list.remove(index)
+        };
+        if allow {
+            self.add(asking.hash, now_secs());
+            if let Some(feed) = &self.feed {
+                let text = format!("{} can open the web page.", asking.request.named());
+                feed.notice(super::Level::Info, &text);
+            }
+        }
+        self.ring();
+        Some(asking.request)
+    }
+
+    /// Where the cookie whose hash is `hash` stands at `now`. Ended
+    /// sessions are forgotten.
+    pub(crate) fn standing(&self, hash: &str, now: u64) -> Standing {
+        self.standing_at(hash, now, Instant::now())
+    }
+
+    fn standing_at(&self, hash: &str, now: u64, instant: Instant) -> Standing {
+        if self.has(hash, now) {
+            return Standing::In;
+        }
+        let mut asked = lock(&self.asked);
+        asked.prune(instant);
+        if asked.list.iter().any(|asking| same(&asking.hash, hash)) {
+            Standing::Waiting
+        } else {
+            Standing::Out
+        }
     }
 
     fn ring(&self) {
@@ -430,8 +597,8 @@ impl Pairing {
         self.save(&mut kept);
     }
 
-    /// Ends every session and the link's code, and deletes the file the
-    /// sessions are kept in. When it can't be deleted, it is emptied, and
+    /// Ends every session, the link's code and the devices' waits, and
+    /// deletes the file the sessions are kept in. When it can't be deleted, it is emptied, and
     /// when that fails too, the error says what to delete.
     pub fn forget(&self) -> Result<(), String> {
         self.end_code();
@@ -524,6 +691,77 @@ impl Pairing {
     }
 }
 
+/// What a device's User-Agent header says it is, in words of Arko's own
+/// ("Safari on iPhone", "curl"), so no text a client chose reaches a screen
+/// but a program's plain name.
+pub(crate) fn device_name(agent: &str) -> String {
+    let has = |word: &str| agent.contains(word);
+    let system = [
+        ("iPhone", "iPhone"),
+        ("iPad", "iPad"),
+        ("Android", "Android"),
+        ("CrOS", "ChromeOS"),
+        ("Macintosh", "Mac"),
+        ("Windows", "Windows"),
+        ("Linux", "Linux"),
+    ]
+    .into_iter()
+    .find(|(word, _)| has(word))
+    .map(|(_, name)| name);
+    // In this order, since each names the ones after it too.
+    let browser = if has("Firefox/") || has("FxiOS/") {
+        Some("Firefox")
+    } else if has("Edg/") || has("EdgA/") || has("EdgiOS/") {
+        Some("Edge")
+    } else if has("OPR/") || has("OPT/") {
+        Some("Opera")
+    } else if has("SamsungBrowser/") {
+        Some("Samsung Internet")
+    } else if has("Chrome/") || has("CriOS/") {
+        Some("Chrome")
+    } else if has("Safari/") {
+        Some("Safari")
+    } else {
+        None
+    };
+    match (browser, system) {
+        (Some(browser), Some(system)) => format!("{browser} on {system}"),
+        (Some(browser), None) => browser.to_string(),
+        (None, Some(system)) => format!("A browser on {system}"),
+        (None, None) => {
+            // A program's name, as "curl/8.5.0" starts.
+            let name: String = agent
+                .split(['/', ' '])
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+                .take(24)
+                .collect();
+            if name.is_empty() {
+                "A program".to_string()
+            } else {
+                name
+            }
+        }
+    }
+}
+
+/// Where a request came from, as the user is told it: its address, or
+/// "this computer" for a loopback one (a browser here, an SSH tunnel's or a
+/// proxy's).
+fn place(ip: IpAddr) -> String {
+    let ip = match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+        ip => ip,
+    };
+    if ip.is_loopback() {
+        "this computer".to_string()
+    } else {
+        ip.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -555,6 +793,153 @@ mod tests {
         let out = pairing.code();
         pairing.end_code();
         assert!(!pairing.trade(&out, Instant::now()));
+    }
+
+    /// A device that traded the code waits until the user lets it in or
+    /// turns it away, and for 10 minutes at most. Each change rings the
+    /// status, and a device let in is told in the transcript.
+    #[test]
+    fn a_device_waits_for_the_users_answer() {
+        let feed = super::super::Feed::new("main");
+        let pairing = Pairing::default().with_feed(feed.clone());
+        let mut changes = pairing.changes();
+        let now = Instant::now();
+        let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1";
+        let lan: IpAddr = "192.168.1.23".parse().unwrap();
+        let standing = pairing.admit(digest("phone"), iphone, lan, now);
+        assert_eq!(standing, Standing::Waiting);
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(
+            pairing.standing(&digest("phone"), now_secs()),
+            Standing::Waiting
+        );
+        assert!(
+            !pairing.has(&digest("phone"), now_secs()),
+            "it isn't in yet"
+        );
+        let asked = pairing.requests();
+        assert_eq!(
+            asked,
+            [DeviceRequest {
+                id: 1,
+                device: "Safari on iPhone".into(),
+                from: "192.168.1.23".into(),
+            }]
+        );
+        assert_eq!(
+            asked[0].asks(),
+            "Safari on iPhone (192.168.1.23) asks to open the web page"
+        );
+        pairing.admit(
+            digest("script"),
+            "curl/8.5.0",
+            "127.0.0.1".parse().unwrap(),
+            now,
+        );
+        assert_eq!(pairing.requests()[1].named(), "curl (this computer)");
+
+        changes.mark_unchanged();
+        assert_eq!(pairing.answer(1, true).unwrap().id, 1);
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(pairing.standing(&digest("phone"), now_secs()), Standing::In);
+        assert_eq!(pairing.answer(1, true), None, "answered once");
+        assert_eq!(pairing.answer(2, false).unwrap().id, 2);
+        assert_eq!(
+            pairing.standing(&digest("script"), now_secs()),
+            Standing::Out
+        );
+        assert!(pairing.requests().is_empty());
+        let told: Vec<String> = feed
+            .subscribe()
+            .0
+            .items
+            .into_iter()
+            .map(|item| item.text)
+            .collect();
+        assert_eq!(
+            told,
+            ["Safari on iPhone (192.168.1.23) can open the web page."]
+        );
+
+        // Unanswered, a device is turned away after 10 minutes.
+        pairing.admit(digest("late"), iphone, lan, now);
+        let late = now + WAIT_LIFETIME;
+        let just = late - Duration::from_secs(1);
+        assert_eq!(
+            pairing.standing_at(&digest("late"), now_secs(), just),
+            Standing::Waiting
+        );
+        assert_eq!(
+            pairing.standing_at(&digest("late"), now_secs(), late),
+            Standing::Out
+        );
+        assert!(pairing.requests_at(late).is_empty());
+        assert_eq!(pairing.answer_at(3, true, late), None);
+
+        // The page stopping turns the devices waiting away, and so does
+        // ending its sessions.
+        for end in [Pairing::end_code as fn(&Pairing), |pairing| {
+            pairing.forget().unwrap()
+        }] {
+            pairing.admit(digest("waiting"), iphone, lan, Instant::now());
+            end(&pairing);
+            assert_eq!(
+                pairing.standing(&digest("waiting"), now_secs()),
+                Standing::Out
+            );
+            assert!(pairing.requests().is_empty());
+        }
+    }
+
+    /// When the status changes next with no one asking.
+    #[test]
+    fn the_status_changes_as_the_code_or_a_wait_expires() {
+        let pairing = Pairing::default();
+        assert_eq!(pairing.next_expiry(), None);
+        let start = Instant::now();
+        let later = start + Duration::from_secs(60);
+        pairing.code_at(later);
+        assert_eq!(pairing.next_expiry(), Some(later + CODE_LIFETIME));
+        pairing.admit(digest("phone"), "", "10.0.0.2".parse().unwrap(), start);
+        assert_eq!(pairing.next_expiry(), Some(start + WAIT_LIFETIME));
+    }
+
+    /// A device is named by its browser and system, a program by its plain
+    /// name, and an address on this computer as such.
+    #[test]
+    fn devices_are_named_in_arkos_words() {
+        for (agent, name) in [
+            (
+                "Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Mobile Safari/537.36",
+                "Chrome on Android",
+            ),
+            (
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/151.0 Mobile/15E148 Safari/604.1",
+                "Chrome on iPhone",
+            ),
+            (
+                "Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0",
+                "Firefox on Linux",
+            ),
+            (
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Safari/605.1.15",
+                "Safari on Mac",
+            ),
+            (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36 Edg/151.0.0.0",
+                "Edge on Windows",
+            ),
+            ("python-requests/2.32.3", "python-requests"),
+            ("\u{1b}[31mEvil\u{7}/1.0", "31mEvil"),
+            ("", "A program"),
+        ] {
+            assert_eq!(device_name(agent), name, "{agent}");
+        }
+        assert_eq!(place("127.0.0.1".parse().unwrap()), "this computer");
+        assert_eq!(place("::1".parse().unwrap()), "this computer");
+        assert_eq!(place("::ffff:127.0.0.1".parse().unwrap()), "this computer");
+        assert_eq!(place("::ffff:192.168.1.9".parse().unwrap()), "192.168.1.9");
+        assert_eq!(place("100.101.2.3".parse().unwrap()), "100.101.2.3");
     }
 
     /// Each code traded or made rings the status.
