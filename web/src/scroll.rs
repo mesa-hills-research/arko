@@ -282,8 +282,11 @@ fn bounded_offset(offset: f64, height: f64) -> f64 {
 struct Top {
     row: Element,
     anchor: Anchor,
-    /// The key of the row after it, which takes its place if it goes.
-    next: Option<String>,
+    /// The keys of the rows after it on the screen and a few below, with how
+    /// far each one's top is below the view's top, the first of which still
+    /// there keeps its place if the row goes (it merged into the row above,
+    /// or the history let go of it).
+    next: Vec<(String, f64)>,
     offset: f64,
     height: f64,
 }
@@ -539,6 +542,10 @@ fn children(rows: &Element) -> Vec<Element> {
     (0..list.length()).filter_map(|at| list.item(at)).collect()
 }
 
+/// How many rows below the screen a place keeps besides those on it, for
+/// when the rows it keeps go.
+const NEXT_ROWS: usize = 8;
+
 /// The first row whose bottom is below `top` by a device pixel or more,
 /// found by halves as the rows are in order. Rows not drawn (of no height)
 /// are passed over.
@@ -572,7 +579,24 @@ fn top_line(rows: &Element, geometry: &Geometry, top: f64) -> Option<Top> {
         id: 0,
         key: row.get_attribute("data-row").unwrap_or_default(),
     });
-    let next = drawn(at + 1).and_then(|(_, next, _)| next.get_attribute("data-row"));
+    // (Every one on the screen and a few below, as the history lets go of
+    // the oldest rows in a batch.)
+    let mut next = Vec::new();
+    let mut after = at + 1;
+    let mut below = 0;
+    while below < NEXT_ROWS {
+        let Some((at, row, rect)) = drawn(after) else {
+            break;
+        };
+        let offset = rect.top() - origin - top;
+        if offset >= geometry.height {
+            below += 1;
+        }
+        if let Some(key) = row.get_attribute("data-row") {
+            next.push((key, offset));
+        }
+        after = at + 1;
+    }
     Some(Top {
         offset: rect.top() - origin - top,
         height: rect.height(),
@@ -1115,9 +1139,12 @@ impl State {
         } else if let Some(row) = row_of(rows, &top.anchor.key) {
             row
         } else {
-            // (It went, and the row after it takes its place.)
-            let next = row_of(rows, top.next.as_deref()?)?;
-            return Some(geometry.at(&next) - top.offset.max(0.0));
+            // (It went, and the first row after it still there keeps its
+            // place on the screen.)
+            return top
+                .next
+                .iter()
+                .find_map(|(key, offset)| Some(geometry.at(&row_of(rows, key)?) - offset));
         };
         // At another width a row wraps again, and the place inside it keeps
         // its share of the row.
@@ -1221,6 +1248,24 @@ impl State {
                 };
                 if let Some(at) = held {
                     top = at;
+                }
+                // A scroll of the reader's that the page hasn't heard of yet
+                // (a phone's coast goes on in the browser, and its scroll
+                // event can come after this frame) stays theirs, as far as
+                // the top line was kept, and acts as theirs. A move the
+                // browser made itself, a range shorter than the place, is
+                // put back.
+                let unseen = self.unseen(&geometry);
+                if clicked.is_none() && unseen != 0.0 {
+                    // (Where no line was kept, the view stands where the move
+                    // took it already.)
+                    if held.is_some() {
+                        top += unseen;
+                    }
+                    let moved = -unseen * geometry.ratio;
+                    let shows = geometry.shows(top);
+                    let choice = chosen(self.choice, moved, unseen > 0.0, shows);
+                    self.chose(choice);
                 }
                 // The view's height changed, which a follower takes first
                 // from the blank, and which gives back what shorter views
@@ -1355,6 +1400,30 @@ impl State {
                 baseline.tail += gap - baseline.gap;
                 baseline.gap = gap;
             }
+        }
+    }
+
+    /// How far the view moved since the last paint (CSS px, down is more)
+    /// by a scroll the page hasn't heard of yet, as the reader's own, at the
+    /// same size of view. A position the browser held back at the end of a
+    /// range that got shorter is no move of the reader's.
+    fn unseen(&self, geometry: &Geometry) -> f64 {
+        let painted = &self.painted;
+        let Some(log) = self.log.as_ref() else {
+            return 0.0;
+        };
+        if painted.height <= 0.0
+            || exact(geometry.height) != exact(painted.height)
+            || exact(geometry.width) != exact(painted.width)
+        {
+            return 0.0;
+        }
+        let by = geometry.top - painted.top;
+        let range = f64::from(log.scroll_height() - log.client_height());
+        let held_back = by < 0.0 && geometry.top + self.fraction >= range - 1.0;
+        match (by * geometry.ratio).abs() >= 0.5 && !held_back {
+            true => by,
+            false => 0.0,
         }
     }
 

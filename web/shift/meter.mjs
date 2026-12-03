@@ -2765,6 +2765,53 @@ async function pixelCases(cdp, agent) {
       if (moved !== Math.round(gapNow)) return `moved up ${moved}, not the delta ${Math.round(gapNow)} (gap was ${gap})`;
       return b.choice === 'read' && b.end > b.bottom ? null : `${b.choice} with the end at ${b.end} against ${b.bottom}`;
     });
+    // A reader's scroll that the page hasn't heard of yet when output comes
+    // (a phone's coast goes on in the browser, and its scroll event can come
+    // after the page's frame) stays where it took the lines, and reads.
+    for (const way of ['up', 'down']) {
+      await play(ratio, `a scroll ${way} the page hasn't heard of yet stays the reader's as output comes`, async (run) => {
+        await run.fill();
+        await run.roll(-600 * ratio, 0);
+        await run.evaluate(`(() => {
+          document.addEventListener('scroll', (event) => {
+            if (window.__unheard) { event.stopImmediatePropagation(); window.__unheard = false; }
+          }, true);
+          window.__unheard = true;
+          document.getElementById('log').scrollBy(0, ${way === 'up' ? -120 : 120});
+        })()`);
+        const scrolled = await run.look();
+        await run.feed({ do: 'text', text: `${run.some(6, 4)}\n\n` });
+        await run.settle(null);
+        const after = await run.look();
+        if (after.choice !== 'read') return `the choice went ${after.choice}`;
+        const moved = Case.moved(scrolled, after);
+        return moved === 0 ? null : `the lines went ${moved} from where the scroll took them`;
+      });
+    }
+    // The row at the top edge and the one after it go at once (the history
+    // lets go of its oldest rows, a row merges into the one above). The
+    // lines below them stay where they show.
+    await play(ratio, 'the rows at the top edge go, and the lines below them stay', async (run) => {
+      await run.feed({ do: 'user', text: `Please ${run.words(6)}` });
+      for (let at = 0; at < 40; at++) await run.feed({ do: 'notice', text: run.words(6) });
+      await run.settle(null);
+      await run.roll(-300 * ratio, 0);
+      const before = await run.look();
+      const gone = await run.evaluate(`(() => {
+        const log = document.getElementById('log').getBoundingClientRect();
+        const rows = [...document.querySelectorAll('#rows > .row')];
+        const at = rows.findIndex((row) => row.getBoundingClientRect().bottom > log.top + 1);
+        if (at < 0 || at + 2 >= rows.length) return false;
+        rows[at].remove();
+        rows[at + 1].remove();
+        return true;
+      })()`);
+      if (!gone) return 'no rows at the top edge';
+      await run.settle(null);
+      const after = await run.look();
+      const moved = Case.moved(before, after);
+      return moved === 0 ? null : `the lines moved ${moved}`;
+    });
     await play(ratio, 'a row above the screen grows by 37.5 while reading', async (run) => {
       await run.fill();
       const a = await run.roll(-300, 0);
