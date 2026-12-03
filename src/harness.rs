@@ -6277,6 +6277,14 @@ pub(crate) mod tests {
         include!("question_message_tests.rs");
     }
 
+    /// An agent that reads every file it can and calls the web page's API
+    /// can't approve its own request, in its own file.
+    #[cfg(unix)]
+    mod approval_attack {
+        use super::*;
+        include!("approval_attack_tests.rs");
+    }
+
     /// The web page's codes and cookies reach nothing an agent reads, in its
     /// own file.
     #[cfg(unix)]
