@@ -43,7 +43,7 @@ suggests your project's own folder. It is only a warning, and the session goes o
 | The folders that hold them | `/media`, `/media/USER`, `/run/media`, `/run/media/USER` | `/Volumes` | |
 | Home folders | `/home`, your home folder | `/Users`, your home folder | `Users` on any drive, your profile folder |
 | Standard folders | The XDG user folders, by the names your desktop gives them (Desktop, Documents, Downloads, Music, Pictures, Videos, Public, Templates) | Desktop, Documents, Downloads, Movies, Music, Pictures, Public, iCloud Drive | The Known Folders (Desktop, Documents, Downloads, Music, Pictures, Videos, Public, Templates), OneDrive's root |
-| Temporary folders | `$TMPDIR` or `/tmp`, and `/var/tmp` | `$TMPDIR`, `/tmp` | `%TEMP%` |
+| Temporary folders | `$TMPDIR` or `/tmp`, and `/var/tmp` | `$TMPDIR`, `/tmp`, `/var/tmp` | `%TEMP%` |
 
 `Desktop`, `Documents` and `Downloads` in your home folder count on every system. A folder below
 any of these, such as `~/Desktop/app` or `/mnt/data/app`, is an ordinary project. A folder that

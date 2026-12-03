@@ -111,8 +111,8 @@ The tray isn't kept with the session. A tool that runs again after a resume asks
 
 The status's `approvals` (`Reading::approvals`) lists the requests in the order they came, each with
 its id (`a1`, `a2`, ...), its `batch` and its `approval`, tagged by `kind` (`profile`, `skill`,
-`mcp_server`, `worker_billing`, `remove_index` or `file`). A profile, skill or server for a general
-folder has the folder in `general`, and `Approval::general` gives it. The types are in `arko::approvals`. `Approval::title`,
+`mcp_server`, `worker_billing`, `remove_index` or `file`). A profile, skill, server or file for a
+general folder has the folder in `general`, and `Approval::general` gives it. The types are in `arko::approvals`. `Approval::title`,
 `kind_word`, `name`, `scope`, `summary`, `details` and `option` give the words every front end
 shows, and `every_project` says when a row's scope stands out, and `approvals_heading`, `approve_label` and `reject_label` those of the tray's heading and
 buttons. `ShownApprovals` keeps the half-second rule and `MessageSwitch` the Include message switch,
