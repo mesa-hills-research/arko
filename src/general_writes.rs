@@ -10,8 +10,9 @@
 //! for the main agent and the workers. A call reached from `run_code` goes
 //! through the same tool. A call whose path, as written or by its real
 //! path, is in such a folder's `.arko` puts a card in the approval tray and
-//! waits. Every other call goes straight to the tool, and so does an
-//! approved one. Commands the shell runs aren't covered.
+//! waits. An approved call writes the file the card showed, by its real
+//! path, and one whose path leads elsewhere by then is refused. Every other
+//! call goes straight to the tool. Commands the shell runs aren't covered.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -86,24 +87,41 @@ fn is_arko(name: &std::ffi::OsStr) -> bool {
     }
 }
 
+/// Where a call writes in a general folder's `.arko`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Target {
+    /// The parameter that names the file.
+    parameter: String,
+    /// The file, by the path that reaches the `.arko` folder, for the card.
+    file: PathBuf,
+    /// The general folder.
+    folder: PathBuf,
+    /// The file's real path, which an approved call writes.
+    real: PathBuf,
+}
+
 impl Guarded {
-    /// The file the call writes and the general folder whose `.arko` holds
-    /// it, when it writes into one.
-    fn target(
-        &self,
-        context: &TaskContext<'_>,
-        params: &HashMap<String, Value>,
-    ) -> Option<(PathBuf, PathBuf)> {
+    /// Where the call writes, when it writes into a general folder's `.arko`.
+    fn target(&self, context: &TaskContext<'_>, params: &HashMap<String, Value>) -> Option<Target> {
         self.inner
             .definition()
             .parameters
             .iter()
             .filter(|parameter| parameter.is_path)
-            .filter_map(|parameter| params.get(&parameter.name)?.as_str())
-            .filter_map(|path| {
-                arko_agents::utils::resolve_path(path, context.current_working_directory).ok()
+            .filter_map(|parameter| {
+                let path = params.get(&parameter.name)?.as_str()?;
+                let path =
+                    arko_agents::utils::resolve_path(path, context.current_working_directory)
+                        .ok()?;
+                let (file, folder) = general_arko(&path)?;
+                Some(Target {
+                    parameter: parameter.name.clone(),
+                    file,
+                    folder,
+                    real: crate::agent_added::real_path(&path),
+                })
             })
-            .find_map(|path| general_arko(&path))
+            .next()
     }
 
     /// The card for the call that writes `file` in the general folder `folder`.
@@ -134,18 +152,43 @@ impl Guarded {
 
     /// Asks the user about the call when it writes into a general folder's
     /// `.arko`. `Ok` holds what the user wrote with their approval, and `Err`
-    /// why nothing is written.
+    /// why nothing is written. An approved call names the file by its real
+    /// path as the card was made, so it writes that file even when a link on
+    /// the way changes later, and a call that by then leads elsewhere is
+    /// refused.
     async fn ask(
         &self,
         context: &TaskContext<'_>,
-        params: &HashMap<String, Value>,
+        params: &mut HashMap<String, Value>,
     ) -> Result<Option<String>, ToolError> {
-        let Some((file, folder)) = self.target(context, params) else {
+        let Some(target) = self.target(context, params) else {
             return Ok(None);
         };
-        let card = self.card(params, &file, &folder);
+        let words = self.answer(context, params, &target).await?;
+        if self.target(context, params).as_ref() != Some(&target) {
+            return Err(ToolError::Refused(format!(
+                "{} led elsewhere by the time the user approved, so nothing was written. Call {} again, which asks about it as it is now.",
+                general::shown(&target.file),
+                self.inner.name()
+            )));
+        }
+        if let Some(real) = target.real.to_str() {
+            params.insert(target.parameter, Value::String(real.to_string()));
+        }
+        Ok(words)
+    }
+
+    /// Puts the card for the call that writes `target` in the tray, and waits
+    /// for the user's answer.
+    async fn answer(
+        &self,
+        context: &TaskContext<'_>,
+        params: &HashMap<String, Value>,
+        target: &Target,
+    ) -> Result<Option<String>, ToolError> {
+        let card = self.card(params, &target.file, &target.folder);
         let (path, general) = (card.path.clone(), card.general.clone());
-        let failed = |text: String| Err(ToolError::ExecutionFailed(text));
+        let failed = |text: String| Err(ToolError::Refused(text));
         if !self.approvals.can_answer() {
             return failed(format!(
                 "{path} is in the .arko folder of {general}, a general folder whose every session reads it, and no one can approve a write there in this session. Tell the user what you would write."
@@ -307,9 +350,9 @@ impl Tool for Guarded {
     async fn execute(
         &self,
         context: &TaskContext<'_>,
-        params: HashMap<String, Value>,
+        mut params: HashMap<String, Value>,
     ) -> Result<String, ToolError> {
-        let words = self.ask(context, &params).await?;
+        let words = self.ask(context, &mut params).await?;
         let result = self.inner.execute(context, params).await?;
         Ok(result + &approved_with(words))
     }
@@ -317,9 +360,9 @@ impl Tool for Guarded {
     async fn execute_with_output(
         &self,
         context: &TaskContext<'_>,
-        params: HashMap<String, Value>,
+        mut params: HashMap<String, Value>,
     ) -> Result<ToolOutput, ToolError> {
-        let words = self.ask(context, &params).await?;
+        let words = self.ask(context, &mut params).await?;
         let mut output = self.inner.execute_with_output(context, params).await?;
         output.text.push_str(&approved_with(words));
         Ok(output)

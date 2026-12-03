@@ -140,47 +140,55 @@ async fn a_write_into_a_projects_arko_asks_nothing() {
 }
 
 /// From code, a write into a general folder's `.arko` waits in the tray as
-/// a call does, and goes on once the user approves.
+/// a call does, and goes on once the user approves. Turned down, it is
+/// refused, and the run doesn't take the file for changed.
 #[cfg(feature = "code-mode")]
 #[tokio::test]
 async fn from_code_a_write_into_a_general_folders_arko_waits_for_the_user() {
-    let temp = tempfile::tempdir().unwrap();
-    let bodies: Arc<Mutex<Vec<String>>> = Arc::default();
-    let server = model_calling(
-        (
-            crate::code_mode::RUN_CODE,
-            serde_json::json!({
-                "code": "await tools.write_file({ path: '.arko/notes.md', content: 'from code' }); return 'written';",
-                "purpose": "write the notes",
-            }),
-        ),
-        &bodies,
-    )
-    .await;
-    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
-    harness.run_code = Arc::new(crate::code_mode::RunCodeTool::new(
-        crate::code_mode::file_tool_definitions(),
-    ));
-    harness.settings.tools = crate::code_mode::Tools::Both;
-    let (main, worker) = {
-        let settings = agent_settings_of(&harness);
-        (
-            agents::main_config(&settings).unwrap(),
-            agents::worker_config(&settings).unwrap(),
+    for approve in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let bodies: Arc<Mutex<Vec<String>>> = Arc::default();
+        let server = model_calling(
+            (
+                crate::code_mode::RUN_CODE,
+                serde_json::json!({
+                    "code": "try { await tools.write_file({ path: '.arko/notes.md', content: 'from code' }); return 'written'; } catch (e) { return `refused ${e.refused}`; }",
+                    "purpose": "write the notes",
+                }),
+            ),
+            &bodies,
         )
-    };
-    harness.main_config = main;
-    harness.worker_config = worker;
-    harness.session.save_settings(&harness.settings).unwrap();
-    harness.open(false).unwrap();
-    let workspace = harness.settings.workspace.clone();
-    crate::arko_dir::general::tests::mark(&workspace);
-    let answering = answer_first(&harness.feed, true);
-    one_turn(&mut harness, &mut inputs).await;
-    assert_eq!(answering.await.unwrap().approval.kind_word(), "File");
-    assert_eq!(result_of_call(&bodies), "written");
-    assert_eq!(
-        std::fs::read_to_string(workspace.join(".arko/notes.md")).unwrap(),
-        "from code"
-    );
+        .await;
+        let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
+        harness.run_code = Arc::new(crate::code_mode::RunCodeTool::new(
+            crate::code_mode::file_tool_definitions(),
+        ));
+        harness.settings.tools = crate::code_mode::Tools::Both;
+        let (main, worker) = {
+            let settings = agent_settings_of(&harness);
+            (
+                agents::main_config(&settings).unwrap(),
+                agents::worker_config(&settings).unwrap(),
+            )
+        };
+        harness.main_config = main;
+        harness.worker_config = worker;
+        harness.session.save_settings(&harness.settings).unwrap();
+        harness.open(false).unwrap();
+        let workspace = harness.settings.workspace.clone();
+        crate::arko_dir::general::tests::mark(&workspace);
+        let answering = answer_first(&harness.feed, approve);
+        one_turn(&mut harness, &mut inputs).await;
+        assert_eq!(answering.await.unwrap().approval.kind_word(), "File");
+        let result = result_of_call(&bodies);
+        let notes = workspace.join(".arko/notes.md");
+        if approve {
+            assert_eq!(result, "written");
+            assert_eq!(std::fs::read_to_string(&notes).unwrap(), "from code");
+        } else {
+            assert!(result.starts_with("refused true"), "{result}");
+            assert!(!result.contains("may have changed"), "{result}");
+            assert!(!notes.exists());
+        }
+    }
 }

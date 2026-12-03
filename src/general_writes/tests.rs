@@ -281,6 +281,83 @@ async fn a_link_to_the_arko_folder_asks_and_no_one_to_ask_refuses() {
     assert!(!arko.join("notes.md").exists());
 }
 
+/// An approved write goes to the file the card showed. A link on the way
+/// that leads elsewhere by the time the user approves gets nothing written
+/// through it, and one that is the same writes the file by its real path.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_approved_write_goes_only_where_the_card_showed() {
+    let fixture = fixture(true);
+    let arko = fixture.home.join(".arko");
+    std::fs::create_dir_all(&arko).unwrap();
+    let alias = fixture.project.join("alias");
+    std::os::unix::fs::symlink(&arko, &alias).unwrap();
+    let elsewhere = fixture.project.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+
+    let writing = fixture.call(
+        "write_file",
+        &fixture.project,
+        json!({"path": "alias/notes.md", "content": "approved"}),
+    );
+    fixture.asked().await;
+    std::fs::remove_file(&alias).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &alias).unwrap();
+    let card = fixture.answer(true, None).await;
+    assert_eq!(card.path, general::shown(&arko.join("notes.md")));
+    let error = within(writing).await.unwrap().unwrap_err();
+    assert_eq!(
+        error,
+        format!(
+            "{} led elsewhere by the time the user approved, so nothing was written. Call write_file again, which asks about it as it is now.",
+            general::shown(&arko.join("notes.md"))
+        )
+    );
+    assert!(!arko.join("notes.md").exists());
+    assert!(!elsewhere.join("notes.md").exists());
+
+    std::fs::remove_file(&alias).unwrap();
+    std::os::unix::fs::symlink(&arko, &alias).unwrap();
+    let writing = fixture.call(
+        "write_file",
+        &fixture.project,
+        json!({"path": "alias/notes.md", "content": "approved"}),
+    );
+    fixture.answer(true, None).await;
+    let output = within(writing).await.unwrap().unwrap();
+    assert!(
+        output
+            .text
+            .contains(&arko.join("notes.md").display().to_string()),
+        "{}",
+        output.text
+    );
+    assert_eq!(
+        std::fs::read_to_string(arko.join("notes.md")).unwrap(),
+        "approved"
+    );
+}
+
+/// A write the user turns down is refused before it did anything, so code
+/// that made it doesn't take its file for changed.
+#[tokio::test]
+async fn a_write_turned_down_is_refused() {
+    let fixture = fixture(true);
+    let tool = fixture.tool("write_file");
+    let home = fixture.home.clone();
+    let writing = tokio::spawn(async move {
+        let context = TaskContext::new(uuid::Uuid::new_v4(), "main", "", &home);
+        let params: HashMap<String, Value> =
+            serde_json::from_value(json!({"path": ".arko/notes.md", "content": "x"})).unwrap();
+        tool.execute(&context, params).await
+    });
+    fixture.answer(false, None).await;
+    assert!(matches!(
+        within(writing).await.unwrap(),
+        Err(ToolError::Refused(_))
+    ));
+}
+
 /// A long write shows its first 32 KB on the card and says how much more
 /// there is.
 #[test]
