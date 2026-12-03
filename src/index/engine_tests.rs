@@ -234,6 +234,8 @@ fn a_creation_stopped_while_it_waits_for_the_build_lock_changes_nothing() {
     // The call was dropped, and its stop fires as the runtime fires it.
     assert_eq!(manifest().name, "first");
     stop.stop("The run was stopped.");
+    // (The call's stop reaches its build through a task of its own.)
+    std::thread::sleep(Duration::from_millis(100));
     drop(other_build);
     let built = runtime.block_on(tokio::time::timeout(Duration::from_millis(500), async {
         loop {
@@ -357,15 +359,26 @@ fn open_indexes(data: &std::path::Path, root: &std::path::Path) -> Arc<Indexes> 
 }
 
 /// `index_manage` rebuilding, or turning embedding on before it embeds,
-/// stopped while another build runs changes nothing once that one ends.
+/// and `index_search` bringing the index up to date before it searches,
+/// stopped while another build runs, change nothing once that one ends.
 #[test]
-fn a_management_stopped_while_it_waits_for_the_build_lock_changes_nothing() {
+fn a_call_stopped_while_it_waits_for_the_build_lock_changes_nothing() {
     use arko_agents::TaskContext;
     use arko_agents::stop::StopSource;
 
-    for params in [
-        serde_json::json!({"action": "rebuild", "index": "first"}),
-        serde_json::json!({"action": "embed", "index": "first", "wait": true}),
+    for (tool, params) in [
+        (
+            "index_manage",
+            serde_json::json!({"action": "rebuild", "index": "first"}),
+        ),
+        (
+            "index_manage",
+            serde_json::json!({"action": "embed", "index": "first", "wait": true}),
+        ),
+        (
+            "index_search",
+            serde_json::json!({"query": "second", "index": "first", "mode": "lexical"}),
+        ),
     ] {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let _entered = runtime.enter();
@@ -378,10 +391,10 @@ fn a_management_stopped_while_it_waits_for_the_build_lock_changes_nothing() {
         std::fs::write(root.join("extra.rs"), "pub fn second() {}\n").unwrap();
         let entry = indexes.entry(&first.layout);
         let other_build = lock(&entry.build_lock);
-        let manage = indexes
+        let call = indexes
             .tools()
             .into_iter()
-            .find(|tool| tool.name() == "index_manage")
+            .find(|found| found.name() == tool)
             .unwrap();
         let stop = StopSource::new();
         let mut context = TaskContext::new(uuid::Uuid::new_v4(), "main", "", &root);
@@ -390,7 +403,7 @@ fn a_management_stopped_while_it_waits_for_the_build_lock_changes_nothing() {
         runtime.block_on(async {
             let params = serde_json::from_value(params.clone()).unwrap();
             tokio::select! {
-                answer = manage.execute(&context, params) => {
+                answer = call.execute(&context, params) => {
                     // (Embedding without a key ends at once.)
                     assert!(format!("{answer:?}").contains("embedding needs"), "{answer:?}");
                 }
@@ -398,6 +411,8 @@ fn a_management_stopped_while_it_waits_for_the_build_lock_changes_nothing() {
             }
         });
         stop.stop("The run was stopped.");
+        // (The call's stop reaches its build through a task of its own.)
+        std::thread::sleep(Duration::from_millis(100));
         drop(other_build);
         let built = runtime.block_on(tokio::time::timeout(Duration::from_millis(500), async {
             loop {

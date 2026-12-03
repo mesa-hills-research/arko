@@ -2323,8 +2323,15 @@ impl Indexes {
     /// rebuilds when anything did, and acknowledges. Skipped when this process
     /// watches it, when another process does, or when it was reconciled recently.
     /// The build, if one ran.
-    fn reconcile(&self, entry: &Entry, manifest: &Manifest) -> Result<Option<BuildRecord>, String> {
-        let _guard = lock(&entry.build_lock);
+    fn reconcile(
+        &self,
+        entry: &Entry,
+        manifest: &Manifest,
+        stop: Option<&StopSignal>,
+    ) -> Result<Option<BuildRecord>, String> {
+        let Some(_guard) = lock_unless_stopped(&entry.build_lock, stop) else {
+            return Err(stopped(stop));
+        };
         {
             let mut live = lock(&entry.live);
             if live.watch.active() {
@@ -2352,7 +2359,7 @@ impl Indexes {
                 if built {
                     Ok(None)
                 } else {
-                    self.build_locked(entry, manifest, Caller::Interactive, None)
+                    self.build_locked(entry, manifest, Caller::Interactive, stop)
                         .map(Some)
                 }
             }
@@ -2361,7 +2368,7 @@ impl Indexes {
                 if built && manifest.build_error.is_none() {
                     Ok(None)
                 } else {
-                    self.build_locked(entry, manifest, Caller::Interactive, None)
+                    self.build_locked(entry, manifest, Caller::Interactive, stop)
                         .map(Some)
                 }
             }
@@ -2374,7 +2381,7 @@ impl Indexes {
                 }
                 let last = monitor::drain(changes.as_mut())?;
                 let record = if last.is_some() || !built || manifest.build_error.is_some() {
-                    Some(self.build_locked(entry, manifest, Caller::Interactive, None)?)
+                    Some(self.build_locked(entry, manifest, Caller::Interactive, stop)?)
                 } else {
                     None
                 };
@@ -2388,7 +2395,13 @@ impl Indexes {
 
     /// Before a search, rebuilds a watched index with pending changes when its
     /// builds are quick, or reconciles an unwatched one. Notes go to `notes`.
-    fn freshen(self: &Arc<Self>, entry: &Arc<Entry>, manifest: &Manifest, notes: &mut Vec<String>) {
+    fn freshen(
+        self: &Arc<Self>,
+        entry: &Arc<Entry>,
+        manifest: &Manifest,
+        notes: &mut Vec<String>,
+        stop: Option<&StopSignal>,
+    ) {
         let (watch, dirty, last_secs) = {
             let live = lock(&entry.live);
             (live.watch.clone(), live.dirty, live.last_build_secs)
@@ -2397,7 +2410,7 @@ impl Indexes {
         if watch.active() {
             let quick = last_secs.is_some_and(|secs| secs <= self.timing.sync_rebuild_max);
             if dirty && quick {
-                match self.build(entry, manifest, Caller::Interactive, None) {
+                match self.build(entry, manifest, Caller::Interactive, stop) {
                     Ok(_) => {
                         self.request_embed(entry, None, false);
                     }
@@ -2406,7 +2419,7 @@ impl Indexes {
             }
             return;
         }
-        match self.reconcile(entry, manifest) {
+        match self.reconcile(entry, manifest, stop) {
             Ok(Some(record)) => {
                 notes.push(format!(
                     "{name} was rebuilt before searching, as files changed since it was last built ({:.1} s)",
@@ -2466,6 +2479,7 @@ impl Indexes {
         session: Option<&str>,
         run: Option<&str>,
         notes: &mut Vec<String>,
+        stop: Option<&StopSignal>,
     ) -> Result<Found, String> {
         let kind = main.manifest.kind;
         let id = store::index_id(wt_index_root, kind);
@@ -2477,7 +2491,10 @@ impl Indexes {
         }
         let entry = self.entry(&layout);
         let created_manifest = {
-            let _build_guard = lock(&entry.build_lock);
+            // (Its entry stays, since another search may hold it.)
+            let Some(_build_guard) = lock_unless_stopped(&entry.build_lock, stop) else {
+                return Err(stopped(stop));
+            };
             // Re-check under build_lock in case a concurrent search just created it.
             if let Ok(manifest) = store::load_manifest(&layout.dir)
                 && manifest.last_build.is_some()
@@ -2532,13 +2549,13 @@ impl Indexes {
             let built = match opened {
                 Ok(mut changes) => {
                     let last = monitor::drain(changes.as_mut());
-                    let built = self.build_locked(&entry, &manifest, Caller::Interactive, None);
+                    let built = self.build_locked(&entry, &manifest, Caller::Interactive, stop);
                     if let (Ok(Some(sequence)), Ok(_)) = (&last, &built) {
                         let _ = changes.ack(*sequence);
                     }
                     built
                 }
-                Err(_) => self.build_locked(&entry, &manifest, Caller::Interactive, None),
+                Err(_) => self.build_locked(&entry, &manifest, Caller::Interactive, stop),
             };
             match built {
                 Ok(record) => {
@@ -2616,6 +2633,7 @@ impl Indexes {
         session: Option<&str>,
         run: Option<&str>,
         notes: &mut Vec<String>,
+        stop: Option<&StopSignal>,
     ) -> Result<Vec<Found>, String> {
         let all = self.all();
         if let Some(name) = named {
@@ -2678,7 +2696,7 @@ impl Indexes {
                             let wt_root = wt_root_for_main(&wt, &main.manifest.root);
                             if wt_root.is_dir() {
                                 targets.push(self.ensure_worktree_index(
-                                    main, &wt, &wt_root, session, run, notes,
+                                    main, &wt, &wt_root, session, run, notes, stop,
                                 )?);
                             }
                         }
@@ -2706,7 +2724,7 @@ impl Indexes {
                 let wt_root = wt_root_for_main(&wt, &main.manifest.root);
                 if wt_root.is_dir() && (place.starts_with(&wt_root) || wt_root.starts_with(place)) {
                     let ensured =
-                        self.ensure_worktree_index(main, &wt, &wt_root, session, run, notes)?;
+                        self.ensure_worktree_index(main, &wt, &wt_root, session, run, notes, stop)?;
                     if seen_ids.insert(ensured.layout.id()) {
                         targets.push(ensured);
                     }
@@ -2752,6 +2770,16 @@ impl Indexes {
     pub(crate) fn search_blocking(
         self: &Arc<Self>,
         args: &SearchArgs,
+    ) -> Result<SearchOutput, String> {
+        self.search_stopping_with(args, None)
+    }
+
+    /// [`search_blocking`](Self::search_blocking), whose builds before it
+    /// searches stop when `stop` fires (the call was stopped).
+    pub(crate) fn search_stopping_with(
+        self: &Arc<Self>,
+        args: &SearchArgs,
+        stop: Option<&StopSignal>,
     ) -> Result<SearchOutput, String> {
         let query = args.query.trim();
         if query.is_empty() {
@@ -2807,6 +2835,7 @@ impl Indexes {
             args.created_by_session.as_deref(),
             args.created_by_run.as_deref(),
             &mut output.notes,
+            stop,
         )?;
         let language = args
             .language
@@ -2844,7 +2873,7 @@ impl Indexes {
             }
             self.touch_last_search(&target.layout);
             let entry = self.entry(&target.layout);
-            self.freshen(&entry, &target.manifest, &mut output.notes);
+            self.freshen(&entry, &target.manifest, &mut output.notes, stop);
             let manifest = store::load_manifest(&target.layout.dir)
                 .unwrap_or_else(|_| target.manifest.clone());
             let query = Query {
@@ -3877,7 +3906,7 @@ impl Indexes {
     pub(crate) fn update_of(&self, found: &Found) -> Result<Option<BuildRecord>, String> {
         let entry = self.entry(&found.layout);
         lock(&entry.live).last_reconcile = None;
-        self.reconcile(&entry, &found.manifest)
+        self.reconcile(&entry, &found.manifest, None)
     }
 
     #[cfg(feature = "tui")]

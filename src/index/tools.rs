@@ -1340,9 +1340,12 @@ impl Tool for SearchTool {
         let detail = detail_for(args.mode, parse_detail(&params)?);
         let indexes = Arc::clone(&self.indexes);
         let query = args.query.clone();
+        // A build before the search stops with the call.
+        let (stop, working) = embedding_stop(&context.stop);
         // Chunking the results' files again is blocking work too.
         blocking(move || {
-            let output = indexes.search_blocking(&args)?;
+            let _working = working;
+            let output = indexes.search_stopping_with(&args, Some(&stop))?;
             Ok(format_search_detail(&query, &output, detail))
         })
         .await
