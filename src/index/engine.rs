@@ -2784,7 +2784,8 @@ impl Indexes {
 
     // ----- search -----
 
-    /// Searches (blocking).
+    /// Searches (blocking), for the command line.
+    #[cfg(any(test, feature = "tui"))]
     pub(crate) fn search_blocking(
         self: &Arc<Self>,
         args: &SearchArgs,
@@ -2792,8 +2793,8 @@ impl Indexes {
         self.search_stopping_with(args, None)
     }
 
-    /// [`search_blocking`](Self::search_blocking), whose builds before it
-    /// searches stop when `stop` fires (the call was stopped).
+    /// Searches (blocking), and the builds before it searches stop when
+    /// `stop` fires (the call was stopped).
     pub(crate) fn search_stopping_with(
         self: &Arc<Self>,
         args: &SearchArgs,
