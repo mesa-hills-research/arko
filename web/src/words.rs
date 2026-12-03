@@ -94,7 +94,7 @@ pub const WORKER_BILLING: [(&str, &str, &str); 3] = [
 /// Why a message to the main agent waits in the box, as the old model writes
 /// its report for a switch of the main agent's model. (The session says the
 /// same when one comes anyway.)
-pub const REPORTING: &str = "The report is being written. Stopping skips it.";
+pub const REPORTING: &str = "Writing the report. Stopping skips it.";
 
 pub const WORKER_BILLING_ABOUT: &str = "Whether workers may run on models billed per token. A change applies to the next worker started.";
 
