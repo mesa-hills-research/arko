@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.25.0 (2026-12-03)
 
 ### The web page
 
@@ -20,6 +20,18 @@
   let in reaches the page's API.
 - While the full-screen view or an app shows the session, the transcript says where the page is
   served and leaves its links out, since the page's clients read the transcript too.
+- A long session's page keeps up. At 2,640 to 2,880 rows in Full, in Chromium with an iPhone's
+  viewport, a status update takes 3 to 6 ms (it took 63 to 66 ms), an idle page's main thread
+  1 ms every 6 s (311 to 356 ms), streamed text 169 to 203 ms of script every 6 s (404 to 572
+  ms), and a burst of 24 items 96 to 125 ms (231 to 264 ms).
+- On a phone, a scroll that coasts while output comes in goes on, where what you read jumped
+  back by the distance you had scrolled. Rows that leave the top edge, as the oldest go or a row
+  merges into the one above, leave the lines below them in place.
+- Only the Attach button opens the file picker. In Safari a tap on the start of the message box,
+  or in the gap beside Attach, opened it.
+- A streamed reply keeps every block. A paragraph or a code block could go missing until the
+  page loaded the session again.
+- Settings switches the conversation's tools, as `/tools` does.
 
 ### General folders
 
@@ -56,6 +68,24 @@
 - [API keys](docs/api-keys.md) says where keys come from, and what the keyring protects and what it
   doesn't.
 
+### Errors and retries
+
+- A failed request's error shows once, in the provider's own words, in the row of the error
+  before it ("The turn failed. The request failed"). It showed twice, wrapped in each layer it
+  went through ("Agent error: Task Execution Error: … LLM error (attempt 1/10): …"). A worker's
+  failure shows once in its transcript too, also when its end comes before its last error.
+- A retry says itself in its error's row, with the attempts' limit where there is one ("Rate
+  limit reached for requests. Retrying in 2 s (attempt 1 of 10)"). A usage limit shows as an
+  error, and says when it resets ("Resets at 14:35") where the provider's words don't. The line
+  prompt prints each error once.
+- A turn paused at an error, such as a usage limit with no known reset, goes on with your next
+  message in the same conversation. Arko said the conversation couldn't go on, and the next
+  message started a new one without its history. A worker's report, a finished job or a
+  monitor's alert doesn't wake it, since that would only hit the same error.
+- On Antigravity, a reached plan quota waits for the reset agy gives and then goes on, and one
+  with no reset stops until your next message. Arko sent the turn again in a new session each
+  time, until you stopped it.
+
 ### Waiting
 
 - The main agent waits for its workers and jobs with `wait_for_agents` and `terminal_control wait`
@@ -89,6 +119,9 @@
 
 ### Built-in skills
 
+- prose is in the agents' instructions from the start, on every model, unless
+  `builtin-skills.json` chooses otherwise. ui-taste and worker-choice still load when a task
+  calls for them.
 - A built-in skill can load automatically, its whole text in the instructions, for every model or
   for some, chosen in `builtin-skills.json` in Arko's folder (see `docs/skills.md`). A model
   pattern names one way of reaching a model, so `cc:opus` is the Claude plan and `opus` the API.
@@ -137,6 +170,25 @@
 
 ### The transcript
 
+- A command, a wait or an MCP call that the last Quiet row would take shows nowhere while it
+  runs, for up to a second, and the live line stays "Working…". Ending within that second, it
+  joins the row. Past it, or once anything else of its agent comes after it, it stands on a row
+  of its own, also in a conversation opened again. It showed on a row of its own and then moved
+  into the row above as it ended.
+- Opening the rest of a long output keeps its door in place, as "↑ show the first lines only",
+  and the rest comes in above it, so the output's end shows with the line that closes it. The
+  view showed the middle of the output. Ctrl+G brings the keyboard to the door, so Enter opens
+  and closes it as a click does.
+- A row opened at the end while following grows as output does, so the view goes on following,
+  and closing it brings the end back. An end that gets shorter while following stays on the last
+  row.
+- A panel that closes while you read, in the terminal and on the page, leaves you the blank
+  below the end you had, and shows earlier lines rather than more blank.
+- Hints about what waits for your next message are shorter ("(the workers' news goes with your
+  next message)", "(your pending messages go with your next one)"). A message sent while the
+  old model writes its report for a switch says "Writing the report. Stopping skips it."
+- A thought keeps its time through a retry, and a worker's thought ends with its own run rather
+  than with the main agent's turn.
 - A drag over a code run's code, or over a diff's added and removed lines, highlights and copies
   each line whole. It took only the start of a long line and nothing of a short one, since those
   rows are drawn to the screen's edge.
@@ -161,8 +213,16 @@
 - A double click on "… N more lines" selects a word and leaves the view where it was. It used to
   move the view up by the lines the first click opened.
 
+### HTTPS
+
+- Arko's HTTPS connections, to the providers and for downloads, offer the hybrid post-quantum key
+  exchange X25519MLKEM768 first, so a recorded session can't be decrypted by breaking X25519
+  alone. A server without it still connects with X25519.
+
 ### Dependencies
 
+- arko_ai 0.4.1, arko_index 0.4.0, arko_agents 0.11.0 and arko_workflows 0.12.0. arko_ai's
+  rustls uses the aws-lc-rs provider in place of ring.
 - Sandbolt 0.2.0 in place of 0.1.1, built without Intl, which would add about 13 MB to the
   program.
 - keyring-core 1.1.0 with its Keychain store (apple-native-keyring-store 1.0.3) on macOS and its
@@ -184,6 +244,14 @@
   `remote::forget_sessions`, `remote::KEY_FILE` and `remote::SESSIONS_FILE` are gone.
   `Request::ShareWebPage` replies links with a new code, and `Reading::page` has the links with the
   code out now.
+- `remote::Item::settled_at` and `quiet::Call::settled_at` are gone. `Item::stood` and
+  `Call::stood` say a long call stands on a row of its own, and `quiet::rows` leaves out a long
+  call that waits to join the row before it.
+- `credentials::KeySource` is `Keyring` or `Environment`, and `KeyState::unused` names a variable
+  the environment sets that a saved key takes the place of. `credentials::keys_in` reads the keys
+  and the keyring's state at once, `keyring_note_in` says whether a key can be saved, and
+  `Options::keys_place` names where the app adds keys.
+- `details::HandoverFacts` has `workers_model_size`.
 
 ## 0.24.1 (2026-11-25)
 
