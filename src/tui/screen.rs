@@ -3969,12 +3969,11 @@ mod tests {
         );
     }
 
-    /// A click on a command's "more lines" opens its whole output below the
-    /// lines it showed, and a click on the line that ends it closes it. No
-    /// line above the click moves. Closing keeps the first lines on their
-    /// rows where any of them shows, else the line that opens it again
-    /// takes the row clicked. A drag, a double click and a triple click
-    /// select text as anywhere else, and leave the block as it was.
+    /// A click on a command's "more lines" opens its whole output, and the
+    /// line keeps its row as the line that ends it, so the output's end
+    /// shows and a second click there closes it, the line keeping its row
+    /// again. A drag, a double click and a triple click select text as
+    /// anywhere else, and leave the block as it was.
     #[test]
     fn a_click_opens_and_closes_a_commands_output() {
         use crate::remote::CallStatus;
@@ -4017,41 +4016,29 @@ mod tests {
             mouse(app, MouseEventKind::Up(left), x, y);
             screen(app, 40, 25)
         };
+        // Its door keeps its row as the line that closes it, and the rest
+        // comes in above it.
         let rows = click(&mut app, 12, 16);
-        let first: Vec<String> = (1..=19).map(|n| format!("│ line {n}")).collect();
-        assert_eq!(rows[..19], first);
-        assert!(rows[19].starts_with("│ line 20 "), "{rows:#?}");
-        // Its last line closes it, the first lines staying on their rows.
-        app.transcript.scroll(3);
-        let rows = screen(&mut app, 40, 25);
-        assert_eq!(rows[0], "│ line 4");
-        assert!(
-            rows[19].starts_with("│ ↑ show the first lines only"),
-            "{rows:#?}"
-        );
-        // (Elsewhere on the line, since the same cell again would be a double
-        // click.)
-        let rows = click(&mut app, 14, 19);
-        assert_eq!(rows[0], "│ line 4");
-        assert_eq!(rows[12..15], ["│ line 16", "│ … 6 more lines", ""]);
-        // Closed from where none of the first lines shows, the line that
-        // opens it again takes the row clicked.
-        click(&mut app, 16, 13);
-        app.transcript.scroll(13);
-        let rows = screen(&mut app, 40, 25);
-        let rest: Vec<String> = (17..=22)
+        let opened: Vec<String> = (7..=22)
             .map(|n| format!("│ line {n}"))
             .chain(["│ ↑ show the first lines only".to_string()])
             .collect();
-        assert_eq!(rows[..7], rest);
-        let rows = click(&mut app, 18, 6);
-        let before: Vec<String> = (11..=16)
-            .map(|n| format!("│ line {n}"))
-            .chain(["│ … 6 more lines".to_string(), String::new()])
-            .collect();
-        assert_eq!(rows[..8], before);
+        assert_eq!(rows[..17], opened);
+        // A click there closes it, the line keeping its row again. (Elsewhere
+        // on the line, since the same cell again would be a double click.)
+        let rows = click(&mut app, 14, 16);
+        assert_eq!(rows[0], "│ line 1");
+        assert_eq!(rows[15..17], ["│ line 16", "│ … 6 more lines"]);
+        // Opened from lower on the screen, it closes again from there.
+        app.transcript.scroll(-2);
+        let rows = screen(&mut app, 40, 25);
+        assert_eq!(rows[18], "│ … 6 more lines");
+        let rows = click(&mut app, 16, 18);
+        assert_eq!(rows[17..19], ["│ line 22", "│ ↑ show the first lines only"]);
+        let rows = click(&mut app, 18, 18);
+        assert_eq!(rows[17..19], ["│ line 16", "│ … 6 more lines"]);
+        app.transcript.scroll(2);
         // Back where the test began.
-        app.transcript.scroll(-10);
         let rows = screen(&mut app, 40, 25);
         assert_eq!(rows[0], "│ line 1");
         assert_eq!(rows[16], "│ … 6 more lines");
@@ -4085,12 +4072,12 @@ mod tests {
         );
     }
 
-    /// "More lines" opens below the lines it showed and moves nothing above
-    /// it, up, down or along its row, also from the keyboard inside an open
-    /// Quiet row of several calls, where the rest has numbers a digit wider,
-    /// and where its preview ends at a line cut short.
+    /// "More lines" keeps its row as the line that closes the rest, which
+    /// comes in above it, every line above going up alike, also from the
+    /// keyboard inside an open Quiet row of several calls, where the rest has
+    /// numbers a digit wider, and where its preview ends at a line cut short.
     #[test]
-    fn more_lines_opens_below_what_it_showed() {
+    fn more_lines_keeps_its_row_as_the_rest_opens_above_it() {
         use crate::remote::content::preview;
         use crate::remote::{Act, ActKind, CallStatus, ContentKind};
         use termelon::event::{MouseButton, MouseEventKind};

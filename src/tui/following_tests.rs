@@ -1082,10 +1082,12 @@ fn closing_a_child_of_a_capped_row_keeps_reading_in_place() {
     assert_eq!(run.gap(), 0);
 }
 
-/// A close at a long output's door keeps the control in view even when
-/// more output arrived below it.
+/// A long output's door keeps its row as it opens and as it closes, for a
+/// follower too. Opened at the end, the view follows on, and output that
+/// comes after it takes it up as it takes any line. Closed from there, it
+/// keeps its row again, and the view follows on.
 #[test]
-fn closing_a_long_door_from_its_end_keeps_the_control_in_place() {
+fn a_long_door_keeps_its_row_as_it_opens_and_closes() {
     let mut run = Run::new(View::Full);
     let mut call = run.s.command("example");
     call.status = Some(CallStatus::Ok);
@@ -1103,25 +1105,114 @@ fn closing_a_long_door_from_its_end_keeps_the_control_in_place() {
     run.s.add(result);
     run.draw();
     assert!(run.following());
-    run.click(run.row_of("… 44 more lines").expect("the preview's door"));
-    run.draw();
-    assert!(!run.following() && !run.reading());
-    run.output(25);
-    run.draw();
-    let door = (0..25)
-        .find_map(|_| {
-            run.steps(MouseEventKind::ScrollDown, 1);
-            run.draw();
-            run.row_of("↑ show the first lines only")
-                .filter(|&y| y <= 18)
-        })
-        .expect("the door at the end of the whole output");
-    assert!(!run.following() && !run.reading());
-    assert!(run.marker().is_some());
+    let door = run.row_of("… 44 more lines").expect("the preview's door");
     run.click(door);
     run.draw();
+    run.check("opened");
+    assert_eq!(run.row_of("↑ show the first lines only"), Some(door));
+    assert!(run.row_of("Output line 60").is_some_and(|y| y + 1 == door));
+    assert!(run.following());
+    run.output(5);
+    run.draw();
+    let door = run
+        .row_of("↑ show the first lines only")
+        .expect("the door, five rows up");
+    run.click_in(6, door);
+    run.draw();
+    run.check("closed");
     assert_eq!(run.row_of("… 44 more lines"), Some(door));
-    assert!(!run.following() && run.marker().is_some());
+    assert!(run.following());
+}
+
+/// The keyboard opens and closes a long output's door as the mouse does.
+/// Ctrl+G comes in on the door, which keeps its row as Enter opens it and
+/// as Enter closes it again, for a follower and for a reader, and what it
+/// opened counts as nothing new.
+#[test]
+fn the_keyboard_keeps_a_long_doors_row_as_the_mouse_does() {
+    for reading in [false, true] {
+        let mut run = Run::sized(View::Full, 70, 18);
+        let mut call = run.s.command("example");
+        call.status = Some(CallStatus::Ok);
+        let call = run.s.add(call);
+        let output = (1..=80)
+            .map(|line| format!("Output line {line}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let (preview, more) = crate::remote::content::preview(&output);
+        let mut result = run.s.item(Kind::Result, &preview);
+        result.content = Some(ContentKind::Plain);
+        result.more = more;
+        result.whole = Some(output.into());
+        result.call = Some(call);
+        run.s.add(result);
+        run.output(4);
+        run.draw();
+        if reading {
+            run.steps(MouseEventKind::ScrollUp, 1);
+            run.draw();
+        }
+        let what = if reading { "a reader" } else { "a follower" };
+        let door = run
+            .row_of("… 64 more lines")
+            .unwrap_or_else(|| panic!("{what}: the preview's door\n{}", run.rows.join("\n")));
+        run.key(KeyCode::Char('g'), KeyModifiers::CONTROL);
+        run.draw();
+        assert_eq!(run.row_of("… 64 more lines"), Some(door), "{what}: Ctrl+G");
+        run.key(KeyCode::Enter, KeyModifiers::NONE);
+        run.draw();
+        run.check(&format!("{what}: opened"));
+        assert_eq!(
+            run.row_of("↑ show the first lines only"),
+            Some(door),
+            "{what}\n{}",
+            run.rows.join("\n")
+        );
+        assert!(run.row_of("Output line 80").is_some_and(|y| y + 1 == door));
+        assert_eq!(run.new_lines().unwrap_or(0), 0, "{what}: nothing new");
+        run.key(KeyCode::Enter, KeyModifiers::NONE);
+        run.draw();
+        run.check(&format!("{what}: closed"));
+        assert_eq!(run.row_of("… 64 more lines"), Some(door), "{what}");
+    }
+}
+
+/// A content whose lines wrap past the preview's rows has a door though its
+/// text came whole, and the keyboard comes in on that door too, which keeps
+/// its row as Enter opens and closes it.
+#[test]
+fn the_keyboard_comes_in_on_the_door_of_lines_that_wrap() {
+    let mut run = Run::sized(View::Full, 40, 18);
+    let mut call = run.s.command("example");
+    call.status = Some(CallStatus::Ok);
+    let call = run.s.add(call);
+    let text = (1..=10)
+        .map(|n| format!("Line{n} {}", "word ".repeat(28)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut result = run.s.item(Kind::Result, &text);
+    result.content = Some(ContentKind::Plain);
+    result.call = Some(call);
+    run.s.add(result);
+    run.output(2);
+    run.draw();
+    let door = run
+        .row_of("more lines")
+        .unwrap_or_else(|| panic!("the door\n{}", run.rows.join("\n")));
+    run.key(KeyCode::Char('g'), KeyModifiers::CONTROL);
+    run.draw();
+    assert_eq!(run.row_of("more lines"), Some(door), "Ctrl+G");
+    run.key(KeyCode::Enter, KeyModifiers::NONE);
+    run.draw();
+    assert_eq!(
+        run.row_of("↑ show the first lines only"),
+        Some(door),
+        "{}",
+        run.rows.join("\n")
+    );
+    run.key(KeyCode::Enter, KeyModifiers::NONE);
+    run.draw();
+    assert_eq!(run.row_of("more lines"), Some(door));
 }
 
 /// A double click on a tall thought's line opens and closes it and selects
@@ -1634,6 +1725,80 @@ fn a_scroll_down_from_reading_with_the_end_in_sight_brings_the_end_down() {
         assert_eq!(run.gap(), 0, "{input:?}");
         check_moves(Moves::Down(6), &before, &after, None, &format!("{input:?}"));
     }
+}
+
+/// The answer panel opens, the reader scrolls up a notch, a row comes, and
+/// the question is settled elsewhere. As the panel goes, the rows it took
+/// while the reader followed show earlier rows at the top rather than blank
+/// below the end, the lines the reader reads coming down alike and staying
+/// on the screen, and the reader reads on. A reader's own blank below the
+/// end stays through a panel that opens and closes.
+#[test]
+fn a_panel_that_closes_while_reading_leaves_no_blank_below_the_end() {
+    use crate::remote::Reading;
+    let mut run = Run::new(View::Full);
+    run.app().set_reading(super::app::tests::asking());
+    run.draw();
+    assert!(run.s.app.panel.open);
+    run.steps(MouseEventKind::ScrollUp, 1);
+    run.draw();
+    assert!(run.reading());
+    run.output(1);
+    let before = run.draw();
+    run.app().set_reading(Reading::default());
+    let after = run.draw();
+    assert!(!run.s.app.panel.open);
+    run.check("closed");
+    assert!(run.reading());
+    assert_eq!(
+        run.gap(),
+        0,
+        "blank rows below the end\n{}",
+        after.join("\n")
+    );
+    let moves = moved(&before, &after);
+    assert!(
+        !moves.is_empty() && moves.iter().all(|by| *by == moves[0] && *by > 0),
+        "{moves:?}\n{}\n---\n{}",
+        before.join("\n"),
+        after.join("\n")
+    );
+    // A reader before the panel opened, who scrolls down inside the shorter
+    // view and still reads, gets no blank either.
+    let mut run = Run::new(View::Full);
+    run.steps(MouseEventKind::ScrollUp, 1);
+    run.draw();
+    run.app().set_reading(super::app::tests::asking());
+    run.draw();
+    assert!(run.s.app.panel.open);
+    for _ in 0..3 {
+        run.steps(MouseEventKind::ScrollDown, 1);
+        run.draw();
+    }
+    assert!(run.reading());
+    run.output(1);
+    run.draw();
+    run.app().set_reading(Reading::default());
+    let after = run.draw();
+    run.check("an earlier reader's panel closed");
+    assert!(run.reading());
+    assert_eq!(
+        run.gap(),
+        0,
+        "blank rows below the end\n{}",
+        after.join("\n")
+    );
+    // A reader with blank below the end before the panel opened keeps it,
+    // and every line is back on its row.
+    let mut run = State::Rv.make(View::Full);
+    let before = run.rows.clone();
+    let gap = run.gap();
+    run.app().set_reading(super::app::tests::asking());
+    run.draw();
+    run.app().set_reading(Reading::default());
+    let after = run.draw();
+    check_moves(Moves::Same, &before, &after, None, "a reader's panel");
+    assert_eq!(run.gap(), gap);
 }
 
 /// A panel below the transcript opens and closes, and every line is back

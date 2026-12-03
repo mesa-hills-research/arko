@@ -104,6 +104,13 @@ fn closed(top: f64, end: f64, height: f64) -> f64 {
     }
 }
 
+/// How far the view's top, `top`, comes up so that a view `height` tall
+/// shows no more blank below the end, its bottom edge at `end`, than `had`,
+/// as far as there are lines hidden above.
+fn more_blank(top: f64, end: f64, height: f64, had: f64) -> f64 {
+    (top + height - end - had).max(0.0).min(top.max(0.0))
+}
+
 /// The choice after a scroll by the reader that moved the lines `moved`
 /// device px down (up when less than 0). `down` says it was a scroll down,
 /// and `shows` that the end shows after it. A scroll up that moves a line
@@ -283,20 +290,19 @@ struct Top {
 
 /// A line that keeps its place as what the reader opened or closed lays
 /// out (a click, [`door_toggles`]), by its element and its row, how far
-/// its top is below its row's and below the view's top. A content's door
-/// after it, by its place among its row's doors and how far it is below the
-/// view's top, keeps its own place instead where the line's would put it
-/// above the view, as when a long content closes from its end. A fold that
-/// `closes` and would leave blank below the end with lines hidden above
-/// brings the end down to the bottom edge instead, every line with it. A
-/// fold that opens where the frame `follows` grows as output does.
+/// its top is below its row's and below the view's top. A content's door,
+/// the line itself then, is also known by its place among its row's doors,
+/// where the page draws it anew. A fold that `closes` and would leave blank
+/// below the end with lines hidden above brings the end down to the bottom
+/// edge instead, every line with it. A fold that opens where the frame
+/// `follows` grows as output does.
 struct Clicked {
     line: Element,
     fold: Option<FoldKey>,
     row: Option<String>,
     inner: f64,
     offset: f64,
-    door: Option<(u32, f64)>,
+    door: Option<u32>,
     closes: bool,
     follows: bool,
 }
@@ -358,6 +364,9 @@ struct Left {
     place: Option<(Anchor, f64)>,
     baseline: Option<Baseline>,
     owed: f64,
+    /// The blank below the end when the reader left (CSS px), which is all
+    /// they find on the way back.
+    blank: f64,
 }
 
 /// A place to put the view at the next frame, once the rows it names are
@@ -417,6 +426,11 @@ struct State {
     /// main one again, starts both at none.
     shrunk: f64,
     hidden: f64,
+    /// The view's height before it got shorter (a panel below opened), and
+    /// the blank below the end then (CSS px), which a reader keeps as it gets
+    /// taller again. Blank beyond it that a taller view would show while
+    /// lines are hidden above shows earlier lines instead.
+    shorter: Option<(f64, f64)>,
     gesture: Gesture,
     coast: Option<Coast>,
     clicked: Option<Clicked>,
@@ -453,6 +467,7 @@ impl Default for State {
             owed: 0.0,
             shrunk: 0.0,
             hidden: 0.0,
+            shorter: None,
             gesture: Gesture::default(),
             coast: None,
             clicked: None,
@@ -1183,6 +1198,11 @@ impl State {
                 if self.choice == Choice::Follow && geometry.shows(top) {
                     top = top.max(geometry.end - geometry.height);
                 }
+                // A reader finds the blank below the end they left, and no
+                // more, as when the window got taller meanwhile.
+                if self.choice == Choice::Read {
+                    top -= more_blank(top, geometry.end, geometry.height, left.blank);
+                }
             }
             None => {
                 // The line that stays, the line the reader clicked, else the
@@ -1205,6 +1225,16 @@ impl State {
                 let follows = self.choice == Choice::Follow && self.hold.is_none() && painted.shows;
                 if painted.height > 0.0 && exact(by) != 0.0 {
                     let blank = (painted.top + painted.height - geometry.end).max(0.0);
+                    if by < 0.0 && self.shorter.is_none() {
+                        self.shorter = Some((painted.height, blank));
+                    }
+                    let had = self.shorter.map_or(0.0, |(_, blank)| blank);
+                    if self
+                        .shorter
+                        .is_some_and(|(height, _)| geometry.height >= height)
+                    {
+                        self.shorter = None;
+                    }
                     let (up, owed) = resized(
                         by * geometry.ratio,
                         blank * geometry.ratio,
@@ -1226,6 +1256,14 @@ impl State {
                     if up < 0.0 {
                         top += up / geometry.ratio;
                     }
+                    // Reading, a taller view (a panel below that closed)
+                    // shows earlier lines at its top rather than more blank
+                    // below the end than the reader had before it got
+                    // shorter, while lines are hidden above, the lines being
+                    // read coming down by as much, and the reader reads on.
+                    if by > 0.0 && self.choice == Choice::Read && self.hold.is_none() {
+                        top -= more_blank(top, geometry.end, geometry.height, had).min(by);
+                    }
                 }
                 // Closing brings a follower back even if output came while
                 // a tall fold kept the end below the view. A reader keeps
@@ -1243,8 +1281,8 @@ impl State {
                 }
                 // A fold a follower opened grows as output does. Every line
                 // above it goes up by what it opened, so the end stays on the
-                // bottom edge, but the line clicked (a door's place, for a
-                // door) no higher than the top edge, and nothing it opened is
+                // bottom edge, but the line clicked (a content's door, for
+                // a door) no higher than the top edge, and nothing it opened is
                 // new.
                 if let Some(clicked) = clicked
                     .as_ref()
@@ -1316,43 +1354,21 @@ impl State {
         }
     }
 
-    /// Where the line the reader clicked is now in the content, or for a
-    /// door, where the door was below the content's first lines.
+    /// Where the line the reader clicked is now in the content.
     fn clicked_line(&self, geometry: &Geometry, clicked: &Clicked) -> Option<f64> {
-        let line = if clicked.line.is_connected() {
-            geometry.at(&clicked.line)
-        } else {
-            let row = row_of(self.rows.as_ref()?, clicked.row.as_deref()?)?;
-            geometry.at(&row) + clicked.inner
-        };
-        Some(
-            line + clicked
-                .door
-                .map_or(0.0, |(_, offset)| offset - clicked.offset),
-        )
+        if clicked.line.is_connected() {
+            return Some(geometry.at(&clicked.line));
+        }
+        let row = row_of(self.rows.as_ref()?, clicked.row.as_deref()?)?;
+        match clicked.door {
+            Some(index) => Some(geometry.at(&row.get_elements_by_class_name("door").item(index)?)),
+            None => Some(geometry.at(&row) + clicked.inner),
+        }
     }
 
-    /// Where the line the reader clicked puts the view, or its door, where
-    /// the line would put the door above the view's top.
+    /// Where the line the reader clicked puts the view.
     fn clicked_at(&self, geometry: &Geometry, clicked: &Clicked) -> Option<f64> {
-        let row = clicked
-            .row
-            .as_deref()
-            .and_then(|key| row_of(self.rows.as_ref()?, key));
-        let line = if clicked.line.is_connected() {
-            geometry.at(&clicked.line)
-        } else {
-            geometry.at(row.as_ref()?) + clicked.inner
-        };
-        let top = line - clicked.offset;
-        let door = row.zip(clicked.door).and_then(|(row, (index, offset))| {
-            let door = row.get_elements_by_class_name("door").item(index)?;
-            Some((geometry.at(&door), offset))
-        });
-        Some(match door {
-            Some((at, offset)) if at < top => at - offset,
-            _ => top,
-        })
+        Some(self.clicked_line(geometry, clicked)? - clicked.offset)
     }
 
     /// The reader's own scroll, `delta` CSS px (down is more), which the
@@ -1390,9 +1406,10 @@ impl State {
         self.kept = None;
     }
 
-    /// `line`, and the door after it, keep their places at the next frame,
-    /// where the line shows, as a fold opens or, where it `closes`, as it
-    /// closes. It's an action of the reader's, which lets go of the block
+    /// `line` keeps its place at the next frame, where it shows, as a fold
+    /// opens or, where it `closes`, as it closes. A content's `door` keeps
+    /// its own place instead, where it shows, so the rest comes in or goes
+    /// above it. It's an action of the reader's, which lets go of the block
     /// they left for another view.
     fn keep(&mut self, line: Element, door: Option<&Element>, closes: bool) {
         self.kept = None;
@@ -1404,33 +1421,21 @@ impl State {
                 && geometry.bottom_of(element) > geometry.top
                 && geometry.at(element) < geometry.top + geometry.height
         };
-        let (line, door) = if shows(&line) {
-            (line, door)
-        } else if let Some(control) = door.filter(|control| shows(control)) {
-            // The preview is above the view. Closing holds the door in
-            // place. Opening puts the new lines where the door was.
-            if closes {
-                (control.clone(), None)
-            } else if line.is_connected() {
-                (line, Some(control))
-            } else {
-                return;
-            }
-        } else {
-            return;
+        let line = match door {
+            Some(control) if shows(control) => control.clone(),
+            None if shows(&line) => line,
+            _ => return,
         };
         let at = geometry.at(&line);
         let row = line.closest("[data-row]").ok().flatten();
-        let door = row.as_ref().zip(door).and_then(|(row, door)| {
+        let door = row.as_ref().filter(|_| line.class_list().contains("door")).and_then(|row| {
             let doors = row.get_elements_by_class_name("door");
-            let index = (0..doors.length()).find(|at| doors.item(*at).as_ref() == Some(door))?;
-            Some((index, geometry.at(door) - geometry.top))
+            (0..doors.length()).find(|at| doors.item(*at).as_ref() == Some(&line))
         });
         let key = row.as_ref().and_then(|row| row.get_attribute("data-row"));
-        let fold = if door.is_some() || line.class_list().contains("door") {
-            None
-        } else {
-            key.clone().map(|key| FoldKey::of(&line, key))
+        let fold = match door.is_some() || line.class_list().contains("door") {
+            true => None,
+            false => key.clone().map(|key| FoldKey::of(&line, key)),
         };
         self.clicked = Some(Clicked {
             fold,
@@ -1651,12 +1656,12 @@ fn closes_fold(line: &Element) -> bool {
     line.get_attribute("aria-expanded").as_deref() == Some("true")
 }
 
-/// A content's door opens or, where it `closes`, closes now, and the
-/// content's first lines, `lines`, keep their place at the next frame, also
-/// when its whole came a while after the click. Closing from its end keeps
-/// the door in its place instead, where none of the first lines would show.
-/// Lines off the screen keep nothing, and the top line keeps its place as
-/// for any change.
+/// A content's door opens or, where it `closes`, closes now, and keeps its
+/// place at the next frame, also when its whole came a while after the
+/// click, so the rest comes in or goes above it and the content's end shows
+/// with the control that closes it. A door off the screen keeps nothing,
+/// and the top line keeps its place as for any change. (`lines` are the
+/// content's lines above it.)
 pub fn door_toggles(lines: &Element, door: &Element, closes: bool) {
     STATE.with(|state| state.borrow_mut().keep(lines.clone(), Some(door), closes));
     changed();
@@ -1940,11 +1945,16 @@ pub fn worker_view(worker: bool) {
         state.capped = None;
         // (Another view starts what the window took afresh.)
         state.shrunk = 0.0;
+        state.shorter = None;
         state.hidden = 0.0;
         state.coast = Coast::after(&state.gesture, now());
         if worker {
             if state.left.is_none() {
+                let blank = state.geometry().map_or(0.0, |geometry| {
+                    (geometry.top + geometry.height - geometry.end).max(0.0)
+                });
                 state.left = Some(Left {
+                    blank,
                     choice: state.choice,
                     place: state
                         .painted
@@ -1976,6 +1986,7 @@ pub fn new_feed() {
         state.choice = Choice::Follow;
         state.owed = 0.0;
         state.shrunk = 0.0;
+        state.shorter = None;
         state.hidden = 0.0;
         state.left = None;
         state.kept = None;
@@ -1995,6 +2006,19 @@ pub fn choice() -> Choice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A view that gets taller, or a view the reader comes back to, shows no
+    /// more blank below the end than the reader had, as far as lines are
+    /// hidden above.
+    #[test]
+    fn a_reader_finds_no_more_blank_than_they_had() {
+        // 200 tall at 500, the end at 650, so 50 of blank, 20 of it theirs.
+        assert_eq!(more_blank(500.0, 650.0, 200.0, 20.0), 30.0);
+        // No further than the start.
+        assert_eq!(more_blank(10.0, 100.0, 200.0, 0.0), 10.0);
+        // Less blank than they had stays.
+        assert_eq!(more_blank(500.0, 690.0, 200.0, 20.0), 0.0);
+    }
 
     #[test]
     fn the_end_shows_until_a_whole_device_pixel_row_of_it_is_below_the_edge() {

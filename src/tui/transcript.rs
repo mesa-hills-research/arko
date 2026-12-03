@@ -224,11 +224,12 @@ struct QuietCached {
 }
 
 /// A line held on a row of the screen at the next draw, so a fold opened or
-/// closed moves none of the lines above it. A fold closed that would leave
-/// blank rows below the end with rows hidden above brings the end down to
-/// the last row instead, every line with it, as it was before the fold
-/// opened. A fold a follower opened grows as output does, so the end stays
-/// on the last row ([`Transcript::opened_at_end`]).
+/// closed moves none of the lines above it, but a content's door, which
+/// keeps its own row as the rest comes in or goes above it. A fold closed
+/// that would leave blank rows below the end with rows hidden above brings
+/// the end down to the last row instead, every line with it, as it was
+/// before the fold opened. A fold a follower opened grows as output does, so
+/// the end stays on the last row ([`Transcript::opened_at_end`]).
 #[derive(Debug, Clone, Copy)]
 struct Pin {
     /// The row fold. A content door holds a line but does not own the cap.
@@ -255,34 +256,22 @@ impl Pin {
     /// What a fold toggled holds, from where its line was (`was`, on the
     /// area's row `row`) and where it is now (`now`). A call, a thinking or a
     /// row folds at its first line, which stays on its row. A content folds
-    /// at its last, the door to the rest or the line that closes it, and its
-    /// lines above that are the preview it shows either way. Opening holds the
-    /// preview's last line, so the rest comes below it. Closing holds the
-    /// preview's lines where any of them shows, else the door takes the row
-    /// clicked, so no line that stays on the screen moves, unless the close
-    /// would leave blank rows below the end ([`Pin`]). `closes` says the
-    /// fold closed.
+    /// at its last, the door to the rest or the line that closes it, which
+    /// stays on its row too, so the rest comes in or goes above it and the
+    /// next click there closes or opens it again. A close that would leave
+    /// blank rows below the end with rows hidden above brings the end down
+    /// instead ([`Pin`]). `closes` says the fold closed.
     fn held(fold: FoldId, was: Option<Fold>, now: Fold, row: i64, closes: bool) -> Self {
-        let door = was.filter(|was| was.block == now.block && was.line != now.line);
-        let at = |line: usize, row: i64| Self {
-            fold: door.is_none().then_some(fold),
+        // (A content's door is on another of its lines once it toggled.)
+        let door = was.is_some_and(|was| was.block == now.block && was.line != now.line);
+        Self {
+            fold: (!door).then_some(fold),
             key: now.block,
-            line,
+            line: now.line,
             row,
             closes,
             follows: false,
-        };
-        let Some(was) = door else {
-            return at(now.line, row);
-        };
-        if now.line > was.line {
-            return match was.line.checked_sub(1) {
-                Some(last) => at(last, row - 1),
-                None => at(now.line, row),
-            };
         }
-        let door = row - i64::try_from(was.line - now.line).unwrap_or(i64::MAX);
-        at(now.line, if door >= 1 { door } else { row })
     }
 }
 
@@ -698,6 +687,11 @@ pub struct Transcript {
     /// Since when the main agent works (Unix milliseconds), while it isn't
     /// waiting for the user's answer.
     pub working: Option<i64>,
+    /// The view's height before it got shorter (a panel below opened), and
+    /// the blank rows below the end then, which a reader keeps as it gets
+    /// taller again. Blank beyond them that a taller view would show while
+    /// rows are hidden above shows earlier rows instead.
+    shrunk: Option<(u16, u32)>,
     /// What showed that the agent was under way, as the blocks were last
     /// made.
     motion: Motion,
@@ -761,6 +755,7 @@ impl Transcript {
             acted: Acted::default(),
             open_thinking: false,
             working: None,
+            shrunk: None,
             motion: Motion::default(),
             quiet_open: HashSet::new(),
             quiet_sealed: HashSet::new(),
@@ -2502,8 +2497,9 @@ impl Transcript {
 
     /// The line of `block` that the keyboard is on when it's on `target`,
     /// if `target` is there. That is a block's first line below a surface's
-    /// edge, or inside an open Quiet row the line that opens and closes a
-    /// call, a thinking or a content ([`Self::inner_line`]). Its highlight,
+    /// edge, a content's door, or inside an open Quiet row the line that
+    /// opens and closes a call, a thinking or a content
+    /// ([`Self::inner_line`]). Its highlight,
     /// what comes into sight and where the keyboard comes in all go by it.
     fn target_line(
         &mut self,
@@ -2514,6 +2510,22 @@ impl Transcript {
         own: bool,
     ) -> Option<usize> {
         match target {
+            // A content with a door at this width folds at its door, its
+            // last line, where the keyboard goes as the mouse does. (A code
+            // run's code keeps the line below its surface's edge.)
+            Target::Block(key)
+                if key == block.key
+                    && let Shown::Entry(index) = block.shown
+                    && self.entries[index].item.kind == Kind::Result
+                    && self.entries[index].item.content != Some(ContentKind::Code)
+                    && self.folds(&self.entries[index].item, false) =>
+            {
+                let after = self.run_lines(index, theme, width);
+                Some(
+                    self.new_rows(block, theme, width, own)
+                        .saturating_sub(1 + after),
+                )
+            }
             Target::Block(key) if key == block.key => {
                 let body = self.body(block, theme, width, own);
                 let edges = body.iter().take_while(|line| line.edge).count();
@@ -2609,6 +2621,7 @@ impl Transcript {
         // other text, and the feed's own place keeps the text.)
         if area.width != self.drawn.area.width {
             self.left = None;
+            self.shrunk = None;
         }
         self.lay(filter, &blocks, theme_key(theme) ^ u64::from(own));
         // What the reader did, applied to their place. (A scroll down is
@@ -2693,12 +2706,29 @@ impl Transcript {
         // on the frame that applies it.
         let switched = std::mem::take(&mut rows.t.switched);
         let wants = rows.t.choice == Choice::Follow;
+        // (Shorter or taller than the last frame, as when a panel below
+        // opened or closed, and the blank the reader had before it got
+        // shorter.)
+        let was = rows.t.drawn.area.height;
+        let grew = u32::from(area.height.saturating_sub(was)) * u32::from(was > 0);
+        if was > area.height && rows.t.shrunk.is_none() {
+            rows.t.shrunk = Some((was, view.placement().gap));
+        }
+        let had = rows.t.shrunk.map_or(0, |(_, gap)| gap);
+        if rows
+            .t
+            .shrunk
+            .is_some_and(|(height, _)| area.height >= height)
+        {
+            rows.t.shrunk = None;
+        }
         if toward_end.is_some()
             || pinned.is_some()
             || acted.released.is_some()
             || acted.reveal
             || rows.t.hold
             || switched
+            || grew > 0
             || wants != view.feed().is_following()
         {
             // (The area the render draws in.)
@@ -2760,6 +2790,18 @@ impl Transcript {
                     }
                 }
                 None if shown.following => feed.stay(),
+                // A taller view (a panel below that closed) shows earlier
+                // rows at its top rather than more blank below the end than
+                // the reader had before it got shorter, while rows are hidden
+                // above, the rows the reader reads coming down by as much,
+                // and the reader reads on.
+                None if grew > 0 && !switched && shown.gap > had && hidden_above(feed, &shown) => {
+                    if let Some(last) = shown.items.last() {
+                        let down = i64::from(grew.min(shown.gap - had));
+                        let row = last.y + i64::from(last.height) - 1 + down;
+                        feed.place(last.item, last.height.saturating_sub(1), row);
+                    }
+                }
                 // In another view, the end comes down to the last row rather
                 // than stand above it with lines hidden above.
                 None if switched && ends && shown.gap > 0 && hidden_above(feed, &shown) => {
@@ -2982,6 +3024,7 @@ impl Transcript {
             let place = self.away_place();
             self.left = place;
             self.view = new_view();
+            self.shrunk = None;
             self.laid = Laid {
                 filter: Some(filter.clone()),
                 style,

@@ -1573,6 +1573,16 @@ struct State {
     /// The text of each agent's latest `ServiceWarning`, which the error that
     /// follows it doesn't repeat.
     warned: HashMap<String, String>,
+    /// Each agent's latest row about a failed request, while the request is
+    /// the latest. What comes after it about the same failure says itself
+    /// in it ([`Feed::fail_in_place`]).
+    failures: HashMap<String, Failure>,
+    /// Each agent's run's failure (a turn's, a worker's), once a row says
+    /// it. Nothing that arrives after it, until the agent's next run starts,
+    /// changes it or shows its error again, whether a request, a retry, an
+    /// error or a replay of them, since a run's events can come after its
+    /// end ([`State::told`]).
+    outcomes: HashMap<String, Failure>,
     /// How many updates have gone out ([`Feed::publish`]).
     seq: u64,
 }
@@ -1633,6 +1643,17 @@ enum TurnEvent<'a> {
 }
 
 impl State {
+    /// Whether the row of `agent`'s run's failure carries `text`, so what
+    /// arrives after it with that text adds nothing.
+    fn told(&self, agent: &str, text: &str) -> bool {
+        let text = text.trim();
+        !text.is_empty()
+            && self
+                .outcomes
+                .get(agent)
+                .is_some_and(|outcome| outcome.came.contains(text))
+    }
+
     /// The activity the clients read, from where the turn is and the
     /// question the agent waits on.
     fn activity(&self) -> Activity {
@@ -1696,6 +1717,41 @@ impl State {
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
+}
+
+/// A row about a failed request (a warning, a usage limit, an error, the
+/// run's failure).
+#[derive(Debug, Clone)]
+struct Failure {
+    item: u64,
+    /// The text it came with.
+    came: String,
+    /// It's Claude Code's message about the failure, which stays a warning
+    /// when the error that carries it comes.
+    warning: bool,
+    /// When the usage limit it says resets (Unix milliseconds), which its
+    /// words give where the provider's don't.
+    resets_at: Option<u64>,
+}
+
+impl Failure {
+    fn new(item: u64, came: &str) -> Self {
+        Self {
+            item,
+            came: came.trim().to_string(),
+            warning: false,
+            resets_at: None,
+        }
+    }
+}
+
+/// What a worker's row says of its failure with `error`.
+fn failed_words(error: &str) -> String {
+    let error = render::error_words(&crate::providers::explain_error(error));
+    match error.is_empty() {
+        true => "failed".to_string(),
+        false => format!("failed ({})", render::cut(&error, 600)),
+    }
 }
 
 /// Whether a call's line, its `outcome`, says its job runs, so the line
@@ -2889,12 +2945,29 @@ impl Feed {
                     let outcome = Outcome::error(&state.calls[id].tool, error_message);
                     self.settle(&mut state, id, outcome);
                 }
+                // (The run's failure, which can come first, said it.)
+                _ if state.told(&agent, error_message) => {}
+                // An error that carries the warning or the usage limit before
+                // it says itself in their row, which is the error's then, and
+                // any other has a row.
                 _ => {
-                    let message = crate::providers::explain_error(error_message);
-                    let message = state.unrepeated(&agent, &message);
-                    if !message.is_empty() {
-                        let item = notice(render::cut(&message, 600), Level::Error);
-                        self.push(&mut state, item);
+                    let words = |message: &str| {
+                        let words = render::error_words(&crate::providers::explain_error(message));
+                        render::cut(&words, 600)
+                    };
+                    let warning = state
+                        .failures
+                        .get(&agent)
+                        .is_some_and(|failure| failure.warning);
+                    let ends = (!warning).then_some((Level::Error, false));
+                    if !self.fail_in_place(&mut state, &agent, error_message, ends, words) {
+                        let message = state.unrepeated(&agent, error_message);
+                        let text = words(&message);
+                        if !text.is_empty() {
+                            let id = self.push(&mut state, notice(text, Level::Error));
+                            let failure = Failure::new(id, error_message);
+                            state.failures.insert(agent.clone(), failure);
+                        }
                     }
                 }
             },
@@ -2902,12 +2975,21 @@ impl Feed {
             // the warning colour, which the error after it doesn't repeat.
             AgentEvent::ServiceWarning { text } => {
                 state.warned.insert(agent.clone(), text.clone());
-                self.push(&mut state, notice(render::cut(text, 600), Level::Warn));
+                // (Where the run's failure came first, it said it.)
+                if !state.told(&agent, text) {
+                    let id = self.push(&mut state, notice(render::cut(text, 600), Level::Warn));
+                    let failure = Failure {
+                        warning: true,
+                        ..Failure::new(id, text)
+                    };
+                    state.failures.insert(agent.clone(), failure);
+                }
             }
             // The conversation's own requests (not Claude Code's subagents').
             AgentEvent::ModelRequestStarted { subagent: None, .. } => {
                 // A failure's warning and its error come before the next request.
                 state.warned.remove(&agent);
+                state.failures.remove(&agent);
                 let open = state.open_text.get(&agent).copied().and_then(|(_, id)| {
                     let (lane, _) = state.lane(&agent);
                     lane.find(id).map(|item| (id, item.text.len()))
@@ -2938,14 +3020,26 @@ impl Feed {
                 attempt,
                 delay_ms,
                 rate_limit,
+                max_attempts,
                 ..
             } => {
-                let why = if *rate_limit { "rate limited, " } else { "" };
-                let text = format!(
-                    "{why}retrying in {:.0} s (attempt {attempt})",
-                    *delay_ms as f64 / 1000.0
-                );
-                self.push(&mut state, notice(text, Level::Warn));
+                let retry = render::retry_words(*attempt, *delay_ms, *max_attempts);
+                // The error's row says it's retried, and a retry with no
+                // error before it has a row of its own.
+                let row = state.failures.get(&agent).map(|failure| failure.item);
+                let retried = row.and_then(|id| {
+                    state.lane(&agent).0.change(id, |item| {
+                        item.text = render::retried(&item.text, &retry);
+                        item.level = Some(Level::Warn);
+                    })
+                });
+                match retried {
+                    Some(item) => self.publish(&mut state, Update::Change(item)),
+                    None => {
+                        let why = if *rate_limit { "rate limited, " } else { "" };
+                        self.push(&mut state, notice(format!("{why}{retry}"), Level::Warn));
+                    }
+                }
             }
             // What a worker's model calls cost.
             AgentEvent::UsageReported(usage) if !main => {
@@ -2959,13 +3053,32 @@ impl Feed {
                 self.worker_changed(&mut state, &agent, false);
                 self.add_up_families(&mut state);
             }
-            AgentEvent::UsageLimitReached { error_message, .. } => {
-                let why = state.unrepeated(&agent, error_message);
-                let text = match why.is_empty() {
-                    true => "usage limit reached".to_string(),
-                    false => format!("usage limit reached ({})", render::cut(&why, 300)),
+            AgentEvent::UsageLimitReached {
+                error_message,
+                resets_at_unix_ms,
+                ..
+            } => {
+                let resets = *resets_at_unix_ms;
+                let words = move |why: &str| {
+                    let why = render::with_reset(&render::error_words(why), resets);
+                    match why.is_empty() {
+                        true => "usage limit reached".to_string(),
+                        false => format!("usage limit reached ({})", render::cut(&why, 300)),
+                    }
                 };
-                self.push(&mut state, notice(text, Level::Warn));
+                // (In the row of Claude Code's warning that said it, where
+                // there's one, and in none where the run's failure did. It's
+                // an error's row, which waits for the reset.)
+                let ends = Some((Level::Error, false));
+                if state.told(&agent, error_message) {
+                } else if !self.fail_in_place(&mut state, &agent, error_message, ends, words) {
+                    let id = self.push(&mut state, notice(words(error_message), Level::Error));
+                    let failure = Failure::new(id, error_message);
+                    state.failures.insert(agent.clone(), failure);
+                }
+                if let Some(failure) = state.failures.get_mut(&agent) {
+                    failure.resets_at = resets;
+                }
             }
             AgentEvent::OutputTokenLimitReached { output_tokens, .. } if main => {
                 let text = format!(
@@ -3745,12 +3858,6 @@ impl Feed {
         self.publish(&mut state, Update::Truncate { from });
     }
 
-    /// `message` without the text of the main agent's latest warning (an
-    /// error that carries it).
-    pub(crate) fn unrepeated(&self, message: &str) -> String {
-        self.lock().unrepeated(MAIN_AGENT, message)
-    }
-
     /// The background mode of each tool the main agent and the workers may
     /// call (`modes`), as their tools' own mode says. Where anything can
     /// move (`moves`), a call of a tool whose mode isn't `Never` keeps the
@@ -3870,6 +3977,112 @@ impl Feed {
         self.push_with(state, item, false)
     }
 
+    /// The main agent's turn failed with `error`. Where the row of the failed
+    /// request that ended it is still there, that row says so, and
+    /// otherwise a row of its own does, so the error shows once. Returns
+    /// what the row says, and whether it's the error's row.
+    pub(crate) fn turn_failed(&self, error: &str) -> (String, bool) {
+        let words = |error: &str| {
+            let words = render::error_words(&crate::providers::explain_error(error));
+            match words.is_empty() {
+                true => "The turn failed.".to_string(),
+                false => format!(
+                    "The turn failed. {}",
+                    render::cut(&crate::ui::sentence(&words), 600)
+                ),
+            }
+        };
+        self.main_failed(error, Level::Error, words)
+    }
+
+    /// The main agent's run (a turn, a report) failed with `error`, which a
+    /// row says in `words` of it at `level`. Where the row of the failed
+    /// request that ended it is still there, that row says them, and
+    /// otherwise a row of its own does. Returns what the row says, and
+    /// whether it's the error's row.
+    pub(crate) fn main_failed(
+        &self,
+        error: &str,
+        level: Level,
+        words: impl Fn(&str) -> String,
+    ) -> (String, bool) {
+        let mut state = self.lock();
+        let ends = Some((level, true));
+        if let Some(text) = self.failed_row(&mut state, MAIN_AGENT, error, ends, &words) {
+            return (text, true);
+        }
+        let text = words(&state.unrepeated(MAIN_AGENT, error));
+        let id = self.push(&mut state, Item::new(Kind::Notice, &text).level(level));
+        let outcome = Failure::new(id, error);
+        state.outcomes.insert(MAIN_AGENT.to_string(), outcome);
+        (text, false)
+    }
+
+    /// Whether `agent`'s latest row about a failed request is still there
+    /// and about the failure `message` tells, a row whose text `message`
+    /// carries, and if so it says `words` of `message` in its place. `ends`
+    /// gives the row its level and whether `message` is the run's failure,
+    /// which the row is from then on ([`State::outcomes`]), and without it
+    /// the row keeps its level. A message that leaves no words leaves the
+    /// row's words as they are.
+    fn fail_in_place(
+        &self,
+        state: &mut State,
+        agent: &str,
+        message: &str,
+        ends: Option<(Level, bool)>,
+        words: impl FnOnce(&str) -> String,
+    ) -> bool {
+        self.failed_row(state, agent, message, ends, words)
+            .is_some()
+    }
+
+    /// [`fail_in_place`](Self::fail_in_place), returning what the row says.
+    fn failed_row(
+        &self,
+        state: &mut State,
+        agent: &str,
+        message: &str,
+        ends: Option<(Level, bool)>,
+        words: impl FnOnce(&str) -> String,
+    ) -> Option<String> {
+        let failure = state.failures.get(agent)?.clone();
+        let message = message.trim();
+        if failure.came.is_empty() || message.is_empty() {
+            return None;
+        }
+        if !message.contains(&failure.came) {
+            return None;
+        }
+        // (A usage limit's row says when it resets, whatever says it.)
+        let text = render::with_reset(&words(message), failure.resets_at);
+        let item = state.lane(agent).0.change(failure.item, |item| {
+            if !text.is_empty() {
+                item.text = text.clone();
+            }
+            if let Some((level, _)) = ends {
+                item.level = Some(level);
+            }
+        })?;
+        if let Some(failure) = state.failures.get_mut(agent) {
+            failure.warning &= ends.is_none();
+        }
+        // (The run's failure is its outcome from then on, which carries all
+        // that its message says.)
+        if ends.is_some_and(|(_, ends)| ends)
+            && let Some(failure) = state.failures.remove(agent)
+        {
+            let outcome = Failure {
+                came: message.to_string(),
+                ..failure
+            };
+            state.outcomes.insert(agent.to_string(), outcome);
+        }
+        let said = item.text.clone();
+        self.publish(state, Update::Change(item));
+        Some(said)
+    }
+
     /// The warning `stopping` says the turn stopped (`text`) in its place,
     /// or a new one does when there's none, or it's gone.
     fn say_stopped(&self, state: &mut State, stopping: Option<u64>, text: &str) {
@@ -3955,6 +4168,8 @@ impl Feed {
     pub fn turn_started(&self) {
         let mut state = self.lock();
         state.warned.remove(MAIN_AGENT);
+        state.failures.remove(MAIN_AGENT);
+        state.outcomes.remove(MAIN_AGENT);
         self.turn_event(&mut state, TurnEvent::Started);
     }
 
@@ -4382,6 +4597,7 @@ impl Feed {
         }
         let summary = &mut worker.summary;
         let mut ended = None;
+        let mut failed = None;
         match change {
             WorkerChange::Queued => {
                 summary.stop_counting(now);
@@ -4424,16 +4640,10 @@ impl Feed {
                 summary.stop_counting(now);
                 summary.state = WorkerState::Failed;
                 summary.ended_at = Some(now);
-                summary.last = Some(render::cut(error, 160));
+                summary.last = Some(render::cut(&render::error_words(error), 160));
                 summary.error = Some(error.to_string());
-                let error = crate::providers::explain_error(error);
-                ended = Some(
-                    Item::new(
-                        Kind::Notice,
-                        format!("failed ({})", render::cut(&error, 600)),
-                    )
-                    .level(Level::Error),
-                );
+                failed = Some(error);
+                ended = Some(Item::new(Kind::Notice, failed_words(error)).level(Level::Error));
             }
             WorkerChange::Stopped { reason } => {
                 summary.stop_counting(now);
@@ -4460,6 +4670,9 @@ impl Feed {
             }
         }
         if matches!(change, WorkerChange::Queued | WorkerChange::Started) {
+            // (A run that goes on fails in rows of its own.)
+            state.failures.remove(id);
+            state.outcomes.remove(id);
             self.place(&mut state, id);
         } else {
             // (Its run ended, and its thought with it, with a report or
@@ -4467,8 +4680,19 @@ impl Feed {
             self.end_thought(&mut state, id);
             self.interrupt_calls(&mut state, id);
         }
-        if let Some(item) = ended {
-            self.push(&mut state, item.agent(id));
+        // (A failure whose error row is still there says itself in it. The
+        // run's own error may also come after it.)
+        let ends = Some((Level::Error, true));
+        if let Some(item) = ended
+            && !failed
+                .is_some_and(|error| self.fail_in_place(&mut state, id, error, ends, failed_words))
+        {
+            let item = self.push(&mut state, item.agent(id));
+            if let Some(error) = failed {
+                state
+                    .outcomes
+                    .insert(id.to_string(), Failure::new(item, error));
+            }
         }
         self.worker_changed(&mut state, id, true);
         if let Some(outcome) = state
@@ -7430,9 +7654,10 @@ mod tests {
     }
 
     /// Claude Code's message about a request that failed mid-response is one
-    /// warning notice for the page, and the agent's text stays what it said
-    /// before. The error that carries the same text adds no notice, and a
-    /// usage limit announces itself without it.
+    /// notice for the page, and the agent's text stays what it said before.
+    /// The error that carries the same text adds nothing, and a usage limit
+    /// says itself in the row of the warning that told it, which the error
+    /// after it makes that error's row.
     #[test]
     fn a_failed_requests_message_is_one_warning_and_not_reply_text() {
         let note = "API Error: Connection lost mid-response. The response above may be incomplete.";
@@ -7484,9 +7709,337 @@ mod tests {
             [
                 ("text", "", "The answer is"),
                 ("notice", "warn", note),
-                ("notice", "warn", limit),
-                ("notice", "warn", "usage limit reached"),
+                (
+                    "notice",
+                    "error",
+                    "usage limit reached (You've hit your limit. It resets at 3pm.)"
+                ),
                 ("notice", "error", "the model is overloaded"),
+            ]
+        );
+    }
+
+    /// A failed request shows once, in one row, which says what's inside the
+    /// layers' wrappers. Its retry and the turn's failure that carries its
+    /// error say so in that row, and a usage limit and the error that waits
+    /// for its reset share one, the error's, which says when the limit
+    /// resets. A failure with no error row before it has its own.
+    #[test]
+    fn a_failed_request_shows_once_in_one_row() {
+        let body = r#"{"error":{"message":"The request failed","type":"invalid_request_error"}}"#;
+        let raw = |attempt: u32| {
+            format!(
+                "LLM error (attempt {attempt}/10): Provider error (status Some(500), code Some(\"server_error\")): OpenAI request failed: {body}"
+            )
+        };
+        let failed = |text: String| AgentEvent::ErrorEncountered {
+            error_message: text,
+            requires_approval_to_retry: false,
+            tool_call_id: None,
+            error_kind: None,
+        };
+        let retry = AgentEvent::RetryScheduled {
+            attempt: 1,
+            delay_ms: 2000,
+            elapsed_ms: 100,
+            rate_limit: false,
+            max_attempts: Some(10),
+        };
+        let started = || AgentEvent::ModelRequestStarted {
+            model: "gpt-6-luna".into(),
+            subagent: None,
+            sizes: None,
+            bytes_per_token: 3.0,
+            sent_at: None,
+        };
+        let shown = |feed: &Feed| -> Vec<(String, Option<Level>, String)> {
+            items(feed)
+                .into_iter()
+                .filter(|item| item.kind == Kind::Notice)
+                .map(|item| (item.agent, item.level, item.text))
+                .collect()
+        };
+        let row = |level: Level, text: &str| ("main".to_string(), Some(level), text.to_string());
+
+        let feed = Feed::new("main");
+        let (_, mut receiver) = feed.subscribe();
+        feed.turn_started();
+        feed.event(&event("main", failed(raw(1))), None);
+        feed.event(&event("main", retry.clone()), None);
+        feed.event(&event("main", started()), None);
+        feed.event(&event("main", failed(raw(2))), None);
+        let error = format!(
+            "Agent error: Task Execution Error: Retry attempt limit exhausted. {}",
+            raw(2)
+        );
+        assert_eq!(
+            feed.turn_failed(&error),
+            ("The turn failed. The request failed".to_string(), true)
+        );
+        assert_eq!(
+            shown(&feed),
+            [
+                row(
+                    Level::Warn,
+                    "The request failed. Retrying in 2 s (attempt 1 of 10)"
+                ),
+                row(Level::Error, "The turn failed. The request failed"),
+            ]
+        );
+        // The retry and the turn's failure changed their error's row in
+        // place.
+        let mut changed = Vec::new();
+        while let Ok(update) = receiver.try_recv() {
+            if let Update::Change(item) = update {
+                changed.push(item.text);
+            }
+        }
+        assert_eq!(
+            changed,
+            [
+                "The request failed. Retrying in 2 s (attempt 1 of 10)",
+                "The turn failed. The request failed"
+            ]
+        );
+
+        // A usage limit, and the error that waits for its reset.
+        let limit = "You've hit your limit. It resets at 3pm.";
+        feed.turn_started();
+        feed.event(
+            &event(
+                "main",
+                AgentEvent::UsageLimitReached {
+                    resets_at_unix_ms: None,
+                    waiting_until_unix_ms: None,
+                    error_message: limit.into(),
+                },
+            ),
+            None,
+        );
+        let waits = format!(
+            "Usage limit reached (resets in about 2 h). Waiting 2 h before retrying. {limit}"
+        );
+        feed.event(&event("main", failed(waits.clone())), None);
+        assert_eq!(shown(&feed)[2..], [row(Level::Error, &waits)]);
+
+        // One whose words don't say when it resets gets the time it does.
+        let quota = "Individual quota reached.";
+        let resets = chrono::Utc::now().timestamp_millis() + 3_600_000;
+        feed.turn_started();
+        feed.event(
+            &event(
+                "main",
+                AgentEvent::UsageLimitReached {
+                    resets_at_unix_ms: Some(resets as u64),
+                    waiting_until_unix_ms: None,
+                    error_message: quota.into(),
+                },
+            ),
+            None,
+        );
+        feed.event(&event("main", failed(quota.into())), None);
+        let at = {
+            use chrono::TimeZone as _;
+            let at = chrono::Local.timestamp_millis_opt(resets).unwrap();
+            match at.date_naive() == chrono::Local::now().date_naive() {
+                true => at.format("%H:%M").to_string(),
+                false => at.format("%b %-d %H:%M").to_string(),
+            }
+        };
+        assert_eq!(
+            shown(&feed)[3..],
+            [row(Level::Error, &format!("{quota} Resets at {at}."))]
+        );
+        // The turn paused for it says so in its row too.
+        let paused =
+            format!("Agent 'main' paused, awaiting error-recovery approval (usage_limit): {quota}");
+        let said = format!("The turn failed. {quota} Resets at {at}.");
+        assert_eq!(feed.turn_failed(&paused), (said.clone(), true));
+        assert_eq!(shown(&feed)[3..], [row(Level::Error, &said)]);
+
+        // A turn that fails with no error row before it.
+        feed.turn_started();
+        assert_eq!(
+            feed.turn_failed("Agent error: Task Execution Error: the task's channel closed"),
+            (
+                "The turn failed. The task's channel closed".to_string(),
+                false
+            )
+        );
+        assert_eq!(
+            shown(&feed)[4..],
+            [row(
+                Level::Error,
+                "The turn failed. The task's channel closed"
+            )]
+        );
+
+        // Claude Code's retry says its attempt once.
+        feed.turn_started();
+        feed.event(
+            &event(
+                "main",
+                failed(
+                    "Claude Code's request failed (overloaded_error, status 529). It retries (attempt 1 of 10)."
+                        .into(),
+                ),
+            ),
+            None,
+        );
+        feed.event(&event("main", retry.clone()), None);
+        assert_eq!(
+            shown(&feed)[5..],
+            [row(
+                Level::Warn,
+                "Claude Code's request failed (overloaded_error, status 529). Retrying in 2 s (attempt 1 of 10)"
+            )]
+        );
+
+        // A retry with no error before it has a row of its own.
+        feed.turn_started();
+        feed.event(&event("main", retry), None);
+        assert_eq!(
+            shown(&feed)[6..],
+            [row(Level::Warn, "retrying in 2 s (attempt 1 of 10)")]
+        );
+    }
+
+    /// A worker whose request failed says so once in its transcript, in the
+    /// row of the error, and its line says the error without its wrappers.
+    /// The worker's end can come before its last events (the request, Claude
+    /// Code's warning, the error), which then add nothing. A run that goes
+    /// on fails in rows of its own.
+    #[test]
+    fn a_worker_s_failure_shows_once() {
+        let body = r#"{"error":{"message":"The request failed"}}"#;
+        let raw = format!(
+            "Failure requires a request, credential, or configuration change. LLM error (attempt 1/10): Provider error (status Some(400), code None): OpenAI request failed: {body}"
+        );
+        let error = format!(
+            "Agent error: Task Execution Error: The model request can't succeed without a change to the request, a credential, or the configuration, so the workflow did not retry it: {raw}"
+        );
+        let failed = || AgentEvent::ErrorEncountered {
+            error_message: raw.clone(),
+            requires_approval_to_retry: false,
+            tool_call_id: None,
+            error_kind: None,
+        };
+        let started = || AgentEvent::ModelRequestStarted {
+            model: "gpt-6-luna".into(),
+            subagent: None,
+            sizes: None,
+            bytes_per_token: 3.0,
+            sent_at: None,
+        };
+        let rows = |feed: &Feed| -> Vec<(String, Option<Level>, String)> {
+            items(feed)
+                .into_iter()
+                .filter(|item| item.kind == Kind::Notice)
+                .map(|item| (item.agent, item.level, item.text))
+                .collect()
+        };
+        let row =
+            |worker: &str, text: &str| (worker.to_string(), Some(Level::Error), text.to_string());
+        let feed = Feed::new("main");
+        // Its error, then its end.
+        feed.worker("r1", "Review", WorkerChange::Started);
+        feed.event(&event("w", started()), Some("r1"));
+        feed.event(&event("w", failed()), Some("r1"));
+        feed.worker("r1", "Review", WorkerChange::Failed { error: &error });
+        let ended = "failed (The request failed)";
+        assert_eq!(rows(&feed), [row("r1", ended)]);
+        let summary = feed
+            .workers()
+            .into_iter()
+            .find(|worker| worker.id == "r1")
+            .unwrap();
+        assert_eq!(summary.last.as_deref(), Some("The request failed"));
+        assert_eq!(summary.error.as_deref(), Some(error.as_str()));
+        // Its end, then its request and its error.
+        feed.worker("r2", "Test", WorkerChange::Started);
+        feed.worker("r2", "Test", WorkerChange::Failed { error: &error });
+        feed.event(&event("w", started()), Some("r2"));
+        feed.event(&event("w", failed()), Some("r2"));
+        assert_eq!(rows(&feed), [row("r1", ended), row("r2", ended)]);
+        // Its end, then Claude Code's warning and its error, which it carries.
+        let note = "API Error: Connection lost mid-response.";
+        feed.worker("r3", "Lint", WorkerChange::Started);
+        let lost = format!("Agent error: Task Execution Error: {note}");
+        feed.worker("r3", "Lint", WorkerChange::Failed { error: &lost });
+        let warning = AgentEvent::ServiceWarning { text: note.into() };
+        feed.event(&event("w", warning), Some("r3"));
+        let carried = AgentEvent::ErrorEncountered {
+            error_message: note.into(),
+            requires_approval_to_retry: false,
+            tool_call_id: None,
+            error_kind: None,
+        };
+        feed.event(&event("w", carried), Some("r3"));
+        let lost = row("r3", &format!("failed ({note})"));
+        assert_eq!(
+            rows(&feed),
+            [row("r1", ended), row("r2", ended), lost.clone()]
+        );
+        // Its end, then the events of the requests before it, a retry among
+        // them, and the error it ended with.
+        let limited = AgentEvent::ErrorEncountered {
+            error_message:
+                "LLM rate limit (attempt 1, retrying when the provider allows). Rate limit reached"
+                    .into(),
+            requires_approval_to_retry: false,
+            tool_call_id: None,
+            error_kind: None,
+        };
+        let retry = AgentEvent::RetryScheduled {
+            attempt: 1,
+            delay_ms: 1000,
+            elapsed_ms: 10,
+            rate_limit: true,
+            max_attempts: None,
+        };
+        feed.worker("r4", "Fix", WorkerChange::Started);
+        feed.worker("r4", "Fix", WorkerChange::Failed { error: &error });
+        for late in [started(), limited, retry, started(), failed()] {
+            feed.event(&event("w", late), Some("r4"));
+        }
+        let retried = (
+            "r4".to_string(),
+            Some(Level::Warn),
+            "Rate limit reached. Retrying in 1 s (attempt 1)".to_string(),
+        );
+        assert_eq!(rows(&feed)[3..], [row("r4", ended), retried.clone()]);
+        // Claude Code's warning, its end in that row, then the error that
+        // carries the warning with more words.
+        let note = "API Error: 401 Invalid credentials.";
+        let more = format!("Claude Code could not authenticate: {note}");
+        feed.worker("r5", "Check", WorkerChange::Started);
+        let warning = AgentEvent::ServiceWarning { text: note.into() };
+        feed.event(&event("w", warning), Some("r5"));
+        let stopped = format!("Agent error: Task Execution Error: {more}");
+        feed.worker("r5", "Check", WorkerChange::Failed { error: &stopped });
+        let carried = AgentEvent::ErrorEncountered {
+            error_message: more.clone(),
+            requires_approval_to_retry: false,
+            tool_call_id: None,
+            error_kind: None,
+        };
+        feed.event(&event("w", carried), Some("r5"));
+        let stopped = row("r5", &format!("failed ({more})"));
+        assert_eq!(&rows(&feed)[5..], std::slice::from_ref(&stopped));
+        // Continued, it fails again in rows of its own.
+        feed.worker("r2", "Test", WorkerChange::Started);
+        feed.event(&event("w", started()), Some("r2"));
+        feed.event(&event("w", failed()), Some("r2"));
+        assert_eq!(
+            rows(&feed),
+            [
+                row("r1", ended),
+                row("r2", ended),
+                lost,
+                row("r4", ended),
+                retried,
+                stopped,
+                row("r2", "The request failed")
             ]
         );
     }

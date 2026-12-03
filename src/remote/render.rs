@@ -2320,9 +2320,197 @@ fn tests(lines: &[&str]) -> Option<String> {
     })
 }
 
+/// The words the layers between a model's provider and Arko put in front of
+/// a failed request's error as it goes up (the run, the task, the recovery,
+/// the attempt, the provider's status), which say where it went rather than
+/// what happened.
+const ERROR_WRAPPERS: &[&str] = &[
+    "Agent error: ",
+    "Task Execution Error: ",
+    "LLM Error: ",
+    "LLM error: ",
+    "The model request can't succeed without a change to the request, a credential, or the configuration, so the workflow did not retry it: ",
+    "The model's responses could not be used: ",
+    "Failure requires a request, credential, or configuration change. ",
+    "Retry attempt limit exhausted. ",
+];
+
+/// The wrappers of [`ERROR_WRAPPERS`] that name the agent, the attempt or
+/// the cause, each as its start and the words that end it.
+const ERROR_WRAPPERS_NAMING: &[(&str, &str)] = &[
+    ("Agent '", "' was interrupted: "),
+    ("LLM error (attempt ", "): "),
+    ("LLM rate limit (attempt ", "). "),
+    ("LLM capacity error (attempt ", "). "),
+    ("Model response not usable (attempt ", "): "),
+    ("Provider error (status ", "): "),
+];
+
+/// What a failed request's `error` says, without the wrappers in front of
+/// it ([`ERROR_WRAPPERS`]), and where the provider's error is a JSON body,
+/// its own message. A Claude Code retry's error leaves out the attempt,
+/// which the retry's own row says.
+pub fn error_words(error: &str) -> String {
+    let mut rest = error.trim_start();
+    loop {
+        let before = rest;
+        for wrapper in ERROR_WRAPPERS {
+            if let Some(inner) = rest.strip_prefix(wrapper) {
+                rest = inner.trim_start();
+            }
+        }
+        for (start, end) in ERROR_WRAPPERS_NAMING {
+            if let Some((_, inner)) = rest
+                .strip_prefix(start)
+                .and_then(|after| after.split_once(end))
+            {
+                rest = inner.trim_start();
+            }
+        }
+        // "Agent 'main' paused, awaiting error-recovery approval
+        // (usage_limit): …"
+        if let Some((_, inner)) = rest
+            .strip_prefix("Agent '")
+            .and_then(|after| after.split_once("' paused, awaiting error-recovery approval ("))
+            .and_then(|(_, after)| after.split_once("): "))
+        {
+            rest = inner.trim_start();
+        }
+        if rest == before {
+            break;
+        }
+    }
+    if rest.starts_with("Claude Code's request failed (")
+        && let Some(at) = rest.find(" It retries (attempt ")
+    {
+        rest = &rest[..at];
+    }
+    let rest = rest.trim();
+    // A provider's error after words of Arko's own ("Usage limit reached
+    // (resets in about 15 min). Provider error (…): …") keeps them.
+    const PROVIDER: &str = "Provider error (status ";
+    if let Some(at) = rest.find(PROVIDER).filter(|at| *at > 0)
+        && let Some((_, error)) = rest[at + PROVIDER.len()..].split_once("): ")
+    {
+        let error = provider_message(error).unwrap_or_else(|| error.to_string());
+        return format!("{}{error}", &rest[..at]);
+    }
+    provider_message(rest).unwrap_or_else(|| rest.to_string())
+}
+
+/// `words` about a usage limit, with when it resets (`at`, Unix
+/// milliseconds) where they don't say ("Resets at 14:35").
+pub fn with_reset(words: &str, at: Option<u64>) -> String {
+    use chrono::TimeZone as _;
+    let at = at
+        .and_then(|at| i64::try_from(at).ok())
+        .and_then(|at| chrono::Local.timestamp_millis_opt(at).single());
+    let Some(at) = at.filter(|_| !words.is_empty() && !words.to_lowercase().contains("reset"))
+    else {
+        return words.to_string();
+    };
+    let when = if at.date_naive() == chrono::Local::now().date_naive() {
+        at.format("%H:%M")
+    } else {
+        at.format("%b %-d %H:%M")
+    };
+    let words = words.trim_end();
+    match words.ends_with(['.', '!', '?']) {
+        true => format!("{words} Resets at {when}."),
+        false => format!("{words}. Resets at {when}."),
+    }
+}
+
+/// What a retry says, "retrying in 2 s (attempt 1 of 10)", the attempts'
+/// limit where they're counted.
+pub fn retry_words(attempt: u32, delay_ms: u64, max_attempts: Option<u32>) -> String {
+    let of = max_attempts.map_or_else(String::new, |max| format!(" of {max}"));
+    format!(
+        "retrying in {:.0} s (attempt {attempt}{of})",
+        delay_ms as f64 / 1000.0
+    )
+}
+
+/// An error's `words`, and its `retry` as a sentence after them.
+pub fn retried(words: &str, retry: &str) -> String {
+    let words = words.trim_end();
+    let retry = crate::ui::sentence(retry);
+    match words.ends_with(['.', '!', '?']) {
+        true => format!("{words} {retry}"),
+        false => format!("{words}. {retry}"),
+    }
+}
+
+/// The message of a provider's error body after its label ("OpenAI request
+/// failed: {"error":{"message":"…"}}"), where the body is JSON and has one.
+/// Words of Arko's own before the label keep the whole.
+fn provider_message(text: &str) -> Option<String> {
+    let (_, body) = text.split_once(": ")?;
+    let body: Value = serde_json::from_str(body.trim()).ok()?;
+    let error = body.get("error").unwrap_or(&body);
+    let message = error.get("message").and_then(Value::as_str)?.trim();
+    (!message.is_empty()).then(|| message.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A failed request's error, as each layer wraps it, reads as what
+    /// happened, the provider's own words where its body has them.
+    #[test]
+    fn a_failed_requests_error_reads_without_its_wrappers() {
+        let body = r#"{"error":{"message":"The request failed","type":"invalid_request_error"}}"#;
+        let raw = format!(
+            "Failure requires a request, credential, or configuration change. LLM error (attempt 1/10): Provider error (status Some(400), code Some(\"invalid_request_error\")): OpenAI request failed: {body}"
+        );
+        assert_eq!(error_words(&raw), "The request failed");
+        let failed = format!(
+            "Agent error: Task Execution Error: The model request can't succeed without a change to the request, a credential, or the configuration, so the workflow did not retry it: {raw}"
+        );
+        assert_eq!(error_words(&failed), "The request failed");
+        let interrupted = format!("Agent 'main' was interrupted: {raw}");
+        assert_eq!(error_words(&interrupted), "The request failed");
+        let paused = format!(
+            "Agent 'main' paused, awaiting error-recovery approval (usage_limit, billing): {raw}"
+        );
+        assert_eq!(error_words(&paused), "The request failed");
+        // A body that isn't JSON, or has no message, stays as it is.
+        assert_eq!(
+            error_words(
+                "LLM error (attempt 2/10): Provider error (status Some(502), code None): OpenAI request failed: <html>Bad gateway</html>"
+            ),
+            "OpenAI request failed: <html>Bad gateway</html>"
+        );
+        assert_eq!(
+            error_words(
+                "LLM rate limit (attempt 1, retrying when the provider allows). Provider error (status Some(429), code Some(\"rate_limit_exceeded\")): OpenAI request failed: {\"error\":{\"message\":\"Rate limit reached for requests\"}}"
+            ),
+            "Rate limit reached for requests"
+        );
+        // Claude Code's retry leaves its attempt to the retry's row.
+        assert_eq!(
+            error_words(
+                "Claude Code's request failed (overloaded_error, status 529). It retries (attempt 1 of 10)."
+            ),
+            "Claude Code's request failed (overloaded_error, status 529)."
+        );
+        // Words of Arko's own stay, also before a provider's error.
+        let shortened = "The request was over the model's input limit, so the result of big was shortened and the request is sent again (1/2): Provider error (status Some(400), code None): OpenAI request failed: {\"error\":{\"message\":\"Too long\"}}";
+        assert_eq!(
+            error_words(shortened),
+            "The request was over the model's input limit, so the result of big was shortened and the request is sent again (1/2): Too long"
+        );
+        assert_eq!(
+            error_words(
+                "Usage limit reached (resets in about 14m 59s). Provider error (status Some(429), code Some(\"usage_limit_reached\")): OpenAI request failed: {\"error\":{\"message\":\"The usage limit has been reached\"}}"
+            ),
+            "Usage limit reached (resets in about 14m 59s). The usage limit has been reached"
+        );
+        let limit = "Usage limit reached (resets in about 2 h). Waiting 2 h before retrying. You've hit your limit.";
+        assert_eq!(error_words(limit), limit);
+        assert_eq!(error_words("Agent error: "), "");
+    }
 
     /// A call a code run's code made keeps where its line names its file,
     /// so the line keeps the file's name whole as a call's own line does.
