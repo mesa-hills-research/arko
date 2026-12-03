@@ -645,6 +645,145 @@ async fn a_profile_with_no_scope_is_kept_with_the_project_and_asks_when_git_trac
     assert!(within(asking).await.unwrap().is_ok());
 }
 
+/// In a project that is a general folder, such as the home folder, a
+/// profile for the project waits for the user's approval even where git
+/// ignores it, and the card says why. "This session only" keeps it with the
+/// session, and a rejection says what the save would have reached.
+#[tokio::test]
+async fn a_profile_for_a_general_folder_asks_and_may_stay_with_the_session() {
+    let fixture = fixture(ModelChoice::Agent, true);
+    let folder = fixture.basis.roots.folder(Place::Project).unwrap();
+    let work = folder.parent().unwrap().parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(&work).unwrap();
+    let done = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&work)
+        .args(["init", "-q"])
+        .status()
+        .unwrap();
+    assert!(done.success());
+    crate::arko_dir::general::tests::mark(&work);
+    let shown_work = crate::arko_dir::general::shown(&work);
+    let save = |name: &'static str| {
+        let save = fixture.save.clone();
+        tokio::spawn(async move {
+            call(
+                &save,
+                &[("name", name.into()), ("description", "Reviews".into())],
+            )
+            .await
+        })
+    };
+
+    let asking = save("reviewer");
+    let request = fixture.asked().await;
+    let card = &request.approval;
+    assert_eq!(
+        card.title(),
+        format!("Save the worker profile reviewer for every session started in {shown_work}?")
+    );
+    assert_eq!(card.scope(), "general folder");
+    assert_eq!(card.option().as_deref(), Some("This session only"));
+    assert_eq!(
+        card.details()[0].text,
+        format!("{shown_work} is a general folder, not a project.")
+    );
+    fixture
+        .feed
+        .answer_approvals(&crate::approvals::ApprovalAnswers {
+            choices: vec![crate::approvals::ApprovalChoice {
+                id: request.id.clone(),
+                approve: true,
+                option: true,
+            }],
+            words: None,
+        });
+    assert_eq!(
+        within(asking).await.unwrap().unwrap(),
+        "Saved the worker profile reviewer for this session only, as the user chose. start_agent takes it by name."
+    );
+    assert_eq!(
+        profiles::read(&fixture.basis.roots, "reviewer")
+            .unwrap()
+            .place,
+        Place::Session
+    );
+    assert!(!work.join(".arko").exists());
+
+    // Approved as it asks, it's kept with the folder.
+    let asking = save("audit");
+    fixture.decide(true, None).await;
+    assert_eq!(
+        within(asking).await.unwrap().unwrap(),
+        format!(
+            "Saved the worker profile audit for every session started in {shown_work}. start_agent takes it by name."
+        )
+    );
+    assert_eq!(
+        profiles::read(&fixture.basis.roots, "audit").unwrap().place,
+        Place::Project
+    );
+
+    let asking = save("tester");
+    fixture.decide(false, None).await;
+    assert_eq!(
+        within(asking).await.unwrap().unwrap(),
+        format!(
+            "The user chose not to save tester for every session started in {shown_work}, so don't ask again unless they want it. You may save it for this session with scope session."
+        )
+    );
+    assert!(profiles::read(&fixture.basis.roots, "tester").is_err());
+
+    // For the session and for every project, it asks as anywhere else.
+    let result = call(
+        &fixture.save,
+        &[
+            ("name", "quick".into()),
+            ("description", "Quick".into()),
+            ("scope", "session".into()),
+        ],
+    )
+    .await
+    .unwrap();
+    assert!(result.starts_with("Saved the worker profile quick for this session."));
+    let asking = {
+        let save = fixture.save.clone();
+        tokio::spawn(async move {
+            call(
+                &save,
+                &[
+                    ("name", "wide".into()),
+                    ("description", "Wide".into()),
+                    ("scope", "user".into()),
+                ],
+            )
+            .await
+        })
+    };
+    let card = fixture.decide(true, None).await;
+    assert_eq!((card.scope(), card.option()), ("every project", None));
+    assert!(within(asking).await.unwrap().is_ok());
+}
+
+/// A user's own save for a general folder, from a command or an app's
+/// settings, is written at once.
+#[test]
+fn a_users_save_in_a_general_folder_asks_nothing() {
+    let temp = tempfile::tempdir().unwrap();
+    let work = temp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    crate::arko_dir::general::tests::mark(&work);
+    let roots = Roots::new(temp.path().join("arko")).workspace(&work);
+    assert!(roots.general_folder().is_some());
+    assert!(profiles::needs_approval(&roots, Place::Project, "mine"));
+    let profile = profiles::Profile::new("mine", "Mine");
+    let saved = profiles::save(&roots, Place::Project, &profile, profiles::Author::User).unwrap();
+    assert_eq!(
+        saved.file,
+        work.join(".arko").join("profiles").join("mine.md")
+    );
+}
+
 #[tokio::test]
 async fn a_profile_for_every_session_waits_for_the_users_save() {
     let fixture = fixture(ModelChoice::Agent, true);

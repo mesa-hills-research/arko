@@ -172,6 +172,16 @@ pub fn is_general(dir: &Path) -> bool {
     places.is_general(dir) || std::fs::canonicalize(dir).is_ok_and(|real| places.is_general(&real))
 }
 
+/// The folder `dir` as the user reads it, with the home folder as `~`.
+pub fn shown(dir: &Path) -> String {
+    let home = crate::skills::home();
+    match home.as_deref().and_then(|home| dir.strip_prefix(home).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => Path::new("~").join(rest).display().to_string(),
+        None => dir.display().to_string(),
+    }
+}
+
 /// `path` as `style` compares it, without a separator at its end, and where
 /// case doesn't count, in lower case. On Windows `/` is `\`, and the `\\?\`
 /// that marks a path to be taken as written is left out. A name that isn't
