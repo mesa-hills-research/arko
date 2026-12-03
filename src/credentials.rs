@@ -2216,7 +2216,8 @@ pub(crate) fn move_to_keyring(root: &Path) -> Vec<(crate::remote::Level, String)
             }
             match crate::keyring::save(root, name, &value) {
                 Ok(()) => moved.push(name),
-                Err(crate::keyring::Problem::Unreachable(_)) => return Ok(()),
+                // (The keyring went, so the rest stay where they are.)
+                Err(crate::keyring::Problem::Unreachable(_)) => break,
                 Err(crate::keyring::Problem::Failed(problem)) => {
                     why = Some(problem);
                     stayed.push(name);
@@ -3220,6 +3221,58 @@ mod tests {
         assert!(why.contains("wouldn't read back"), "{why}");
         assert_eq!(std::fs::read_to_string(&dotenv).unwrap(), tangled);
         assert!(store.entries().is_empty());
+    }
+
+    /// A keyring that goes while keys move keeps those that moved out of
+    /// the file, and leaves the rest there.
+    #[test]
+    fn keys_moved_before_the_keyring_went_leave_the_file() {
+        struct Going(crate::keyring::Memory, std::sync::atomic::AtomicUsize);
+        impl crate::keyring::Store for Going {
+            fn get(&self, account: &str) -> Result<Option<String>, crate::keyring::Problem> {
+                self.0.get(account)
+            }
+            fn set(
+                &self,
+                account: &str,
+                label: &str,
+                value: &str,
+            ) -> Result<(), crate::keyring::Problem> {
+                if self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
+                    return Err(crate::keyring::Problem::Unreachable("gone".into()));
+                }
+                self.0.set(account, label, value)
+            }
+            fn delete(&self, account: &str) -> Result<(), crate::keyring::Problem> {
+                self.0.delete(account)
+            }
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("arko");
+        std::fs::create_dir_all(&root).unwrap();
+        crate::keyring::use_store(
+            &root,
+            Arc::new(Going(
+                crate::keyring::Memory::default(),
+                std::sync::atomic::AtomicUsize::new(0),
+            )),
+        );
+        let dotenv = root.join(".env");
+        std::fs::write(
+            &dotenv,
+            "ANTHROPIC_API_KEY=sk-ant-api03-one0123456789\nOPENAI_API_KEY=sk-proj-two0123456789\n",
+        )
+        .unwrap();
+        let said = move_to_keyring(&root);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].1.starts_with("Moved the Anthropic API key from"),
+            "{said:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&dotenv).unwrap(),
+            "OPENAI_API_KEY=sk-proj-two0123456789\n"
+        );
     }
 
     /// A .env that can't be changed (its lock is a folder, here) moves
