@@ -165,9 +165,11 @@ fn lookup(name: &str) -> Option<(String, Source)> {
 /// 2. The process's environment.
 /// 3. The nearest `.env` in the session's folder or a parent.
 /// 4. The `.env` beside Arko's program.
-/// 5. The keyring, for the API keys Arko saved there.
-/// 6. The `.env` in Arko's folder, where other settings are saved, and keys
-///    where no keyring is reachable.
+/// 5. The `.env` in Arko's folder, where settings are saved, and keys where
+///    no keyring is reachable. Those move to the keyring as a session
+///    starts ([`move_to_keyring`]), so one there is newer than the
+///    keyring's.
+/// 6. The keyring, for the API keys Arko saved there.
 ///
 /// The files are read once, as the `Env` is made, and the keyring once per
 /// Arko folder in the process, at the first key asked for.
@@ -322,16 +324,10 @@ impl Env {
         {
             return Some((value, Source::Environment));
         }
-        let file = self.file_entry(name);
-        if let Some((value, path)) = &file
-            && self.arko.as_ref() != Some(path)
-        {
-            return Some((value.clone(), Source::DotEnv(path.clone())));
+        if let Some((value, path)) = self.file_entry(name) {
+            return Some((value, Source::DotEnv(path)));
         }
-        if let Some(value) = self.saved(name) {
-            return Some((value, Source::Keyring));
-        }
-        file.map(|(value, path)| (value, Source::DotEnv(path)))
+        self.saved(name).map(|value| (value, Source::Keyring))
     }
 
     /// The `.env` setting `name` with the file it came from, unless it was
@@ -1188,17 +1184,13 @@ pub struct Saved {
 /// is reachable) and uses it in this run, as the setup screen does.
 pub fn save_key(key: &'static Key, value: &str) -> Result<Saved, String> {
     let env = current();
-    let (place, note) = store_key(&env, key.name, value)?;
+    let place = store_key(&env, key.name, value)?;
     env.enter(key.name, value.to_string());
     if let (Place::Keyring, Ok(dotenv)) = (&place, env.arko_dotenv()) {
         // (The copy taken out of it.)
         forget_file(&dotenv, key.name);
     }
     let mut saved = saved_text(&place, key.name);
-    saved.note = note
-        .into_iter()
-        .chain(saved.note)
-        .reduce(|a, b| format!("{a} {b}"));
     saved.place = match place {
         Place::Keyring => crate::keyring::NAME.to_string(),
         Place::File(_) => {
@@ -1217,70 +1209,92 @@ enum Place {
 }
 
 /// Saves the key `name` for `env`'s Arko folder, in the keyring, or in its
-/// `.env` where no keyring is reachable. A keyring that refuses fails the
-/// save, and nothing goes in the file. Saved in the keyring, a copy an
-/// earlier Arko kept in the `.env` is taken out, and when that fails, the
-/// note says so.
-fn store_key(
-    env: &Env,
-    name: &'static str,
-    value: &str,
-) -> Result<(Place, Option<String>), String> {
+/// `.env` where no keyring is reachable. It runs under the `.env`'s lock, as
+/// moving keys there and removing one do.
+///
+/// A key in Arko's `.env` comes before the keyring's (see [`Env`]), since
+/// Arko writes one there only where no keyring is reachable, and moves it
+/// to the keyring at the next start. So a save to the keyring takes the
+/// `.env`'s copy out first, and a stop between the two leaves no older key
+/// to come first. A keyring that refuses gets the copy put back and fails
+/// the save, with nothing new in the file.
+fn store_key(env: &Env, name: &'static str, value: &str) -> Result<Place, String> {
     let dotenv = env.arko_dotenv()?;
     let root = env
         .root()
         .ok_or_else(|| "Arko's folder isn't known. Set ARKO_HOME".to_string())?;
-    match crate::keyring::save(root, name, value) {
-        Ok(()) => {
-            let note = unset(&dotenv, name).err().map(|error| {
-                format!(
-                    "{}, so it still holds an older copy.",
-                    crate::ui::sentence(&error)
-                )
-            });
-            Ok((Place::Keyring, note))
-        }
-        Err(crate::keyring::Problem::Unreachable(_)) => {
-            save(&dotenv, name, value)?;
-            Ok((Place::File(dotenv), None))
-        }
-        Err(crate::keyring::Problem::Failed(why)) => Err(format!(
+    let refused = |why: String| {
+        format!(
             "couldn't save the key in {} ({why}). Unlock it and try again, or set {name} in the environment",
             crate::keyring::NAME
-        )),
-    }
+        )
+    };
+    with_dotenv(&dotenv, |text, file| {
+        let text = text.unwrap_or_default();
+        let copy = holds(&text, name);
+        if copy {
+            file.write(&rewritten(&text, &[name], None)?)?;
+        }
+        Ok(match crate::keyring::save(root, name, value) {
+            Ok(()) => Ok(Place::Keyring),
+            Err(crate::keyring::Problem::Unreachable(_)) => {
+                file.write(&rewritten(&text, &[], Some((name, value)))?)?;
+                Ok(Place::File(dotenv.clone()))
+            }
+            Err(crate::keyring::Problem::Failed(why)) => {
+                if copy {
+                    file.write(&text)?;
+                }
+                Err(refused(why))
+            }
+        })
+    })
+    .map_err(|why| format!("could not save {} ({why})", dotenv.display()))?
 }
 
-/// Removes `key` from where Arko saved it (the keyring, or its `.env`) and
+/// Removes `key` from where Arko saved it, the keyring and its `.env`
+/// (where a key saved while no keyring was reachable waits to move), and
 /// from this run, when Arko saved the key in use ([`KeyState::removable`]).
-/// Returns where it was, and its state after, meaning the key another
-/// source sets, if one does.
+/// It runs under the `.env`'s lock, as saving does. Returns where the key
+/// in use was, and its state after, meaning the key another source sets,
+/// if one does.
 pub fn remove_key(key: &'static Key) -> Result<(KeySource, KeyState), String> {
     let state = key_state(key);
-    let env = current();
-    match (&state.source, env.root()) {
-        (Some(KeySource::Keyring), Some(root)) => crate::keyring::delete(root, state.variable)
-            .map_err(|problem| {
-                let why = match problem {
-                    crate::keyring::Problem::Unreachable(why)
-                    | crate::keyring::Problem::Failed(why) => why,
-                };
-                format!(
-                    "couldn't remove the key from {} ({why})",
-                    crate::keyring::NAME
-                )
-            })?,
-        (Some(KeySource::Arko(path)), _) => unset(path, state.variable)?,
-        (None, _) => return Err(format!("No {} is set.", without_article(key.what))),
-        (Some(source), _) => {
+    let from = match &state.source {
+        Some(source @ (KeySource::Keyring | KeySource::Arko(_))) => source.clone(),
+        None => return Err(format!("No {} is set.", without_article(key.what))),
+        Some(source) => {
             return Err(format!(
                 "Arko didn't save this key. It comes from {}, so change it there.",
                 source_text(source, state.variable)
             ));
         }
-    }
-    env.forget(state.variable);
-    let from = state.source.clone().unwrap_or(KeySource::Keyring);
+    };
+    let env = current();
+    let dotenv = env.arko_dotenv()?;
+    let root = env
+        .root()
+        .ok_or_else(|| "Arko's folder isn't known. Set ARKO_HOME".to_string())?;
+    let variable = state.variable;
+    with_dotenv(&dotenv, |text, file| {
+        match crate::keyring::delete(root, variable) {
+            Ok(()) | Err(crate::keyring::Problem::Unreachable(_)) => {}
+            Err(crate::keyring::Problem::Failed(why)) => {
+                return Ok(Err(format!(
+                    "couldn't remove the key from {} ({why})",
+                    crate::keyring::NAME
+                )));
+            }
+        }
+        if let Some(text) = text
+            && holds(&text, variable)
+        {
+            file.write(&rewritten(&text, &[variable], None)?)?;
+        }
+        Ok(Ok(()))
+    })
+    .map_err(|why| format!("could not change {} ({why})", dotenv.display()))??;
+    env.forget(variable);
     Ok((from, key_state(key)))
 }
 
@@ -3066,27 +3080,28 @@ mod tests {
         }
     }
 
-    /// A project's .env and the environment come before the keyring, and
-    /// the keyring before a line left in Arko's own .env.
+    /// The environment and a project's .env come first, then Arko's own
+    /// .env, whose keys are newer than the keyring's, then the keyring.
     #[test]
-    fn the_keyring_comes_after_the_environment_and_projects_but_before_arkos_env() {
+    fn arkos_env_comes_before_the_keyring_and_after_the_environment_and_projects() {
         if !unset_here(&[OPENROUTER_KEY]) {
             return;
         }
         let (temp, root, store) = with_keyring(crate::keyring::Memory::default());
         crate::keyring::save(&root, OPENROUTER_KEY, "sk-or-keyring").unwrap();
-        std::fs::write(root.join(".env"), "OPENROUTER_API_KEY=sk-or-arko\n").unwrap();
         let project = temp.path().join("project");
         std::fs::create_dir_all(&project).unwrap();
-        let env = Env::for_folder_in(Some(&project), false, Some(&root));
+        let lookup =
+            || Env::for_folder_in(Some(&project), false, Some(&root)).lookup(OPENROUTER_KEY);
+        assert_eq!(lookup(), Some(("sk-or-keyring".into(), Source::Keyring)));
+        std::fs::write(root.join(".env"), "OPENROUTER_API_KEY=sk-or-arko\n").unwrap();
         assert_eq!(
-            env.lookup(OPENROUTER_KEY),
-            Some(("sk-or-keyring".into(), Source::Keyring))
+            lookup(),
+            Some(("sk-or-arko".into(), Source::DotEnv(root.join(".env"))))
         );
         std::fs::write(project.join(".env"), "OPENROUTER_API_KEY=sk-or-project\n").unwrap();
-        let env = Env::for_folder_in(Some(&project), false, Some(&root));
         assert_eq!(
-            env.lookup(OPENROUTER_KEY),
+            lookup(),
             Some(("sk-or-project".into(), Source::DotEnv(project.join(".env"))))
         );
         // A setting that isn't a key is never looked for in the keyring.
@@ -3102,6 +3117,74 @@ mod tests {
             Env::for_folder_in(None, false, Some(&root)).lookup(THEME),
             None
         );
+    }
+
+    /// A key saved where a copy waits in Arko's .env takes the copy out
+    /// first. A keyring that refuses gets the copy put back, and a copy that
+    /// can't be taken out stops the save before the keyring changes.
+    #[test]
+    fn a_save_takes_the_copy_in_the_env_out_first_and_puts_it_back_when_refused() {
+        if !unset_here(&[VOYAGE_KEY]) {
+            return;
+        }
+        let (_temp, root, store) = with_keyring(crate::keyring::Memory::failing(
+            crate::keyring::Problem::Failed("it's locked".into()),
+        ));
+        let dotenv = root.join(".env");
+        let old = "ARKO_THEME=dark\nVOYAGE_API_KEY=pa-old0123456789\n";
+        std::fs::write(&dotenv, old).unwrap();
+        let add = || {
+            crate::keys::add(
+                &root,
+                &VOYAGE,
+                crate::keys::Secret::new("pa-new0123456789abcdef"),
+            )
+        };
+        assert!(matches!(add(), crate::keys::Outcome::Failed(_)));
+        assert_eq!(std::fs::read_to_string(&dotenv).unwrap(), old);
+        assert!(store.entries().is_empty());
+        // One that wouldn't read back without the copy changes nothing.
+        store.fail(None);
+        let tangled = "VOYAGE_API_KEY=pa-old0123456789\nMIRROR=${VOYAGE_API_KEY}\n";
+        std::fs::write(&dotenv, tangled).unwrap();
+        let crate::keys::Outcome::Failed(why) = add() else {
+            panic!("saved");
+        };
+        assert!(why.contains("wouldn't read back"), "{why}");
+        assert_eq!(std::fs::read_to_string(&dotenv).unwrap(), tangled);
+        assert!(store.entries().is_empty());
+    }
+
+    /// Removing a key takes it out of the keyring and of Arko's .env, so a
+    /// copy in one doesn't come back from the other.
+    #[test]
+    fn removing_a_key_takes_it_out_of_the_keyring_and_arkos_env() {
+        if !unset_here(&[OPENROUTER_KEY]) {
+            return;
+        }
+        let (_temp, root, store) = with_keyring(crate::keyring::Memory::default());
+        crate::keyring::save(&root, OPENROUTER_KEY, "sk-or-keyring0123456789").unwrap();
+        let dotenv = root.join(".env");
+        std::fs::write(
+            &dotenv,
+            "ARKO_THEME=dark\nOPENROUTER_API_KEY=sk-or-newer0123456789\n",
+        )
+        .unwrap();
+        let outcome = crate::keys::remove(&root, &OPENROUTER);
+        assert!(
+            matches!(outcome, crate::keys::Outcome::Done { .. }),
+            "{outcome:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&dotenv).unwrap(),
+            "ARKO_THEME=dark\n"
+        );
+        assert!(store.entries().is_empty());
+        let state = key_states_in(&root)
+            .into_iter()
+            .find(|state| state.key == &OPENROUTER)
+            .unwrap();
+        assert_eq!(state.source, None);
     }
 
     /// Where no keyring is reachable, keys stay in Arko's .env, new ones are
