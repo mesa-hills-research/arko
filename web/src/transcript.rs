@@ -2073,12 +2073,10 @@ fn Md(
     );
     let tail = RwSignal::new(open);
     let blocks = StoredValue::new(blocks);
-    Effect::new(move |first: Option<()>| {
-        let streaming = streaming.get();
-        text.track();
-        if first.is_none() {
-            return;
-        }
+    // Takes what the text has now: the blocks it finished since are frozen
+    // and the open one is the tail. Both effects below take it this way,
+    // so whichever runs first, no finished block is passed over.
+    let advance = move |streaming: bool| {
         let (done, open) = text.with_untracked(|text| blocks.write_value().update(text, streaming));
         if blocks.with_value(|blocks| blocks.started_over) {
             frozen.set(Vec::new());
@@ -2093,6 +2091,14 @@ fn Md(
             });
         }
         tail.set(open);
+    };
+    Effect::new(move |first: Option<()>| {
+        let streaming = streaming.get();
+        text.track();
+        if first.is_none() {
+            return;
+        }
+        advance(streaming);
     });
     Effect::new(move |first: Option<()>| {
         code.track();
@@ -2110,13 +2116,7 @@ fn Md(
                 }
             })
         });
-        let open = text.with_untracked(|text| {
-            blocks
-                .write_value()
-                .update(text, streaming.get_untracked())
-                .1
-        });
-        tail.set(open);
+        advance(streaming.get_untracked());
     });
     view! {
         <div class=format!("md {class}")>
