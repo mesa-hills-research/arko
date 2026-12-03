@@ -120,6 +120,48 @@ async fn the_main_agents_write_into_a_general_folders_arko_waits_for_the_user() 
     }
 }
 
+/// A session started in a general folder says so once as it starts, new or
+/// resumed, as a warning every front end shows. A project, and a chat, say
+/// nothing.
+#[tokio::test]
+async fn a_session_in_a_general_folder_says_so_as_it_starts() {
+    let warnings = |harness: &Harness| -> Vec<String> {
+        harness
+            .feed
+            .subscribe()
+            .0
+            .items
+            .iter()
+            .filter(|item| item.kind == remote::Kind::Notice && item.level == Some(Level::Warn))
+            .map(|item| item.text.clone())
+            .collect()
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+    harness.banner(true, true);
+    assert!(warnings(&harness).is_empty());
+
+    let workspace = harness.settings.workspace.clone();
+    crate::arko_dir::general::tests::mark(&workspace);
+    let notice = format!(
+        "{} is a general folder, not a project. The agents can change anything in it, and what they save for this project reaches every session started here. Start Arko in your project's folder instead.",
+        crate::arko_dir::general::shown(&workspace)
+    );
+    harness.banner(true, true);
+    assert_eq!(warnings(&harness), [notice.clone()]);
+    harness.banner(false, false);
+    assert_eq!(warnings(&harness), [notice.clone(), notice.clone()]);
+    let items = harness.feed.subscribe().0.items;
+    assert_eq!(
+        items.last().map(|item| item.text.as_str()),
+        Some(notice.as_str())
+    );
+
+    harness.settings.mode = Mode::Chat;
+    harness.banner(true, true);
+    assert_eq!(warnings(&harness).len(), 2);
+}
+
 /// In an ordinary project, the same write asks nothing.
 #[tokio::test]
 async fn a_write_into_a_projects_arko_asks_nothing() {

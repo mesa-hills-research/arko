@@ -1442,7 +1442,12 @@ impl Harness {
         // workflow before saving, are posted now.
         self.settle_answer_notes();
         let out = &self.output;
+        // A session started in a general folder says so as it starts.
+        let general = self.general_folder_notice();
         if new {
+            if let Some(notice) = &general {
+                self.say(Level::Warn, notice);
+            }
             out.echo(&out.dim(
                 "Type a message (end a line with \\ to continue it). While the agent works, what you type adds to its task, and Ctrl-C stops the turn. /help lists the commands.",
             ));
@@ -1490,6 +1495,22 @@ impl Harness {
         } else {
             self.say(Level::Info, "Resumed.");
         }
+        if let Some(notice) = &general {
+            self.say(Level::Warn, notice);
+        }
+    }
+
+    /// What a session whose agents work in a general folder, such as the
+    /// home folder, says as it starts, or nothing in a project.
+    pub(crate) fn general_folder_notice(&self) -> Option<String> {
+        let workspace = &self.settings.workspace;
+        (self.settings.mode == Mode::Agent && crate::arko_dir::general::is_general(workspace))
+            .then(|| {
+                format!(
+                    "{} is a general folder, not a project. The agents can change anything in it, and what they save for this project reaches every session started here. Start Arko in your project's folder instead.",
+                    crate::arko_dir::general::shown(workspace)
+                )
+            })
     }
 
     /// When the main agent and new workers hand over (or compact).
