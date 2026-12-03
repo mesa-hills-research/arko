@@ -1277,6 +1277,11 @@ pub fn remove_key(key: &'static Key) -> Result<(KeySource, KeyState), String> {
         .ok_or_else(|| "Arko's folder isn't known. Set ARKO_HOME".to_string())?;
     let variable = state.variable;
     with_dotenv(&dotenv, |text, file| {
+        // (Worked out first, so a file that can't change changes nothing.)
+        let without = match text {
+            Some(text) if holds(&text, variable) => Some(rewritten(&text, &[variable], None)?),
+            _ => None,
+        };
         match crate::keyring::delete(root, variable) {
             Ok(()) | Err(crate::keyring::Problem::Unreachable(_)) => {}
             Err(crate::keyring::Problem::Failed(why)) => {
@@ -1286,10 +1291,8 @@ pub fn remove_key(key: &'static Key) -> Result<(KeySource, KeyState), String> {
                 )));
             }
         }
-        if let Some(text) = text
-            && holds(&text, variable)
-        {
-            file.write(&rewritten(&text, &[variable], None)?)?;
+        if let Some(without) = without {
+            file.write(&without)?;
         }
         Ok(Ok(()))
     })
@@ -2149,9 +2152,12 @@ pub(crate) fn move_to_keyring(root: &Path) -> Vec<(crate::remote::Level, String)
         held
     };
     // (Most folders hold none, and their files aren't locked to find out.)
-    match std::fs::read_to_string(&dotenv) {
-        Ok(text) if !held(&text).is_empty() => {}
-        _ => return Vec::new(),
+    let found: Vec<&'static str> = match std::fs::read_to_string(&dotenv) {
+        Ok(text) => held(&text).into_iter().map(|(name, _)| name).collect(),
+        Err(_) => Vec::new(),
+    };
+    if found.is_empty() {
+        return Vec::new();
     }
     let mut moved: Vec<&'static str> = Vec::new();
     let mut stayed: Vec<&'static str> = Vec::new();
@@ -2180,7 +2186,25 @@ pub(crate) fn move_to_keyring(root: &Path) -> Vec<(crate::remote::Level, String)
         file.write(&rewritten(&text, &moved, None)?)
     });
     let mut said = Vec::new();
-    if let Err(error) = changed {
+    if let Err(error) = &changed
+        && moved.is_empty()
+    {
+        said.push((
+            crate::remote::Level::Warn,
+            format!(
+                "Couldn't move {} into {} ({error}), so {} in {}.",
+                keys_named(&found),
+                crate::keyring::NAME,
+                if found.len() == 1 {
+                    "it stays"
+                } else {
+                    "they stay"
+                },
+                dotenv.display()
+            ),
+        ));
+        return said;
+    } else if let Err(error) = changed {
         // In the keyring, and in the file still, which says so.
         said.push((
             crate::remote::Level::Warn,
@@ -3153,6 +3177,43 @@ mod tests {
         assert!(why.contains("wouldn't read back"), "{why}");
         assert_eq!(std::fs::read_to_string(&dotenv).unwrap(), tangled);
         assert!(store.entries().is_empty());
+    }
+
+    /// A .env that can't be changed (its lock is a folder, here) moves
+    /// nothing, and says the keys stay. Removing a key from a .env whose
+    /// change wouldn't read back leaves the keyring's copy too.
+    #[test]
+    fn a_env_that_cant_change_moves_and_removes_nothing() {
+        let (_temp, root, store) = with_keyring(crate::keyring::Memory::default());
+        let dotenv = root.join(".env");
+        std::fs::write(&dotenv, "ANTHROPIC_API_KEY=sk-ant-api03-stays0123456789\n").unwrap();
+        std::fs::create_dir_all(root.join(".env.lock")).unwrap();
+        let said = move_to_keyring(&root);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].1.starts_with(&format!(
+                "Couldn't move the Anthropic API key into {} (",
+                crate::keyring::NAME
+            )) && said[0]
+                .1
+                .ends_with(&format!("so it stays in {}.", dotenv.display())),
+            "{said:?}"
+        );
+        assert!(store.entries().is_empty());
+        std::fs::remove_dir(root.join(".env.lock")).unwrap();
+        if unset_here(&[ANTHROPIC_KEY]) {
+            crate::keyring::save(&root, ANTHROPIC_KEY, "sk-ant-api03-keyring0123456789").unwrap();
+            let tangled =
+                "ANTHROPIC_API_KEY=sk-ant-api03-file0123456789\nMIRROR=${ANTHROPIC_API_KEY}\n";
+            std::fs::write(&dotenv, tangled).unwrap();
+            let outcome = crate::keys::remove(&root, &ANTHROPIC);
+            assert!(
+                matches!(outcome, crate::keys::Outcome::Failed(_)),
+                "{outcome:?}"
+            );
+            assert_eq!(std::fs::read_to_string(&dotenv).unwrap(), tangled);
+            assert_eq!(store.entries().len(), 1, "the keyring's copy stays");
+        }
     }
 
     /// Removing a key takes it out of the keyring and of Arko's .env, so a
