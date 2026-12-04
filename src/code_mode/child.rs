@@ -472,24 +472,16 @@ impl Session<'_> {
     /// runner that died, for `why` when Arko knows. A runner whose code
     /// ended sends its Done without waiting for its calls' answers, and then
     /// ends, so the frames still to come are read for it, and the calls
-    /// among them are dropped.
+    /// among them are dropped. The runner has gone, so its output ends once
+    /// they are read, however long Arko takes to read them.
     async fn ended_early(&mut self, pipes: &mut Pipes, why: String) -> Outcome {
-        let held = self.held.clone();
-        // The output ends soon after the runner, once its last frames are
-        // read.
-        let rest = tokio::time::timeout(Duration::from_secs(2), async {
-            while let Some((frame, bytes)) = pipes.frames.recv().await {
-                held.give_back(bytes);
-                if let FromChild::Done(done) = frame {
-                    return Some(done);
-                }
+        while let Some((frame, bytes)) = pipes.frames.recv().await {
+            self.held.give_back(bytes);
+            if let FromChild::Done(done) = frame {
+                return Outcome::Done(done);
             }
-            None
-        });
-        match rest.await {
-            Ok(Some(done)) => Outcome::Done(done),
-            _ => pipes.ended(why).await,
         }
+        pipes.ended(why).await
     }
 
     /// Runs `call` through the gate, and what its answer is.

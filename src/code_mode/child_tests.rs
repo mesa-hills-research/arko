@@ -967,13 +967,13 @@ async fn answers_that_come_after_the_code_ended_dont_cut_off_its_end() {
 /// A runner whose code throws while a call it didn't await runs sends its
 /// end and exits, and the run ends with the code's error. The calls queued
 /// before the end are dropped, and Arko holds none of them past the two
-/// its queue holds.
+/// its queue holds. (The frames are short enough for the smallest pipe.)
 #[tokio::test]
 async fn a_runner_that_ends_with_a_done_during_a_call_reports_it() {
     let gate = FakeGate::default();
     let ran = run_with(
         "tools.block({});\n\
-         for (let i = 0; i < 12; i++) tools.echo({ i, pad: 'x'.repeat(2000) });\n\
+         for (let i = 0; i < 12; i++) tools.echo({ i, pad: 'x'.repeat(150) });\n\
          await null;\n\
          throw new Error('boom');",
         limits(),
@@ -987,8 +987,9 @@ async fn a_runner_that_ends_with_a_done_during_a_call_reports_it() {
         ran.outcome
     );
     assert!(gate.dropped.load(Ordering::SeqCst));
-    // The block, two echoes of some 2 KB and the end, never the twelve.
-    assert!(ran.most_held < 8 * 1024, "{} bytes held", ran.most_held);
+    // Each echo is some 200 bytes, and all the frames together some 2.8 KB.
+    // Arko holds the block, two echoes and the end at most.
+    assert!(ran.most_held < 1500, "{} bytes held", ran.most_held);
 }
 
 /// A runner that isn't one: its output ends before the magic line, or it
