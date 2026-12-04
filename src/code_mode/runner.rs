@@ -53,15 +53,22 @@ pub(super) fn run() -> ! {
         )));
     }
     let (answer, answers) = mpsc::channel();
-    // Reads the answers, and ends the runner when its input ends.
+    // Reads the answers, and ends the runner when its input ends. Once the
+    // code has ended, the answers still coming are read and dropped, so
+    // Arko never waits to write one while the Done goes out, and only the
+    // Done ends the runner then.
     let reader = std::thread::Builder::new()
         .name("arko-code-input".into())
         .spawn(move || {
+            let mut answer = Some(answer);
             loop {
                 match protocol::read_frame::<ToChild>(&mut input) {
                     Ok(Some(ToChild::Answer(reply))) => {
-                        if answer.send(reply).is_err() {
-                            break;
+                        if answer
+                            .as_ref()
+                            .is_some_and(|code| code.send(reply).is_err())
+                        {
+                            answer = None;
                         }
                     }
                     Ok(Some(ToChild::Start(_))) => {}

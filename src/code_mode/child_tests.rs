@@ -92,6 +92,43 @@ fn runner() {
             crate::code_mode::protocol::write_frame(&mut out, &done).unwrap();
             std::process::exit(0);
         }
+        Ok("done-then-gone") => {
+            // A call, then the end, as code that threw with its call not
+            // awaited sends them. It goes once Arko begins to answer.
+            use crate::code_mode::protocol::{Call, Done, FromChild, MAGIC, write_frame};
+            use std::io::{Read, Write};
+            let mut out = std::io::stdout();
+            out.write_all(MAGIC).unwrap();
+            let call = FromChild::Call(Call {
+                id: 1,
+                tool: "large".into(),
+                args: serde_json::json!({}),
+            });
+            write_frame(&mut out, &call).unwrap();
+            let done = FromChild::Done(Done {
+                ended: Ended::Threw {
+                    message: "Error: the end".into(),
+                    line: Some(1),
+                    compiling: false,
+                    refused: false,
+                    tool: None,
+                },
+                log: Vec::new(),
+                log_left_out: 0,
+                value_left_out: 0,
+                calls: 1,
+                heap_bytes: 0,
+                compute_ms: 0,
+            });
+            write_frame(&mut out, &done).unwrap();
+            // The run, and then the start of the answer.
+            let mut input = std::io::stdin();
+            let _ = crate::code_mode::protocol::read_frame::<crate::code_mode::protocol::ToChild>(
+                &mut input,
+            );
+            let _ = input.read_exact(&mut [0; 4]);
+            std::process::exit(0);
+        }
         Ok("garbage-then-deaf") => {
             use std::io::Write;
             let mut out = std::io::stdout();
@@ -859,13 +896,86 @@ async fn a_broken_frame_while_an_answer_waits_to_be_written_ends_the_run() {
     assert!(began.elapsed() < Duration::from_secs(10));
 }
 
+/// A runner that sent its end and went while Arko wrote it an answer ends
+/// the run with that end, not as a runner that died.
+#[tokio::test]
+async fn a_runner_gone_after_its_done_while_an_answer_is_written_reports_it() {
+    let (args, env) = runner_doing("done-then-gone");
+    let runner = Runner {
+        args,
+        env,
+        ..Runner::this_program().unwrap()
+    };
+    let mut tools = start("", limits());
+    tools.tools.push("large".into());
+    let ran = super::run(
+        &runner,
+        tools,
+        &FakeGate::default(),
+        Duration::from_secs(60),
+        &StopSignal::never(),
+    )
+    .await;
+    assert!(
+        matches!(ended(&ran), Ended::Threw { message, .. } if message == "Error: the end"),
+        "{:?}",
+        ran.outcome
+    );
+}
+
+/// Code that throws with calls it didn't await still in Arko's queue, and
+/// an end too long for the pipe, ends with its error. The runner sends the
+/// end while answers still come for code that's gone, and the answers
+/// don't cut it off.
+#[tokio::test]
+async fn answers_that_come_after_the_code_ended_dont_cut_off_its_end() {
+    let gate = Arc::new(FakeGate::default());
+    let task = tokio::spawn({
+        let gate = gate.clone();
+        async move {
+            // Each log character is six in the frame (`\u0001`), so the end
+            // is far longer than the pipe holds.
+            run_with(
+                "tools.block({});\n\
+                 for (let i = 0; i < 3; i++) tools.echo({ i });\n\
+                 console.log('\\u0001'.repeat(60000));\n\
+                 throw new Error('the end');",
+                limits(),
+                gate.as_ref(),
+                Duration::from_secs(60),
+            )
+            .await
+        }
+    });
+    until_blocked(&gate).await;
+    // The code throws as soon as its calls are out. Its end then waits in
+    // the pipe behind them, and Arko answers them before it reads it.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    gate.release.notify_one();
+    let ran = task.await.unwrap();
+    assert!(
+        matches!(ended(&ran), Ended::Threw { message, .. } if message == "Error: the end"),
+        "{:?}",
+        ran.outcome
+    );
+    let Outcome::Done(done) = &ran.outcome else {
+        unreachable!()
+    };
+    assert_eq!(done.log, ["\u{1}".repeat(60_000)]);
+}
+
 /// A runner whose code throws while a call it didn't await runs sends its
-/// end and exits, and the run ends with the code's error.
+/// end and exits, and the run ends with the code's error. The calls queued
+/// before the end are dropped, and Arko holds none of them past the two
+/// its queue holds.
 #[tokio::test]
 async fn a_runner_that_ends_with_a_done_during_a_call_reports_it() {
     let gate = FakeGate::default();
     let ran = run_with(
-        "tools.block({}); await null; throw new Error('boom');",
+        "tools.block({});\n\
+         for (let i = 0; i < 12; i++) tools.echo({ i, pad: 'x'.repeat(2000) });\n\
+         await null;\n\
+         throw new Error('boom');",
         limits(),
         &gate,
         Duration::from_secs(60),
@@ -877,6 +987,8 @@ async fn a_runner_that_ends_with_a_done_during_a_call_reports_it() {
         ran.outcome
     );
     assert!(gate.dropped.load(Ordering::SeqCst));
+    // The block, two echoes of some 2 KB and the end, never the twelve.
+    assert!(ran.most_held < 8 * 1024, "{} bytes held", ran.most_held);
 }
 
 /// A runner that isn't one: its output ends before the magic line, or it
