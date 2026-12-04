@@ -1023,6 +1023,11 @@ mod tests {
         );
     }
 
+    /// A shell command that waits until the test makes the file `gate` in
+    /// the directory it runs in, the test's own.
+    #[cfg(unix)]
+    const UNTIL_OPEN: &str = "while [ ! -e gate ]; do sleep 0.05; done";
+
     /// A command still running at the set time moves to the background. The
     /// call returns its job, which runs on, and the agent's runtime hears
     /// when it ends.
@@ -1035,10 +1040,9 @@ mod tests {
         let (sender, mut updates) = tokio::sync::mpsc::channel(8);
         tool.bind_runtime(task, sender.downgrade());
         let mut finished = tool.manager.subscribe_finished();
-        let params = serde_json::from_value(
-            serde_json::json!({"command": "echo early; sleep 2; echo late"}),
-        )
-        .unwrap();
+        let gate = temp.path().join("gate");
+        let command = format!("{UNTIL_OPEN}; echo late");
+        let params = serde_json::from_value(serde_json::json!({ "command": command })).unwrap();
         let result = tool
             .execute(&context(task, temp.path()), params)
             .await
@@ -1053,7 +1057,12 @@ mod tests {
                 .starts_with("It ran longer than 1 second, so it moved to the background."),
             "{result}"
         );
-        assert!(result.ends_with("Its output so far:\nearly"), "{result}");
+        // (It writes nothing until the gate opens. The next test has output
+        // written before a move.)
+        assert!(
+            result.ends_with("Its output so far:\n(no output)"),
+            "{result}"
+        );
         let job: Uuid = first[IN_THE_BACKGROUND.len()..]
             .split(',')
             .next()
@@ -1069,6 +1078,7 @@ mod tests {
             tool.manager.status(task, job, None).unwrap().state,
             JobState::Running
         );
+        std::fs::write(&gate, "").unwrap();
         let done = tokio::time::timeout(Duration::from_secs(10), finished.recv())
             .await
             .unwrap()
@@ -1083,6 +1093,42 @@ mod tests {
         };
         assert!(content.contains("\"succeeded\""), "{content}");
         assert!(content.contains("late"), "{content}");
+    }
+
+    /// A command that moves to the background returns the output it wrote
+    /// before, which here is in its log before the user moves it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_moved_command_returns_its_output_so_far() {
+        let temp = tempfile::tempdir().unwrap();
+        let tool = tool(temp.path());
+        let moves = arko_agents::MoveSource::new();
+        let mut call = context(Uuid::new_v4(), temp.path());
+        call.moved = moves.signal();
+        let gate = temp.path().join("gate");
+        let command = format!("echo early; {UNTIL_OPEN}");
+        let params = serde_json::from_value(serde_json::json!({ "command": command })).unwrap();
+        let jobs = temp.path().join("jobs");
+        let (result, ()) = tokio::join!(tool.execute(&call, params), async {
+            let logged = |entry: std::fs::DirEntry| {
+                std::fs::read_to_string(entry.path().join("output.log"))
+                    .is_ok_and(|log| log.contains("early"))
+            };
+            let until = std::time::Instant::now() + Duration::from_secs(20);
+            while !std::fs::read_dir(&jobs).is_ok_and(|mut dir| dir.any(|e| e.is_ok_and(logged))) {
+                assert!(std::time::Instant::now() < until, "no output came");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            moves.fire();
+        });
+        let result = result.unwrap();
+        assert!(
+            result.contains("\nThe user moved it to the background."),
+            "{result}"
+        );
+        assert!(result.ends_with("Its output so far:\nearly"), "{result}");
+        std::fs::write(&gate, "").unwrap();
+        tool.manager.shutdown().await;
     }
 
     /// The user moves a command at once (Ctrl+B), also with the setting off.

@@ -4803,7 +4803,7 @@ mod tests {
         DISK.with(|disk| {
             disk.set(Disk {
                 delay: Duration::from_millis(500),
-                on_worker: false,
+                ..Disk::default()
             })
         });
         let served = serve(&Feed::new("main"));

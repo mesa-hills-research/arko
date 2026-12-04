@@ -15,15 +15,6 @@
 use super::app::App;
 use crate::cache_timer::{self, CacheTimer};
 
-/// The time now (Unix milliseconds), which the timer counts from.
-pub(super) fn now_ms() -> i64 {
-    #[cfg(test)]
-    if let Some(now) = tests::NOW.get() {
-        return now;
-    }
-    chrono::Utc::now().timestamp_millis()
-}
-
 impl App {
     /// The timer the status line shows at `now`, if any.
     pub(super) fn cache_timer(&self, now: i64) -> Option<CacheTimer> {
@@ -40,47 +31,26 @@ impl App {
     /// What the timer says now and whether it warns. The screen draws again
     /// when this changes, once a second at most.
     pub(super) fn cache_label(&self) -> Option<(String, bool)> {
-        let timer = self.cache_timer(now_ms())?;
+        let timer = self.cache_timer(super::clock::now_ms())?;
         Some((timer.label(), timer.warns()))
     }
 }
 
 #[cfg(test)]
 pub(super) mod tests {
-    use std::cell::Cell;
     use std::time::Duration;
 
     use super::*;
     use crate::glyphs::{Symbols, tests::choose_symbols};
     use crate::remote::{Activity, CacheStatus, Question};
     use crate::tui::app::Info;
+    use crate::tui::clock::{HELD, Held};
     use crate::tui::input::{Editor, History};
     use crate::tui::screen::draw;
     use crate::tui::theme::{Catalog, Depth};
 
-    thread_local! {
-        /// The time a test chose for its thread, in place of the clock's.
-        pub(in crate::tui) static NOW: Cell<Option<i64>> = const { Cell::new(None) };
-    }
-
     /// The idle session's start. The cache was last used at this time.
     const AT: i64 = 1_800_000_000_000;
-
-    /// Holds the clock a test set until it goes.
-    struct Clock;
-
-    impl Clock {
-        fn at(now: i64) -> Self {
-            NOW.set(Some(now));
-            Clock
-        }
-    }
-
-    impl Drop for Clock {
-        fn drop(&mut self) {
-            NOW.set(None);
-        }
-    }
 
     fn app() -> App {
         App::new(
@@ -98,8 +68,8 @@ pub(super) mod tests {
 
     /// An app on a session whose cache was last used at `AT`, with the
     /// lifetime in minutes, and the time `after` milliseconds later.
-    fn idle(minutes: u64, after: i64) -> (App, Clock) {
-        let clock = Clock::at(AT + after);
+    fn idle(minutes: u64, after: i64) -> (App, Held) {
+        let clock = Held::at(AT + after);
         let mut app = app();
         app.reading.context_tokens = Some(142_000);
         app.reading.cost = 3.2;
@@ -346,11 +316,11 @@ pub(super) mod tests {
         let (mut app, _clock) = idle(5, 78_000);
         let label = |app: &App| app.cache_label().map(|(label, _)| label);
         assert_eq!(label(&app).as_deref(), Some("cache 3:12"));
-        NOW.set(Some(AT + 78_400));
+        HELD.set(Some(AT + 78_400));
         assert_eq!(label(&app).as_deref(), Some("cache 3:12"));
-        NOW.set(Some(AT + 79_000));
+        HELD.set(Some(AT + 79_000));
         assert_eq!(label(&app).as_deref(), Some("cache 3:11"));
-        NOW.set(Some(AT + 1_000_000));
+        HELD.set(Some(AT + 1_000_000));
         assert_eq!(label(&app).as_deref(), Some("cache expired"));
         app.reading.cache = CacheStatus::default();
         assert_eq!(label(&app), None);

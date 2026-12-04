@@ -94,8 +94,27 @@ struct Times {
 
 impl Times {
     fn used(&self) -> Duration {
-        self.spent + self.since.map_or(Duration::ZERO, |since| since.elapsed())
+        self.spent
+            + self.since.map_or(Duration::ZERO, |since| {
+                now().saturating_duration_since(since)
+            })
     }
+}
+
+/// The time now, as the clock of computing reads it.
+fn now() -> Instant {
+    #[cfg(test)]
+    if let Some(now) = HELD.with(std::cell::Cell::get) {
+        return now;
+    }
+    Instant::now()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The time a test holds on the interpreter's thread, in place of the
+    /// system's, and moves itself.
+    pub(super) static HELD: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
 }
 
 impl Clock {
@@ -129,7 +148,7 @@ impl Clock {
 
     /// Times `f`, which runs code.
     fn computing<T>(&self, f: impl FnOnce() -> T) -> T {
-        lock(&self.times).since = Some(Instant::now());
+        lock(&self.times).since = Some(now());
         let result = f();
         let mut times = lock(&self.times);
         times.spent = times.used();
@@ -150,7 +169,7 @@ impl Clock {
         };
         let result = f();
         if computing {
-            lock(&self.times).since = Some(Instant::now());
+            lock(&self.times).since = Some(now());
         }
         result
     }
