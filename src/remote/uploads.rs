@@ -315,7 +315,7 @@ impl Uploads {
         let done = tokio::task::spawn_blocking(move || {
             let mut slot = gate;
             #[cfg(test)]
-            std::thread::sleep(disk.delay);
+            disk.step();
             let file = ready.folder.create_file(&ready.part);
             let mut table = lock(&table);
             let entry = table
@@ -550,7 +550,7 @@ impl Uploads {
             let _charged = Charged::new(writing, written);
             drop(budget);
             #[cfg(test)]
-            std::thread::sleep(disk.delay);
+            disk.step();
             file.write_all(&bytes)?;
             if let Some(entry) = lock(&table).get_mut(&id) {
                 entry.reserved = entry.reserved.saturating_sub(written);
@@ -1225,13 +1225,42 @@ pub(super) fn remove_left_parts(workspace: &Path) {
 pub(super) mod tests {
     use super::*;
 
-    /// How a test's disk writes: each write first waits `delay`, and with
-    /// `on_worker` it runs on the runtime's worker that asked, as a
-    /// blocking write would.
+    /// How a test's disk writes. Each write and each part file made first
+    /// waits `delay`, and with `watch` it then checks that the runtime can
+    /// run a task meanwhile. With `on_worker` a write runs on the runtime's
+    /// worker that asked, as a blocking write would.
     #[derive(Debug, Clone, Copy, Default)]
     pub(crate) struct Disk {
         pub delay: Duration,
         pub on_worker: bool,
+        pub watch: Option<Watch>,
+    }
+
+    /// Whether the runtime ran no task it was given during a disk step.
+    #[derive(Debug, Clone, Copy)]
+    pub(crate) struct Watch {
+        held_up: &'static std::sync::atomic::AtomicBool,
+        /// How long a step waits for the task to run.
+        within: Duration,
+    }
+
+    impl Disk {
+        /// What the disk does at a step, before the step itself.
+        pub(crate) fn step(self) {
+            std::thread::sleep(self.delay);
+            // (Once a step held it up, the others needn't wait to tell.)
+            if let Some(watch) = self.watch
+                && !watch.held_up.load(Ordering::SeqCst)
+            {
+                let (ran, runs) = std::sync::mpsc::channel();
+                tokio::runtime::Handle::current().spawn(async move {
+                    let _ = ran.send(());
+                });
+                if runs.recv_timeout(watch.within).is_err() {
+                    watch.held_up.store(true, Ordering::SeqCst);
+                }
+            }
+        }
     }
 
     thread_local! {
@@ -1241,6 +1270,7 @@ pub(super) mod tests {
             std::cell::Cell::new(Disk {
                 delay: Duration::ZERO,
                 on_worker: false,
+                watch: None,
             })
         };
     }
@@ -1250,7 +1280,7 @@ pub(super) mod tests {
         Arc::new(Uploads {
             disk: Disk {
                 delay: Duration::from_millis(ms),
-                on_worker: false,
+                ..Disk::default()
             },
             ..store
         })
@@ -1973,12 +2003,24 @@ pub(super) mod tests {
     }
 
     /// Runs `uploads` uploads of `size` bytes in `rounds` rounds each, all
-    /// at once, on a runtime of two workers whose disk is `disk`, with a
-    /// timeout, and gives the longest the runtime's timers waited
-    /// meanwhile.
-    fn longest_wait(uploads: usize, rounds: usize, size: usize, disk: Disk) -> Duration {
+    /// at once, on a runtime of one worker whose disk is `disk`. Says
+    /// whether the runtime ran no task during one of their disk steps, each
+    /// step waiting `within` for one.
+    fn hold_up_the_runtime(
+        uploads: usize,
+        rounds: usize,
+        size: usize,
+        disk: Disk,
+        within: Duration,
+    ) -> bool {
+        let held_up: &'static std::sync::atomic::AtomicBool = Box::leak(Box::default());
+        let disk = Disk {
+            watch: Some(Watch { held_up, within }),
+            ..disk
+        };
+        // (A step on the only worker leaves none to run the task.)
         let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
+            .worker_threads(1)
             .enable_all()
             .build()
             .unwrap();
@@ -1986,20 +2028,6 @@ pub(super) mod tests {
             let temp = tempfile::tempdir().unwrap();
             let (store, work) = self::uploads(temp.path());
             let store = Arc::new(Uploads { disk, ..store });
-            let beating = Arc::new(std::sync::atomic::AtomicBool::new(true));
-            let heart = tokio::spawn({
-                let beating = beating.clone();
-                async move {
-                    let mut longest = Duration::ZERO;
-                    let mut last = Instant::now();
-                    while beating.load(std::sync::atomic::Ordering::Relaxed) {
-                        tokio::time::sleep(Duration::from_millis(5)).await;
-                        longest = longest.max(last.elapsed());
-                        last = Instant::now();
-                    }
-                    longest
-                }
-            });
             let tasks: Vec<_> = (0..uploads)
                 .map(|n| {
                     let store = store.clone();
@@ -2019,21 +2047,30 @@ pub(super) mod tests {
                 .collect();
             let all = futures_util::future::join_all(tasks);
             let done = tokio::time::timeout(Duration::from_secs(120), all).await;
-            beating.store(false, std::sync::atomic::Ordering::Relaxed);
             for task in done.expect("the uploads finish") {
                 task.unwrap();
             }
             assert_eq!(names(&work).len(), uploads * rounds + 1);
-            heart.await.unwrap()
-        })
+        });
+        held_up.load(Ordering::SeqCst)
     }
 
-    /// Many uploads at once all finish, and the runtime's timers keep
-    /// firing while they write.
+    /// How long a disk step waits for the runtime to run a task. A free
+    /// worker runs it at once, and a step on the only worker never sees it
+    /// run, however long it waits.
+    const RUNS_WITHIN: Duration = Duration::from_secs(10);
+
+    /// Many uploads at once all finish, and the runtime runs its tasks
+    /// during each of their disk steps.
     #[test]
     fn many_uploads_at_once_never_hold_up_the_runtime() {
-        let longest = longest_wait(8, 50, 300_000, Disk::default());
-        assert!(longest < Duration::from_millis(250), "{longest:?}");
+        assert!(!hold_up_the_runtime(
+            8,
+            50,
+            300_000,
+            Disk::default(),
+            RUNS_WITHIN
+        ));
     }
 
     /// A slow disk holds up no worker of the runtime, since every write
@@ -2042,23 +2079,29 @@ pub(super) mod tests {
     fn a_slow_disk_holds_up_no_worker() {
         let slow = Disk {
             delay: Duration::from_millis(400),
-            on_worker: false,
+            ..Disk::default()
         };
-        let longest = longest_wait(8, 1, 3 * WRITE_BYTES, slow);
-        assert!(longest < Duration::from_millis(200), "{longest:?}");
+        assert!(!hold_up_the_runtime(
+            8,
+            1,
+            3 * WRITE_BYTES,
+            slow,
+            RUNS_WITHIN
+        ));
     }
 
-    /// The test above can tell. The same writes made on the workers hold up
-    /// the runtime's timers.
+    /// The tests above can tell. A write made on the worker holds up the
+    /// runtime while it lasts.
     #[test]
     fn writes_on_the_workers_would_hold_up_the_runtime() {
         let blocking = Disk {
-            delay: Duration::from_millis(400),
             on_worker: true,
+            ..Disk::default()
         };
-        let longest = longest_wait(8, 1, 3 * WRITE_BYTES, blocking);
-        assert!(longest >= Duration::from_millis(300), "{longest:?}");
+        let within = Duration::from_millis(200);
+        assert!(hold_up_the_runtime(1, 1, WRITE_BYTES, blocking, within));
     }
+
     /// The folder keeps its files out of git whatever the setting says, and
     /// gets its `.gitignore` back when it's deleted.
     #[test]
@@ -2304,7 +2347,7 @@ pub(super) mod tests {
         let (store, work) = uploads(temp.path());
         let slow = Disk {
             delay: Duration::from_millis(500),
-            on_worker: false,
+            ..Disk::default()
         };
         let store = Arc::new(Uploads {
             disk: slow,
