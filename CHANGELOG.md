@@ -41,6 +41,18 @@
 - A provider's message that quotes "Provider error (status ...)" stays as it is, where those
   words were taken out.
 
+### Fixes
+
+- Code that throws with calls it didn't wait for ends with its own error. It could end as a runner
+  that died ("Arko couldn't send an answer (Broken pipe), and it exited with code 0"), and so
+  could a run that ended while Arko was slow or paused.
+
+### Tests
+
+- Tests that failed on a busy machine check what they mean to without racing the clock. They
+  cover uploads that hold up no worker, code that fans out behind a blocked call, the full-screen
+  view's elapsed times, a command moved to the background and a session's naming once stopped.
+
 ## 0.25.1 (2026-12-04)
 
 - Arko builds with pin-project-lite 0.2.19. Its author yanked every earlier version, since their
