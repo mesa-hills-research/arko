@@ -828,7 +828,7 @@ async fn handover_sizes_are_checked_kept_and_acted_on() {
     );
     harness.flush_printer().await;
     until(|| harness.handover.input() == Some(260_000)).await;
-    let most = agents::max_handover(&resolve_model("luna").unwrap(), None).unwrap();
+    let most = agents::max_handover(&resolve_model("luna").unwrap(), None, &arko_ai::ChatGptWindows::default()).unwrap();
     assert_eq!(
         output(&mut harness, "/handover-at 2000k"),
         format!(
@@ -1045,7 +1045,7 @@ async fn a_chatgpt_session_hands_over_below_where_codex_compacts() {
     let model = resolve_model(&harness.settings.main.model).unwrap();
     harness.settings.main.handover_at = Some(agents::default_handover(
         &model,
-        Some(providers::OpenAiAuth::ChatGpt),
+        Some(providers::OpenAiAuth::ChatGpt), &arko_ai::ChatGptWindows::default(),
     ));
     assert_eq!(harness.settings.main.handover_at, Some(222_800));
     harness.main_config = agents::main_config(&agent_settings_of(&harness)).unwrap();

@@ -26,8 +26,8 @@ use std::path::{Path, PathBuf};
 
 use arko_ai::model::ModelType;
 use arko_ai::{
-    BillingKind, CodexAuthFile, GeminiThinkingLevel, GenerationConfig, LLMClient, Model,
-    OpenAIServiceTier, OpenRouterCatalog, OpenRouterReasoning, PlanUsage, Provider,
+    BillingKind, ChatGptWindows, CodexAuthFile, GeminiThinkingLevel, GenerationConfig, LLMClient,
+    Model, OpenAIServiceTier, OpenRouterCatalog, OpenRouterReasoning, PlanUsage, Provider,
     ReasoningConfig, ReasoningEffort, ReasoningSummary, ServiceTier, SubscriptionPlan, UsageInfo,
 };
 use arko_workflows::budget::{CostLedger, CostSource};
@@ -1626,8 +1626,13 @@ fn apply_catalog(
             ));
         }
         if !explicit_handover {
-            model.handover_at = Some(default_handover(&listed, None));
-        } else if let Some(most) = crate::agents::max_handover(&listed, None)
+            model.handover_at = Some(default_handover(
+                &listed,
+                None,
+                &arko_ai::ChatGptWindows::default(),
+            ));
+        } else if let Some(most) =
+            crate::agents::max_handover(&listed, None, &arko_ai::ChatGptWindows::default())
             && model.handover_at.is_some_and(|at| at > most)
         {
             // --handover-at, held under what the model leaves room for.
@@ -2352,18 +2357,32 @@ fn window_words(label: &str) -> String {
 /// share. `None` when the client doesn't reach them. A key added or removed
 /// while Arko runs changes it for all of them ([`crate::keys::Keys::apply`]).
 /// It is an atomic, so reading it under another lock takes no second one.
+/// It carries the client's context windows on the ChatGPT login too
+/// ([`windows`](Self::windows)).
 #[derive(Debug, Clone, Default)]
-pub struct OpenAiWay(std::sync::Arc<std::sync::atomic::AtomicU8>);
+pub struct OpenAiWay {
+    auth: std::sync::Arc<std::sync::atomic::AtomicU8>,
+    windows: ChatGptWindows,
+}
 
 impl OpenAiWay {
+    /// With windows of its own, all at their defaults.
     pub fn new(auth: Option<OpenAiAuth>) -> Self {
-        Self(std::sync::Arc::new(std::sync::atomic::AtomicU8::new(
-            Self::code(auth),
-        )))
+        Self {
+            auth: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(Self::code(auth))),
+            windows: ChatGptWindows::default(),
+        }
+    }
+
+    /// The way with `windows`, which the session's model client goes by
+    /// ([`arko_ai::LLMClient::chatgpt_windows`]).
+    pub fn with_windows(mut self, windows: ChatGptWindows) -> Self {
+        self.windows = windows;
+        self
     }
 
     pub fn get(&self) -> Option<OpenAiAuth> {
-        match self.0.load(std::sync::atomic::Ordering::SeqCst) {
+        match self.auth.load(std::sync::atomic::Ordering::SeqCst) {
             1 => Some(OpenAiAuth::ChatGpt),
             2 => Some(OpenAiAuth::ApiKey),
             _ => None,
@@ -2371,8 +2390,14 @@ impl OpenAiWay {
     }
 
     pub(crate) fn set(&self, auth: Option<OpenAiAuth>) {
-        self.0
+        self.auth
             .store(Self::code(auth), std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The context windows raised on the ChatGPT login
+    /// ([`crate::context_window`]), shared with the model client.
+    pub fn windows(&self) -> &ChatGptWindows {
+        &self.windows
     }
 
     fn code(auth: Option<OpenAiAuth>) -> u8 {
@@ -2583,7 +2608,11 @@ mod tests {
             effort: Effort::Xhigh,
             fast: false,
             cache_1h: false,
-            handover_at: Some(default_handover(&resolve_model(name).unwrap(), None)),
+            handover_at: Some(default_handover(
+                &resolve_model(name).unwrap(),
+                None,
+                &arko_ai::ChatGptWindows::default(),
+            )),
         }
     }
 
@@ -2825,32 +2854,55 @@ mod tests {
     #[test]
     fn handovers_follow_the_model_s_limit_and_a_fallback_when_unknown() {
         assert_eq!(
-            default_handover(&resolve_model("opus").unwrap(), None),
+            default_handover(
+                &resolve_model("opus").unwrap(),
+                None,
+                &arko_ai::ChatGptWindows::default()
+            ),
             950_000
         );
         assert_eq!(
-            default_handover(&resolve_model("cc:fable").unwrap(), None),
+            default_handover(
+                &resolve_model("cc:fable").unwrap(),
+                None,
+                &arko_ai::ChatGptWindows::default()
+            ),
             950_000
         );
         assert_eq!(
-            default_handover(&resolve_model("sol").unwrap(), None),
+            default_handover(
+                &resolve_model("sol").unwrap(),
+                None,
+                &arko_ai::ChatGptWindows::default()
+            ),
             200_000
         );
         assert_eq!(
-            default_handover(&resolve_model("gemini").unwrap(), None),
+            default_handover(
+                &resolve_model("gemini").unwrap(),
+                None,
+                &arko_ai::ChatGptWindows::default()
+            ),
             200_000
         );
         // An OpenRouter model without its catalog has no known limit.
         assert_eq!(
-            default_handover(&resolve_model("openrouter:x/y").unwrap(), None),
+            default_handover(
+                &resolve_model("openrouter:x/y").unwrap(),
+                None,
+                &arko_ai::ChatGptWindows::default()
+            ),
             UNKNOWN_LIMIT_HANDOVER
         );
         let mut small = resolve_model("openrouter:anthropic/claude-opus-5.5").unwrap();
         small.max_input_tokens = 200_000;
-        assert_eq!(default_handover(&small, None), 160_000);
+        assert_eq!(
+            default_handover(&small, None, &arko_ai::ChatGptWindows::default()),
+            160_000
+        );
         small.max_input_tokens = 1_000_000;
         assert_eq!(
-            default_handover(&small, None),
+            default_handover(&small, None, &arko_ai::ChatGptWindows::default()),
             500_000,
             "Claude on OpenRouter"
         );

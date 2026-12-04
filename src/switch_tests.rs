@@ -1043,7 +1043,7 @@ async fn a_reopened_session_takes_the_size_and_window_of_its_conversation() {
     harness.crew.as_ref().unwrap().shutdown().await;
     assert_eq!(
         reopen(&mut harness),
-        (agents::max_handover(&luna, None).unwrap(), window(&luna))
+        (agents::max_handover(&luna, None, &arko_ai::ChatGptWindows::default()).unwrap(), window(&luna))
     );
 
     // Back in the older conversation, on Claude Code, and Arko closes.
@@ -1052,7 +1052,7 @@ async fn a_reopened_session_takes_the_size_and_window_of_its_conversation() {
     harness.crew.as_ref().unwrap().shutdown().await;
     assert_eq!(
         reopen(&mut harness),
-        (agents::max_handover(&opus, None).unwrap(), window(&opus))
+        (agents::max_handover(&opus, None, &arko_ai::ChatGptWindows::default()).unwrap(), window(&opus))
     );
     harness.crew.as_ref().unwrap().shutdown().await;
     managers.shutdown().await;
@@ -1207,7 +1207,7 @@ async fn a_handover_size_set_stays_across_models_and_a_reopen() {
     say(&mut harness, &mut inputs, "Make a file.").await;
     switch(&mut harness, &mut inputs, "/model luna").await;
     say(&mut harness, &mut inputs, "Go on.").await;
-    let luna_most = agents::max_handover(&resolve_model("luna").unwrap(), None).unwrap();
+    let luna_most = agents::max_handover(&resolve_model("luna").unwrap(), None, &arko_ai::ChatGptWindows::default()).unwrap();
     assert!(luna_most < 920_000);
 
     // In the Claude Code conversation, over what luna leaves room for.

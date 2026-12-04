@@ -64,6 +64,32 @@ Claude plan 5 h 12%, 7 d 71%, extra usage $271.40 of $500.00
 Claude plan 5 h 12%, 7 d 71%, extra usage on
 ```
 
+## Context window
+
+On the ChatGPT login, Arko goes by each OpenAI model's context window in its copy of Codex's model
+catalog, 272k tokens on most models and 500k on GPT-6.2 Sol, GPT-6.1 Sol and GPT-6.1 Terra. The
+window is Arko's own, since requests don't carry one, and GPT-6 Astra took a request of 431,529
+input tokens on the ChatGPT login. `/context-window` raises a model's window as Codex's
+`model_context_window` does, up to the most the catalog allows, which is 872k on GPT-5.6 and GPT-6
+models. A larger size is held to that most. GPT-5.5 and models the catalog lacks keep their window.
+
+| Command | What it does |
+|---|---|
+| `/context-window` | Lists the main agent's window and every window raised. |
+| `/context-window MODEL SIZE` | Sets MODEL's window, such as `/context-window gpt-6-astra 600k`. |
+| `/context-window SIZE` | Sets the main agent's. |
+| `/context-window MODEL max` | Sets the most MODEL takes. |
+| `/context-window MODEL default` | Goes back to the catalog's window. |
+
+The default handover size follows the window, 90% of it less 22k for the report and the step's
+results, so Astra hands over at 762,800 tokens with an 872k window. Agents on their model's default
+size go by it from their next step. `/handover-at` takes up to 95% of the window, and a size set
+with it stays. The overflow guard and the context shown go by the window too.
+
+The windows are kept by model ID in `context-windows.json` in Arko's folder, for every session. The
+session you change one in uses it from its next request, and other open sessions when they open
+again. In the terminal, `/settings` has the main agent's window under Handover.
+
 ## When a file changes
 
 `codex login` can sign a file in to another account. Arko reads the file again before the next

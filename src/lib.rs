@@ -53,6 +53,7 @@ pub mod code_mode;
 mod command_memory;
 pub mod commands;
 mod context;
+mod context_window;
 mod conversations;
 mod credentials;
 mod crew;

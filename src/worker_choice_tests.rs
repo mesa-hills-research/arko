@@ -1401,7 +1401,7 @@ fn the_flags_set_who_chooses_and_how_deep_for_a_new_session() {
     let new = |words: &[&str]| {
         let mut all = vec!["-m", "opus", "--no-cache-1h", "-C", dir];
         all.extend(words);
-        new_settings(&args(&all), &NoPrompter).unwrap().0
+        new_settings(&args(&all), &Default::default(), &NoPrompter).unwrap().0
     };
     let default = new(&[]);
     assert_eq!(default.worker_models, crate::agents::ModelChoice::Agent);
@@ -1444,7 +1444,7 @@ fn the_flag_sets_the_worker_retry_cap_for_a_new_session() {
     let cap = |words: &[&str]| {
         let mut all = vec!["-m", "opus", "--no-cache-1h", "-C", dir];
         all.extend(words);
-        new_settings(&args(&all), &NoPrompter).unwrap().0.worker_retry_cap
+        new_settings(&args(&all), &Default::default(), &NoPrompter).unwrap().0.worker_retry_cap
     };
     assert_eq!(cap(&[]), None);
     assert_eq!(cap(&["--worker-retry-cap"]), Some(10));

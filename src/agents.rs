@@ -12,8 +12,7 @@ use arko_agents::{
     AgentConfig, AgentLLMConfig, AgentToolConfig, BuiltInEnvironmentDetail,
     EnvironmentDetailPlacement, EnvironmentDetailsConfig, HandoverConfig, PerToolConfigOverride,
 };
-use arko_ai::input_limit::effective_max_input_tokens;
-use arko_ai::{AnthropicReasoningEffort, Model, OpenAIEffort, Provider};
+use arko_ai::{AnthropicReasoningEffort, ChatGptWindows, Model, OpenAIEffort, Provider};
 use serde::{Deserialize, Serialize};
 
 use crate::billing::WorkerBilling;
@@ -431,22 +430,29 @@ pub const CLAUDE_HANDOVER: usize = 950_000;
 
 /// The input size, in tokens, at which an agent on `model` hands over
 /// unless `--handover-at` says otherwise, in a session that reaches OpenAI
-/// models by `openai_auth`. No default is above what [`max_handover`]
-/// allows, 95% of what the model accepts. An OpenAI model on the ChatGPT
-/// login hands over [`CHATGPT_HANDOVER_ROOM`] below where Codex compacts its
-/// conversations, 90% of what that login's backend accepts
-/// ([`chatgpt_oauth_max_input_tokens`](arko_ai::input_limit::chatgpt_oauth_max_input_tokens),
-/// 500k on GPT-6.2 Sol, GPT-6.1 Sol and GPT-6.1 Terra and 272k on the
-/// others, less than the API's limit), so at 428k or 222,800, and its
-/// report ends below that point. A Claude model by API key or in Claude
-/// Code hands over (or compacts) at [`CLAUDE_HANDOVER`], or at 95% of what
-/// it accepts when that is less. Others hand over at 500k on Claude models
-/// on OpenRouter, 200k on the rest, and at most 80% of what the model
-/// accepts, or at [`providers::UNKNOWN_LIMIT_HANDOVER`] when that isn't
-/// known (an OpenRouter model without its catalog).
-pub fn default_handover(model: &Model, openai_auth: Option<OpenAiAuth>) -> usize {
+/// models by `openai_auth` with the context windows `windows` on the
+/// ChatGPT login. No default is above what [`max_handover`] allows, 95% of
+/// what the model accepts. An OpenAI model on the ChatGPT login hands over
+/// [`CHATGPT_HANDOVER_ROOM`] below where Codex compacts its conversations,
+/// 90% of its window there
+/// ([`chatgpt_oauth_max_input_tokens`](arko_ai::input_limit::chatgpt_oauth_max_input_tokens)
+/// by default, 500k on GPT-6.2 Sol, GPT-6.1 Sol and GPT-6.1 Terra and 272k
+/// on the others, less than the API's limit), so at 428k or 222,800, and
+/// its report ends below that point. A window raised there
+/// ([`crate::context_window`]) moves that point as it moves Codex's, to
+/// 762,800 at 872k. A Claude model by API key or in Claude Code hands over
+/// (or compacts) at [`CLAUDE_HANDOVER`], or at 95% of what it accepts when
+/// that is less. Others hand over at 500k on Claude models on OpenRouter,
+/// 200k on the rest, and at most 80% of what the model accepts, or at
+/// [`providers::UNKNOWN_LIMIT_HANDOVER`] when that isn't known (an
+/// OpenRouter model without its catalog).
+pub fn default_handover(
+    model: &Model,
+    openai_auth: Option<OpenAiAuth>,
+    windows: &ChatGptWindows,
+) -> usize {
     let chatgpt = on_chatgpt(model, openai_auth);
-    let Some(limit) = effective_max_input_tokens(model, chatgpt) else {
+    let Some(limit) = windows.effective_max_input_tokens(model, chatgpt) else {
         return providers::UNKNOWN_LIMIT_HANDOVER;
     };
     let most = limit / 5 * 4;
@@ -459,6 +465,14 @@ pub fn default_handover(model: &Model, openai_auth: Option<OpenAiAuth>) -> usize
     default.min(most_allowed(limit))
 }
 
+/// The handover size an agent's configuration keeps when none is given, its
+/// model's [`default_handover`] at the usual window on the ChatGPT login. A
+/// raised window moves the size the agent goes by as it runs
+/// ([`crate::handover::automatic`]), while the configuration stays as saved.
+pub fn configured_handover(model: &Model, openai_auth: Option<OpenAiAuth>) -> usize {
+    default_handover(model, openai_auth, &ChatGptWindows::default())
+}
+
 /// The most an agent's handover size may be when its model accepts `limit`
 /// tokens, 95% of it.
 fn most_allowed(limit: usize) -> usize {
@@ -467,15 +481,22 @@ fn most_allowed(limit: usize) -> usize {
 
 /// The largest handover size `/handover-at` takes for an agent on `model`,
 /// in a session that reaches OpenAI models by `openai_auth`, which is 95% of what
-/// the model accepts (on the ChatGPT login, of what its backend accepts). The
+/// the model accepts (on the ChatGPT login, of its window there, which
+/// `windows` may raise). The
 /// rest is room for the report request and the results of a step past the
 /// size, and the overflow guard shortens results that would go past the
 /// limit. The reply needs no room there, because OpenAI's input limits leave room
 /// for the output, and Claude models end a reply at the context window
 /// (`model_context_window_exceeded`) instead of refusing a request whose
 /// `max_tokens` reaches past it. `None` when the limit isn't known.
-pub fn max_handover(model: &Model, openai_auth: Option<OpenAiAuth>) -> Option<usize> {
-    effective_max_input_tokens(model, on_chatgpt(model, openai_auth)).map(most_allowed)
+pub fn max_handover(
+    model: &Model,
+    openai_auth: Option<OpenAiAuth>,
+    windows: &ChatGptWindows,
+) -> Option<usize> {
+    windows
+        .effective_max_input_tokens(model, on_chatgpt(model, openai_auth))
+        .map(most_allowed)
 }
 
 /// Whether the session reaches `model` over the ChatGPT login.
@@ -2258,20 +2279,33 @@ mod tests {
         let opus = resolve_model("opus").unwrap();
         let in_cc = resolve_model("cc:opus").unwrap();
         for claude in [&opus, &in_cc] {
-            assert_eq!(default_handover(claude, None), CLAUDE_HANDOVER);
             assert_eq!(
-                default_handover(claude, None),
-                max_handover(claude, None).unwrap()
+                default_handover(claude, None, &arko_ai::ChatGptWindows::default()),
+                CLAUDE_HANDOVER
+            );
+            assert_eq!(
+                default_handover(claude, None, &arko_ai::ChatGptWindows::default()),
+                max_handover(claude, None, &arko_ai::ChatGptWindows::default()).unwrap()
             );
             let mut small = claude.clone();
             small.max_input_tokens = 200_000;
-            assert_eq!(default_handover(&small, None), 190_000);
+            assert_eq!(
+                default_handover(&small, None, &arko_ai::ChatGptWindows::default()),
+                190_000
+            );
             let mut large = claude.clone();
             large.max_input_tokens = 2_000_000;
-            assert_eq!(default_handover(&large, None), CLAUDE_HANDOVER);
+            assert_eq!(
+                default_handover(&large, None, &arko_ai::ChatGptWindows::default()),
+                CLAUDE_HANDOVER
+            );
         }
         assert_eq!(
-            default_handover(&opus, Some(OpenAiAuth::ChatGpt)),
+            default_handover(
+                &opus,
+                Some(OpenAiAuth::ChatGpt),
+                &arko_ai::ChatGptWindows::default()
+            ),
             CLAUDE_HANDOVER
         );
         let astra = resolve_model("astra").unwrap();
@@ -2279,45 +2313,115 @@ mod tests {
         // key has. Codex compacts at 90% of it, 244,800, and the room is
         // below that.
         assert!(astra.max_input_tokens > 272_000);
-        assert_eq!(default_handover(&astra, Some(OpenAiAuth::ChatGpt)), 222_800);
-        assert_eq!(default_handover(&astra, Some(OpenAiAuth::ApiKey)), 200_000);
+        assert_eq!(
+            default_handover(
+                &astra,
+                Some(OpenAiAuth::ChatGpt),
+                &arko_ai::ChatGptWindows::default()
+            ),
+            222_800
+        );
+        assert_eq!(
+            default_handover(
+                &astra,
+                Some(OpenAiAuth::ApiKey),
+                &arko_ai::ChatGptWindows::default()
+            ),
+            200_000
+        );
         // Sol and Terra take 500k on the ChatGPT login, as Codex's catalog
         // says, where Codex compacts at 450k.
         let sol = resolve_model("sol").unwrap();
         for name in ["sol", "gpt-6.1-sol", "terra"] {
             let model = resolve_model(name).unwrap();
             assert_eq!(
-                default_handover(&model, Some(OpenAiAuth::ChatGpt)),
+                default_handover(
+                    &model,
+                    Some(OpenAiAuth::ChatGpt),
+                    &arko_ai::ChatGptWindows::default()
+                ),
                 428_000,
                 "{name}"
             );
         }
-        assert_eq!(default_handover(&sol, Some(OpenAiAuth::ApiKey)), 200_000);
+        assert_eq!(
+            default_handover(
+                &sol,
+                Some(OpenAiAuth::ApiKey),
+                &arko_ai::ChatGptWindows::default()
+            ),
+            200_000
+        );
         // Off Claude, never past 80% of what the model accepts, and on the
         // ChatGPT login the room below where Codex compacts.
         let mut small = sol.clone();
         small.max_input_tokens = 200_000;
-        assert_eq!(default_handover(&small, Some(OpenAiAuth::ApiKey)), 160_000);
+        assert_eq!(
+            default_handover(
+                &small,
+                Some(OpenAiAuth::ApiKey),
+                &arko_ai::ChatGptWindows::default()
+            ),
+            160_000
+        );
         small.max_input_tokens = 128_000;
-        assert_eq!(default_handover(&small, Some(OpenAiAuth::ChatGpt)), 93_200);
+        assert_eq!(
+            default_handover(
+                &small,
+                Some(OpenAiAuth::ChatGpt),
+                &arko_ai::ChatGptWindows::default()
+            ),
+            93_200
+        );
         // The largest size /handover-at takes, which is 95% of what the model
         // accepts, on Claude Code too, and of what the ChatGPT login takes.
-        assert_eq!(max_handover(&opus, None), Some(950_000));
+        assert_eq!(
+            max_handover(&opus, None, &arko_ai::ChatGptWindows::default()),
+            Some(950_000)
+        );
         let cc = resolve_model("cc:opus").unwrap();
         assert_eq!(cc.provider, Provider::ClaudeCode);
-        assert_eq!(max_handover(&cc, None), Some(950_000));
+        assert_eq!(
+            max_handover(&cc, None, &arko_ai::ChatGptWindows::default()),
+            Some(950_000)
+        );
         let mut small = opus.clone();
         small.max_input_tokens = 200_000;
-        assert_eq!(max_handover(&small, None), Some(190_000));
         assert_eq!(
-            max_handover(&astra, Some(OpenAiAuth::ChatGpt)),
+            max_handover(&small, None, &arko_ai::ChatGptWindows::default()),
+            Some(190_000)
+        );
+        assert_eq!(
+            max_handover(
+                &astra,
+                Some(OpenAiAuth::ChatGpt),
+                &arko_ai::ChatGptWindows::default()
+            ),
             Some(258_400)
         );
-        assert_eq!(max_handover(&sol, Some(OpenAiAuth::ChatGpt)), Some(475_000));
-        assert_eq!(max_handover(&Model::openrouter("a/b"), None), None);
+        assert_eq!(
+            max_handover(
+                &sol,
+                Some(OpenAiAuth::ChatGpt),
+                &arko_ai::ChatGptWindows::default()
+            ),
+            Some(475_000)
+        );
+        assert_eq!(
+            max_handover(
+                &Model::openrouter("a/b"),
+                None,
+                &arko_ai::ChatGptWindows::default()
+            ),
+            None
+        );
 
         let mut main = model("opus", false);
-        main.handover_at = Some(default_handover(&opus, None));
+        main.handover_at = Some(default_handover(
+            &opus,
+            None,
+            &arko_ai::ChatGptWindows::default(),
+        ));
         let worker = model("sol", false);
         let settings = AgentSettings::for_test(&main, &worker);
         let handover = |config: &AgentConfig| config.handover.clone().unwrap().at_input_tokens;
@@ -2345,8 +2449,8 @@ mod tests {
         }
         for model in &models {
             for auth in [None, Some(OpenAiAuth::ApiKey), Some(OpenAiAuth::ChatGpt)] {
-                let default = default_handover(model, auth);
-                if let Some(most) = max_handover(model, auth) {
+                let default = default_handover(model, auth, &arko_ai::ChatGptWindows::default());
+                if let Some(most) = max_handover(model, auth, &arko_ai::ChatGptWindows::default()) {
                     assert!(
                         default <= most,
                         "{} {auth:?}: {default} is above {most}",
@@ -2359,20 +2463,54 @@ mod tests {
 
     /// On the ChatGPT login, every OpenAI model's handover, report included,
     /// ends before Codex would compact the conversation, at 90% of what the
-    /// login takes.
+    /// login takes, with its window at its default or raised to its most.
     #[test]
     fn chatgpt_handovers_end_before_codex_compacts() {
         let openai = Model::list(Provider::OpenAI);
         assert!(!openai.is_empty());
+        let raised = ChatGptWindows::new();
         for model in &openai {
-            let takes = effective_max_input_tokens(model, true).unwrap();
-            let default = default_handover(model, Some(OpenAiAuth::ChatGpt));
-            assert!(
-                default + CHATGPT_HANDOVER_ROOM <= takes / 10 * 9,
-                "{}: {default} of {takes}",
-                model.id
+            raised.set(
+                &model.id,
+                Some(arko_ai::chatgpt_oauth_window(&model.id).max),
             );
         }
+        for windows in [ChatGptWindows::new(), raised] {
+            for model in &openai {
+                let takes = windows.effective_max_input_tokens(model, true).unwrap();
+                let default = default_handover(model, Some(OpenAiAuth::ChatGpt), &windows);
+                assert!(
+                    default + CHATGPT_HANDOVER_ROOM <= takes / 10 * 9,
+                    "{}: {default} of {takes}",
+                    model.id
+                );
+                let most = max_handover(model, Some(OpenAiAuth::ChatGpt), &windows).unwrap();
+                assert!(default <= most, "{}: {default} above {most}", model.id);
+            }
+        }
+    }
+
+    /// A window raised on the ChatGPT login moves the default handover size
+    /// as it moves Codex's compaction point, and the most `/handover-at`
+    /// takes. An API key's sizes stay as they were.
+    #[test]
+    fn a_raised_chatgpt_window_moves_the_handover_sizes() {
+        let windows = ChatGptWindows::new();
+        windows.set("gpt-6-astra", Some(872_000));
+        windows.set("gpt-6.1-sol", Some(600_000));
+        let chatgpt = Some(OpenAiAuth::ChatGpt);
+        let astra = resolve_model("gpt-6-astra").unwrap();
+        assert_eq!(default_handover(&astra, chatgpt, &windows), 762_800);
+        assert_eq!(max_handover(&astra, chatgpt, &windows), Some(828_400));
+        let sol = resolve_model("gpt-6.1-sol").unwrap();
+        assert_eq!(default_handover(&sol, chatgpt, &windows), 518_000);
+        assert_eq!(max_handover(&sol, chatgpt, &windows), Some(570_000));
+        // Another model, and the same model by API key, keep theirs.
+        let luna = resolve_model("gpt-6-luna").unwrap();
+        assert_eq!(default_handover(&luna, chatgpt, &windows), 222_800);
+        let api_key = Some(OpenAiAuth::ApiKey);
+        assert_eq!(default_handover(&astra, api_key, &windows), 200_000);
+        assert_eq!(max_handover(&astra, api_key, &windows), Some(875_900));
     }
 
     /// With text replies, the lead ends its turns with a reply in text. It

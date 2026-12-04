@@ -108,6 +108,8 @@ pub enum SettingsRow {
     Handover,
     /// The workers' handover size.
     WorkersHandover,
+    /// The main agent's model's context window on the ChatGPT login.
+    ContextWindow,
     Compact,
     ProjectFiles,
     ProjectWorkers,
@@ -147,6 +149,10 @@ pub enum SettingsRow {
 pub const HANDOVER_STEPS: [usize; 9] = [
     100_000, 150_000, 200_000, 250_000, 300_000, 400_000, 500_000, 750_000, 1_000_000,
 ];
+
+/// The context windows ← and → step through between a model's default and
+/// its most, in tokens.
+pub const WINDOW_STEPS: [usize; 6] = [300_000, 400_000, 500_000, 600_000, 700_000, 800_000];
 
 /// The times ← and → step through for when shell commands move to the
 /// background, in seconds (0: never).
@@ -794,6 +800,49 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 }
                 .to_string(),
             ),
+            SettingsRow::ContextWindow => {
+                let window = app.reading.settings.chatgpt_window.clone().unwrap_or(
+                    crate::remote::WindowSetting {
+                        model: String::new(),
+                        tokens: 0,
+                        default: 0,
+                        max: 0,
+                    },
+                );
+                // An arrow shows only where a step goes, and its cell stays
+                // at the ends so the size doesn't move.
+                let arrow = |glyph: &str, goes: bool| {
+                    let glyph = glyphs::render(glyph);
+                    match goes {
+                        true => glyph.to_string(),
+                        false => " ".repeat(glyph.chars().count()),
+                    }
+                };
+                (
+                    "Handover",
+                    "Context window",
+                    vec![
+                        Span::styled(
+                            format!("{} ", arrow("←", window.tokens > window.default)),
+                            theme.dim(),
+                        ),
+                        Span::styled(
+                            format!(" {} ", crate::handover::shown(window.tokens)),
+                            theme.chosen(),
+                        ),
+                        Span::styled(
+                            format!(" {}", arrow("→", window.tokens < window.max)),
+                            theme.dim(),
+                        ),
+                    ],
+                    format!(
+                        "What {} takes on the ChatGPT login, in every session, {} by default and up to {}. The handover size follows it unless you set one.",
+                        crate::providers::short_model_name(&window.model),
+                        crate::handover::shown(window.default),
+                        crate::handover::shown(window.max),
+                    ),
+                )
+            }
             SettingsRow::Background => (
                 "Session",
                 "Background",

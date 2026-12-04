@@ -619,6 +619,11 @@ pub struct LiveSettings {
     /// The workers' group handover size in input tokens, capped on the
     /// session's worker model. 0 when the session has no workers.
     pub workers_handover_at: usize,
+    /// The context window of the main agent's model, when the session
+    /// reaches it over the ChatGPT login and its window there can be raised
+    /// (`/context-window`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chatgpt_window: Option<WindowSetting>,
     /// The main agent ends its turns with a reply in plain text (else with
     /// `complete_task`). It changes only before the conversation starts
     /// (`Models::started`).
@@ -691,6 +696,7 @@ impl Default for LiveSettings {
             outside: false,
             handover_at: 0,
             workers_handover_at: 0,
+            chatgpt_window: None,
             text_replies: false,
             tools: Some(ToolsStatus::default()),
             cc_compact: false,
@@ -713,6 +719,20 @@ impl Default for LiveSettings {
             keep_warm: None,
         }
     }
+}
+
+/// A model's context window on the ChatGPT login, in tokens, which
+/// `/context-window` changes for every session.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WindowSetting {
+    /// The model's ID, as `/context-window` takes it.
+    pub model: String,
+    /// Its window now.
+    pub tokens: usize,
+    /// Its window unless one is set.
+    pub default: usize,
+    /// The most it can be.
+    pub max: usize,
 }
 
 /// A built-in skill, whether `/builtin-skills` leaves it out by name, and
