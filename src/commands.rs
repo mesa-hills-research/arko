@@ -168,6 +168,13 @@ pub const COMMANDS: &[Command] = &[
         runs: Runs::Session,
     },
     Command {
+        name: "/daybreak",
+        args: "[on|off]",
+        about: "OpenAI's broader access for authorized cybersecurity work, on the ChatGPT login, on the models that offer it. Kept for the sessions opened after. Off at first",
+        aliases: &[],
+        runs: Runs::Session,
+    },
+    Command {
         name: "/mcp",
         args: "[NAME|remove NAME]",
         about: "the MCP servers and their tools, one server in full, or remove a server an agent added",
@@ -513,6 +520,7 @@ pub(crate) const LOAD_WORDS: &[&str] = &["auto", "on-demand", "default"];
 const CHOICES: &[(&str, &[&str], &[&str])] = &[
     ("/view", &[], &["full", "quiet", "messages"]),
     ("/outside", &[], ON_OFF),
+    ("/daybreak", &[], ON_OFF),
     ("/background-after", &[], &["off"]),
     ("/monitor-wakes", &[], &["always", "off"]),
     ("/keep-warm", &[], &["until", "off", "default"]),

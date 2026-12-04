@@ -2347,6 +2347,7 @@ impl Harness {
             "/keys" => self.keys_command(argument, source),
             "/openrouter" => self.openrouter_command(argument),
             "/chatgpt" => self.chatgpt_command(argument, source),
+            "/daybreak" => self.daybreak_command(argument),
             "/session-names" => self.session_names_command(argument),
             "/handover" => self.handover_command(),
             "/text-replies" => self.text_replies_command(argument),
@@ -3778,6 +3779,69 @@ impl Harness {
     /// `/monitor-wakes` says how long after the user's last message a monitor's
     /// warning before it ends still wakes the agent, and with a time (or
     /// `always`, or `off`), sets it.
+    /// Turns Daybreak on or off (`/daybreak on|off`), or says whether it is
+    /// on. The session's agents go by it from their next request, and the
+    /// sessions opened from now on go by it too.
+    pub(crate) fn daybreak_command(&mut self, argument: &str) {
+        let daybreak = self.client.daybreak().clone();
+        let on = match argument.trim().to_ascii_lowercase().as_str() {
+            "" => {
+                let text = if daybreak.enabled() {
+                    "Daybreak is on. /daybreak off turns it off."
+                } else {
+                    "Daybreak is off. /daybreak on asks for it on the ChatGPT login."
+                };
+                self.mirrored(|harness| harness.output.line(text));
+                return;
+            }
+            "on" => true,
+            "off" => false,
+            _ => {
+                self.mirrored(|harness| {
+                    harness
+                        .output
+                        .line(&harness.output.error("Give on or off."))
+                });
+                return;
+            }
+        };
+        let root = self.root.clone();
+        if let Err(error) = crate::blocking(move || crate::daybreak::save(&root, on)) {
+            self.mirrored(|harness| harness.output.line(&harness.output.error(&error)));
+            return;
+        }
+        daybreak.set_enabled(on);
+        let mut text = if on {
+            "Daybreak is on, in this session and the ones opened from now on, on the models that offer it.".to_string()
+        } else {
+            "Daybreak is off, in this session and the ones opened from now on.".to_string()
+        };
+        if self.providers.openai_auth.get() != Some(providers::OpenAiAuth::ChatGpt) {
+            text.push_str(" It applies on the ChatGPT login, which this session doesn't use.");
+        }
+        self.mirrored(|harness| harness.output.line(&text));
+        self.client.prefetch_daybreak_catalogs();
+    }
+
+    /// Goes by the Daybreak setting of Arko's folder, fetches the ChatGPT
+    /// login's model catalog ahead of the first request, and says once of
+    /// each model a request goes without Daybreak for, as its catalog
+    /// didn't confirm it.
+    pub(crate) fn daybreak_at_start(&self) {
+        let daybreak = self.client.daybreak();
+        daybreak.set_enabled(crate::daybreak::read(&self.root));
+        self.client.prefetch_daybreak_catalogs();
+        let mut unconfirmed = daybreak.unconfirmed();
+        let (feed, output) = (self.feed.clone(), self.output.clone());
+        tokio::spawn(async move {
+            while let Some(model) = unconfirmed.recv().await {
+                let text = crate::daybreak::unconfirmed(&model);
+                output.echo(&output.warn(&text));
+                feed.notice(Level::Warn, &text);
+            }
+        });
+    }
+
     pub(crate) fn monitor_wakes_command(&mut self, argument: &str) {
         let now = self.settings.monitor_wakes;
         if argument.is_empty() {
@@ -5959,8 +6023,9 @@ pub(crate) fn publish_title_from_disk(session: &Session, gauges: &Gauges) {
 /// an argument, meaning `/outside`, `/model`, `/handover`, `/handover-at`, `/keys`.
 /// And `/message`, `/approve` and `/reject`, which work while the agent
 /// works too.
-pub(crate) const LIVE_COMMANDS: [&str; 31] = [
+pub(crate) const LIVE_COMMANDS: [&str; 32] = [
     "/outside",
+    "/daybreak",
     "/model",
     "/handover",
     "/handover-at",

@@ -1247,6 +1247,7 @@ impl Engine {
         harness.start_new_workers();
         harness.publish_models();
         harness.keep_warm_at_start();
+        harness.daybreak_at_start();
         harness.outside_at_start(new, options.allow_outside_workspace);
         if !new && let Some(tokens) = options.handover_at {
             harness.handover_at_start(tokens);

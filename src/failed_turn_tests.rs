@@ -430,3 +430,151 @@ async fn a_long_reason_shows_whole() {
     assert!(text.contains(reason), "{text}");
     assert_eq!(text.matches("End of provider message.").count(), 1, "{text}");
 }
+
+/// The catalog the mock model's server answers a ChatGPT login's catalog
+/// request with, `programs` for gpt-6-luna, the harness's model.
+fn catalog_reply(programs: serde_json::Value) -> String {
+    let body = serde_json::json!({"models": [
+        {"slug": "gpt-6-luna", "available_access_programs": {"cyber": programs}},
+    ]})
+    .to_string();
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// The Responses requests' bodies, the catalog's request left out.
+type Bodies = Arc<std::sync::Mutex<Vec<String>>>;
+
+/// A server whose catalog lists `programs` for gpt-6-luna, and whose model
+/// starts a worker, waits for it, and answers.
+async fn daybreak_server(programs: serde_json::Value) -> (ModelServer, Bodies) {
+    let bodies: Bodies = Arc::default();
+    let kept = bodies.clone();
+    let server = ModelServer::start(Arc::new(move |_, body: String| {
+        let (bodies, programs) = (kept.clone(), programs.clone());
+        Box::pin(async move {
+            if body.is_empty() {
+                return catalog_reply(programs);
+            }
+            crate::lock(&bodies).push(body.clone());
+            if body.contains("You are agent run r1") {
+                complete("w1", "Reviewed.")
+            } else if body.contains("call_m2") {
+                complete("m3", "Done.")
+            } else if body.contains("Started r1") {
+                tool_call(
+                    "m2",
+                    crew::WAIT_FOR_AGENTS,
+                    serde_json::json!({"timeout_seconds": 10}),
+                )
+            } else {
+                tool_call(
+                    "m1",
+                    crew::START_AGENT,
+                    serde_json::json!({"agent": WORKER, "task": "Review the proof."}),
+                )
+            }
+        })
+    }))
+    .await;
+    (server, bodies)
+}
+
+/// `/daybreak on` has the main agent's and the workers' requests on the
+/// ChatGPT login ask for Daybreak where the catalog offers it, and is kept
+/// for the next session. Off, they ask for the standard treatment.
+#[tokio::test]
+async fn daybreak_reaches_the_main_agent_and_its_workers() {
+    for on in [true, false] {
+        let (server, bodies) =
+            daybreak_server(serde_json::json!(["standard", "daybreak_blue"])).await;
+        let temp = tempfile::tempdir().unwrap();
+        let (mut harness, mut inputs, _sender) =
+            harness(temp.path(), server.chatgpt_client(), true);
+        harness.daybreak_at_start();
+        if on {
+            harness.daybreak_command("on");
+        }
+        assert_eq!(crate::daybreak::read(&harness.root), on);
+        let end = tokio::time::timeout(
+            Duration::from_secs(30),
+            harness.turn(Prompt::User("Review it.".into()), &mut inputs),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(end, TurnEnd::Answered));
+        let program = if on { "daybreak_blue" } else { "standard" };
+        let field = format!(r#""access_programs":{{"cyber":"{program}"}}"#);
+        let bodies = crate::lock(&bodies).clone();
+        assert!(bodies.len() >= 4, "{}", bodies.len());
+        assert!(bodies.iter().all(|body| body.contains(&field)), "{field}");
+        assert!(bodies.iter().any(|body| body.contains("You are agent run r1")));
+        harness.crew.as_ref().unwrap().shutdown().await;
+    }
+}
+
+/// With Daybreak on, a model whose catalog lists no Daybreak program ends
+/// the turn before its request is sent, and says what to do.
+#[tokio::test]
+async fn a_model_without_daybreak_says_what_to_do() {
+    let (server, bodies) = daybreak_server(serde_json::json!(["standard"])).await;
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.chatgpt_client(), true);
+    harness.daybreak_at_start();
+    harness.daybreak_command("on");
+    let end = tokio::time::timeout(
+        Duration::from_secs(30),
+        harness.turn(Prompt::User("Review it.".into()), &mut inputs),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(end, TurnEnd::Failed));
+    assert!(crate::lock(&bodies).is_empty(), "nothing was sent");
+    let notices = notices(&harness.feed, remote::MAIN_AGENT);
+    assert_eq!(
+        notices[0],
+        (
+            Some(remote::Level::Error),
+            format!(
+                "The turn failed. Invalid request: Daybreak isn't available for gpt-6-luna on this ChatGPT login. {NOT_RETRIED} Turn it off with /daybreak off, or choose a model that offers it."
+            )
+        ),
+        "{notices:?}"
+    );
+}
+
+/// With Daybreak on, a model the catalog doesn't confirm Daybreak for is
+/// said once, and its requests go without it.
+#[tokio::test]
+async fn an_unconfirmed_model_is_said_once_in_the_transcript() {
+    let (server, bodies) = daybreak_server(serde_json::json!([])).await;
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.chatgpt_client(), true);
+    let printed = Printed::default();
+    harness.output.attach(Box::new(printed.clone()));
+    harness.daybreak_at_start();
+    harness.daybreak_command("on");
+    let end = tokio::time::timeout(
+        Duration::from_secs(30),
+        harness.turn(Prompt::User("Review it.".into()), &mut inputs),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(end, TurnEnd::Answered));
+    let said = crate::daybreak::unconfirmed("gpt-6-luna");
+    until(|| !printed.with(&said).is_empty()).await;
+    let notices: Vec<_> = notices(&harness.feed, remote::MAIN_AGENT)
+        .into_iter()
+        .filter(|(_, text)| text.starts_with("Daybreak"))
+        .collect();
+    assert_eq!(notices, [(Some(remote::Level::Warn), said.clone())]);
+    assert_eq!(printed.with(&said).len(), 1);
+    assert!(
+        crate::lock(&bodies)
+            .iter()
+            .all(|body| !body.contains("access_programs"))
+    );
+    harness.crew.as_ref().unwrap().shutdown().await;
+}

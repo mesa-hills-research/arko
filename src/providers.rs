@@ -1094,9 +1094,12 @@ pub fn model_note(name: &str) -> Option<&'static str> {
 
 /// A failed request's error `message`, with why the model may be refused
 /// added where the message shows it, as when Claude Code turned down Claude Mythos,
-/// which needs access through Anthropic's Cyber Verification Program.
+/// which needs access through Anthropic's Cyber Verification Program, or
+/// what to do where a model doesn't offer Daybreak.
 pub fn explain_error(message: &str) -> std::borrow::Cow<'_, str> {
-    if message.contains("claude-mythos") && message.contains(CLAUDE_CODE_NO_ACCESS) {
+    if message.contains(crate::daybreak::UNAVAILABLE) {
+        format!("{message} {}", crate::daybreak::UNAVAILABLE_HINT).into()
+    } else if message.contains("claude-mythos") && message.contains(CLAUDE_CODE_NO_ACCESS) {
         format!(
             "{message} Claude Mythos needs access through Anthropic's Cyber Verification Program."
         )
