@@ -1023,11 +1023,10 @@ mod tests {
         );
     }
 
-    /// A shell command that waits until the test opens `gate`.
+    /// A shell command that waits until the test makes the file `gate` in
+    /// the directory it runs in, the test's own.
     #[cfg(unix)]
-    fn until_open(gate: &Path) -> String {
-        format!("while [ ! -e '{}' ]; do sleep 0.05; done", gate.display())
-    }
+    const UNTIL_OPEN: &str = "while [ ! -e gate ]; do sleep 0.05; done";
 
     /// A command still running at the set time moves to the background. The
     /// call returns its job, which runs on, and the agent's runtime hears
@@ -1042,7 +1041,7 @@ mod tests {
         tool.bind_runtime(task, sender.downgrade());
         let mut finished = tool.manager.subscribe_finished();
         let gate = temp.path().join("gate");
-        let command = format!("{}; echo late", until_open(&gate));
+        let command = format!("{UNTIL_OPEN}; echo late");
         let params = serde_json::from_value(serde_json::json!({ "command": command })).unwrap();
         let result = tool
             .execute(&context(task, temp.path()), params)
@@ -1107,7 +1106,7 @@ mod tests {
         let mut call = context(Uuid::new_v4(), temp.path());
         call.moved = moves.signal();
         let gate = temp.path().join("gate");
-        let command = format!("echo early; {}", until_open(&gate));
+        let command = format!("echo early; {UNTIL_OPEN}");
         let params = serde_json::from_value(serde_json::json!({ "command": command })).unwrap();
         let jobs = temp.path().join("jobs");
         let (result, ()) = tokio::join!(tool.execute(&call, params), async {
