@@ -26,8 +26,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 #[cfg(feature = "tui")]
-use arko_ai::CodexAuthFile;
-#[cfg(feature = "tui")]
 use rustyline::completion::{Completer, FilenameCompleter, Pair};
 #[cfg(feature = "tui")]
 use rustyline::config::Configurer;
@@ -160,6 +158,8 @@ pub struct Env {
     files: Arc<HashMap<&'static str, (String, PathBuf)>>,
     /// The `.env` in Arko's folder. `None` when Arko's folder isn't known.
     arko: Option<PathBuf>,
+    /// The folder of Codex's own login in place of Codex's default (tests).
+    codex_home: Option<PathBuf>,
 }
 
 /// The files and the settings each sets, without their values.
@@ -174,6 +174,7 @@ impl std::fmt::Debug for Env {
         f.debug_struct("Env")
             .field("files", &names)
             .field("arko", &self.arko)
+            .field("codex_home", &self.codex_home)
             .finish()
     }
 }
@@ -218,6 +219,7 @@ impl Env {
         Env {
             files: Arc::new(values),
             arko,
+            codex_home: None,
         }
     }
 
@@ -241,6 +243,14 @@ impl Env {
     /// A setting's value, if one of the places this looks in sets it.
     pub fn var(&self, name: &str) -> Option<String> {
         self.lookup(name).map(|(value, _)| value)
+    }
+
+    /// These settings with Codex's own login in `home` (its `auth.json`),
+    /// so a test doesn't see the login of the computer it runs on.
+    #[cfg(test)]
+    pub(crate) fn with_codex_home(mut self, home: &Path) -> Self {
+        self.codex_home = Some(home.to_path_buf());
+        self
     }
 
     /// A setting and where it comes from. A key is as [`in_use`] finds it,
@@ -517,6 +527,17 @@ fn saved_logins(root: &Path) -> Option<Vec<PathBuf>> {
     (!saved.logins.is_empty()).then_some(saved.logins)
 }
 
+/// Codex's own auth.json, the one `codex login` writes
+/// (`$CODEX_HOME/auth.json`, else `~/.codex/auth.json`). `None` when the
+/// home folder isn't known.
+pub fn codex_own_login() -> Option<PathBuf> {
+    use arko_ai::CodexAuthFile;
+    match current().codex_home {
+        Some(home) => Some(home.join("auth.json")),
+        None => CodexAuthFile::default_path(),
+    }
+}
+
 /// The first of [`codex_auths`].
 pub fn codex_auth(flag: Option<&Path>) -> Option<PathBuf> {
     codex_auths(flag).into_iter().next()
@@ -587,7 +608,7 @@ pub fn chatgpt_login(flag: Option<&Path>) -> ChatGptLogin {
 pub fn chatgpt_logins(flag: Option<&Path>) -> Vec<ChatGptLogin> {
     let (paths, source) = chosen_logins(flag).unwrap_or_else(|| {
         (
-            arko_ai::CodexAuthFile::default_path().into_iter().collect(),
+            codex_own_login().into_iter().collect(),
             LoginSource::Default,
         )
     });
@@ -687,8 +708,12 @@ fn with_logins_file<T>(root: &Path, work: impl FnOnce() -> Result<T, String>) ->
 /// holds no ChatGPT login, is in the list already, or holds an account
 /// another login already is. Replies the logins now.
 pub fn add_chatgpt_login(root: &Path, path: &Path) -> Result<Vec<ChatGptLogin>, String> {
-    let env = Env::for_folder_in(None, true, Some(root));
-    let logins = with_logins(&env, None, |paths, _| add_login_to(paths, path))?;
+    add_chatgpt_login_in(&Env::for_folder_in(None, true, Some(root)), root, path)
+}
+
+/// [`add_chatgpt_login`] with the settings `env`.
+fn add_chatgpt_login_in(env: &Env, root: &Path, path: &Path) -> Result<Vec<ChatGptLogin>, String> {
+    let logins = with_logins(env, None, |paths, _| add_login_to(paths, path))?;
     announce_logins(root);
     Ok(logins)
 }
@@ -698,8 +723,16 @@ pub fn add_chatgpt_login(root: &Path, path: &Path) -> Result<Vec<ChatGptLogin>, 
 /// Codex's own login, as [`clear_chatgpt_login`] does. Replies the logins
 /// now.
 pub fn remove_chatgpt_login(root: &Path, path: &Path) -> Result<Vec<ChatGptLogin>, String> {
-    let env = Env::for_folder_in(None, true, Some(root));
-    let logins = with_logins(&env, None, |paths, codex_own| {
+    remove_chatgpt_login_in(&Env::for_folder_in(None, true, Some(root)), root, path)
+}
+
+/// [`remove_chatgpt_login`] with the settings `env`.
+fn remove_chatgpt_login_in(
+    env: &Env,
+    root: &Path,
+    path: &Path,
+) -> Result<Vec<ChatGptLogin>, String> {
+    let logins = with_logins(env, None, |paths, codex_own| {
         remove_login_from(paths, path, codex_own)
     })?;
     announce_logins(root);
@@ -1338,7 +1371,7 @@ pub fn setup(need: Option<&Need>) -> Result<(), String> {
             };
             out.line(&format!("  Anthropic API key   {}", key(ANTHROPIC_KEY)));
             let login = codex_auth(None)
-                .or_else(|| CodexAuthFile::default_path().filter(|path| path.is_file()))
+                .or_else(|| crate::credentials::codex_own_login().filter(|path| path.is_file()))
                 .map_or("none found".to_string(), |path| path.display().to_string());
             out.line(&format!("  ChatGPT login       {login}"));
             out.line(&format!("  OpenAI API key      {}", key(OPENAI_KEY)));
@@ -1735,7 +1768,7 @@ fn ask_login(out: &Output, editor: &mut Editor) -> Result<(), String> {
     out.line(&out.dim(
         "Give the path to a Codex auth.json holding a ChatGPT login (`codex login` writes ~/.codex/auth.json). Tab completes, and an empty line quits.",
     ));
-    let initial = CodexAuthFile::default_path()
+    let initial = crate::credentials::codex_own_login()
         .filter(|path| path.is_file())
         .map(|path| path.display().to_string())
         .unwrap_or_default();
@@ -2233,6 +2266,9 @@ mod tests {
     fn writers_at_once_keep_each_others_logins() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("arko");
+        // Codex's own login isn't the computer's, whose home may hold one.
+        let env = Env::for_folder_in(None, false, Some(&root))
+            .with_codex_home(&temp.path().join("codex-home"));
         let files: Vec<PathBuf> = (0..8)
             .map(|writer| {
                 let path = temp.path().join(format!("codex-{writer}/auth.json"));
@@ -2242,13 +2278,13 @@ mod tests {
             .collect();
         std::thread::scope(|scope| {
             for file in &files {
-                let root = &root;
+                let (root, env) = (&root, &env);
                 scope.spawn(move || {
                     for _ in 0..10 {
-                        add_chatgpt_login(root, file).unwrap();
-                        remove_chatgpt_login(root, file).unwrap();
+                        add_chatgpt_login_in(env, root, file).unwrap();
+                        remove_chatgpt_login_in(env, root, file).unwrap();
                     }
-                    add_chatgpt_login(root, file).unwrap();
+                    add_chatgpt_login_in(env, root, file).unwrap();
                 });
             }
         });

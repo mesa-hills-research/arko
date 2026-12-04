@@ -161,6 +161,10 @@ pub struct Output {
     color: bool,
     /// Progress goes to standard error, and only answers go to standard output.
     progress_to_stderr: bool,
+    /// The words of the error last printed for each agent run since its
+    /// latest request, so the error that ends a worker's run and the line
+    /// that says it failed say it once ([`first_error`](Self::first_error)).
+    errors: Mutex<HashMap<Uuid, String>>,
 }
 
 impl Output {
@@ -176,7 +180,22 @@ impl Output {
             feed: Mutex::new(None),
             color,
             progress_to_stderr,
+            errors: Mutex::default(),
         }
+    }
+
+    /// Whether `words` are new as the error of agent run `run`, which is
+    /// then said to have printed them. A run's error prints once, whichever
+    /// of its own error and the line of its end comes first.
+    pub fn first_error(&self, run: Uuid, words: &str) -> bool {
+        let earlier = crate::lock(&self.errors).insert(run, words.to_string());
+        earlier.as_deref() != Some(words)
+    }
+
+    /// Forgets run `run`'s error, as its next request may fail again in the
+    /// same words.
+    pub fn forget_error(&self, run: Uuid) {
+        crate::lock(&self.errors).remove(&run);
     }
 
     /// Prints straight to the terminal from now on, not above the prompt
@@ -958,6 +977,10 @@ impl EventPrinter {
     }
 
     fn print_held(&self, held: Held) {
+        // (A worker's end may have said it already.)
+        if !self.output.first_error(held.run, &held.words) {
+            return;
+        }
         let line = format!("  ! {}{}", held.who, held.words);
         self.output.echo(&self.output.error(&line));
     }
@@ -997,7 +1020,7 @@ impl EventPrinter {
                 }
                 let words = remote::error_words(&crate::providers::explain_error(error_message));
                 let words = remote::with_reset(&words, resets);
-                let line = format!("  ! {}{}", held.who, cut(&words, 400));
+                let line = format!("  ! {}{}", held.who, error_text(&words));
                 self.output.echo(&self.output.error(&line));
                 true
             }
@@ -1082,6 +1105,7 @@ impl EventPrinter {
         ) {
             self.warned.remove(&event.agent_run_id);
             self.limited.remove(&event.agent_run_id);
+            self.output.forget_error(event.agent_run_id);
         }
         match event.event {
             AgentEvent::AssistantResponseChunk(text) if main => {
@@ -1199,7 +1223,7 @@ impl EventPrinter {
                             at: tokio::time::Instant::now(),
                             who,
                             came: error_message,
-                            words: cut(&message, 400),
+                            words: error_text(&message),
                             limit: None,
                         });
                         if requires_approval_to_retry && let Some(held) = self.held.pop() {
@@ -2041,6 +2065,12 @@ pub fn without_warning(message: &str, warning: &str) -> String {
     rest.trim().trim_end_matches(':').trim_end().to_string()
 }
 
+/// An error's `text` as its row says it, whole, with its own line breaks.
+/// A provider's reason can be long, and every word of it may matter.
+pub fn error_text(text: &str) -> String {
+    text.trim().to_string()
+}
+
 /// `text` on one line, at most `limit` characters.
 pub fn cut(text: &str, limit: usize) -> String {
     let single = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -2072,6 +2102,17 @@ pub fn cut_path(path: &str, limit: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An error's row keeps all of its text, its line breaks included.
+    #[test]
+    fn an_errors_row_keeps_all_of_it() {
+        let long = format!(
+            "Start.\n{}Do this in the middle.\n{}It wasn't retried.",
+            "word ".repeat(500),
+            "word ".repeat(500)
+        );
+        assert_eq!(error_text(&format!("  {long}\n")), long);
+    }
 
     #[test]
     fn continued_lines_are_joined_with_their_line_breaks() {
@@ -3242,6 +3283,45 @@ mod tests {
         assert!(lines[4].contains("  ! worker 1: API Error"), "{lines:?}");
         // A message without the warning's text stays as it is.
         assert_eq!(without_warning("build failed:", note), "build failed:");
+    }
+
+    /// A worker's error prints once, also when the line of its end said
+    /// it first, and again after its next request.
+    #[tokio::test]
+    async fn a_workers_error_after_its_end_prints_once() {
+        let printed = Printed::default();
+        let output = Arc::new(Output::new(Some(Box::new(printed.clone())), false));
+        let mut printer = EventPrinter::new(output.clone(), Arc::default(), false, None);
+        let run = Uuid::from_u128(1);
+        let worker = |event: AgentEvent| WorkflowEvent {
+            timestamp: chrono::Utc::now(),
+            workflow_run_id: Uuid::nil(),
+            agent_name: "worker".into(),
+            agent_run_id: run,
+            event,
+        };
+        let words = "OpenAI refused the request (cyber_policy): Flagged. It wasn't retried, since a retry would fail the same way.";
+        let failed = || AgentEvent::ErrorEncountered {
+            error_message: words.into(),
+            requires_approval_to_retry: true,
+            tool_call_id: None,
+            error_kind: None,
+        };
+        // The line of the worker's end said it.
+        assert!(output.first_error(run, words));
+        printer.event(worker(failed()));
+        assert!(printed.0.lock().unwrap().is_empty());
+        printer.event(worker(AgentEvent::ModelRequestStarted {
+            model: "gpt-6-luna".into(),
+            subagent: None,
+            sizes: None,
+            bytes_per_token: 3.0,
+            sent_at: None,
+        }));
+        printer.event(worker(failed()));
+        let lines = printed.0.lock().unwrap().clone();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].ends_with(words), "{lines:?}");
     }
 
     /// A failed request prints once, in one line, in red, without the

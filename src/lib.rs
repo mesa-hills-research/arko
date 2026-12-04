@@ -57,6 +57,7 @@ mod context_window;
 mod conversations;
 mod credentials;
 mod crew;
+mod daybreak;
 pub mod details;
 pub mod dictation;
 mod earlier;

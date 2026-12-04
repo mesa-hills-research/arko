@@ -4501,6 +4501,8 @@ mod tests {
         for other in [
             "There's an issue with the selected model (claude-opus-5-5). It may not exist or you may not have access to it.",
             "Claude Code's request failed (server_error, status 500).",
+            // A provider's words that quote Arko's own stay as they are.
+            "OpenAI request failed (status 400): We could not save your note titled \u{201c}Invalid request: Daybreak isn't available for this model\u{201d}. Choose a shorter title.",
         ] {
             assert_eq!(explain_error(other), other);
         }

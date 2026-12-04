@@ -2343,8 +2343,20 @@ const ERROR_WRAPPERS_NAMING: &[(&str, &str)] = &[
     ("LLM rate limit (attempt ", "). "),
     ("LLM capacity error (attempt ", "). "),
     ("Model response not usable (attempt ", "): "),
-    ("Provider error (status ", "): "),
 ];
+
+/// The text after the wrapper older versions put in front of a provider's
+/// error, with Rust's debug text ("Provider error (status Some(400), code
+/// None): "), when `text` starts with it. A provider's own words that
+/// happen to say "Provider error" aren't a wrapper.
+fn after_legacy_provider(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix("Provider error (status ")?;
+    if !(rest.starts_with("None, code ") || rest.starts_with("Some(")) {
+        return None;
+    }
+    let (facts, after) = rest.split_once("): ")?;
+    facts.contains(", code ").then_some(after)
+}
 
 /// What a failed request's `error` says, without the wrappers in front of
 /// it ([`ERROR_WRAPPERS`]), and where the provider's error is a JSON body,
@@ -2367,6 +2379,9 @@ pub fn error_words(error: &str) -> String {
                 rest = inner.trim_start();
             }
         }
+        if let Some(inner) = after_legacy_provider(rest) {
+            rest = inner.trim_start();
+        }
         // "Agent 'main' paused, awaiting error-recovery approval
         // (usage_limit): …"
         if let Some((_, inner)) = rest
@@ -2386,16 +2401,73 @@ pub fn error_words(error: &str) -> String {
         rest = &rest[..at];
     }
     let rest = rest.trim();
-    // A provider's error after words of Arko's own ("Usage limit reached
-    // (resets in about 15 min). Provider error (…): …") keeps them.
-    const PROVIDER: &str = "Provider error (status ";
-    if let Some(at) = rest.find(PROVIDER).filter(|at| *at > 0)
-        && let Some((_, error)) = rest[at + PROVIDER.len()..].split_once("): ")
+    // A provider's error after words of Arko's own, as older versions said
+    // it ("Usage limit reached (resets in about 15 min). Provider error
+    // (…): …"), keeps them. Only when all before it are such words, so a
+    // provider's message that quotes one stays as it is.
+    if let Some((at, error)) = rest
+        .match_indices("Provider error (status ")
+        .filter(|(at, _)| *at > 0)
+        .find_map(|(at, _)| after_legacy_provider(&rest[at..]).map(|error| (at, error)))
+        .filter(|(at, _)| legacy_context(&rest[..*at]))
     {
         let error = provider_message(error).unwrap_or_else(|| error.to_string());
         return format!("{}{error}", &rest[..at]);
     }
     provider_message(rest).unwrap_or_else(|| rest.to_string())
+}
+
+/// The sentences of Arko's own that older versions put before a
+/// provider's error.
+const LEGACY_SENTENCES: &[&str] = &[
+    "Rate limited.",
+    "The provider is over capacity.",
+    "The request failed.",
+    "Retrying won't fix this.",
+    "The request, a credential or the configuration must change.",
+    "Rate limits kept the request waiting past its budget.",
+    "Next retry cannot fit the elapsed recovery budget.",
+    "Server retry delay cannot be represented safely.",
+    "The refusal fallback model's request failed.",
+    "It still has the refused input to answer.",
+];
+
+/// Whether `text` is only the words older versions of Arko put before a
+/// provider's error ([`LEGACY_SENTENCES`], "Gave up after 3 attempts.",
+/// "Usage limit reached (…).", "Waiting 2h before retrying.", or the note
+/// of a shortened result ending in "(1/2):").
+fn legacy_context(text: &str) -> bool {
+    let mut rest = text.trim();
+    while !rest.is_empty() {
+        let before = rest;
+        for sentence in LEGACY_SENTENCES {
+            if let Some(after) = rest.strip_prefix(sentence) {
+                rest = after.trim_start();
+            }
+        }
+        let bracketed = [
+            ("Gave up after ", " attempts."),
+            ("Usage limit reached (", ")."),
+            ("Waiting ", " before retrying."),
+        ];
+        for (start, end) in bracketed {
+            if let Some((_, after)) = rest
+                .strip_prefix(start)
+                .and_then(|after| after.split_once(end))
+            {
+                rest = after.trim_start();
+            }
+        }
+        if rest.starts_with("The request was over the model's input limit, so ")
+            && rest.ends_with("):")
+        {
+            return true;
+        }
+        if rest == before {
+            return false;
+        }
+    }
+    true
 }
 
 /// `words` about a usage limit, with when it resets (`at`, Unix
@@ -2510,6 +2582,19 @@ mod tests {
         let limit = "Usage limit reached (resets in about 2 h). Waiting 2 h before retrying. You've hit your limit.";
         assert_eq!(error_words(limit), limit);
         assert_eq!(error_words("Agent error: "), "");
+        // An error as it reads now stays whole, also where the provider's
+        // own words name a "Provider error".
+        let quoted = "OpenAI request failed (status 400): The upstream returned \u{201c}Provider error (status 402): credits exhausted\u{201d}.";
+        assert_eq!(error_words(quoted), quoted);
+        let failed = format!("Agent error: Task Execution Error: {quoted}");
+        assert_eq!(error_words(&failed), quoted);
+        let flagged = "OpenAI refused the request (cyber_policy): This content was flagged. It wasn't retried, since a retry would fail the same way.";
+        assert_eq!(error_words(flagged), flagged);
+        // Also where they quote the whole wrapper older versions wrote.
+        let quoted = "OpenAI request failed (status 400): The upstream returned \u{201c}Provider error (status Some(402), code None): credits exhausted\u{201d}.";
+        assert_eq!(error_words(quoted), quoted);
+        let after_ours = format!("The request failed. {quoted}");
+        assert_eq!(error_words(&after_ours), after_ours);
     }
 
     /// A call a code run's code made keeps where its line names its file,

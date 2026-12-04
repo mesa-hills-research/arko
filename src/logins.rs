@@ -129,7 +129,7 @@ pub(crate) fn chatgpt_accounts(
 /// else Codex's own.
 pub(crate) fn paths_in_use_of(paths: &[PathBuf]) -> Vec<PathBuf> {
     if paths.is_empty() {
-        return CodexAuthFile::default_path().into_iter().collect();
+        return crate::credentials::codex_own_login().into_iter().collect();
     }
     paths.to_vec()
 }
@@ -540,6 +540,14 @@ mod tests {
                                 break head;
                             }
                         };
+                        // (The model catalog, which a session reads as it opens,
+                        // isn't part of what the tests script.)
+                        if head.starts_with("GET /models") {
+                            let _ = socket
+                                .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                                .await;
+                            return;
+                        }
                         let account = head
                             .lines()
                             .find_map(|line| {
