@@ -1754,6 +1754,15 @@ fn failed_words(error: &str) -> String {
     }
 }
 
+fn stopped_words(reason: &str) -> String {
+    let reason = reason.trim();
+    if reason.is_empty() {
+        "stopped".to_string()
+    } else {
+        format!("stopped ({reason})")
+    }
+}
+
 /// Whether a call's line, its `outcome`, says its job runs, so the line
 /// follows the job until it ends. That is a call that moved to the
 /// background, or a `terminal_start` that started a job.
@@ -3976,19 +3985,22 @@ impl Feed {
         self.push_with(state, item, false)
     }
 
-    /// The main agent's turn failed with `error`. Where the row of the failed
-    /// request that ended it is still there, that row says so, and
-    /// otherwise a row of its own does, so the error shows once. Returns
-    /// what the row says, and whether it's the error's row.
-    pub(crate) fn turn_failed(&self, error: &str) -> (String, bool) {
+    /// Says how the turn ended in its error's row, or adds a row if none did.
+    pub(crate) fn turn_ended_at_error(&self, error: &str, paused: bool) -> (String, bool) {
+        let end = if paused {
+            "The turn stopped."
+        } else {
+            "The turn failed."
+        };
         let words = |error: &str| {
             let words = render::error_words(&crate::providers::explain_error(error));
-            match words.is_empty() {
-                true => "The turn failed.".to_string(),
-                false => format!(
-                    "The turn failed. {}",
+            if words.is_empty() {
+                end.to_string()
+            } else {
+                format!(
+                    "{end} {}",
                     crate::ui::error_text(&crate::ui::sentence(&words))
-                ),
+                )
             }
         };
         self.main_failed(error, Level::Error, words)
@@ -4007,7 +4019,7 @@ impl Feed {
     ) -> (String, bool) {
         let mut state = self.lock();
         let ends = Some((level, true));
-        if let Some(text) = self.failed_row(&mut state, MAIN_AGENT, error, ends, &words) {
+        if let Some(text) = self.failed_row(&mut state, MAIN_AGENT, error, ends, false, &words) {
             return (text, true);
         }
         let text = words(&state.unrepeated(MAIN_AGENT, error));
@@ -4032,7 +4044,7 @@ impl Feed {
         ends: Option<(Level, bool)>,
         words: impl FnOnce(&str) -> String,
     ) -> bool {
-        self.failed_row(state, agent, message, ends, words)
+        self.failed_row(state, agent, message, ends, false, words)
             .is_some()
     }
 
@@ -4043,6 +4055,7 @@ impl Feed {
         agent: &str,
         message: &str,
         ends: Option<(Level, bool)>,
+        stop: bool,
         words: impl FnOnce(&str) -> String,
     ) -> Option<String> {
         let failure = state.failures.get(agent)?.clone();
@@ -4062,6 +4075,7 @@ impl Feed {
             if let Some((level, _)) = ends {
                 item.level = Some(level);
             }
+            item.stop |= stop;
         })?;
         if let Some(failure) = state.failures.get_mut(agent) {
             failure.warning &= ends.is_none();
@@ -4596,7 +4610,7 @@ impl Feed {
         }
         let summary = &mut worker.summary;
         let mut ended = None;
-        let mut failed = None;
+        let mut error_end = None;
         match change {
             WorkerChange::Queued => {
                 summary.stop_counting(now);
@@ -4641,7 +4655,7 @@ impl Feed {
                 summary.ended_at = Some(now);
                 summary.last = Some(render::cut(&render::error_words(error), 160));
                 summary.error = Some(error.to_string());
-                failed = Some(error);
+                error_end = Some((error, Level::Error, failed_words as fn(&str) -> String));
                 ended = Some(Item::new(Kind::Notice, failed_words(error)).level(Level::Error));
             }
             WorkerChange::Stopped { reason } => {
@@ -4649,20 +4663,11 @@ impl Feed {
                 summary.state = WorkerState::Stopped;
                 summary.ended_at = Some(now);
                 let reason = reason.trim();
-                summary.last = Some(if reason.is_empty() {
-                    "stopped".to_string()
-                } else {
-                    render::cut(&format!("stopped ({reason})"), 160)
-                });
-                let mut notice = Item::new(
-                    Kind::Notice,
-                    if reason.is_empty() {
-                        "stopped".to_string()
-                    } else {
-                        format!("stopped ({})", render::cut(reason, 300))
-                    },
-                )
-                .level(Level::Info);
+                let words = stopped_words(reason);
+                summary.last = Some(render::cut(&words, 160));
+                summary.error = (!reason.is_empty()).then(|| reason.to_string());
+                error_end = (!reason.is_empty()).then_some((reason, Level::Info, stopped_words));
+                let mut notice = Item::new(Kind::Notice, words).level(Level::Info);
                 notice.parent = parent;
                 notice.stop = true;
                 ended = Some(notice);
@@ -4679,15 +4684,15 @@ impl Feed {
             self.end_thought(&mut state, id);
             self.interrupt_calls(&mut state, id);
         }
-        // (A failure whose error row is still there says itself in it. The
-        // run's own error may also come after it.)
-        let ends = Some((Level::Error, true));
+        // Say the run ended in its error's row, if it has arrived.
         if let Some(item) = ended
-            && !failed
-                .is_some_and(|error| self.fail_in_place(&mut state, id, error, ends, failed_words))
+            && !error_end.is_some_and(|(error, level, words)| {
+                self.failed_row(&mut state, id, error, Some((level, true)), item.stop, words)
+                    .is_some()
+            })
         {
             let item = self.push(&mut state, item.agent(id));
-            if let Some(error) = failed {
+            if let Some((error, _, _)) = error_end {
                 state
                     .outcomes
                     .insert(id.to_string(), Failure::new(item, error));
@@ -4762,8 +4767,11 @@ impl Feed {
                 .filter(|report| !report.is_empty())
                 .map(str::to_string),
             error: error
-                .filter(|_| was == WorkerState::Failed)
+                .filter(|_| matches!(was, WorkerState::Failed | WorkerState::Stopped))
                 .map(str::to_string),
+            last: error
+                .filter(|_| was == WorkerState::Stopped)
+                .map(|reason| render::cut(&stopped_words(reason), 160)),
             ran_ms,
             tool_calls,
             ..WorkerSummary::new(id)
@@ -6093,6 +6101,49 @@ mod tests {
                 ),
                 ("stopped".to_string(), Some(Level::Info), None, true),
             ]
+        );
+    }
+
+    #[test]
+    fn a_stopped_worker_keeps_its_whole_error() {
+        let feed = Feed::new("main");
+        let reason = format!(
+            "{}\nPlease renew your key.",
+            "The provider rejected the request. ".repeat(15)
+        );
+        feed.worker("r1", "Count", WorkerChange::Started);
+        let error = event(
+            "worker",
+            AgentEvent::ErrorEncountered {
+                error_message: reason.clone(),
+                requires_approval_to_retry: true,
+                tool_call_id: None,
+                error_kind: Some(arko_ai::ErrorKind::Authentication),
+            },
+        );
+        feed.event(&error, Some("r1"));
+        feed.worker("r1", "Count", WorkerChange::Stopped { reason: &reason });
+        feed.event(&error, Some("r1"));
+        let rows: Vec<_> = items(&feed)
+            .into_iter()
+            .filter(|item| item.kind == Kind::Notice)
+            .collect();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].text, format!("stopped ({reason})"));
+        assert!(rows[0].stop);
+        feed.worker_restored(
+            "r2",
+            "Count",
+            WorkerState::Stopped,
+            None,
+            Some(&reason),
+            0,
+            0,
+            0,
+        );
+        assert_eq!(
+            feed.worker_summary("r2").unwrap().error.as_deref(),
+            Some(reason.as_str())
         );
     }
 
@@ -7772,7 +7823,7 @@ mod tests {
             raw(2)
         );
         assert_eq!(
-            feed.turn_failed(&error),
+            feed.turn_ended_at_error(&error, false),
             ("The turn failed. The request failed".to_string(), true)
         );
         assert_eq!(
@@ -7852,14 +7903,20 @@ mod tests {
         // The turn paused for it says so in its row too.
         let paused =
             format!("Agent 'main' paused, awaiting error-recovery approval (usage_limit): {quota}");
-        let said = format!("The turn failed. {quota} Resets at {at}.");
-        assert_eq!(feed.turn_failed(&paused), (said.clone(), true));
+        let said = format!("The turn stopped. {quota} Resets at {at}.");
+        assert_eq!(
+            feed.turn_ended_at_error(&paused, true),
+            (said.clone(), true)
+        );
         assert_eq!(shown(&feed)[3..], [row(Level::Error, &said)]);
 
         // A turn that fails with no error row before it.
         feed.turn_started();
         assert_eq!(
-            feed.turn_failed("Agent error: Task Execution Error: the task's channel closed"),
+            feed.turn_ended_at_error(
+                "Agent error: Task Execution Error: the task's channel closed",
+                false
+            ),
             (
                 "The turn failed. The task's channel closed".to_string(),
                 false

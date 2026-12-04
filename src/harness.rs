@@ -4910,7 +4910,14 @@ impl Harness {
             Err(error) => {
                 // In the row of the error that ended it, where that shows,
                 // which the line output printed as it came.
-                let (said, in_its_row) = self.feed.turn_failed(&error.to_string());
+                let paused = matches!(
+                    &error,
+                    WorkflowError::AgentPaused {
+                        pause: arko_workflows::policy::AgentPause::ErrorRecovery { .. },
+                        ..
+                    }
+                );
+                let (said, in_its_row) = self.feed.turn_ended_at_error(&error.to_string(), paused);
                 if !in_its_row {
                     self.echo_line(Level::Error, &said);
                 }
