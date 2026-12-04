@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+### Daybreak
+
+- `/daybreak on` asks OpenAI for Daybreak, its broader access for authorized cybersecurity work,
+  on the ChatGPT login, as Codex's `/daybreak` does. Requests name Daybreak on the models your
+  login's model catalog offers it for, for the main agent and its workers alike. A model that
+  doesn't offer it ends the turn before its request is sent, and one the catalog says nothing of is
+  named once in the transcript. Off, which it is at first, requests name the standard treatment,
+  as Codex's do. See [docs/chatgpt-logins.md](docs/chatgpt-logins.md#daybreak).
+
+### Errors
+
+- A provider's error reads in plain words, once, such as "OpenAI refused the request
+  (cyber_policy): This content was flagged for possible cybersecurity risk. ... It wasn't retried,
+  since a retry would fail the same way." It showed Rust's debug text ("status None, code
+  Some(...)"), the provider's message a second time inside the raw body, and the layers it passed
+  through ("Agent error: Task Execution Error: ..."), in the transcript, in the terminal and in
+  what a worker's lead is told.
+- A worker whose request failed shows its error once in the terminal, where it showed it on its
+  own line and again on the line of its end.
+- An error's row keeps all of a provider's reason, its line breaks included. It was cut at 400 or
+  600 characters, which could lose the end.
+- A provider's message that quotes "Provider error (status ...)" stays as it is, where those
+  words were taken out.
+
 ## 0.25.1 (2026-12-04)
 
 - Arko builds with pin-project-lite 0.2.19. Its author yanked every earlier version, since their
