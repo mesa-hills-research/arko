@@ -6144,7 +6144,7 @@ pub(crate) fn publish_title_from_disk(session: &Session, gauges: &Gauges) {
 /// an argument, meaning `/outside`, `/model`, `/handover`, `/handover-at`, `/keys`.
 /// And `/message`, `/approve` and `/reject`, which work while the agent
 /// works too.
-pub(crate) const LIVE_COMMANDS: [&str; 32] = [
+pub(crate) const LIVE_COMMANDS: [&str; 33] = [
     "/outside",
     "/daybreak",
     "/model",
