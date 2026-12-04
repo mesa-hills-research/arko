@@ -1033,13 +1033,11 @@ async fn a_program_that_isnt_a_runner_is_a_clean_error() {
 }
 
 /// Calls fanned out with large arguments while the first waits: Arko holds
-/// at most two of them, and the time the code waits on the full pipe isn't
-/// computing time.
+/// at most two of them, and the code waits on the full pipe. (That the wait
+/// isn't computing time is an engine test's, on a clock it holds.)
 #[tokio::test]
-async fn a_fan_out_behind_a_blocked_call_is_held_back_and_isnt_computing() {
+async fn a_fan_out_behind_a_blocked_call_is_held_back() {
     let gate = Arc::new(FakeGate::default());
-    let mut tight = limits();
-    tight.compute_ms = 2_000;
     let task = tokio::spawn({
         let gate = gate.clone();
         async move {
@@ -1050,7 +1048,7 @@ async fn a_fan_out_behind_a_blocked_call_is_held_back_and_isnt_computing() {
                  for (let i = 0; i < 12; i++) rest.push(tools.echo({ i, big }));\n\
                  await first;\n\
                  return (await Promise.all(rest)).length;",
-                tight,
+                limits(),
                 gate.as_ref(),
                 Duration::from_secs(60),
             )
@@ -1058,7 +1056,7 @@ async fn a_fan_out_behind_a_blocked_call_is_held_back_and_isnt_computing() {
         }
     });
     until_blocked(&gate).await;
-    // Longer than the computing limit, while the code's writes wait.
+    // The code's writes fill the pipe meanwhile, and wait.
     tokio::time::sleep(Duration::from_secs(3)).await;
     gate.release.notify_one();
     let ran = task.await.unwrap();

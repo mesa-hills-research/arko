@@ -20,10 +20,23 @@ struct Echo {
     calls: mpsc::Sender<Call>,
     answers: mpsc::Receiver<Answer>,
     sent: Arc<AtomicU32>,
+    /// With a held clock, how long each send and each wait for an answer
+    /// takes by it.
+    waits: Option<Duration>,
+}
+
+impl Echo {
+    /// Moves the held clock on by `waits`, as if the time passed.
+    fn wait(&self) {
+        if let Some(waits) = self.waits {
+            host::HELD.with(|now| now.set(now.get().map(|now| now + waits)));
+        }
+    }
 }
 
 impl Calls for Echo {
     fn send(&mut self, call: Call) -> bool {
+        self.wait();
         let sent = self.calls.send(call).is_ok();
         if sent {
             self.sent.fetch_add(1, Ordering::Relaxed);
@@ -32,6 +45,7 @@ impl Calls for Echo {
     }
 
     fn answer(&mut self) -> Option<Answer> {
+        self.wait();
         self.answers.recv().ok()
     }
 }
@@ -56,6 +70,12 @@ struct Ran {
 }
 
 fn run_with(code: &str, limits: Limits, stop: Arc<AtomicBool>) -> Ran {
+    run_on(code, limits, stop, None)
+}
+
+/// A run of `code`, on the system's clock, or with `waits` on a clock held
+/// still but for each send and wait for an answer, which take `waits`.
+fn run_on(code: &str, limits: Limits, stop: Arc<AtomicBool>, waits: Option<Duration>) -> Ran {
     let (calls, incoming) = mpsc::channel::<Call>();
     let (answer, answers) = mpsc::channel();
     let start = Start {
@@ -108,12 +128,18 @@ fn run_with(code: &str, limits: Limits, stop: Arc<AtomicBool>) -> Ran {
         calls,
         answers,
         sent: sent.clone(),
+        waits,
     };
     let began = Instant::now();
     let done = std::thread::Builder::new()
         .name("arko-code".into())
         .stack_size(THREAD_STACK_BYTES)
-        .spawn(move || host::run::<Sandbolt>(&start, echo, stop))
+        .spawn(move || {
+            if waits.is_some() {
+                host::HELD.set(Some(Instant::now()));
+            }
+            host::run::<Sandbolt>(&start, echo, stop)
+        })
         .unwrap()
         .join()
         .unwrap();
@@ -214,14 +240,19 @@ fn the_deadline_stops_a_loop_inside_try_in_a_regex_and_after_an_await() {
     }
 }
 
+/// The time the code waits to send a call (on a full pipe to Arko) and
+/// for its answer isn't computing time. The run's clock moves only while
+/// it waits, ten seconds each time.
 #[test]
-fn waiting_for_a_tool_isnt_computing() {
-    let ran = run_for(
-        "await tools.slow({}); await tools.slow({}); return 'waited';",
-        Duration::from_millis(200),
+fn waiting_to_send_a_call_or_for_its_answer_isnt_computing() {
+    let ran = run_on(
+        "await tools.echo({}); await tools.echo({}); return 'waited';",
+        limits(Duration::from_secs(1)),
+        Arc::default(),
+        Some(Duration::from_secs(10)),
     );
     assert_eq!(returned(&ran), "waited");
-    assert!(ran.took >= Duration::from_millis(600));
+    assert_eq!(ran.done.compute_ms, 0);
 }
 
 #[test]
