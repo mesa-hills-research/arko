@@ -6191,13 +6191,18 @@ fn entry_lines(item: &Item, theme: &Theme, width: usize, own: bool, look: Look) 
                 Some(Level::Warn) => ("!", theme.warning()),
                 _ => ("·", theme.dim()),
             };
-            let mut spans = worker_prefix(item);
-            spans.push(Span::styled(rendered(&item.text), style));
-            wrap::prefixed(
-                wrap::wrap_lines(&spans, inner, 0),
-                mark(symbol, style),
-                blank(),
-            )
+            // Each line of its text on lines of its own, as a provider's
+            // reason may come in lines. The worker's name starts the first.
+            let mut lines = Vec::new();
+            for (index, line) in item.text.split('\n').enumerate() {
+                let mut spans = match index {
+                    0 => worker_prefix(item),
+                    _ => Vec::new(),
+                };
+                spans.push(Span::styled(rendered(line), style));
+                lines.extend(wrap::wrap_lines(&spans, inner, 0));
+            }
+            wrap::prefixed(lines, mark(symbol, style), blank())
         }
         Kind::Turn | Kind::Conversation => {
             let rule = glyphs::render("─").into_owned();
@@ -6750,6 +6755,34 @@ mod tests {
 
     fn full() -> Filter {
         Filter::Main(View::Full)
+    }
+
+    /// A notice's text in lines, such as a provider's reason for a refusal,
+    /// keeps them. Each starts a line of its own, and the words on either
+    /// side of a break stay apart. A worker's name starts its first line.
+    #[test]
+    fn a_notice_keeps_its_lines() {
+        let text = "The turn failed. It doesn't offer it.\n\nNext steps:\n  1. Set the tier.\n  2. Ask again.";
+        let mut failed = item(1, Kind::Notice, text);
+        failed.level = Some(Level::Error);
+        let lines = entry_lines(&failed, &Theme::terminal(), 40, false, Look::default());
+        assert_eq!(
+            shown(&lines),
+            [
+                "✗ The turn failed. It doesn't offer it.",
+                "  ",
+                "  Next steps:",
+                "    1. Set the tier.",
+                "    2. Ask again.",
+            ]
+        );
+        let mut failed = item(2, Kind::Notice, "failed (It refused.\nSet the tier.)").agent("r1");
+        failed.level = Some(Level::Error);
+        let lines = entry_lines(&failed, &Theme::terminal(), 40, false, Look::default());
+        assert_eq!(
+            shown(&lines),
+            ["✗ r1 failed (It refused.", "  Set the tier.)"]
+        );
     }
 
     #[test]
