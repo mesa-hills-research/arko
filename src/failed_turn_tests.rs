@@ -14,9 +14,16 @@ fn refused() -> String {
     )
 }
 
-/// What the agent's runtime says of a request no retry gets past.
-const MUST_CHANGE: &str =
-    "Retrying won't fix this. The request, a credential or the configuration must change.";
+/// What the agent's runtime says of a request no retry gets past, after
+/// the error.
+const NOT_RETRIED: &str = "It wasn't retried, since a retry would fail the same way.";
+
+/// How the request [`refused`] answers reads.
+fn refused_words() -> String {
+    format!(
+        "OpenAI request failed (invalid_request_error, status 400): The request failed. {NOT_RETRIED}"
+    )
+}
 
 /// The feed's notices of `agent`, as (level, text).
 fn notices(feed: &remote::Feed, agent: &str) -> Vec<(Option<remote::Level>, String)> {
@@ -49,7 +56,7 @@ async fn a_failed_turn_shows_its_error_once() {
         [
             (
                 Some(remote::Level::Error),
-                format!("The turn failed. {MUST_CHANGE} The request failed")
+                format!("The turn failed. {}", refused_words())
             ),
             (
                 Some(remote::Level::Info),
@@ -91,7 +98,7 @@ async fn a_retried_request_shows_in_one_row() {
     let (level, text) = &notices[0];
     assert_eq!(*level, Some(remote::Level::Warn));
     assert!(
-        text.starts_with("Rate limited. Rate limit reached for requests. Retrying in ")
+        text.starts_with("Rate limited. OpenAI request failed (rate_limit_exceeded, status 429): Rate limit reached for requests. Retrying in ")
             && text.ends_with(" s (attempt 1)"),
         "{text}"
     );
@@ -158,7 +165,9 @@ async fn a_worker_s_events_after_its_end_leave_its_failure_as_it_is() {
     .await;
     let failed = (
         Some(remote::Level::Error),
-        format!("failed ({MUST_CHANGE} Incorrect API key provided)"),
+        format!(
+            "failed (OpenAI request failed (invalid_api_key, status 401): Incorrect API key provided. {NOT_RETRIED})"
+        ),
     );
     assert_eq!(notices(&feed, "r1"), std::slice::from_ref(&failed));
     while let Some(event) = events.try_recv() {
@@ -168,7 +177,7 @@ async fn a_worker_s_events_after_its_end_leave_its_failure_as_it_is() {
     }
     let retried = (
         Some(remote::Level::Warn),
-        "Rate limited. Rate limit reached for requests. Retrying in 1 s (attempt 1)".to_string(),
+        "Rate limited. OpenAI request failed (rate_limit_exceeded, status 429): Rate limit reached for requests. Retrying in 1 s (attempt 1)".to_string(),
     );
     assert_eq!(notices(&feed, "r1"), [failed, retried]);
     harness.crew.as_ref().unwrap().shutdown().await;
@@ -213,7 +222,7 @@ async fn a_failed_worker_shows_its_error_once() {
         notices(&harness.feed, "r1"),
         [(
             Some(remote::Level::Error),
-            format!("failed ({MUST_CHANGE} The request failed)")
+            format!("failed ({})", refused_words())
         )]
     );
     let worker = harness
@@ -224,7 +233,200 @@ async fn a_failed_worker_shows_its_error_once() {
         .unwrap();
     assert_eq!(
         worker.last.as_deref(),
-        Some(format!("{MUST_CHANGE} The request failed").as_str())
+        Some(ui::cut(&refused_words(), 160).as_str())
     );
     harness.crew.as_ref().unwrap().shutdown().await;
+}
+
+/// The lines the terminal printed.
+#[derive(Clone, Default)]
+struct Printed(Arc<std::sync::Mutex<Vec<String>>>);
+
+impl ui::Printer for Printed {
+    fn print(&mut self, text: String) -> Result<(), ()> {
+        crate::lock(&self.0).extend(text.lines().map(str::to_string));
+        Ok(())
+    }
+}
+
+impl Printed {
+    /// All that was printed.
+    fn text(&self) -> String {
+        crate::lock(&self.0).join("\n")
+    }
+
+    /// The printed lines that hold `text`.
+    fn with(&self, text: &str) -> Vec<String> {
+        crate::lock(&self.0)
+            .iter()
+            .filter(|line| line.contains(text))
+            .cloned()
+            .collect()
+    }
+}
+
+/// What OpenAI says when its policy refuses a request on the ChatGPT login.
+const FLAGGED: &str = "This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request. Otherwise, confirm that the access_programs.cyber parameter is set to the appropriate tier, and note that some cybersecurity requests are still limited, even when Daybreak is on.";
+
+/// The stream of a request OpenAI's policy refuses, an error event after
+/// the response started.
+fn flagged() -> String {
+    let event = serde_json::json!({
+        "type": "error",
+        "error": {"type": "invalid_request_error", "code": "cyber_policy", "message": FLAGGED, "param": null},
+        "sequence_number": 2,
+    });
+    format!("data: {event}\n\n")
+}
+
+/// How a request OpenAI's policy refused reads, wherever it shows.
+fn flagged_words() -> String {
+    format!(
+        "OpenAI refused the request (cyber_policy): {FLAGGED} {NOT_RETRIED}"
+    )
+}
+
+/// A turn whose request OpenAI's policy refuses mid-stream shows the
+/// provider's words once, whole, with its code and without its body.
+#[tokio::test]
+async fn a_turn_refused_mid_stream_shows_the_reason_once() {
+    let server = ModelServer::start(Arc::new(|_, _| Box::pin(async { flagged() }))).await;
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.chatgpt_client(), true);
+    let printed = Printed::default();
+    harness.output.attach(Box::new(printed.clone()));
+    let end = tokio::time::timeout(
+        Duration::from_secs(30),
+        harness.turn(Prompt::User("Review the proof.".into()), &mut inputs),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(end, TurnEnd::Failed));
+    // The terminal says it once, in one line.
+    until(|| !printed.with(FLAGGED).is_empty()).await;
+    let lines = printed.with(FLAGGED);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].ends_with(&flagged_words()), "{lines:?}");
+    let notices = notices(&harness.feed, remote::MAIN_AGENT);
+    assert_eq!(
+        notices[0],
+        (
+            Some(remote::Level::Error),
+            format!("The turn failed. {}", flagged_words())
+        ),
+        "{notices:?}"
+    );
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert_eq!(server.heads().len(), 1, "not retried");
+}
+
+/// A worker whose request OpenAI's policy refuses mid-stream shows the
+/// provider's words once in its transcript, and its lead is told them in
+/// the same words.
+#[tokio::test]
+async fn a_worker_refused_mid_stream_shows_the_reason_once() {
+    let bodies: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let kept = bodies.clone();
+    let server = ModelServer::start(Arc::new(move |_, body: String| {
+        let bodies = kept.clone();
+        Box::pin(async move {
+            crate::lock(&bodies).push(body.clone());
+            if body.contains("You are agent run r1") {
+                flagged()
+            } else if body.contains("call_m2") {
+                complete("m3", "r1 failed.")
+            } else if body.contains("Started r1") {
+                tool_call(
+                    "m2",
+                    crew::WAIT_FOR_AGENTS,
+                    serde_json::json!({"timeout_seconds": 10}),
+                )
+            } else {
+                tool_call(
+                    "m1",
+                    crew::START_AGENT,
+                    serde_json::json!({"agent": WORKER, "task": "Review the proof."}),
+                )
+            }
+        })
+    }))
+    .await;
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.chatgpt_client(), true);
+    let printed = Printed::default();
+    harness.output.attach(Box::new(printed.clone()));
+    let end = tokio::time::timeout(
+        Duration::from_secs(30),
+        harness.turn(Prompt::User("Review it.".into()), &mut inputs),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(end, TurnEnd::Answered));
+    let words = flagged_words();
+    // The terminal says it once, in one line.
+    until(|| !printed.with(FLAGGED).is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let lines = printed.with(FLAGGED);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains(&words), "{lines:?}");
+    assert_eq!(
+        notices(&harness.feed, "r1"),
+        [(Some(remote::Level::Error), format!("failed ({words})"))]
+    );
+    // The lead reads the worker's error as the transcript says it.
+    let told = crate::lock(&bodies)
+        .iter()
+        .find(|body| body.contains("call_m2"))
+        .cloned()
+        .unwrap();
+    assert!(told.contains(&words), "{told}");
+    for wrapper in [
+        "Agent error",
+        "Task Execution Error",
+        "status None",
+        "code Some(",
+        "cyber_policy\\\"",
+    ] {
+        assert!(!told.contains(wrapper), "{wrapper} in {told}");
+    }
+    harness.crew.as_ref().unwrap().shutdown().await;
+}
+
+/// A provider's long reason shows whole, its middle, its end and its line
+/// breaks included, in the transcript and in the terminal.
+#[tokio::test]
+async fn a_long_reason_shows_whole() {
+    let reason = format!(
+        "{}\nDo this in the middle: set the tier.\n{}End of provider message.",
+        "The provider explains at length why it refused. ".repeat(30),
+        "It goes on explaining. ".repeat(40)
+    );
+    assert!(reason.chars().count() > 2_000);
+    let event = serde_json::json!({
+        "type": "error",
+        "error": {"type": "invalid_request_error", "code": "cyber_policy", "message": reason},
+    });
+    let server = ModelServer::start(Arc::new(move |_, _| {
+        let event = event.clone();
+        Box::pin(async move { format!("data: {event}\n\n") })
+    }))
+    .await;
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.chatgpt_client(), true);
+    let printed = Printed::default();
+    harness.output.attach(Box::new(printed.clone()));
+    let end = tokio::time::timeout(
+        Duration::from_secs(30),
+        harness.turn(Prompt::User("Review the proof.".into()), &mut inputs),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(end, TurnEnd::Failed));
+    let reason = reason.trim_end();
+    let (_, row) = &notices(&harness.feed, remote::MAIN_AGENT)[0];
+    assert!(row.contains(reason), "{row}");
+    until(|| printed.text().contains("End of provider message.")).await;
+    let text = printed.text();
+    assert!(text.contains(reason), "{text}");
+    assert_eq!(text.matches("End of provider message.").count(), 1, "{text}");
 }
