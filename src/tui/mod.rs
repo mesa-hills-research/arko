@@ -21,6 +21,7 @@ mod app;
 mod approvals;
 mod cache;
 mod clipboard;
+mod clock;
 #[cfg(feature = "dbg-snapshot")]
 mod dbg_snapshot;
 mod devices;

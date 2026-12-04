@@ -25,7 +25,7 @@ use termelon::testing::TestTerminal;
 
 use super::app::App;
 use super::app::tests as app_tests;
-use super::cache;
+use super::clock;
 use super::golden;
 use super::keys_menu;
 use super::motion;
@@ -487,7 +487,7 @@ impl Frozen {
 impl Drop for Frozen {
     fn drop(&mut self) {
         motion::CHOSEN.set(None);
-        cache::tests::NOW.set(None);
+        clock::HELD.set(None);
     }
 }
 
@@ -1831,5 +1831,5 @@ fn cache_timer(app: &mut App, after: i64) {
         tokens: Some(142_000),
         ..CacheStatus::default()
     };
-    cache::tests::NOW.set(Some(AT + after));
+    clock::HELD.set(Some(AT + after));
 }

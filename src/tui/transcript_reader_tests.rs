@@ -243,6 +243,7 @@ fn the_marker_keeps_what_the_last_block_grew_by_at_another_width() {
 #[test]
 fn a_heading_wraps_again_as_its_time_grows() {
     let now = chrono::Utc::now().timestamp_millis();
+    let _clock = crate::tui::clock::Held::at(now);
     let worker = WorkerSummary {
         // "r1 " + title + " · running · 9s" fills the 38 columns after the
         // margin exactly, so "10s" wraps.
@@ -258,7 +259,7 @@ fn a_heading_wraps_again_as_its_time_grows() {
     t.apply(Update::Item(item(1, Kind::Text, "Its text").agent("r1")));
     let before = screen(&mut t, &filter, 40, 5);
     assert!(before[0].ends_with("9s"), "{before:?}");
-    std::thread::sleep(Duration::from_millis(700));
+    crate::tui::clock::HELD.set(Some(now + 700));
     let after = screen(&mut t, &filter, 40, 5);
     // What a transcript that starts now draws.
     let mut fresh = Transcript::new();

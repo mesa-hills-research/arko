@@ -12,7 +12,7 @@ use termelon::text::{Line, Span};
 use termelon::widgets::Clear;
 
 use super::app::{AgentState, App, ListRow};
-use super::cache;
+use super::clock;
 use super::motion;
 use super::overlay::{self, hints};
 use super::theme::Theme;
@@ -275,7 +275,7 @@ fn draw_list(frame: &mut Frame, app: &mut App, area: Rect, rows: Vec<ListRow>) {
     app.list_drawn = (area, rows.clone());
     let theme = &app.theme;
     let list = app.list();
-    let now = chrono::Utc::now().timestamp_millis();
+    let now = clock::now_ms();
     // The ID column holds the indent of the workers a worker started.
     let id_width = list
         .iter()
@@ -526,7 +526,7 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
     }
     let worker_state = watched
         .as_ref()
-        .map(|watched| watched.state(theme, &dot, chrono::Utc::now().timestamp_millis()));
+        .map(|watched| watched.state(theme, &dot, clock::now_ms()));
     let agent = app.agent_state();
     if let AgentState::Approving | AgentState::Asking = agent {
         // (A worker's view leaves the main agent's question open, and the
@@ -596,7 +596,7 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
     }
     // How long the prompt cache has left while the agent waits, in the
     // warning colour for its last minute.
-    if let Some(timer) = app.cache_timer(cache::now_ms()) {
+    if let Some(timer) = app.cache_timer(clock::now_ms()) {
         left.push(sep());
         left.push(Span::styled(
             timer.label(),

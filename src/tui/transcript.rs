@@ -1637,7 +1637,7 @@ impl Transcript {
         let apart = |above: Option<Class>, below: Class| {
             above.is_some_and(|above| spacing::gap(Above::Row(above), Below::Row(below)).rows() > 0)
         };
-        let now = chrono::Utc::now().timestamp_millis();
+        let now = super::clock::now_ms();
         let quiet = filter.view() == View::Quiet;
         let placed: Arc<Vec<Placed>> = if quiet || !opened.is_empty() {
             match &self.quiet_order {
@@ -6638,7 +6638,7 @@ pub fn state(worker: &WorkerSummary, theme: &Theme) -> (&'static str, Style) {
 /// How long the worker has run in all its runs, also those before the
 /// session was opened again. `None` until it has run.
 pub fn worker_time(worker: &WorkerSummary) -> Option<String> {
-    run_time(worker, chrono::Utc::now().timestamp_millis()).map(duration)
+    run_time(worker, super::clock::now_ms()).map(duration)
 }
 
 /// The worker's run time at `now` in milliseconds (its runs that ended and

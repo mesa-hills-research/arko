@@ -44,6 +44,9 @@ pub(super) struct Session {
     word: u64,
     /// A command that runs on while turns go by, and its words.
     pub(super) long: Option<(u64, String)>,
+    /// The clock, held at the session's start, so a frame drawn again with
+    /// nothing done is the same however long the test has run.
+    _clock: super::clock::Held,
 }
 
 impl Session {
@@ -56,13 +59,15 @@ impl Session {
             Depth::Rgb,
         );
         app.view = view;
+        let at = chrono::Utc::now().timestamp_millis();
         Self {
             app,
             rng: Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1),
             id: 0,
-            at: chrono::Utc::now().timestamp_millis(),
+            at,
             word: 0,
             long: None,
+            _clock: super::clock::Held::at(at),
         }
     }
 
