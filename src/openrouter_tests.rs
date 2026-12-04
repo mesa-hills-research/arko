@@ -259,7 +259,7 @@ async fn a_model_switched_to_is_kept_and_sized_from_what_is_known() {
     sized.max_input_tokens = 131_072;
     assert_eq!(
         harness.settings.main.handover_at,
-        Some(agents::default_handover(&sized, None))
+        Some(agents::default_handover(&sized, None, &arko_ai::ChatGptWindows::default()))
     );
 
     // Newest first, with what was kept, in the file and in what the

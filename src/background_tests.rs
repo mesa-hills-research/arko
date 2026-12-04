@@ -1873,7 +1873,7 @@ fn the_monitor_wakes_flag_sets_a_new_sessions_time() {
         let mut words = vec!["arko", "-m", "opus", "-C", dir];
         words.extend(extra);
         let args = Args::try_parse_from(words).unwrap();
-        new_settings(&args.options().unwrap(), &NoPrompter).unwrap().0
+        new_settings(&args.options().unwrap(), &Default::default(), &NoPrompter).unwrap().0
     };
     assert_eq!(settings(&[]).monitor_wakes, crate::monitors::Wakes::Auto);
     assert_eq!(

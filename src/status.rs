@@ -431,6 +431,18 @@ impl remote::Meter for Gauges {
         let background_after = self.background.after().map_or(0, |after| after.as_secs());
         reading("reading the handover's sizes");
         let (outside, handover_at) = (self.outside.is_on(), self.handover.at());
+        let chatgpt_window = providers::resolve_model(&models.main)
+            .ok()
+            .filter(|_| self.keys.openai_auth() == Some(providers::OpenAiAuth::ChatGpt))
+            .and_then(|model| {
+                let window = crate::context_window::raisable(&model).ok()?;
+                Some(remote::WindowSetting {
+                    tokens: self.keys.client.chatgpt_windows().window(&model.id),
+                    model: model.id,
+                    default: window.default,
+                    max: window.max,
+                })
+            });
         reading("reading the status");
         let last_request = stats.last_request.clone();
         let tools = lock(&self.tools).clone();
@@ -446,6 +458,7 @@ impl remote::Meter for Gauges {
                 outside,
                 handover_at,
                 workers_handover_at,
+                chatgpt_window,
                 text_replies: self.text_replies.load(std::sync::atomic::Ordering::Relaxed),
                 tools,
                 cc_compact: self.cc_compact.load(std::sync::atomic::Ordering::Relaxed),

@@ -108,6 +108,8 @@ pub enum SettingsRow {
     Handover,
     /// The workers' handover size.
     WorkersHandover,
+    /// The main agent's model's context window on the ChatGPT login.
+    ContextWindow,
     Compact,
     ProjectFiles,
     ProjectWorkers,
@@ -147,6 +149,10 @@ pub enum SettingsRow {
 pub const HANDOVER_STEPS: [usize; 9] = [
     100_000, 150_000, 200_000, 250_000, 300_000, 400_000, 500_000, 750_000, 1_000_000,
 ];
+
+/// The context windows ← and → step through between a model's default and
+/// its most, in tokens.
+pub const WINDOW_STEPS: [usize; 6] = [300_000, 400_000, 500_000, 600_000, 700_000, 800_000];
 
 /// The times ← and → step through for when shell commands move to the
 /// background, in seconds (0: never).
@@ -794,6 +800,30 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 }
                 .to_string(),
             ),
+            SettingsRow::ContextWindow => {
+                let window = app.reading.settings.chatgpt_window.clone();
+                let (tokens, info) = window.map_or((0, String::new()), |window| {
+                    (
+                        window.tokens,
+                        format!(
+                            "What {} takes on the ChatGPT login, in every session, {} by default and up to {}. The handover size follows it unless you set one.",
+                            crate::providers::short_model_name(&window.model),
+                            crate::handover::shown(window.default),
+                            crate::handover::shown(window.max),
+                        ),
+                    )
+                });
+                (
+                    "Handover",
+                    "Context window",
+                    vec![
+                        Span::styled(format!("{} ", glyphs::render("←")), theme.dim()),
+                        Span::styled(format!(" {} ", crate::handover::shown(tokens)), theme.chosen()),
+                        Span::styled(format!(" {}", glyphs::render("→")), theme.dim()),
+                    ],
+                    info,
+                )
+            }
             SettingsRow::Background => (
                 "Session",
                 "Background",

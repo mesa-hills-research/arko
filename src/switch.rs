@@ -726,7 +726,11 @@ impl Harness {
         let model = &target.main_config.llm_config.model;
         let chatgpt = model.provider == arko_ai::Provider::OpenAI
             && target.settings.openai_auth == Some(providers::OpenAiAuth::ChatGpt);
-        let limit = arko_ai::input_limit::effective_max_input_tokens(model, chatgpt);
+        let limit = self
+            .providers
+            .openai_auth
+            .windows()
+            .effective_max_input_tokens(model, chatgpt);
         earlier::brief(&earlier::BriefParts {
             number: index + 1,
             model: old_model,

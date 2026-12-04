@@ -354,6 +354,13 @@ pub const COMMANDS: &[Command] = &[
         aliases: &[],
         runs: Runs::Session,
     },
+    Command {
+        name: "/context-window",
+        args: "[MODEL] [SIZE|max|default]",
+        about: "the context window of an OpenAI model on the ChatGPT login, for every session, up to the most Codex allows for it (872k on GPT-5.6 and GPT-6 models). The default handover size follows it",
+        aliases: &[],
+        runs: Runs::Session,
+    },
     Command::session("/help", "the commands (and keys)"),
     Command {
         name: "/exit",
@@ -546,6 +553,7 @@ const CHOICES: &[(&str, &[&str], &[&str])] = &[
     ("/project-instructions", &["workers"], ON_OFF),
     ("/remote", &[], &["qr", "allow", "deny", "off", "new-key"]),
     ("/handover-at", &[], &["main", "workers"]),
+    ("/context-window", &[], &["max", "default"]),
     ("/keys", &[], &["add", "remove"]),
     (
         "/openrouter",

@@ -199,6 +199,9 @@ pub struct Handover {
     /// The largest size the user can set, meaning what the main agent's model
     /// leaves room for (see `agents::max_handover`).
     most: AtomicUsize,
+    /// The main agent's model, as [`configure_for`](Self::configure_for)
+    /// last took it, for [`rewindow`](Self::rewindow).
+    main_model: Mutex<Option<arko_ai::Model>>,
     /// The main agent compacts in Claude Code instead of handing over.
     compacts: AtomicBool,
     watch: Mutex<Watch>,
@@ -230,19 +233,45 @@ struct Watch {
 }
 
 /// The most a run of `config` hands over at, in a session that reaches
-/// OpenAI models by `openai_auth`, meaning what its model leaves room for, else (a
-/// model whose window isn't known) its configured size, as
-/// [`Handover::at`] says it.
+/// OpenAI models by `openai_auth` with the context windows `windows` on the
+/// ChatGPT login, meaning what its model leaves room for, else (a model whose
+/// window isn't known) its configured size, as [`Handover::at`] says it.
 pub(crate) fn run_most(
     config: &arko_agents::AgentConfig,
     openai_auth: Option<OpenAiAuth>,
+    windows: &arko_ai::ChatGptWindows,
 ) -> Option<usize> {
-    agents::max_handover(&config.llm_config.model, openai_auth).or_else(|| {
+    agents::max_handover(&config.llm_config.model, openai_auth, windows).or_else(|| {
         config
             .handover
             .as_ref()
             .and_then(|handover| handover.at_input_tokens)
     })
+}
+
+/// The size an agent on `model` goes by when its configuration hands over at
+/// `configured` and no size is set for it, in a session that reaches OpenAI
+/// models by `way`. A configuration keeps its model's default at the usual
+/// window ([`agents::configured_handover`]), and on the ChatGPT login that
+/// default moves with a raised window ([`crate::context_window`]), as Codex's
+/// compaction point does. Any other size was given, and stays. `None` when
+/// the configured size applies.
+pub(crate) fn automatic(
+    model: &arko_ai::Model,
+    configured: usize,
+    way: &OpenAiWay,
+) -> Option<usize> {
+    let (auth, windows) = (way.get(), way.windows());
+    if windows.get(&model.id).is_none() || configured != agents::configured_handover(model, auth) {
+        return None;
+    }
+    Some(agents::default_handover(model, auth, windows))
+}
+
+/// [`automatic`] for a run of `config`.
+fn automatic_of(config: &arko_agents::AgentConfig, way: &OpenAiWay) -> Option<usize> {
+    let configured = config.handover.as_ref()?.at_input_tokens?;
+    automatic(&config.llm_config.model, configured, way)
 }
 
 impl Drop for Handover {
@@ -269,22 +298,46 @@ impl Handover {
             let auth = openai_auth.clone();
             threshold.with_most(move |config| {
                 let way = crate::lock(&auth).clone();
-                run_most(config, way.get())
+                run_most(config, way.get(), way.windows())
             })
         };
+        // Without a size set, a run whose configuration has its model's
+        // default goes by the default of the model's window as it is now.
+        let automatic = |shared: &HandoverThreshold| {
+            let (shared, auth) = (shared.clone(), openai_auth.clone());
+            move |config: &arko_agents::AgentConfig| {
+                if shared.get().is_some() {
+                    return None;
+                }
+                let way = crate::lock(&auth).clone();
+                automatic_of(config, &way)
+            }
+        };
+        let main = HandoverThreshold::new(at);
+        let threshold = most(main.clone()).with_each({
+            let automatic = automatic(&main);
+            move |config, _| automatic(config)
+        });
         let (worker_sizes, sizes) = watch::channel(Arc::new(worker_sizes));
-        let workers = most(HandoverThreshold::new(workers_at)).with_each(move |config, id| {
-            let snapshot = Arc::clone(&sizes.borrow());
-            snapshot.at(&config.llm_config.model, Some(id))
+        let group = HandoverThreshold::new(workers_at);
+        let workers = most(group.clone()).with_each({
+            let automatic = automatic(&group);
+            move |config, id| {
+                let snapshot = Arc::clone(&sizes.borrow());
+                snapshot
+                    .at(&config.llm_config.model, Some(id))
+                    .or_else(|| automatic(config))
+            }
         });
         Self {
             runs,
-            threshold: most(HandoverThreshold::new(at)),
+            threshold,
             workers,
             worker_sizes,
             openai_auth,
             configured: AtomicUsize::new(usize::MAX),
             most: AtomicUsize::new(usize::MAX),
+            main_model: Mutex::default(),
             compacts: AtomicBool::new(false),
             watch: Mutex::default(),
             watching: Mutex::default(),
@@ -300,12 +353,24 @@ impl Handover {
     }
 
     /// The size the main agent hands over at, meaning the one the user set, else
-    /// the configured one, up to what its model leaves room for.
+    /// the configured one (or its model's default for the window now, see
+    /// [`automatic`]), up to what its model leaves room for.
     pub fn at(&self) -> usize {
         self.threshold
             .get()
-            .unwrap_or_else(|| self.configured.load(Ordering::SeqCst))
+            .unwrap_or_else(|| self.automatic_main())
             .min(self.most())
+    }
+
+    /// The main agent's configured size, or its model's default for the
+    /// window now when that is what it holds.
+    fn automatic_main(&self) -> usize {
+        let configured = self.configured.load(Ordering::SeqCst);
+        let model = crate::lock(&self.main_model).clone();
+        let way = crate::lock(&self.openai_auth).clone();
+        model
+            .and_then(|model| automatic(&model, configured, &way))
+            .unwrap_or(configured)
     }
 
     /// The largest size the user can set.
@@ -343,7 +408,7 @@ impl Handover {
     /// is known.
     pub fn worker_most(&self, model: &arko_ai::Model) -> Option<usize> {
         let way = crate::lock(&self.openai_auth).clone();
-        agents::max_handover(model, way.get())
+        agents::max_handover(model, way.get(), way.windows())
     }
 
     /// Publishes the session's per-model and per-worker sizes to the running workers.
@@ -357,7 +422,12 @@ impl Handover {
         model: &arko_ai::Model,
         configured: Option<usize>,
     ) -> Option<usize> {
-        Some(self.cap_worker_at(model, configured, self.workers.get().or(configured)?))
+        let at = self.workers.get().or_else(|| {
+            let configured = configured?;
+            let way = crate::lock(&self.openai_auth).clone();
+            Some(automatic(model, configured, &way).unwrap_or(configured))
+        })?;
+        Some(self.cap_worker_at(model, configured, at))
     }
 
     fn cap_worker_at(&self, model: &arko_ai::Model, configured: Option<usize>, at: usize) -> usize {
@@ -420,6 +490,22 @@ impl Handover {
         let most = most.unwrap_or(configured);
         self.configured.store(configured, Ordering::SeqCst);
         self.most.store(most, Ordering::SeqCst);
+    }
+
+    /// Takes a change of the context windows on the ChatGPT login
+    /// ([`crate::context_window`]), which moves the most the user can set
+    /// for the main agent. The workers' runs read their windows at each
+    /// check.
+    pub fn rewindow(&self) {
+        let Some(model) = crate::lock(&self.main_model).clone() else {
+            return;
+        };
+        let way = crate::lock(&self.openai_auth).clone();
+        let configured = self.configured.load(Ordering::SeqCst);
+        self.configure(
+            Some(configured),
+            agents::max_handover(&model, way.get(), way.windows()),
+        );
     }
 
     /// The input of the main agent's latest request.
@@ -508,11 +594,16 @@ impl Handover {
     /// to, a new one). The workers' sizes go by the way as it changes.
     pub fn configure_for(&self, main: &arko_agents::AgentConfig, openai_auth: &OpenAiWay) {
         *crate::lock(&self.openai_auth) = openai_auth.clone();
+        *crate::lock(&self.main_model) = Some(main.llm_config.model.clone());
         self.configure(
             main.handover
                 .as_ref()
                 .and_then(|handover| handover.at_input_tokens),
-            agents::max_handover(&main.llm_config.model, openai_auth.get()),
+            agents::max_handover(
+                &main.llm_config.model,
+                openai_auth.get(),
+                openai_auth.windows(),
+            ),
         );
         self.compacts
             .store(agents::compacts(main), Ordering::SeqCst);
@@ -934,7 +1025,7 @@ mod tests {
             handover.worker_at(&opus, Some(500_000), None),
             Some(950_000)
         );
-        let most = agents::max_handover(&luna, None).unwrap();
+        let most = agents::max_handover(&luna, None, &arko_ai::ChatGptWindows::default()).unwrap();
         assert!(most < 950_000);
         assert_eq!(handover.worker_at(&luna, Some(200_000), None), Some(most));
         handover.set_workers_at(300_000);
@@ -1028,6 +1119,83 @@ mod tests {
         assert_eq!(handover.set_at(1_000_000), 190_000);
     }
 
+    /// A raised window on the ChatGPT login moves the size of the agents on
+    /// its model whose configuration holds the model's default, and only
+    /// theirs. Workers on Opus and on Sol keep theirs, and a size the user
+    /// set stays as set. Nothing is stored as a size of its own.
+    #[test]
+    fn a_raised_window_moves_only_its_models_automatic_size() {
+        let runs = Arc::new(Runs::default());
+        let (handover, _) = handover_at(&runs, None);
+        let chatgpt = Some(OpenAiAuth::ChatGpt);
+        let windows = arko_ai::ChatGptWindows::new();
+        let way = OpenAiWay::new(chatgpt).with_windows(windows.clone());
+        let model = |name: &str| crate::providers::resolve_model(name).unwrap();
+        let (astra, opus, sol) = (model("gpt-6-astra"), model("opus"), model("gpt-6.1-sol"));
+        let settings = |model: &arko_ai::Model| crate::agents::ModelSettings {
+            model: crate::providers::model_name(model),
+            effort: crate::agents::Effort::High,
+            fast: false,
+            cache_1h: false,
+            handover_at: Some(agents::configured_handover(model, chatgpt)),
+        };
+        let mut main = crate::agents::main_config(&crate::agents::AgentSettings::for_test(
+            &settings(&astra),
+            &settings(&astra),
+        ))
+        .unwrap();
+        main.handover = Some(arko_agents::HandoverConfig::at_input_tokens(222_800));
+        handover.configure_for(&main, &way);
+        let sizes = |handover: &Handover| {
+            [&astra, &opus, &sol].map(|model| {
+                handover.new_worker_at(model, Some(agents::configured_handover(model, chatgpt)))
+            })
+        };
+        assert_eq!((handover.at(), handover.most()), (222_800, 258_400));
+        assert_eq!(
+            sizes(&handover),
+            [Some(222_800), Some(950_000), Some(428_000)]
+        );
+
+        windows.set("gpt-6-astra", Some(872_000));
+        handover.rewindow();
+        assert_eq!((handover.at(), handover.most()), (762_800, 828_400));
+        assert_eq!(
+            sizes(&handover),
+            [Some(762_800), Some(950_000), Some(428_000)]
+        );
+        assert_eq!(
+            (handover.threshold().get(), handover.workers_at()),
+            (None, None)
+        );
+        // A size configured as given, not as the default, stays.
+        assert_eq!(handover.new_worker_at(&astra, Some(300_000)), Some(300_000));
+
+        // The sizes the user sets stay as set, up to what the window leaves.
+        handover.set_worker_sizes(&WorkerSizes {
+            models: BTreeMap::from([(worker_model_key(&astra), 500_000)]),
+            runs: BTreeMap::new(),
+        });
+        assert_eq!(
+            sizes(&handover),
+            [Some(500_000), Some(950_000), Some(428_000)]
+        );
+        handover.set_worker_sizes(&WorkerSizes::default());
+        handover.set_workers_at(300_000);
+        assert_eq!(
+            sizes(&handover),
+            [Some(300_000), Some(300_000), Some(300_000)]
+        );
+        assert_eq!(handover.set_at(222_800), 222_800);
+        assert_eq!(handover.at(), 222_800);
+
+        // Back at the default, the automatic size is the default's again.
+        handover.threshold().set(None);
+        windows.set("gpt-6-astra", None);
+        handover.rewindow();
+        assert_eq!((handover.at(), handover.most()), (222_800, 258_400));
+    }
+
     /// A run goes by at most what its model leaves room for, and by its
     /// configured size on a model whose window isn't known, as the size
     /// shown says.
@@ -1043,12 +1211,18 @@ mod tests {
         let mut config =
             crate::agents::main_config(&crate::agents::AgentSettings::for_test(&opus, &opus))
                 .unwrap();
-        assert_eq!(run_most(&config, None), Some(950_000));
+        assert_eq!(
+            run_most(&config, None, &arko_ai::ChatGptWindows::default()),
+            Some(950_000)
+        );
         config.llm_config.model =
             crate::providers::resolve_model("openrouter:acme/unknown").unwrap();
         config.llm_config.model.max_input_tokens = 0;
         config.handover = Some(arko_agents::HandoverConfig::at_input_tokens(100_000));
-        assert_eq!(run_most(&config, None), Some(100_000));
+        assert_eq!(
+            run_most(&config, None, &arko_ai::ChatGptWindows::default()),
+            Some(100_000)
+        );
         let runs = Arc::new(Runs::default());
         let (handover, _) = handover_at(&runs, None);
         handover.configure(Some(100_000), None);

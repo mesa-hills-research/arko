@@ -2101,6 +2101,11 @@ impl App {
                 rows.push(SettingsRow::WorkersHandover);
             }
         }
+        if commands::find("/context-window 500k").is_some()
+            && self.reading.settings.chatgpt_window.is_some()
+        {
+            rows.push(SettingsRow::ContextWindow);
+        }
         if commands::find("/cc-compact on").is_some() && self.in_claude_code() {
             rows.push(SettingsRow::Compact);
         }
@@ -2306,6 +2311,32 @@ impl App {
                     };
                     if let Some(size) = next {
                         self.send(&format!("/handover-at {whose} {}k", size / 1000));
+                    }
+                }
+                SettingsRow::ContextWindow => {
+                    // The next round size down or up, from the model's
+                    // default to its most.
+                    if let Some(window) = &self.reading.settings.chatgpt_window {
+                        let mut steps = std::iter::once(window.default)
+                            .chain(
+                                super::overlay::WINDOW_STEPS
+                                    .into_iter()
+                                    .filter(|size| *size > window.default && *size < window.max),
+                            )
+                            .chain(std::iter::once(window.max));
+                        let next = if step < 0 {
+                            steps.rfind(|size| *size < window.tokens)
+                        } else {
+                            steps.find(|size| *size > window.tokens)
+                        };
+                        if let Some(size) = next {
+                            let size = if size == window.default {
+                                "default".to_string()
+                            } else {
+                                format!("{}k", size / 1000)
+                            };
+                            self.send(&format!("/context-window {} {size}", window.model));
+                        }
                     }
                 }
                 SettingsRow::Background => {
@@ -4454,6 +4485,63 @@ pub(super) mod tests {
         assert_eq!(
             sent(&mut app),
             ["/handover-at workers 750k", "/handover-at workers 400k"]
+        );
+    }
+
+    /// The context window shows under the handover size when the main
+    /// agent's model can have its window raised on the ChatGPT login. ← and →
+    /// step through round sizes from the model's default to its most, as
+    /// commands, and go no further at either end.
+    #[test]
+    fn the_context_window_steps_from_the_default_to_the_most() {
+        let mut app = app();
+        assert!(!app.settings_rows().contains(&SettingsRow::ContextWindow));
+        let window = |tokens| crate::remote::WindowSetting {
+            model: "gpt-6-astra".into(),
+            tokens,
+            default: 272_000,
+            max: 872_000,
+        };
+        let mut reading = app.reading.clone();
+        reading.settings.chatgpt_window = Some(window(272_000));
+        app.set_reading(reading.clone());
+        let rows = app.settings_rows();
+        let row = rows
+            .iter()
+            .position(|row| *row == SettingsRow::ContextWindow)
+            .unwrap();
+        assert_eq!(
+            rows[row - 1],
+            SettingsRow::Handover,
+            "beside the handover size"
+        );
+        let mut step = |app: &mut App, tokens, key| {
+            reading.settings.chatgpt_window = Some(window(tokens));
+            app.set_reading(reading.clone());
+            app.overlay = Some(Overlay::Settings { row, picker: None });
+            press(app, key, KeyModifiers::NONE);
+            sent(app)
+        };
+        assert_eq!(step(&mut app, 272_000, KeyCode::Left), Vec::<String>::new());
+        assert_eq!(
+            step(&mut app, 272_000, KeyCode::Right),
+            ["/context-window gpt-6-astra 300k"]
+        );
+        assert_eq!(
+            step(&mut app, 300_000, KeyCode::Left),
+            ["/context-window gpt-6-astra default"]
+        );
+        assert_eq!(
+            step(&mut app, 800_000, KeyCode::Right),
+            ["/context-window gpt-6-astra 872k"]
+        );
+        assert_eq!(
+            step(&mut app, 872_000, KeyCode::Right),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            step(&mut app, 872_000, KeyCode::Left),
+            ["/context-window gpt-6-astra 800k"]
         );
     }
 

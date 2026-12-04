@@ -2560,7 +2560,11 @@ pub(crate) mod tests {
             effort: crate::agents::Effort::High,
             fast: false,
             cache_1h: false,
-            handover_at: Some(crate::agents::default_handover(&model, None)),
+            handover_at: Some(crate::agents::default_handover(
+                &model,
+                None,
+                &arko_ai::ChatGptWindows::default(),
+            )),
         }
     }
 

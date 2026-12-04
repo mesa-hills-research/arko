@@ -33,8 +33,9 @@ use crate::status::Gauges;
 use crate::tool_modes::SessionToolModes;
 use crate::ui::{Control, Input, Output, Stats};
 use crate::{
-    agents, commands, conversations, crew, details, glyphs, handover, index, kept_notes, keys, mcp,
-    message, outside, project, providers, remote, shell, skill_install, skills, ui, worker_tools,
+    agents, commands, context_window, conversations, crew, details, glyphs, handover, index,
+    kept_notes, keys, mcp, message, outside, project, providers, remote, shell, skill_install,
+    skills, ui, worker_tools,
 };
 use crate::{and_list, lock};
 
@@ -1322,7 +1323,11 @@ impl Harness {
             && self.settings.openai_auth == Some(providers::OpenAiAuth::ChatGpt);
         let mut stats = lock(&self.stats);
         let changed = stats.main_model.as_deref() != Some(model.id.as_str());
-        stats.context_window = arko_ai::input_limit::effective_max_input_tokens(model, chatgpt);
+        stats.context_window = self
+            .providers
+            .openai_auth
+            .windows()
+            .effective_max_input_tokens(model, chatgpt);
         stats.main_model = Some(model.id.clone());
         let lifetime = arko_ai::prompt_cache::prompt_cache_lifetime(
             model,
@@ -2371,6 +2376,7 @@ impl Harness {
             "/mcp" => self.mcp_command(argument),
             "/approve" => self.approve_command(true, argument),
             "/reject" => self.approve_command(false, argument),
+            "/context-window" => self.context_window_command(argument),
             _ => self.handover_at_command(argument),
         }
         // (A setting it changed shows in the status and the details.)
@@ -3295,6 +3301,115 @@ impl Harness {
         });
     }
 
+    /// Shows or changes the context window of an OpenAI model on the ChatGPT
+    /// login (`/context-window [MODEL] [SIZE|max|default]`), for every
+    /// session. A size alone is the main agent's model's.
+    pub(crate) fn context_window_command(&mut self, argument: &str) {
+        match self.context_window_lines(argument) {
+            Ok(lines) => self.mirrored(|harness| {
+                for line in &lines {
+                    harness.output.line(line);
+                }
+            }),
+            Err(error) => {
+                self.mirrored(|harness| harness.output.line(&harness.output.error(&error)))
+            }
+        }
+    }
+
+    fn context_window_lines(&mut self, argument: &str) -> Result<Vec<String>, String> {
+        let argument = argument.trim();
+        if argument.is_empty() {
+            return Ok(self.context_windows_text());
+        }
+        let (first, rest) = argument
+            .split_once(char::is_whitespace)
+            .map_or((argument, ""), |(first, rest)| (first, rest.trim()));
+        let is_size = |text: &str| {
+            matches!(text.to_ascii_lowercase().as_str(), "default" | "max")
+                || handover::parse_tokens(text).is_ok()
+        };
+        let (model, size) = if rest.is_empty() && is_size(first) {
+            (self.main_config.llm_config.model.clone(), first)
+        } else {
+            let model = providers::resolve_model(first)
+                .map_err(|error| providers::briefly(&error).to_string())?;
+            (model, rest)
+        };
+        let window = context_window::raisable(&model)?;
+        let way = self.providers.openai_auth.clone();
+        let windows = way.windows();
+        if size.is_empty() {
+            return Ok(vec![context_window::describe(&model, window, windows)]);
+        }
+        let (tokens, held) = context_window::parse(&model, window, size)?;
+        let (root, id) = (self.root.clone(), model.id.clone());
+        crate::blocking(move || context_window::save(&root, &id, tokens))?;
+        // The agents whose size is their model's default go by the window
+        // from their next step (`handover::automatic`). A size the user set
+        // stays, up to what the window leaves room for.
+        let before = self.handover.at();
+        windows.set(&model.id, tokens);
+        self.handover.rewindow();
+        let chatgpt = way.get() == Some(providers::OpenAiAuth::ChatGpt);
+        {
+            let mut stats = lock(&self.stats);
+            if stats.main_model.as_deref() == Some(model.id.as_str()) {
+                stats.context_window = windows.effective_max_input_tokens(&model, chatgpt);
+            }
+        }
+        let name = handover::worker_model_label(&model);
+        let now = handover::shown(windows.window(&model.id));
+        let mut lines = vec![match (tokens, held) {
+            (_, true) => format!(
+                "{name}'s context window on the ChatGPT login is now {now}, the most it takes, for every session."
+            ),
+            (Some(_), false) => format!(
+                "{name}'s context window on the ChatGPT login is now {now}, for every session."
+            ),
+            (None, _) => format!(
+                "{name}'s context window on the ChatGPT login is back to its default, {now}, for every session."
+            ),
+        }];
+        if !chatgpt {
+            lines.push("It applies on the ChatGPT login, which this session doesn't use.".into());
+        }
+        let after = self.handover.at();
+        if after != before {
+            lines.extend(self.handover_set_lines(after, after));
+        }
+        if chatgpt && let Some(most) = agents::max_handover(&model, way.get(), windows) {
+            lines.push(format!(
+                "/handover-at takes up to {} on it.",
+                handover::shown(most)
+            ));
+        }
+        Ok(lines)
+    }
+
+    /// What `/context-window` says on its own, meaning the main agent's
+    /// model's window and every window raised.
+    fn context_windows_text(&self) -> Vec<String> {
+        let windows = self.providers.openai_auth.windows();
+        let main = &self.main_config.llm_config.model;
+        let mut lines = Vec::new();
+        if let Ok(window) = context_window::raisable(main) {
+            lines.push(context_window::describe(main, window, windows));
+        }
+        for id in windows.all().into_keys().filter(|id| *id != main.id) {
+            if let Ok(model) = providers::resolve_model(&id)
+                && let Ok(window) = context_window::raisable(&model)
+            {
+                lines.push(context_window::describe(&model, window, windows));
+            }
+        }
+        lines.push(match lines.is_empty() {
+            true => "/context-window MODEL SIZE raises the context window of an OpenAI model on the ChatGPT login, for every session.".into(),
+            false => "/context-window [MODEL] SIZE|max|default changes one, for every session.".into(),
+        });
+        lines
+    }
+
     /// What `/handover-at` says of `whose` sizes, with how to change them.
     fn handover_at_text(&self, whose: handover::Whose<'_>) -> String {
         let compacts = self.handover.compacts();
@@ -3423,7 +3538,7 @@ impl Harness {
                 )
             } else {
                 (
-                    Some(agents::default_handover(
+                    Some(agents::configured_handover(
                         model,
                         self.providers.openai_auth.get(),
                     )),
@@ -5959,11 +6074,12 @@ pub(crate) fn publish_title_from_disk(session: &Session, gauges: &Gauges) {
 /// an argument, meaning `/outside`, `/model`, `/handover`, `/handover-at`, `/keys`.
 /// And `/message`, `/approve` and `/reject`, which work while the agent
 /// works too.
-pub(crate) const LIVE_COMMANDS: [&str; 31] = [
+pub(crate) const LIVE_COMMANDS: [&str; 32] = [
     "/outside",
     "/model",
     "/handover",
     "/handover-at",
+    "/context-window",
     "/keys",
     "/openrouter",
     "/chatgpt",
@@ -6415,7 +6531,8 @@ pub(crate) mod tests {
         let args =
             Args::try_parse_from(["arko", "-m", "cc:opus", "-C", dir, "--handover-at", "300k"])
                 .unwrap();
-        let (settings, _) = new_settings(&args.options().unwrap(), &NoPrompter).unwrap();
+        let (settings, _) =
+            new_settings(&args.options().unwrap(), &Default::default(), &NoPrompter).unwrap();
         assert_eq!(settings.main.handover_at, Some(300_000));
         assert_eq!(settings.worker.handover_at, Some(300_000));
         // Each agent's size is held at 95% of what its model accepts.
@@ -6433,9 +6550,14 @@ pub(crate) mod tests {
             "2000k",
         ])
         .unwrap();
-        let (settings, _) = new_settings(&args.options().unwrap(), &NoPrompter).unwrap();
+        let (settings, _) =
+            new_settings(&args.options().unwrap(), &Default::default(), &NoPrompter).unwrap();
         assert_eq!(settings.main.handover_at, Some(950_000));
-        let luna = agents::max_handover(&resolve_model("luna").unwrap(), settings.openai_auth);
+        let luna = agents::max_handover(
+            &resolve_model("luna").unwrap(),
+            settings.openai_auth,
+            &arko_ai::ChatGptWindows::default(),
+        );
         assert_eq!(settings.worker.handover_at, luna);
         assert!(luna < Some(950_000));
     }
@@ -7617,6 +7739,98 @@ pub(crate) mod tests {
         }
     }
 
+    /// `/context-window` raises a model's window on the ChatGPT login for
+    /// every session. It keeps it in Arko's folder, and the session's client
+    /// goes by it, as do the main agent's automatic handover size and the
+    /// most `/handover-at` takes. A size the user set stays, and nothing is
+    /// stored as one. A size past the most is held to it, and one under the
+    /// default is refused.
+    #[tokio::test]
+    async fn the_context_window_moves_the_window_and_the_automatic_handover() {
+        let temp = tempfile::tempdir().unwrap();
+        let client = LLMClient::new().with_openai_chatgpt_oauth("access", None, "account");
+        let (mut harness, _inputs, _sender) = harness(temp.path(), client, true);
+        let way = harness.providers.openai_auth.clone();
+        way.set(Some(providers::OpenAiAuth::ChatGpt));
+        // The main agent's configuration holds its model's default.
+        let mut main = harness.main_config.clone();
+        let model = main.llm_config.model.clone();
+        let (id, name) = (model.id.clone(), handover::worker_model_label(&model));
+        main.handover = Some(arko_agents::HandoverConfig::at_input_tokens(
+            agents::configured_handover(&model, way.get()),
+        ));
+        harness.handover.configure_for(&main, &way);
+        let sizes = |harness: &Harness| (harness.handover.at(), harness.handover.most());
+        assert_eq!(sizes(&harness), (222_800, 258_400));
+        let said = |harness: &Harness| {
+            let items = harness.feed.subscribe().0.items;
+            items
+                .last()
+                .map(|item| item.text.clone())
+                .unwrap_or_default()
+        };
+        let file = temp.path().join("arko").join("context-windows.json");
+
+        harness.context_window_command("872k");
+        let text = said(&harness);
+        for line in [
+            format!("{name}'s context window on the ChatGPT login is now 872k, for every session."),
+            "The main agent now hands over at 762,800 tokens of input.".into(),
+            "/handover-at takes up to 828,400 on it.".into(),
+        ] {
+            assert!(text.contains(&line), "{text}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            format!("{{\n  \"{id}\": 872000\n}}\n")
+        );
+        assert_eq!(harness.client.max_input_tokens(&model).await, Some(872_000));
+        assert_eq!(sizes(&harness), (762_800, 828_400));
+        assert_eq!(harness.handover.threshold().get(), None);
+        assert_eq!(harness.settings.main_handover_at, None);
+
+        // A size set with /handover-at stays as it was.
+        harness.set_handover_at(500_000);
+        harness.context_window_command(&format!("{id} 600k"));
+        assert_eq!(sizes(&harness), (500_000, 570_000));
+        harness.context_window_command(&format!("{id} 2m"));
+        let text = said(&harness);
+        assert!(
+            text.contains("is now 872k, the most it takes, for every session."),
+            "{text}"
+        );
+        assert_eq!(sizes(&harness), (500_000, 828_400));
+        harness.handover.threshold().set(None);
+        harness.context_window_command(&format!("{id} default"));
+        let text = said(&harness);
+        assert!(text.contains("is back to its default, 272k"), "{text}");
+        assert!(
+            text.contains("The main agent now hands over at 222,800 tokens of input."),
+            "{text}"
+        );
+        assert_eq!(sizes(&harness), (222_800, 258_400));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{}\n");
+        assert_eq!(harness.client.max_input_tokens(&model).await, Some(272_000));
+
+        for (argument, refused) in [
+            ("100k", "goes from 272k to 872k."),
+            ("opus 500k", "isn't an OpenAI model"),
+            ("gpt-5.5-2026-04-23 400k", "can't be raised"),
+        ] {
+            harness.context_window_command(argument);
+            let text = said(&harness);
+            assert!(text.contains(refused), "{argument}: {text}");
+        }
+        harness.context_window_command("");
+        let text = said(&harness);
+        assert!(
+            text.contains(&format!(
+                "{name}'s context window on the ChatGPT login is 272k, and goes up to 872k."
+            )),
+            "{text}"
+        );
+    }
+
     /// What `harness`'s agents are built from, meaning its settings, without MCP
     /// servers, skills or indexes.
     fn agent_settings_of(harness: &Harness) -> AgentSettings<'_> {
@@ -7658,7 +7872,8 @@ pub(crate) mod tests {
             client
                 .has_provider(&arko_ai::Provider::OpenAI)
                 .then_some(providers::OpenAiAuth::ApiKey),
-        );
+        )
+        .with_windows(client.chatgpt_windows().clone());
         let settings = Settings {
             openai_auth: openai.get(),
             ..Settings::for_test(&workspace, &luna)

@@ -489,6 +489,8 @@ impl Engine {
             Some(root) => root.clone(),
             None => session::data_root()?,
         };
+        // The context windows raised on the ChatGPT login, for every session.
+        let windows = crate::context_window::read(&root);
         // The keyring is read afresh before anything asks for a key, for a
         // key changed in its own tool. It may wait (for the user to unlock
         // it), so not on this task's thread. Keys an earlier Arko kept in
@@ -691,7 +693,7 @@ impl Engine {
                 if options.model.is_none() && default_model(&options).is_none() {
                     prompter.need_credentials(&Need::Any).await?;
                 }
-                let (mut settings, note) = new_settings(&options, prompter.as_ref())?;
+                let (mut settings, note) = new_settings(&options, &windows, prompter.as_ref())?;
                 model_note = note;
                 let notes = providers::check_openrouter(
                     &mut settings,
@@ -771,7 +773,10 @@ impl Engine {
         if reached.is_some() || !settings.has_openai_model() {
             settings.openai_auth = reached;
         }
-        let openai_way = providers::OpenAiWay::new(reached);
+        // The session and its model client go by one set of windows.
+        client.chatgpt_windows().replace(windows.all());
+        let openai_way =
+            providers::OpenAiWay::new(reached).with_windows(client.chatgpt_windows().clone());
         let mut provider_setup = providers::Setup::new(openai_way.clone());
         provider_setup.antigravity.helper_command = options.antigravity_helper.clone();
         {

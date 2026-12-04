@@ -429,7 +429,7 @@ pub(crate) fn handover_for(basis: &Basis, model: &Model) -> Option<usize> {
         .is_ok_and(|session| providers::model_name(&session) == name);
     match same_model {
         true => basis.worker.handover_at,
-        false => Some(agents::default_handover(
+        false => Some(agents::configured_handover(
             model,
             basis.providers.openai_auth.get(),
         )),

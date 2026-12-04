@@ -144,10 +144,12 @@ pub(crate) async fn client_asking(
     }
 }
 
-/// A new session's settings, as `options` choose them, and why it doesn't run
-/// the last session's models, if Arko chose others.
+/// A new session's settings, as `options` choose them, with the context
+/// windows `windows` on the ChatGPT login, and why it doesn't run the last
+/// session's models, if Arko chose others.
 pub(crate) fn new_settings(
     options: &Options,
+    windows: &arko_ai::ChatGptWindows,
     prompter: &dyn Prompter,
 ) -> Result<(Settings, Option<String>), String> {
     let workspace = workspace(options)?;
@@ -212,10 +214,10 @@ pub(crate) fn new_settings(
             Some(tokens) => Some(
                 model
                     .as_ref()
-                    .and_then(|model| agents::max_handover(model, openai_auth))
+                    .and_then(|model| agents::max_handover(model, openai_auth, windows))
                     .map_or(tokens, |most| tokens.min(most)),
             ),
-            None => model.map(|model| agents::default_handover(&model, openai_auth)),
+            None => model.map(|model| agents::configured_handover(&model, openai_auth)),
         }
     };
     let handover_at = |id: &str| handover_for(id, options.handover_at);

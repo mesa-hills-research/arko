@@ -14,7 +14,11 @@ fn settings(name: &str, effort: Effort) -> ModelSettings {
         effort,
         fast: false,
         cache_1h: false,
-        handover_at: Some(crate::agents::default_handover(&model, None)),
+        handover_at: Some(crate::agents::default_handover(
+            &model,
+            None,
+            &arko_ai::ChatGptWindows::default(),
+        )),
     }
 }
 

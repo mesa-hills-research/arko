@@ -407,7 +407,13 @@ impl Harness {
             settings.openai_auth = self.openai_auth();
         }
         let old_main = settings.main.clone();
-        settings.main = switched(&old_main, model, effort, settings.openai_auth);
+        settings.main = switched(
+            &old_main,
+            model,
+            effort,
+            settings.openai_auth,
+            self.providers.openai_auth.windows(),
+        );
         if follow {
             let worker_effort = if settings.worker.effort == old_main.effort {
                 effort
@@ -456,7 +462,13 @@ impl Harness {
                 if model.provider == Provider::OpenAI && settings.openai_auth.is_none() {
                     settings.openai_auth = self.openai_auth();
                 }
-                switched(&settings.worker, model, effort, settings.openai_auth)
+                switched(
+                    &settings.worker,
+                    model,
+                    effort,
+                    settings.openai_auth,
+                    self.providers.openai_auth.windows(),
+                )
             }
             None => settings.main.clone(),
         };
@@ -712,16 +724,17 @@ fn switched(
     model: &Model,
     effort: Effort,
     openai_auth: Option<OpenAiAuth>,
+    windows: &arko_ai::ChatGptWindows,
 ) -> ModelSettings {
     let old_model = providers::resolve_model(&old.model).ok();
     let default_before = old_model
         .as_ref()
-        .map(|model| agents::default_handover(model, openai_auth));
+        .map(|model| agents::configured_handover(model, openai_auth));
     let handover_at = match old.handover_at {
         Some(at) if Some(at) != default_before => {
-            Some(agents::max_handover(model, openai_auth).map_or(at, |most| at.min(most)))
+            Some(agents::max_handover(model, openai_auth, windows).map_or(at, |most| at.min(most)))
         }
-        _ => Some(agents::default_handover(model, openai_auth)),
+        _ => Some(agents::configured_handover(model, openai_auth)),
     };
     let wants_long = old.cache_1h
         || crate::credentials::switch(crate::credentials::CACHE_1H)
@@ -808,7 +821,13 @@ mod tests {
             handover_at: Some(950_000),
         };
         let gemini = providers::resolve_model("gemini").unwrap();
-        let on_gemini = switched(&opus, &gemini, Effort::High, None);
+        let on_gemini = switched(
+            &opus,
+            &gemini,
+            Effort::High,
+            None,
+            &arko_ai::ChatGptWindows::default(),
+        );
         assert_eq!(on_gemini.model, "gemini-4-carbon");
         assert!(!on_gemini.fast, "Gemini has no fast mode");
         assert!(!on_gemini.cache_1h, "nor a long cache");
@@ -819,17 +838,42 @@ mod tests {
             &providers::resolve_model("opus").unwrap(),
             Effort::Xhigh,
             None,
+            &arko_ai::ChatGptWindows::default(),
         );
         assert_eq!(back.handover_at, Some(950_000));
         let cc = providers::resolve_model("cc:opus").unwrap();
-        let on_cc = switched(&opus, &cc, Effort::Xhigh, None);
+        let on_cc = switched(
+            &opus,
+            &cc,
+            Effort::Xhigh,
+            None,
+            &arko_ai::ChatGptWindows::default(),
+        );
         assert!(on_cc.fast);
         assert!(on_cc.cache_1h, "Claude Code takes a cache lifetime too");
         // OpenAI keeps it for 12 hours on an API key, and has none to choose
         // on the ChatGPT login.
         let sol = providers::resolve_model("sol").unwrap();
-        assert!(switched(&opus, &sol, Effort::High, Some(OpenAiAuth::ApiKey)).cache_1h);
-        assert!(!switched(&opus, &sol, Effort::High, Some(OpenAiAuth::ChatGpt)).cache_1h);
+        assert!(
+            switched(
+                &opus,
+                &sol,
+                Effort::High,
+                Some(OpenAiAuth::ApiKey),
+                &arko_ai::ChatGptWindows::default()
+            )
+            .cache_1h
+        );
+        assert!(
+            !switched(
+                &opus,
+                &sol,
+                Effort::High,
+                Some(OpenAiAuth::ChatGpt),
+                &arko_ai::ChatGptWindows::default()
+            )
+            .cache_1h
+        );
         assert_eq!(on_cc.handover_at, Some(950_000));
         // A size given (--handover-at) stays, up to 95% of what the new
         // model accepts.
@@ -838,7 +882,14 @@ mod tests {
             ..opus.clone()
         };
         assert_eq!(
-            switched(&given, &gemini, Effort::High, None).handover_at,
+            switched(
+                &given,
+                &gemini,
+                Effort::High,
+                None,
+                &arko_ai::ChatGptWindows::default()
+            )
+            .handover_at,
             Some(123_000)
         );
         let large = ModelSettings {
@@ -846,10 +897,17 @@ mod tests {
             ..opus
         };
         let luna = providers::resolve_model("luna").unwrap();
-        let most = agents::max_handover(&luna, None).unwrap();
+        let most = agents::max_handover(&luna, None, &arko_ai::ChatGptWindows::default()).unwrap();
         assert!(most < 900_000);
         assert_eq!(
-            switched(&large, &luna, Effort::High, None).handover_at,
+            switched(
+                &large,
+                &luna,
+                Effort::High,
+                None,
+                &arko_ai::ChatGptWindows::default()
+            )
+            .handover_at,
             Some(most)
         );
     }
