@@ -83,6 +83,7 @@ the model offers it (else Daybreak Red), and the standard treatment while Daybre
 |---|---|---|
 | Daybreak and standard | Daybreak | standard |
 | standard only | The turn ends before the request is sent. | standard |
+| Daybreak only | Daybreak | No program |
 | nothing | No program, said once per model | No program |
 
 Which models offer Daybreak depends on the login and may change. Workers go by the setting too,
@@ -90,8 +91,10 @@ each on its own model.
 
 The setting is kept in `daybreak.json` in Arko's folder. The session you change it in goes by it
 from its next request, and other sessions when they open again. Arko reads the catalog when a
-session opens, again every five minutes, and when a response says it changed. A catalog that
-doesn't answer within five seconds leaves the programs unknown until the next try.
+session opens, and again when a request finds it over five minutes old or a response says it
+changed. A catalog that fails or doesn't answer within five seconds leaves the programs unknown
+until the next try. When an earlier catalog was read, requests still name the standard treatment
+by it, but never Daybreak.
 
 ## In an app
 
