@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.25.1 (2026-12-04)
+
+- Arko builds with pin-project-lite 0.2.19. Its author yanked every earlier version, since their
+  macro accepted input that could break the pinning drop guarantee.
+
 ## 0.25.0 (2026-12-03)
 
 ### The web page
