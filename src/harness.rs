@@ -3891,9 +3891,6 @@ impl Harness {
         }
     }
 
-    /// `/monitor-wakes` says how long after the user's last message a monitor's
-    /// warning before it ends still wakes the agent, and with a time (or
-    /// `always`, or `off`), sets it.
     /// Turns Daybreak on or off (`/daybreak on|off`), or says whether it is
     /// on. The session's agents go by it from their next request, and the
     /// sessions opened from now on go by it too.
@@ -3963,6 +3960,9 @@ impl Harness {
         });
     }
 
+    /// `/monitor-wakes` says how long after the user's last message a monitor's
+    /// warning before it ends still wakes the agent, and with a time (or
+    /// `always`, or `off`), sets it.
     pub(crate) fn monitor_wakes_command(&mut self, argument: &str) {
         let now = self.settings.monitor_wakes;
         if argument.is_empty() {
