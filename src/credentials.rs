@@ -26,7 +26,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 #[cfg(feature = "tui")]
-#[cfg(feature = "tui")]
 use rustyline::completion::{Completer, FilenameCompleter, Pair};
 #[cfg(feature = "tui")]
 use rustyline::config::Configurer;
