@@ -160,7 +160,7 @@ dependencies = [
 
 [[package]]
 name = "arko-tui"
-version = "0.25.1"
+version = "0.26.0"
 dependencies = [
  "apple-native-keyring-store",
  "arboard",
