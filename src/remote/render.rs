@@ -2343,8 +2343,20 @@ const ERROR_WRAPPERS_NAMING: &[(&str, &str)] = &[
     ("LLM rate limit (attempt ", "). "),
     ("LLM capacity error (attempt ", "). "),
     ("Model response not usable (attempt ", "): "),
-    ("Provider error (status ", "): "),
 ];
+
+/// The text after the wrapper older versions put in front of a provider's
+/// error, with Rust's debug text ("Provider error (status Some(400), code
+/// None): "), when `text` starts with it. A provider's own words that
+/// happen to say "Provider error" aren't a wrapper.
+fn after_legacy_provider(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix("Provider error (status ")?;
+    if !(rest.starts_with("None, code ") || rest.starts_with("Some(")) {
+        return None;
+    }
+    let (facts, after) = rest.split_once("): ")?;
+    facts.contains(", code ").then_some(after)
+}
 
 /// What a failed request's `error` says, without the wrappers in front of
 /// it ([`ERROR_WRAPPERS`]), and where the provider's error is a JSON body,
@@ -2367,6 +2379,9 @@ pub fn error_words(error: &str) -> String {
                 rest = inner.trim_start();
             }
         }
+        if let Some(inner) = after_legacy_provider(rest) {
+            rest = inner.trim_start();
+        }
         // "Agent 'main' paused, awaiting error-recovery approval
         // (usage_limit): …"
         if let Some((_, inner)) = rest
@@ -2387,10 +2402,12 @@ pub fn error_words(error: &str) -> String {
     }
     let rest = rest.trim();
     // A provider's error after words of Arko's own ("Usage limit reached
-    // (resets in about 15 min). Provider error (…): …") keeps them.
-    const PROVIDER: &str = "Provider error (status ";
-    if let Some(at) = rest.find(PROVIDER).filter(|at| *at > 0)
-        && let Some((_, error)) = rest[at + PROVIDER.len()..].split_once("): ")
+    // (resets in about 15 min). Provider error (…): …"), as older versions
+    // said it, keeps them.
+    if let Some((at, error)) = rest
+        .match_indices("Provider error (status ")
+        .filter(|(at, _)| *at > 0)
+        .find_map(|(at, _)| after_legacy_provider(&rest[at..]).map(|error| (at, error)))
     {
         let error = provider_message(error).unwrap_or_else(|| error.to_string());
         return format!("{}{error}", &rest[..at]);
@@ -2510,6 +2527,14 @@ mod tests {
         let limit = "Usage limit reached (resets in about 2 h). Waiting 2 h before retrying. You've hit your limit.";
         assert_eq!(error_words(limit), limit);
         assert_eq!(error_words("Agent error: "), "");
+        // An error as it reads now stays whole, also where the provider's
+        // own words name a "Provider error".
+        let quoted = "OpenAI request failed (status 400): The upstream returned \u{201c}Provider error (status 402): credits exhausted\u{201d}.";
+        assert_eq!(error_words(quoted), quoted);
+        let failed = format!("Agent error: Task Execution Error: {quoted}");
+        assert_eq!(error_words(&failed), quoted);
+        let flagged = "OpenAI refused the request (cyber_policy): This content was flagged. It wasn't retried, since a retry would fail the same way.";
+        assert_eq!(error_words(flagged), flagged);
     }
 
     /// A call a code run's code made keeps where its line names its file,
