@@ -1,6 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.26.0 (2026-12-04)
+
+### Context window on the ChatGPT login
+
+- `/context-window` raises an OpenAI model's context window on the ChatGPT login, as Codex's
+  `model_context_window` does, up to the most Codex allows for it, which is 872k tokens on GPT-5.6
+  and GPT-6 models. `/context-window gpt-6-astra max` raises GPT-6 Astra's, `/context-window 600k`
+  the main agent's model's, and `default` goes back. `/context-window` alone lists them. A window
+  you raise holds for every session, and sessions already open take it when they open again.
+- The default handover size follows the window, 90% of it less 22k, so GPT-6 Astra hands over at
+  762,800 tokens with an 872k window. `/handover-at` takes up to 95% of the window, and a size set
+  with it or with `--handover-at` stays as you set it. The overflow guard and the context shown go
+  by the window too.
+- In the terminal, `/settings` has the main agent's window under Handover. See
+  [docs/chatgpt-logins.md](docs/chatgpt-logins.md#context-window).
 
 ### Daybreak
 
