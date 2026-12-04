@@ -6131,18 +6131,8 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].text, format!("stopped ({reason})"));
         assert!(rows[0].stop);
-        feed.worker_restored(
-            "r2",
-            "Count",
-            WorkerState::Stopped,
-            None,
-            Some(&reason),
-            0,
-            0,
-            0,
-        );
         assert_eq!(
-            feed.worker_summary("r2").unwrap().error.as_deref(),
+            feed.worker_summary("r1").unwrap().error.as_deref(),
             Some(reason.as_str())
         );
     }
@@ -9213,16 +9203,36 @@ mod tests {
         assert_eq!(items(&feed)[0].kind, Kind::WorkerLine);
     }
 
-    /// A restored worker that failed has the saved reason as its error, and
-    /// one that stopped, whose record holds why, does not.
     #[test]
-    fn a_restored_worker_that_failed_keeps_its_saved_error() {
+    fn a_restored_worker_keeps_its_saved_error() {
         let feed = Feed::new("main");
-        let why = Some("the model refused");
-        feed.worker_restored("r1", "Review", WorkerState::Failed, None, why, 5, 0, 0);
-        feed.worker_restored("r2", "Count", WorkerState::Stopped, None, why, 5, 0, 0);
+        let failed = "the model refused";
+        let stopped = "Claude Code could not authenticate: OAuth session expired";
+        feed.worker_restored(
+            "r1",
+            "Review",
+            WorkerState::Failed,
+            None,
+            Some(failed),
+            5,
+            0,
+            0,
+        );
+        feed.worker_restored(
+            "r2",
+            "Count",
+            WorkerState::Stopped,
+            None,
+            Some(stopped),
+            5,
+            0,
+            0,
+        );
         let errors: Vec<Option<String>> = feed.workers().into_iter().map(|w| w.error).collect();
-        assert_eq!(errors, [Some("the model refused".to_string()), None]);
+        assert_eq!(
+            errors,
+            [Some(failed.to_string()), Some(stopped.to_string())]
+        );
     }
 
     /// A busy worker's summary goes out a few times a second, and its

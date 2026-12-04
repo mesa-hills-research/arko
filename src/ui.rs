@@ -1226,7 +1226,11 @@ impl EventPrinter {
                             words: error_text(&message),
                             limit: None,
                         });
-                        if requires_approval_to_retry && let Some(held) = self.held.pop() {
+                        // A worker's stop can say the error in its own line.
+                        if main
+                            && requires_approval_to_retry
+                            && let Some(held) = self.held.pop()
+                        {
                             self.print_held(held);
                         }
                     }
@@ -3319,6 +3323,7 @@ mod tests {
             sent_at: None,
         }));
         printer.event(worker(failed()));
+        printer.flush_held();
         let lines = printed.0.lock().unwrap().clone();
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(lines[0].ends_with(words), "{lines:?}");
