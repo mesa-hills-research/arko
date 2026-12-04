@@ -801,27 +801,46 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 .to_string(),
             ),
             SettingsRow::ContextWindow => {
-                let window = app.reading.settings.chatgpt_window.clone();
-                let (tokens, info) = window.map_or((0, String::new()), |window| {
-                    (
-                        window.tokens,
-                        format!(
-                            "What {} takes on the ChatGPT login, in every session, {} by default and up to {}. The handover size follows it unless you set one.",
-                            crate::providers::short_model_name(&window.model),
-                            crate::handover::shown(window.default),
-                            crate::handover::shown(window.max),
-                        ),
-                    )
-                });
+                let window = app.reading.settings.chatgpt_window.clone().unwrap_or(
+                    crate::remote::WindowSetting {
+                        model: String::new(),
+                        tokens: 0,
+                        default: 0,
+                        max: 0,
+                    },
+                );
+                // An arrow shows only where a step goes, and its cell stays
+                // at the ends so the size doesn't move.
+                let arrow = |glyph: &str, goes: bool| {
+                    let glyph = glyphs::render(glyph);
+                    match goes {
+                        true => glyph.to_string(),
+                        false => " ".repeat(glyph.chars().count()),
+                    }
+                };
                 (
                     "Handover",
                     "Context window",
                     vec![
-                        Span::styled(format!("{} ", glyphs::render("←")), theme.dim()),
-                        Span::styled(format!(" {} ", crate::handover::shown(tokens)), theme.chosen()),
-                        Span::styled(format!(" {}", glyphs::render("→")), theme.dim()),
+                        Span::styled(
+                            format!("{} ", arrow("←", window.tokens > window.default)),
+                            theme.dim(),
+                        ),
+                        Span::styled(
+                            format!(" {} ", crate::handover::shown(window.tokens)),
+                            theme.chosen(),
+                        ),
+                        Span::styled(
+                            format!(" {}", arrow("→", window.tokens < window.max)),
+                            theme.dim(),
+                        ),
                     ],
-                    info,
+                    format!(
+                        "What {} takes on the ChatGPT login, in every session, {} by default and up to {}. The handover size follows it unless you set one.",
+                        crate::providers::short_model_name(&window.model),
+                        crate::handover::shown(window.default),
+                        crate::handover::shown(window.max),
+                    ),
                 )
             }
             SettingsRow::Background => (
