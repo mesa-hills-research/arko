@@ -41,6 +41,10 @@
 - A provider's message that quotes "Provider error (status ...)" stays as it is, where those
   words were taken out.
 
+### Dictation
+
+- On Linux, dictation records through PipeWire or PulseAudio and builds without audio development packages.
+
 ### Fixes
 
 - Code that throws with calls it didn't wait for ends with its own error. It could end as a runner

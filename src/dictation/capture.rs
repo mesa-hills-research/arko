@@ -1,7 +1,5 @@
-//! Audio capture behind an interface of Arko's own, so the microphone crate
-//! (cpal) can be replaced. [`open`] starts a [`Source`] and hands its audio,
-//! mono at the source's own rate, to a callback until the [`Capture`] is
-//! dropped. A source that fails once started says why, once.
+//! [`open`] hands mono audio and its rate to a callback until the [`Capture`]
+//! is dropped. A source that fails after starting says why once.
 
 use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -16,16 +14,34 @@ pub type OnFailure = Box<dyn FnMut(String) + Send>;
 
 /// A source being recorded, until dropped.
 pub struct Capture {
-    /// Dropped to stop the capture's thread.
-    _stop: mpsc::Sender<()>,
+    _source: Recording,
+}
+
+enum Recording {
+    Microphone { _stream: capta::Capture },
+    File { _stop: mpsc::Sender<()> },
 }
 
 /// Starts recording `source` into `on_audio`.
-pub fn open(source: &Source, on_audio: OnAudio, on_failure: OnFailure) -> Result<Capture, String> {
-    match source {
-        Source::Microphone => microphone(on_audio, on_failure),
-        Source::File(path) => wav_file(path, on_audio),
-    }
+pub fn open(
+    source: &Source,
+    on_audio: OnAudio,
+    mut on_failure: OnFailure,
+) -> Result<Capture, String> {
+    let recording = match source {
+        Source::Microphone => {
+            let stream = capta::open(&capta::Options::default(), on_audio, move |error| {
+                log::warn!("microphone: {error}");
+                on_failure(error.to_string());
+            })
+            .map_err(|error| format!("Couldn't open the microphone ({error})."))?;
+            Recording::Microphone { _stream: stream }
+        }
+        Source::File(path) => Recording::File {
+            _stop: wav_file(path, on_audio)?,
+        },
+    };
+    Ok(Capture { _source: recording })
 }
 
 /// The length of the pieces a WAV file is played in.
@@ -34,7 +50,7 @@ const PIECE: Duration = Duration::from_millis(20);
 /// Plays a WAV file in real time, in 20 ms pieces, then silence, as a
 /// microphone would. Each piece ends where 20 ms more of the file does, so
 /// a rate that 50 doesn't divide keeps time.
-fn wav_file(path: &Path, mut on_audio: OnAudio) -> Result<Capture, String> {
+fn wav_file(path: &Path, mut on_audio: OnAudio) -> Result<mpsc::Sender<()>, String> {
     let audio = speech::wav::read(path).map_err(|error| match error {
         // (It names the file.)
         speech::Error::Io { .. } => format!("{error}."),
@@ -70,106 +86,7 @@ fn wav_file(path: &Path, mut on_audio: OnAudio) -> Result<Capture, String> {
             }
         })
         .map_err(|error| format!("Couldn't start recording ({error})."))?;
-    Ok(Capture { _stop: stop })
-}
-
-/// Records the default microphone at its own rate and sample format, mixed
-/// to mono. The stream lives on a thread of its own, since cpal's isn't
-/// `Send` on every system.
-fn microphone(on_audio: OnAudio, on_failure: OnFailure) -> Result<Capture, String> {
-    let (stop, stopped) = mpsc::channel::<()>();
-    let (ready, started) = mpsc::channel::<Result<(), String>>();
-    std::thread::Builder::new()
-        .name("arko-microphone".into())
-        .spawn(move || {
-            use cpal::traits::StreamTrait;
-            let stream = match input_stream(on_audio, on_failure) {
-                Ok(stream) => stream,
-                Err(error) => {
-                    let _ = ready.send(Err(error));
-                    return;
-                }
-            };
-            if let Err(error) = stream.play() {
-                let _ = ready.send(Err(format!("Couldn't start the microphone ({error}).")));
-                return;
-            }
-            let _ = ready.send(Ok(()));
-            // Until the capture is dropped.
-            let _ = stopped.recv();
-        })
-        .map_err(|error| format!("Couldn't start recording ({error})."))?;
-    started
-        .recv()
-        .unwrap_or_else(|_| Err("The microphone stopped.".into()))?;
-    Ok(Capture { _stop: stop })
-}
-
-fn input_stream(on_audio: OnAudio, on_failure: OnFailure) -> Result<cpal::Stream, String> {
-    use cpal::SampleFormat as F;
-    use cpal::traits::{DeviceTrait, HostTrait};
-    let device = cpal::default_host()
-        .default_input_device()
-        .ok_or("No microphone found.")?;
-    let config = device
-        .default_input_config()
-        .map_err(|error| format!("Couldn't open the microphone ({error})."))?;
-    let format = config.sample_format();
-    let config: cpal::StreamConfig = config.into();
-    let device = &device;
-    let config = &config;
-    match format {
-        F::F32 => build::<f32>(device, config, on_audio, on_failure),
-        F::F64 => build::<f64>(device, config, on_audio, on_failure),
-        F::I8 => build::<i8>(device, config, on_audio, on_failure),
-        F::I16 => build::<i16>(device, config, on_audio, on_failure),
-        F::I32 => build::<i32>(device, config, on_audio, on_failure),
-        F::I64 => build::<i64>(device, config, on_audio, on_failure),
-        F::U8 => build::<u8>(device, config, on_audio, on_failure),
-        F::U16 => build::<u16>(device, config, on_audio, on_failure),
-        F::U32 => build::<u32>(device, config, on_audio, on_failure),
-        F::U64 => build::<u64>(device, config, on_audio, on_failure),
-        other => Err(format!(
-            "The microphone's sample format ({other}) isn't supported."
-        )),
-    }
-}
-
-fn build<T>(
-    device: &cpal::Device,
-    config: &cpal::StreamConfig,
-    mut on_audio: OnAudio,
-    on_failure: OnFailure,
-) -> Result<cpal::Stream, String>
-where
-    T: cpal::SizedSample,
-    f32: cpal::FromSample<T>,
-{
-    use cpal::traits::DeviceTrait;
-    let channels = config.channels.max(1) as usize;
-    let rate = config.sample_rate.0;
-    let mut mono = Vec::new();
-    // (Told once, when the microphone is gone or its stream broke.)
-    let mut on_failure = Some(on_failure);
-    device
-        .build_input_stream(
-            config,
-            move |data: &[T], _: &cpal::InputCallbackInfo| {
-                mono.clear();
-                mono.extend(data.chunks(channels).map(|frame| {
-                    frame.iter().map(|s| s.to_sample::<f32>()).sum::<f32>() / frame.len() as f32
-                }));
-                on_audio(&mono, rate);
-            },
-            move |error| {
-                log::warn!("microphone: {error}");
-                if let Some(mut tell) = on_failure.take() {
-                    tell(error.to_string());
-                }
-            },
-            None,
-        )
-        .map_err(|error| format!("Couldn't open the microphone ({error})."))
+    Ok(stop)
 }
 
 #[cfg(test)]
