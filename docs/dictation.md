@@ -148,9 +148,9 @@ Dictation is in builds with the `dictation` feature.
 cargo install --path . --features dictation
 ```
 
-It needs Rust 1.97 or later, and on Linux the microphone needs ALSA's headers (`libasound2-dev`
-on Debian and Ubuntu, `alsa-lib-devel` on Fedora). `ARKO_DICTATION_WAV=clip.wav` records from a
-WAV file, played in real time, in place of the microphone.
+Builds with dictation need Rust 1.97 or later. On Linux, the microphone needs PulseAudio or
+PipeWire with `pipewire-pulse`. `ARKO_DICTATION_WAV=clip.wav` plays a WAV file in real time in
+place of the microphone.
 
 An app opens a dictation with `arko::dictation::DictationService::shared`, giving it a `Sink` that
 takes the events to the recording client, and hands it audio with `Dictation::push` or

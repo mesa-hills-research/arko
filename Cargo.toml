@@ -54,9 +54,8 @@ testing = []
 # process with Sandbolt. Without it, run_code says this build has no code
 # mode.
 code-mode = ["dep:sandbolt", "dep:windows-sys"]
-# Dictation (/dictate, Ctrl+R) covers speech recognized on this computer, and the
-# microphone. It needs Rust 1.97, and ALSA's headers on Linux.
-dictation = ["dep:speech", "dep:cpal"]
+# On-device dictation through the microphone (/dictate, Ctrl+R). It needs Rust 1.97.
+dictation = ["dep:speech", "dep:capta"]
 
 [dependencies]
 # The framework, from crates.io. CONTRIBUTING.md shows how to build against
@@ -73,10 +72,9 @@ arboard = { version = "3.6.1", default-features = false, features = ["wayland-da
 # The remote web page's server (--remote), with HTTP/1.1, JSON and SSE only.
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"], optional = true }
 base64 = "0.22.1"
+capta = { version = "=0.2.0", optional = true }
 chrono = { version = "0.4.38", features = ["serde"] }
 clap = { version = "4.5", features = ["derive"], optional = true }
-# The microphone, for dictation (ALSA on Linux, CoreAudio, WASAPI).
-cpal = { version = "0.15.3", optional = true }
 # The user's standard folders, by the system's own lookup (XDG user dirs on
 # Linux, Known Folders on Windows), for telling a general folder from a
 # project.
