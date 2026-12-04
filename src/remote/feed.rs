@@ -1750,7 +1750,7 @@ fn failed_words(error: &str) -> String {
     let error = render::error_words(&crate::providers::explain_error(error));
     match error.is_empty() {
         true => "failed".to_string(),
-        false => format!("failed ({})", render::cut(&error, 600)),
+        false => format!("failed ({})", crate::ui::error_text(&error)),
     }
 }
 
@@ -2953,7 +2953,7 @@ impl Feed {
                 _ => {
                     let words = |message: &str| {
                         let words = render::error_words(&crate::providers::explain_error(message));
-                        render::cut(&words, 600)
+                        crate::ui::error_text(&words)
                     };
                     let warning = state
                         .failures
@@ -3987,7 +3987,7 @@ impl Feed {
                 true => "The turn failed.".to_string(),
                 false => format!(
                     "The turn failed. {}",
-                    render::cut(&crate::ui::sentence(&words), 600)
+                    crate::ui::error_text(&crate::ui::sentence(&words))
                 ),
             }
         };

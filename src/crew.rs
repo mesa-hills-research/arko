@@ -1716,7 +1716,17 @@ impl Crew {
             SubagentEventKind::Finished { summary } => {
                 Some(format!("{name} reported. {}", ui::cut(&summary, 180)))
             }
-            SubagentEventKind::Failed { error } => Some(format!("{name} failed ({error})")),
+            SubagentEventKind::Failed { error } => {
+                let words = ui::error_text(&crate::remote::error_words(
+                    &crate::providers::explain_error(&error),
+                ));
+                // The error that ended the run, when it printed, says why.
+                if words.is_empty() || !self.setup.output.first_error(event.run_id, &words) {
+                    Some(format!("{name} failed"))
+                } else {
+                    Some(format!("{name} failed ({words})"))
+                }
+            }
             SubagentEventKind::Stopped { reason, .. } => Some(format!("{name} stopped ({reason})")),
             SubagentEventKind::WorkspaceRemoved => Some(format!("{name} worktree removed")),
             _ => None,
