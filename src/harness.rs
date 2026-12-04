@@ -12841,6 +12841,62 @@ pub(crate) mod tests {
         managers.shutdown().await;
     }
 
+    #[tokio::test]
+    async fn the_next_message_resumes_claude_code_after_an_expired_login() {
+        let temp = tempfile::tempdir().unwrap();
+        let fake = temp.path().join("fake");
+        std::fs::create_dir_all(&fake).unwrap();
+        let script = serde_json::json!([
+            [{"api_error": "authentication_failed", "text": "OAuth session expired", "status": 401}],
+            [{"tool": "mcp__arko__complete_task", "input": {"summary": "Continued."}}],
+        ]);
+        std::fs::write(fake.join("script.json"), script.to_string()).unwrap();
+        let (mut harness, mut inputs, _sender) = harness(temp.path(), LLMClient::new(), false);
+        let cc = ModelSettings {
+            model: "cc:claude-opus-5-5".into(),
+            effort: Effort::High,
+            fast: false,
+            cache_1h: false,
+            handover_at: None,
+        };
+        let managers = on_models(&mut harness, &cc, &cc, &fake_claude_code(&fake));
+
+        let end = harness
+            .turn(Prompt::User("Count the files.".into()), &mut inputs)
+            .await;
+        assert!(matches!(end, TurnEnd::Failed));
+        let (log, argv) = fake_log(&fake);
+        assert_eq!(
+            log.iter().filter(|entry| entry["event"] == "user").count(),
+            1
+        );
+        let session = argv
+            .iter()
+            .find_map(|arg| arg.strip_prefix("--session-id="))
+            .unwrap();
+        let end = harness
+            .turn(Prompt::User("I signed in again.".into()), &mut inputs)
+            .await;
+        assert!(matches!(end, TurnEnd::Answered));
+        assert_eq!(summary(&harness), "Continued.");
+        let (log, _) = fake_log(&fake);
+        assert!(log.iter().any(|entry| {
+            entry["event"] == "argv"
+                && entry["argv"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&serde_json::json!(format!("--resume={session}")))
+        }));
+        assert!(log.iter().any(|entry| {
+            entry["event"] == "user"
+                && entry["text"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("I signed in again."))
+        }));
+        harness.crew.as_ref().unwrap().shutdown().await;
+        managers.shutdown().await;
+    }
+
     /// A turn on a Claude Code model (`cc:opus`), through arko's scripted
     /// stand-in for the `claude` CLI. The CLI is offered Arko's own tools and
     /// none of Claude Code's, Arko's shell runs the command and its guard

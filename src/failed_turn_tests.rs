@@ -36,9 +36,8 @@ fn notices(feed: &remote::Feed, agent: &str) -> Vec<(Option<remote::Level>, Stri
         .collect()
 }
 
-/// A turn whose request the provider refuses says so in one row, the
-/// provider's words after "The turn failed.", and says what the next
-/// message does.
+/// A request the provider rejects shows its error once. The next message
+/// can continue the turn in the same conversation.
 #[tokio::test]
 async fn a_failed_turn_shows_its_error_once() {
     let server = ModelServer::start(Arc::new(|_, _| Box::pin(async { refused() }))).await;
@@ -53,17 +52,9 @@ async fn a_failed_turn_shows_its_error_once() {
     assert!(matches!(end, TurnEnd::Failed));
     assert_eq!(
         notices(&harness.feed, remote::MAIN_AGENT),
-        [
-            (
-                Some(remote::Level::Error),
-                format!("The turn failed. {}", refused_words())
-            ),
-            (
-                Some(remote::Level::Info),
-                "This conversation can't go on, so your next message starts it over, without what was said before.".to_string()
-            ),
-        ]
+        [(Some(remote::Level::Error), format!("The turn failed. {}", refused_words()))]
     );
+    assert!(matches!(&harness.conversation, Conversation::Answered(run) if run.status == AgentRunStatus::Paused));
 }
 
 /// A request the provider turns away for a moment and that goes through
