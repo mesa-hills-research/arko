@@ -784,7 +784,17 @@ pub async fn print_events(
                     if let Some(feed) = &feed {
                         feed.event(&event, label.as_deref());
                     }
-                    printer.event(event);
+                    // The board reports why a worker stopped. If it retries
+                    // instead, the retry or usage limit has its own notice.
+                    let worker_pause = matches!(&event.event, AgentEvent::ErrorEncountered {
+                        requires_approval_to_retry: true, tool_call_id: None, ..
+                    }) && event.agent_name != MAIN
+                        && workflow.as_ref().and_then(std::sync::Weak::upgrade).is_some_and(|workflow|
+                            workflow.subagents().iter().any(|run| run.run_id == event.agent_run_id)
+                        );
+                    if !worker_pause {
+                        printer.event(event);
+                    }
                 }
                 None => break,
             },
@@ -1226,11 +1236,7 @@ impl EventPrinter {
                             words: error_text(&message),
                             limit: None,
                         });
-                        // A worker's stop can say the error in its own line.
-                        if main
-                            && requires_approval_to_retry
-                            && let Some(held) = self.held.pop()
-                        {
+                        if requires_approval_to_retry && let Some(held) = self.held.pop() {
                             self.print_held(held);
                         }
                     }
@@ -3323,7 +3329,6 @@ mod tests {
             sent_at: None,
         }));
         printer.event(worker(failed()));
-        printer.flush_held();
         let lines = printed.0.lock().unwrap().clone();
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(lines[0].ends_with(words), "{lines:?}");
