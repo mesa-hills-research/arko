@@ -1226,39 +1226,26 @@ pub(super) mod tests {
     use super::*;
 
     /// How a test's disk writes. Each write and each part file made first
-    /// waits `delay`, and with `watch` it then checks that the runtime can
-    /// run a task meanwhile. With `on_worker` a write runs on the runtime's
-    /// worker that asked, as a blocking write would.
+    /// waits `delay`, and a step made on the `worker` thread is recorded.
+    /// With `on_worker` a write runs on the runtime's worker that asked, as
+    /// a blocking write would.
     #[derive(Debug, Clone, Copy, Default)]
     pub(crate) struct Disk {
         pub delay: Duration,
         pub on_worker: bool,
-        pub watch: Option<Watch>,
+        pub worker: Option<std::thread::ThreadId>,
     }
 
-    /// Whether the runtime ran no task it was given during a disk step.
-    #[derive(Debug, Clone, Copy)]
-    pub(crate) struct Watch {
-        held_up: &'static std::sync::atomic::AtomicBool,
-        /// How long a step waits for the task to run.
-        within: Duration,
-    }
+    /// The workers a disk step was made on.
+    static STEPPED_ON: Mutex<Vec<std::thread::ThreadId>> = Mutex::new(Vec::new());
 
     impl Disk {
         /// What the disk does at a step, before the step itself.
         pub(crate) fn step(self) {
             std::thread::sleep(self.delay);
-            // (Once a step held it up, the others needn't wait to tell.)
-            if let Some(watch) = self.watch
-                && !watch.held_up.load(Ordering::SeqCst)
-            {
-                let (ran, runs) = std::sync::mpsc::channel();
-                tokio::runtime::Handle::current().spawn(async move {
-                    let _ = ran.send(());
-                });
-                if runs.recv_timeout(watch.within).is_err() {
-                    watch.held_up.store(true, Ordering::SeqCst);
-                }
+            let here = std::thread::current().id();
+            if self.worker == Some(here) {
+                lock(&STEPPED_ON).push(here);
             }
         }
     }
@@ -1270,7 +1257,7 @@ pub(super) mod tests {
             std::cell::Cell::new(Disk {
                 delay: Duration::ZERO,
                 on_worker: false,
-                watch: None,
+                worker: None,
             })
         };
     }
@@ -2003,27 +1990,21 @@ pub(super) mod tests {
     }
 
     /// Runs `uploads` uploads of `size` bytes in `rounds` rounds each, all
-    /// at once, on a runtime of one worker whose disk is `disk`. Says
-    /// whether the runtime ran no task during one of their disk steps, each
-    /// step waiting `within` for one.
-    fn hold_up_the_runtime(
-        uploads: usize,
-        rounds: usize,
-        size: usize,
-        disk: Disk,
-        within: Duration,
-    ) -> bool {
-        let held_up: &'static std::sync::atomic::AtomicBool = Box::leak(Box::default());
-        let disk = Disk {
-            watch: Some(Watch { held_up, within }),
-            ..disk
-        };
-        // (A step on the only worker leaves none to run the task.)
+    /// at once, on a runtime of one worker whose disk is `disk`, and says
+    /// whether a disk step of theirs was made on the worker.
+    fn step_on_the_worker(uploads: usize, rounds: usize, size: usize, disk: Disk) -> bool {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
             .build()
             .unwrap();
+        // (The only worker runs every task.)
+        let worker = runtime.spawn(async { std::thread::current().id() });
+        let worker = runtime.block_on(worker).unwrap();
+        let disk = Disk {
+            worker: Some(worker),
+            ..disk
+        };
         runtime.block_on(async move {
             let temp = tempfile::tempdir().unwrap();
             let (store, work) = self::uploads(temp.path());
@@ -2052,25 +2033,14 @@ pub(super) mod tests {
             }
             assert_eq!(names(&work).len(), uploads * rounds + 1);
         });
-        held_up.load(Ordering::SeqCst)
+        lock(&STEPPED_ON).contains(&worker)
     }
 
-    /// How long a disk step waits for the runtime to run a task. A free
-    /// worker runs it at once, and a step on the only worker never sees it
-    /// run, however long it waits.
-    const RUNS_WITHIN: Duration = Duration::from_secs(10);
-
-    /// Many uploads at once all finish, and the runtime runs its tasks
-    /// during each of their disk steps.
+    /// Many uploads at once all finish, and none of their disk steps holds
+    /// up the runtime's worker.
     #[test]
     fn many_uploads_at_once_never_hold_up_the_runtime() {
-        assert!(!hold_up_the_runtime(
-            8,
-            50,
-            300_000,
-            Disk::default(),
-            RUNS_WITHIN
-        ));
+        assert!(!step_on_the_worker(8, 50, 300_000, Disk::default()));
     }
 
     /// A slow disk holds up no worker of the runtime, since every write
@@ -2081,25 +2051,17 @@ pub(super) mod tests {
             delay: Duration::from_millis(400),
             ..Disk::default()
         };
-        assert!(!hold_up_the_runtime(
-            8,
-            1,
-            3 * WRITE_BYTES,
-            slow,
-            RUNS_WITHIN
-        ));
+        assert!(!step_on_the_worker(8, 1, 3 * WRITE_BYTES, slow));
     }
 
-    /// The tests above can tell. A write made on the worker holds up the
-    /// runtime while it lasts.
+    /// The tests above can tell a write made on the worker.
     #[test]
     fn writes_on_the_workers_would_hold_up_the_runtime() {
         let blocking = Disk {
             on_worker: true,
             ..Disk::default()
         };
-        let within = Duration::from_millis(200);
-        assert!(hold_up_the_runtime(1, 1, WRITE_BYTES, blocking, within));
+        assert!(step_on_the_worker(1, 1, WRITE_BYTES, blocking));
     }
 
     /// The folder keeps its files out of git whatever the setting says, and
