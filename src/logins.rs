@@ -129,7 +129,7 @@ pub(crate) fn chatgpt_accounts(
 /// else Codex's own.
 pub(crate) fn paths_in_use_of(paths: &[PathBuf]) -> Vec<PathBuf> {
     if paths.is_empty() {
-        return CodexAuthFile::default_path().into_iter().collect();
+        return crate::credentials::codex_own_login().into_iter().collect();
     }
     paths.to_vec()
 }
