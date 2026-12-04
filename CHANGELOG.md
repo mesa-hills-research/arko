@@ -22,8 +22,9 @@
   on the ChatGPT login, as Codex's `/daybreak` does. Requests name Daybreak on the models your
   login's model catalog offers it for, for the main agent and its workers alike. A model that
   doesn't offer it ends the turn before its request is sent, and one the catalog says nothing of is
-  named once in the transcript. Off, which it is at first, requests name the standard treatment,
-  as Codex's do. See [docs/chatgpt-logins.md](docs/chatgpt-logins.md#daybreak).
+  named once in the transcript. Off, which it is at first, requests name the standard treatment
+  where the catalog lists it, as Codex's do. See
+  [docs/chatgpt-logins.md](docs/chatgpt-logins.md#daybreak).
 
 ### Errors
 
