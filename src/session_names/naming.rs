@@ -210,8 +210,9 @@ fn stop(root: Option<&Path>) {
 /// makes the folder.
 #[derive(Default)]
 pub(crate) struct Naming {
-    /// This harness's latest run, to end it when it is replaced.
-    task: Mutex<Option<JoinHandle<()>>>,
+    /// This harness's latest run, with its number among the running, to end
+    /// it when it is replaced.
+    task: Mutex<Option<(u64, JoinHandle<()>)>>,
 }
 
 /// What a run needs, to ask and to show the name it gets.
@@ -234,7 +235,7 @@ impl Naming {
             *number
         };
         let mut task = lock(&self.task);
-        if let Some(old) = task.take() {
+        if let Some((_, old)) = task.take() {
             old.abort();
         }
         // A session's thread keeps its runtime for this after it closes.
@@ -283,7 +284,7 @@ impl Naming {
         if let Some((_, slot)) = lock(&RUNNING.tasks).get_mut(&id) {
             *slot = Some(spawned.abort_handle());
         }
-        *task = Some(spawned);
+        *task = Some((id, spawned));
     }
 
     /// Ends any run in flight for the session in `dir`, in this harness or
@@ -291,17 +292,19 @@ impl Naming {
     /// ways and write no name.
     pub(crate) fn cancel(&self, dir: &Path) {
         *lock(&generation_of(dir)) += 1;
-        if let Some(task) = lock(&self.task).take() {
+        if let Some((_, task)) = lock(&self.task).take() {
             task.abort();
         }
     }
 
-    /// Whether this harness's latest run is going on (tests).
+    /// Whether this harness's latest run still holds its place among the
+    /// running, which the stops wait for (tests). Its task ends a moment
+    /// after it gives the place up.
     #[cfg(test)]
     pub(crate) fn running(&self) -> bool {
         lock(&self.task)
             .as_ref()
-            .is_some_and(|task| !task.is_finished())
+            .is_some_and(|(id, _)| lock(&RUNNING.tasks).contains_key(id))
     }
 }
 
