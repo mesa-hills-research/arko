@@ -493,7 +493,7 @@ async fn daybreak_reaches_the_main_agent_and_its_workers() {
         let temp = tempfile::tempdir().unwrap();
         let (mut harness, mut inputs, _sender) =
             harness(temp.path(), server.chatgpt_client(), true);
-        harness.daybreak_at_start();
+        harness.daybreak_at_start().await;
         if on {
             harness.daybreak_command("on");
         }
@@ -522,7 +522,7 @@ async fn a_model_without_daybreak_says_what_to_do() {
     let (server, bodies) = daybreak_server(serde_json::json!(["standard"])).await;
     let temp = tempfile::tempdir().unwrap();
     let (mut harness, mut inputs, _sender) = harness(temp.path(), server.chatgpt_client(), true);
-    harness.daybreak_at_start();
+    harness.daybreak_at_start().await;
     harness.daybreak_command("on");
     let end = tokio::time::timeout(
         Duration::from_secs(30),
@@ -554,7 +554,7 @@ async fn an_unconfirmed_model_is_said_once_in_the_transcript() {
     let (mut harness, mut inputs, _sender) = harness(temp.path(), server.chatgpt_client(), true);
     let printed = Printed::default();
     harness.output.attach(Box::new(printed.clone()));
-    harness.daybreak_at_start();
+    harness.daybreak_at_start().await;
     harness.daybreak_command("on");
     let end = tokio::time::timeout(
         Duration::from_secs(30),
@@ -577,4 +577,99 @@ async fn an_unconfirmed_model_is_said_once_in_the_transcript() {
             .all(|body| !body.contains("access_programs"))
     );
     harness.crew.as_ref().unwrap().shutdown().await;
+}
+
+/// Opening a session reads the Daybreak setting off the runtime's threads,
+/// so a slow read holds up no other task.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_slow_setting_read_holds_up_no_other_task() {
+    let temp = tempfile::tempdir().unwrap();
+    let (harness, _inputs, _sender) = harness(temp.path(), arko_ai::LLMClient::new(), true);
+    std::fs::create_dir_all(&harness.root).unwrap();
+    // A pipe, whose read waits until something writes to it.
+    let file = harness.root.join("daybreak.json");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&file)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (ticked, tick) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn(move || {
+        let on_time = tick.recv_timeout(Duration::from_millis(700)).is_ok();
+        std::fs::write(file, r#"{"on":true}"#).unwrap();
+        on_time
+    });
+    let timer = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let _ = ticked.send(());
+    });
+    // On the runtime's one worker, beside the timer.
+    let harness = tokio::spawn(async move {
+        harness.daybreak_at_start().await;
+        harness
+    })
+    .await
+    .unwrap();
+    timer.await.unwrap();
+    assert!(writer.join().unwrap(), "the read held up the timer");
+    assert!(harness.client.daybreak().enabled());
+}
+
+/// The notice of an unconfirmed model holds up no other task while the
+/// terminal takes its time to print it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_slow_terminal_holds_up_no_other_task() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    /// A terminal that prints the notice once the timer has gone off, or
+    /// gives up after 700 ms, and says which.
+    struct Slow {
+        printing: tokio::sync::mpsc::UnboundedSender<()>,
+        ticked: std::sync::mpsc::Receiver<()>,
+        on_time: Arc<AtomicBool>,
+    }
+    impl ui::Printer for Slow {
+        fn print(&mut self, text: String) -> Result<(), ()> {
+            if text.contains("Daybreak couldn't be confirmed") {
+                let _ = self.printing.send(());
+                let on_time = self.ticked.recv_timeout(Duration::from_millis(700)).is_ok();
+                self.on_time.store(on_time, Ordering::SeqCst);
+            }
+            Ok(())
+        }
+    }
+    let (server, _bodies) = daybreak_server(serde_json::json!([])).await;
+    let temp = tempfile::tempdir().unwrap();
+    let (harness, _inputs, _sender) = harness(temp.path(), server.chatgpt_client(), true);
+    let (printing, mut started) = tokio::sync::mpsc::unbounded_channel();
+    let (ticked, tick) = std::sync::mpsc::channel();
+    let on_time = Arc::new(AtomicBool::new(false));
+    harness.output.attach(Box::new(Slow {
+        printing,
+        ticked: tick,
+        on_time: on_time.clone(),
+    }));
+    let timer = tokio::spawn(async move {
+        let _ = started.recv().await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let _ = ticked.send(());
+    });
+    harness.daybreak_at_start().await;
+    harness.client.daybreak().set_enabled(true);
+    // A request of its own, so only the notice prints meanwhile.
+    let model = providers::resolve_model("luna").unwrap();
+    let mut conversation = arko_ai::Conversation::new(model);
+    conversation.add_user_message("Review it.");
+    harness
+        .client
+        .generate_text(&conversation, arko_ai::GenerationConfig::default())
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), timer)
+        .await
+        .unwrap()
+        .unwrap();
+    until(|| on_time.load(Ordering::SeqCst)).await;
 }

@@ -3826,18 +3826,24 @@ impl Harness {
     /// Goes by the Daybreak setting of Arko's folder, fetches the ChatGPT
     /// login's model catalog ahead of the first request, and says once of
     /// each model a request goes without Daybreak for, as its catalog
-    /// didn't confirm it.
-    pub(crate) fn daybreak_at_start(&self) {
+    /// didn't confirm it. The file is read, and the terminal written, off
+    /// the runtime's threads.
+    pub(crate) async fn daybreak_at_start(&self) {
+        let root = self.root.clone();
+        let on = tokio::task::spawn_blocking(move || crate::daybreak::read(&root))
+            .await
+            .unwrap_or(false);
         let daybreak = self.client.daybreak();
-        daybreak.set_enabled(crate::daybreak::read(&self.root));
+        daybreak.set_enabled(on);
         self.client.prefetch_daybreak_catalogs();
         let mut unconfirmed = daybreak.unconfirmed();
         let (feed, output) = (self.feed.clone(), self.output.clone());
         tokio::spawn(async move {
             while let Some(model) = unconfirmed.recv().await {
                 let text = crate::daybreak::unconfirmed(&model);
-                output.echo(&output.warn(&text));
                 feed.notice(Level::Warn, &text);
+                let output = output.clone();
+                let _ = tokio::task::spawn_blocking(move || output.echo(&output.warn(&text))).await;
             }
         });
     }
