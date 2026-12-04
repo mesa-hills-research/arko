@@ -42,15 +42,6 @@ pub fn unconfirmed(model: &str) -> String {
     format!("Daybreak couldn't be confirmed for {model}, so its requests go without it.")
 }
 
-/// What follows the error of a request refused before it was sent, as its
-/// model doesn't offer Daybreak on the login.
-pub const UNAVAILABLE_HINT: &str =
-    "Turn it off with /daybreak off, or choose a model that offers it.";
-
-/// The start of the framework's error for such a request, an invalid
-/// request of Arko's own, which a provider's error doesn't start with.
-pub const UNAVAILABLE: &str = "Invalid request: Daybreak isn't available for ";
-
 #[cfg(test)]
 mod tests {
     use super::*;

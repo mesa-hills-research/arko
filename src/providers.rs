@@ -1094,12 +1094,9 @@ pub fn model_note(name: &str) -> Option<&'static str> {
 
 /// A failed request's error `message`, with why the model may be refused
 /// added where the message shows it, as when Claude Code turned down Claude Mythos,
-/// which needs access through Anthropic's Cyber Verification Program, or
-/// what to do where a model doesn't offer Daybreak.
+/// which needs access through Anthropic's Cyber Verification Program.
 pub fn explain_error(message: &str) -> std::borrow::Cow<'_, str> {
-    if message.contains(crate::daybreak::UNAVAILABLE) {
-        format!("{message} {}", crate::daybreak::UNAVAILABLE_HINT).into()
-    } else if message.contains("claude-mythos") && message.contains(CLAUDE_CODE_NO_ACCESS) {
+    if message.contains("claude-mythos") && message.contains(CLAUDE_CODE_NO_ACCESS) {
         format!(
             "{message} Claude Mythos needs access through Anthropic's Cyber Verification Program."
         )
@@ -4452,6 +4449,8 @@ mod tests {
         for other in [
             "There's an issue with the selected model (claude-opus-5-5). It may not exist or you may not have access to it.",
             "Claude Code's request failed (server_error, status 500).",
+            // A provider's words that quote Arko's own stay as they are.
+            "OpenAI request failed (status 400): We could not save your note titled \u{201c}Invalid request: Daybreak isn't available for this model\u{201d}. Choose a shorter title.",
         ] {
             assert_eq!(explain_error(other), other);
         }

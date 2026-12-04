@@ -537,8 +537,8 @@ async fn a_model_without_daybreak_says_what_to_do() {
         notices[0],
         (
             Some(remote::Level::Error),
-            format!(
-                "The turn failed. Invalid request: Daybreak isn't available for gpt-6-luna on this ChatGPT login. {NOT_RETRIED} Turn it off with /daybreak off, or choose a model that offers it."
+            String::from(
+                "The turn failed. Daybreak isn't available for gpt-6-luna on this ChatGPT login, so the request wasn't sent. Turn Daybreak off, or choose a model that offers it."
             )
         ),
         "{notices:?}"
