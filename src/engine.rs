@@ -3406,6 +3406,65 @@ mod tests {
         }
     }
 
+    /// A window raised on the ChatGPT login moves the automatic handover
+    /// size of a session open now and of one saved before, which reads the
+    /// window as it opens. A size given with --handover-at stays as given,
+    /// for the main agent and for the workers on their model.
+    #[tokio::test]
+    async fn a_raised_window_moves_automatic_sizes_and_keeps_given_ones() {
+        let _alone = ALONE_TESTS.lock().await;
+        let temp = tempfile::tempdir().unwrap();
+        let (server, _bodies) = counting_server().await;
+        let (root, project) = (temp.path().join("arko"), temp.path().join("project"));
+        std::fs::create_dir_all(&project).unwrap();
+        let open = |session: SessionChoice, handover_at: Option<usize>| {
+            Engine::open(
+                Options {
+                    root: Some(root.clone()),
+                    workspace: Some(project.clone()),
+                    session,
+                    model: Some("gpt-6-astra".into()),
+                    openai_auth: Some(OpenAiAuth::ChatGpt),
+                    cache_1h: Some(false),
+                    interactive: false,
+                    handover_at,
+                    client: Some(GivenClient(Arc::new(server.chatgpt_client()))),
+                    ..Options::default()
+                },
+                Arc::new(NoPrompter),
+            )
+        };
+        let sizes =
+            |engine: &Engine| (engine.harness.handover.at(), engine.harness.handover.most());
+        let astra = resolve_model("gpt-6-astra").unwrap();
+
+        let (first, seam) = open(SessionChoice::New, None).await.unwrap();
+        assert_eq!(sizes(&first), (222_800, 258_400));
+        let saved = seam.session.id.clone();
+        drop(seam);
+        first.shutdown().await;
+
+        let (mut given, _seam) = open(SessionChoice::New, Some(222_800)).await.unwrap();
+        given.harness.context_window_command("gpt-6-astra max");
+        assert_eq!(sizes(&given), (222_800, 828_400));
+        let workers = given.harness.handover.new_worker_at(&astra, Some(222_800));
+        assert_eq!(workers, Some(222_800));
+        // The workers' size set later outranks the size given.
+        given.harness.handover_at_command("workers 120k");
+        let workers = given.harness.handover.new_worker_at(&astra, Some(222_800));
+        assert_eq!(workers, Some(120_000));
+        given.shutdown().await;
+
+        let (resumed, _seam) = open(SessionChoice::Resume(saved), None).await.unwrap();
+        assert_eq!(sizes(&resumed), (762_800, 828_400));
+        let workers = resumed
+            .harness
+            .handover
+            .new_worker_at(&astra, Some(222_800));
+        assert_eq!(workers, Some(762_800));
+        resumed.shutdown().await;
+    }
+
     /// The status goes out when it changes (a request reports its usage),
     /// once per change, and not again while the session is idle.
     #[tokio::test]

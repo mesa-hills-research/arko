@@ -270,6 +270,20 @@ pub(crate) fn new_settings(
     }
     // What sessions read before the handover was set per model.
     let session_handover = main.handover_at.unwrap_or(200_000);
+    // A size given is the user's, so a window raised on the ChatGPT login
+    // doesn't move it. The main agent's is set as /handover-at sets it. The
+    // workers' stays their configured size, which the sizes /handover-at
+    // sets for them outrank.
+    let main_handover_at = options.handover_at.and(main.handover_at);
+    let mut worker_sizes = handover::WorkerSizes::default();
+    if workers_given.is_some()
+        && let Some(at) = worker.handover_at
+        && let Ok(model) = resolve_model(&worker.model)
+    {
+        worker_sizes
+            .given
+            .insert(handover::worker_model_key(&model), at);
+    }
     if options.cache_1h == Some(true) && !main.cache_1h && !worker.cache_1h {
         prompter.note(
             Level::Warn,
@@ -290,9 +304,9 @@ pub(crate) fn new_settings(
         worker,
         max_workers: options.workers.unwrap_or(NO_LIMIT),
         handover_at: session_handover,
-        main_handover_at: None,
+        main_handover_at,
         workers_handover_at: options.workers_handover_at,
-        worker_sizes: Default::default(),
+        worker_sizes,
         allow_outside_workspace: options.allow_outside_workspace,
         show_thinking: options.show_thinking,
         hide_thinking: options.hide_thinking,

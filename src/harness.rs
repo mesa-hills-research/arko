@@ -6535,6 +6535,15 @@ pub(crate) mod tests {
             new_settings(&args.options().unwrap(), &Default::default(), &NoPrompter).unwrap();
         assert_eq!(settings.main.handover_at, Some(300_000));
         assert_eq!(settings.worker.handover_at, Some(300_000));
+        // The size is the user's, set for the main agent as /handover-at
+        // sets it, and given for the workers on their model.
+        assert_eq!(settings.main_handover_at, Some(300_000));
+        assert!(settings.worker_sizes.models.is_empty());
+        assert_eq!(
+            settings.worker_sizes.given,
+            std::collections::BTreeMap::from([("cc:claude-opus-5-5".to_string(), 300_000)])
+        );
+        assert_eq!(settings.workers_handover_at, None);
         // Each agent's size is held at 95% of what its model accepts.
         let args = Args::try_parse_from([
             "arko",

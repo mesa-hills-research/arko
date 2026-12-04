@@ -151,12 +151,27 @@ pub struct WorkerSizes {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub runs: BTreeMap<Uuid, usize>,
+    /// The size given as the session started (`--handover-at`) for the
+    /// workers on a model, by canonical model name. It is their configured
+    /// size, which the sizes above and the workers' size outrank, and which
+    /// a raised window doesn't move as it moves a default ([`automatic`]).
+    #[serde(
+        default,
+        rename = "given_handover_at",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub given: BTreeMap<String, usize>,
 }
 
 impl WorkerSizes {
     fn at(&self, model: &arko_ai::Model, run: Option<Uuid>) -> Option<usize> {
         run.and_then(|id| self.runs.get(&id).copied())
             .or_else(|| self.models.get(&worker_model_key(model)).copied())
+    }
+
+    /// Whether `configured` is the size given for the workers on `model`.
+    fn given(&self, model: &arko_ai::Model, configured: usize) -> bool {
+        self.given.get(&worker_model_key(model)) == Some(&configured)
     }
 }
 
@@ -324,9 +339,15 @@ impl Handover {
             let automatic = automatic(&group);
             move |config, id| {
                 let snapshot = Arc::clone(&sizes.borrow());
+                let model = &config.llm_config.model;
+                let given = config
+                    .handover
+                    .as_ref()
+                    .and_then(|handover| handover.at_input_tokens)
+                    .is_some_and(|configured| snapshot.given(model, configured));
                 snapshot
-                    .at(&config.llm_config.model, Some(id))
-                    .or_else(|| automatic(config))
+                    .at(model, Some(id))
+                    .or_else(|| (!given).then(|| automatic(config)).flatten())
             }
         });
         Self {
@@ -424,6 +445,9 @@ impl Handover {
     ) -> Option<usize> {
         let at = self.workers.get().or_else(|| {
             let configured = configured?;
+            if Arc::clone(&self.worker_sizes.borrow()).given(model, configured) {
+                return Some(configured);
+            }
             let way = crate::lock(&self.openai_auth).clone();
             Some(automatic(model, configured, &way).unwrap_or(configured))
         })?;
@@ -1168,13 +1192,29 @@ mod tests {
             (handover.threshold().get(), handover.workers_at()),
             (None, None)
         );
-        // A size configured as given, not as the default, stays.
+        // A size configured as given, not as the default, stays, and so does
+        // one given that is the default.
         assert_eq!(handover.new_worker_at(&astra, Some(300_000)), Some(300_000));
+        handover.set_worker_sizes(&WorkerSizes {
+            given: BTreeMap::from([(worker_model_key(&astra), 222_800)]),
+            ..WorkerSizes::default()
+        });
+        assert_eq!(
+            sizes(&handover),
+            [Some(222_800), Some(950_000), Some(428_000)]
+        );
+        // Sizes set with /handover-at outrank it.
+        handover.set_workers_at(120_000);
+        assert_eq!(
+            sizes(&handover),
+            [Some(120_000), Some(120_000), Some(120_000)]
+        );
+        handover.workers_threshold().set(None);
 
         // The sizes the user sets stay as set, up to what the window leaves.
         handover.set_worker_sizes(&WorkerSizes {
             models: BTreeMap::from([(worker_model_key(&astra), 500_000)]),
-            runs: BTreeMap::new(),
+            ..WorkerSizes::default()
         });
         assert_eq!(
             sizes(&handover),
