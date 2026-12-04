@@ -4910,7 +4910,14 @@ impl Harness {
             Err(error) => {
                 // In the row of the error that ended it, where that shows,
                 // which the line output printed as it came.
-                let (said, in_its_row) = self.feed.turn_failed(&error.to_string());
+                let paused = matches!(
+                    &error,
+                    WorkflowError::AgentPaused {
+                        pause: arko_workflows::policy::AgentPause::ErrorRecovery { .. },
+                        ..
+                    }
+                );
+                let (said, in_its_row) = self.feed.turn_ended_at_error(&error.to_string(), paused);
                 if !in_its_row {
                     self.echo_line(Level::Error, &said);
                 }
@@ -12837,6 +12844,62 @@ pub(crate) mod tests {
             "{}",
             harness.spent()
         );
+        harness.crew.as_ref().unwrap().shutdown().await;
+        managers.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn the_next_message_resumes_claude_code_after_an_expired_login() {
+        let temp = tempfile::tempdir().unwrap();
+        let fake = temp.path().join("fake");
+        std::fs::create_dir_all(&fake).unwrap();
+        let script = serde_json::json!([
+            [{"api_error": "authentication_failed", "text": "OAuth session expired", "status": 401}],
+            [{"tool": "mcp__arko__complete_task", "input": {"summary": "Continued."}}],
+        ]);
+        std::fs::write(fake.join("script.json"), script.to_string()).unwrap();
+        let (mut harness, mut inputs, _sender) = harness(temp.path(), LLMClient::new(), false);
+        let cc = ModelSettings {
+            model: "cc:claude-opus-5-5".into(),
+            effort: Effort::High,
+            fast: false,
+            cache_1h: false,
+            handover_at: None,
+        };
+        let managers = on_models(&mut harness, &cc, &cc, &fake_claude_code(&fake));
+
+        let end = harness
+            .turn(Prompt::User("Count the files.".into()), &mut inputs)
+            .await;
+        assert!(matches!(end, TurnEnd::Failed));
+        let (log, argv) = fake_log(&fake);
+        assert_eq!(
+            log.iter().filter(|entry| entry["event"] == "user").count(),
+            1
+        );
+        let session = argv
+            .iter()
+            .find_map(|arg| arg.strip_prefix("--session-id="))
+            .unwrap();
+        let end = harness
+            .turn(Prompt::User("I signed in again.".into()), &mut inputs)
+            .await;
+        assert!(matches!(end, TurnEnd::Answered));
+        assert_eq!(summary(&harness), "Continued.");
+        let (log, _) = fake_log(&fake);
+        assert!(log.iter().any(|entry| {
+            entry["event"] == "argv"
+                && entry["argv"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&serde_json::json!(format!("--resume={session}")))
+        }));
+        assert!(log.iter().any(|entry| {
+            entry["event"] == "user"
+                && entry["text"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("I signed in again."))
+        }));
         harness.crew.as_ref().unwrap().shutdown().await;
         managers.shutdown().await;
     }

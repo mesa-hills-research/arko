@@ -798,12 +798,9 @@ async fn a_message_waits_while_an_interrupted_turn_cant_go_on() {
     harness.crew.as_ref().unwrap().shutdown().await;
 }
 
-/// A conversation whose run failed stays the one the next message goes
-/// to when the workflow is built again, so that message goes on in it
-/// rather than in a new entry of `/resume`'s list.
+/// A turn that stops at an unusable response keeps its conversation after reopening.
 #[tokio::test]
-async fn a_failed_conversation_stays_current_when_the_workflow_is_rebuilt() {
-    // (A reply without a call fails a turn that ends with one.)
+async fn an_error_paused_conversation_stays_current_when_the_workflow_is_rebuilt() {
     let server = ModelServer::start(Arc::new(|_, body: String| {
         Box::pin(async move {
             if body.contains("Again.") {
@@ -818,7 +815,11 @@ async fn a_failed_conversation_stays_current_when_the_workflow_is_rebuilt() {
     let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
     let end = harness.turn(Prompt::User("Hi.".into()), &mut inputs).await;
     assert!(matches!(end, TurnEnd::Failed));
-    assert!(matches!(harness.conversation, Conversation::New));
+    let Conversation::Answered(paused) = &harness.conversation else {
+        panic!("the conversation was lost");
+    };
+    assert_eq!(paused.status, AgentRunStatus::Paused);
+    let run = paused.agent_run_id;
     assert_eq!(harness.conversations.current, Some(0));
     assert!(harness.session.latest_checkpoint().is_some());
     harness.reopen_workflow().unwrap();
@@ -831,6 +832,7 @@ async fn a_failed_conversation_stays_current_when_the_workflow_is_rebuilt() {
         .turn(Prompt::User("Again.".into()), &mut inputs)
         .await;
     assert!(matches!(end, TurnEnd::Answered));
+    assert!(matches!(&harness.conversation, Conversation::Answered(result) if result.agent_run_id == run));
     assert_eq!(harness.conversations.list.len(), 1);
     harness.crew.as_ref().unwrap().shutdown().await;
 }

@@ -36,11 +36,10 @@ fn notices(feed: &remote::Feed, agent: &str) -> Vec<(Option<remote::Level>, Stri
         .collect()
 }
 
-/// A turn whose request the provider refuses says so in one row, the
-/// provider's words after "The turn failed.", and says what the next
-/// message does.
+/// A request the provider rejects shows its error once. The next message
+/// can continue the turn in the same conversation.
 #[tokio::test]
-async fn a_failed_turn_shows_its_error_once() {
+async fn a_turn_that_stops_at_a_rejected_request_shows_its_error_once() {
     let server = ModelServer::start(Arc::new(|_, _| Box::pin(async { refused() }))).await;
     let temp = tempfile::tempdir().unwrap();
     let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
@@ -53,17 +52,9 @@ async fn a_failed_turn_shows_its_error_once() {
     assert!(matches!(end, TurnEnd::Failed));
     assert_eq!(
         notices(&harness.feed, remote::MAIN_AGENT),
-        [
-            (
-                Some(remote::Level::Error),
-                format!("The turn failed. {}", refused_words())
-            ),
-            (
-                Some(remote::Level::Info),
-                "This conversation can't go on, so your next message starts it over, without what was said before.".to_string()
-            ),
-        ]
+        [(Some(remote::Level::Error), format!("The turn stopped. {}", refused_words()))]
     );
+    assert!(matches!(&harness.conversation, Conversation::Answered(run) if run.status == AgentRunStatus::Paused));
 }
 
 /// A request the provider turns away for a moment and that goes through
@@ -108,7 +99,7 @@ async fn a_retried_request_shows_in_one_row() {
 /// comes after it, a retry and the error that ended the run included,
 /// leaves the failure's row as it is and doesn't show its error again.
 #[tokio::test]
-async fn a_worker_s_events_after_its_end_leave_its_failure_as_it_is() {
+async fn a_worker_s_events_after_its_end_leave_its_error_as_it_is() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let asked = Arc::new(AtomicUsize::new(0));
     let server = ModelServer::start(Arc::new(move |_, body: String| {
@@ -160,16 +151,16 @@ async fn a_worker_s_events_after_its_end_leave_its_failure_as_it_is() {
     until(|| {
         feed.workers()
             .iter()
-            .any(|worker| worker.state == remote::WorkerState::Failed)
+            .any(|worker| worker.state == remote::WorkerState::Stopped)
     })
     .await;
-    let failed = (
-        Some(remote::Level::Error),
+    let stopped = (
+        Some(remote::Level::Info),
         format!(
-            "failed (OpenAI request failed (invalid_api_key, status 401): Incorrect API key provided. {NOT_RETRIED})"
+            "stopped (OpenAI request failed (invalid_api_key, status 401): Incorrect API key provided. {NOT_RETRIED})"
         ),
     );
-    assert_eq!(notices(&feed, "r1"), std::slice::from_ref(&failed));
+    assert_eq!(notices(&feed, "r1"), std::slice::from_ref(&stopped));
     while let Some(event) = events.try_recv() {
         if event.agent_name != MAIN {
             feed.event(&event, Some("r1"));
@@ -179,14 +170,14 @@ async fn a_worker_s_events_after_its_end_leave_its_failure_as_it_is() {
         Some(remote::Level::Warn),
         "Rate limited. OpenAI request failed (rate_limit_exceeded, status 429): Rate limit reached for requests. Retrying in 1 s (attempt 1)".to_string(),
     );
-    assert_eq!(notices(&feed, "r1"), [failed, retried]);
+    assert_eq!(notices(&feed, "r1"), [stopped, retried]);
     harness.crew.as_ref().unwrap().shutdown().await;
 }
 
 /// A worker whose request the provider refuses says so once in its own
 /// transcript, and its line says the provider's words.
 #[tokio::test]
-async fn a_failed_worker_shows_its_error_once() {
+async fn a_worker_that_stops_at_a_rejected_request_shows_its_error_once() {
     let server = ModelServer::start(Arc::new(move |_, body: String| {
         Box::pin(async move {
             if body.contains("You are agent run r1") {
@@ -221,8 +212,8 @@ async fn a_failed_worker_shows_its_error_once() {
     assert_eq!(
         notices(&harness.feed, "r1"),
         [(
-            Some(remote::Level::Error),
-            format!("failed ({})", refused_words())
+            Some(remote::Level::Info),
+            format!("stopped ({})", refused_words())
         )]
     );
     let worker = harness
@@ -233,7 +224,7 @@ async fn a_failed_worker_shows_its_error_once() {
         .unwrap();
     assert_eq!(
         worker.last.as_deref(),
-        Some(ui::cut(&refused_words(), 160).as_str())
+        Some(ui::cut(&format!("stopped ({})", refused_words()), 160).as_str())
     );
     harness.crew.as_ref().unwrap().shutdown().await;
 }
@@ -312,11 +303,11 @@ async fn a_turn_refused_mid_stream_shows_the_reason_once() {
         notices[0],
         (
             Some(remote::Level::Error),
-            format!("The turn failed. {}", flagged_words())
+            format!("The turn stopped. {}", flagged_words())
         ),
         "{notices:?}"
     );
-    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(server.heads().len(), 1, "not retried");
 }
 
@@ -368,10 +359,10 @@ async fn a_worker_refused_mid_stream_shows_the_reason_once() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     let lines = printed.with(FLAGGED);
     assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(lines[0].contains(&words), "{lines:?}");
+    assert!(lines[0].contains(&format!("r1 stopped ({words})")), "{lines:?}");
     assert_eq!(
         notices(&harness.feed, "r1"),
-        [(Some(remote::Level::Error), format!("failed ({words})"))]
+        [(Some(remote::Level::Info), format!("stopped ({words})"))]
     );
     // The lead reads the worker's error as the transcript says it.
     let told = crate::lock(&bodies)
@@ -538,7 +529,7 @@ async fn a_model_without_daybreak_says_what_to_do() {
         (
             Some(remote::Level::Error),
             String::from(
-                "The turn failed. Daybreak isn't available for gpt-6-luna on this ChatGPT login, so the request wasn't sent. Turn Daybreak off, or choose a model that offers it."
+                "The turn stopped. Daybreak isn't available for gpt-6-luna on this ChatGPT login, so the request wasn't sent. Turn Daybreak off, or choose a model that offers it."
             )
         ),
         "{notices:?}"

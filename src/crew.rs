@@ -1727,7 +1727,13 @@ impl Crew {
                     Some(format!("{name} failed ({words})"))
                 }
             }
-            SubagentEventKind::Stopped { reason, .. } => Some(format!("{name} stopped ({reason})")),
+            SubagentEventKind::Stopped { reason, .. } => {
+                let words = ui::error_text(&crate::remote::error_words(
+                    &crate::providers::explain_error(&reason),
+                ));
+                self.setup.output.first_error(event.run_id, &words);
+                Some(format!("{name} stopped ({reason})"))
+            }
             SubagentEventKind::WorkspaceRemoved => Some(format!("{name} worktree removed")),
             _ => None,
         };

@@ -28,6 +28,8 @@
 
 ### Errors
 
+- After an expired login or another error retries won't fix, a message resumes the same
+  conversation. A stopped worker's lead gets the error and can send it a message to continue.
 - A provider's error reads in plain words, once, such as "OpenAI refused the request
   (cyber_policy): This content was flagged for possible cybersecurity risk. ... It wasn't retried,
   since a retry would fail the same way." It showed Rust's debug text ("status None, code

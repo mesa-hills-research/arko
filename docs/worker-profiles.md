@@ -6,6 +6,12 @@ A profile is a named setup for workers. It holds a model, an effort and instruct
 main agent starts a worker with it by name. A worker can start workers of its own too, which
 [the last section](#workers-that-start-workers) describes.
 
+If a worker stops after a lost login, missing permissions, an OpenAI `cyber_policy`
+error, bad settings, a request that is too large or a reply Arko can't use, its lead gets
+the reason. Once the cause is fixed, a message to the worker resumes its conversation.
+If the error persists, it stops again. A content refusal ends the run, as does retiring
+it or removing its workspace.
+
 ## A file for each profile
 
 A profile is a Markdown file with a few `key: value` lines in front, then the instructions every

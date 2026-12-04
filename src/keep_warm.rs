@@ -2113,9 +2113,11 @@ mod tests {
     /// nothing to keep warm, and neither the status nor the loop counts it.
     #[tokio::test]
     async fn a_failed_first_turn_leaves_no_cache_to_keep_warm() {
-        // (A reply without a call fails a turn that ends with one.)
         let server = ModelServer::start(Arc::new(|_, _| {
-            Box::pin(async { crate::mock_model::reply("a", "Noted.") })
+            Box::pin(async {
+                let body = r#"{"error":{"code":"content_policy_violation","message":"This content was refused."}}"#;
+                format!("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+            })
         }))
         .await;
         let temp = tempfile::tempdir().unwrap();
