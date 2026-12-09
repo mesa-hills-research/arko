@@ -249,6 +249,8 @@ const INSTRUMENT = `(() => {
   const Source = window.EventSource;
   window.EventSource = class extends Source {
     addEventListener(type, listen, options) {
+      // (The page's stream, which a case can hand events of its own.)
+      meter.source = this;
       const counted = function (event) {
         if (['item', 'append', 'change'].includes(type) && meter.holdItems) {
           meter.heldItems.push(() => listen.call(this, event));
@@ -377,6 +379,8 @@ const INSTRUMENT = `(() => {
       lines: lines.map((line) => [line.y, line.words, line.x, line.key]),
       following,
       choice: dataset.choice || (log.classList.contains('pinned') ? 'follow' : 'read'),
+      held: dataset.held === 'true',
+      capped: dataset.capped || '',
       marker,
       scrollTop: log.scrollTop,
       scrollHeight: log.scrollHeight,
@@ -901,10 +905,28 @@ class Run {
       console.log(`-- ${this.step} top ${shot.scrollTop} range ${shot.scrollHeight}-${shot.clientHeight} end ${shot.end} bottom ${shot.bottom} following ${shot.following} choice ${shot.choice} marker "${shot.marker}"`);
       for (const [y, words, x, key] of [...shot.lines].sort((a, b) => a[0] - b[0])) console.log(`   ${y} ${x} ${key} ${words.map(([word]) => word).join(' ').slice(0, 60)}`);
     }
+    this.followerFollows(shot);
     const moved = this.last ? this.compare(this.last, shot) : 0;
     const same = this.last && moved === 0 && sameLines(this.last, shot) && this.last.scrollTop === shot.scrollTop;
     this.last = shot;
     return same;
+  }
+
+  /// Every frame of a follower that nothing holds or caps follows, with no
+  /// marker and the end on the bottom edge, no row of it below the edge and
+  /// no blank below it, but for a transcript shorter than the view, which
+  /// shows from its start. Once a step, the first frame that doesn't fails
+  /// the run.
+  followerFollows(shot) {
+    if (shot.choice !== 'follow' || shot.held || shot.capped) return;
+    const below = shot.endRaw !== null && shot.endRaw - shot.edgeRaw >= 1;
+    const blank = shot.endRaw !== null && !shot.start && shot.edgeRaw - shot.endRaw >= 1;
+    if (shot.following && !shot.marker && !below && !blank) return;
+    const step = this.step ?? "the reader's own move";
+    this.stranded ??= new Set();
+    if (this.stranded.has(step)) return;
+    this.stranded.add(step);
+    this.failures.push(`a follower nothing held or capped didn't follow at "${step}" (${this.view}), ${shot.following ? 'following' : 'not following'}, marker "${shot.marker}", the end at ${shot.endRaw} against the bottom edge at ${shot.edgeRaw}`);
   }
 
   /// Runs `input` (a DevTools call that may wait for a frame) while frames
@@ -1873,6 +1895,27 @@ class Run {
     // A reader who scrolled up comes back to the end now and then.
     if (this.scrolled && at % 2 === 1) await this.toEnd();
   }
+}
+
+/// A follower opens the file's lines that a read of the session's last
+/// call shows, taller than the screen, which caps the view at its line, and
+/// notices come below it. Returns the row's item and an expression for the
+/// fold's line, or what went wrong.
+async function capByFold(run) {
+  const { call } = await run.feed({ do: 'call', tool: 'read_file', parameters: { path: 'src/last.rs' } });
+  await run.feed({ do: 'result', call, tool: 'read_file', output: Array.from({ length: 15 }, (_, n) => `${n + 1}\t${run.words(4)}`).join('\n') });
+  await run.settle(null);
+  await run.press('End', 'End', 0, 35);
+  const line = `[...document.querySelectorAll('#rows summary')].find((summary) => summary.textContent.includes('last.rs'))`;
+  const id = await run.evaluate(`(${line})?.closest('[data-row]').dataset.id ?? null`);
+  if (id === null) return 'no fold for the read';
+  await run.evaluate(`(${line}).click()`);
+  await run.settle(null);
+  const opened = await run.look();
+  if (opened.marker !== 'end' || opened.capped !== 'fold') return `the fold didn't cap the view (marker "${opened.marker}", capped "${opened.capped}")`;
+  for (let at = 0; at < 22; at++) await run.feed({ do: 'notice', text: `Notice ${run.words(2)}` });
+  await run.settle(null);
+  return { id: Number(id), line: `(${line})` };
 }
 
 function sameLines(a, b) {
@@ -4118,33 +4161,191 @@ async function pixelCases(cdp, agent) {
         return `held: ${say(held)}; lifted: ${say(lifted)}; another line: ${say(later)}`;
       });
     }
-    // The same with the mouse, a press that drags and a double click, which
-    // may leave the text it selected where it is. The view then follows or
-    // reads, the choice and the screen agreeing.
-    for (const [how, drag, clicks] of [['drags 10 px', 10, 1], ['double-clicks', 0, 2]]) {
-      await play(ratio, `a follower's press that ${how} while a line comes, then lets go, follows or reads`, async (run) => {
-        await run.fill();
-        const box = await run.evaluate(`(() => { const r = document.getElementById('log').getBoundingClientRect(); return [r.left + 100, r.top + 200]; })()`);
-        const mouse = (type, x, clickCount) => run.during(() => run.cdp.send('Input.dispatchMouseEvent', { type, x: box[0] + x, y: box[1], button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount }, run.session));
-        for (let click = 1; click < clicks; click++) {
+    // A follower's press that selects a word, by a drag across it or a
+    // double or triple click, while a line comes, then lets go, and another
+    // line comes. The view reads, and the selection stays where it was. A
+    // drag over the margin selects nothing, and the view follows.
+    for (const [how, drag, clicks, margin] of [['drag across a word', 38, 1, false], ['double click', 0, 2, false], ['triple click', 0, 3, false], ['drag over the margin', 4, 1, true]]) {
+      await play(ratio, `a follower's ${how} while a line comes ${margin ? 'follows' : 'reads, its selection kept in place'}`, async (run) => {
+        const shot = await run.fill();
+        const line = [...shot.ids.values()].filter((line) => line.y > shot.top + 70 && line.y < shot.bottom - 100)[2];
+        if (!line) return 'no line in the middle of the screen';
+        const [x, y] = [margin ? 5 : line.x / ratio + 2, line.y / ratio + 6];
+        const mouse = (type, dx, clickCount) => run.during(() => run.cdp.send('Input.dispatchMouseEvent', { type, x: x + dx, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount }, run.session));
+        for (let click = 1; click <= clicks; click++) {
           await mouse('mousePressed', 0, click);
-          await mouse('mouseReleased', 0, click);
+          if (click < clicks) await mouse('mouseReleased', 0, click);
         }
-        await mouse('mousePressed', 0, clicks);
         if (drag) await mouse('mouseMoved', drag, clicks);
-        await run.feed({ do: 'text', text: run.some(3, 2) });
+        await run.feed({ do: 'notice', text: run.some(3, 2) });
         await run.settle(null);
+        const selected = `(() => { const s = getSelection(); return s.isCollapsed ? null : { text: s.toString().trim(), top: Math.round(s.getRangeAt(0).getBoundingClientRect().top * devicePixelRatio) }; })()`;
+        const held = await run.evaluate(selected);
         await mouse('mouseReleased', drag, clicks);
         await run.settle(null);
-        const released = await run.look();
-        await run.feed({ do: 'text', text: `\n\n${run.some(30, 4)}` });
+        const released = { shot: await run.look(), selection: await run.evaluate(selected) };
+        await run.feed({ do: 'notice', text: run.some(3, 2) });
         await run.settle(null);
-        const later = await run.look();
-        const say = (shot) => `${shot.choice}${shot.following ? ', following' : ''}, marker "${shot.marker}", end ${shot.end} against ${shot.bottom}`;
-        const agrees = (shot) => follows(shot) || shot.choice === 'read';
-        if (agrees(released) && agrees(later)) return null;
-        return `released: ${say(released)}; another line: ${say(later)}`;
+        const later = { shot: await run.look(), selection: await run.evaluate(selected) };
+        const say = ({ shot, selection }) => `${shot.choice}${shot.following ? ', following' : ''}, marker "${shot.marker}", selection ${JSON.stringify(selection)}`;
+        if (margin) return !released.selection && follows(released.shot) && follows(later.shot) ? null : `released: ${say(released)}; another line: ${say(later)}`;
+        if (!held) return 'the press selected nothing';
+        const kept = (at) => at.shot.choice === 'read' && at.selection?.text === held.text && at.selection.top === held.top;
+        return kept(released) && kept(later) ? null : `held: ${JSON.stringify(held)}; released: ${say(released)}; another line: ${say(later)}`;
       });
+    }
+    // A long press on a phone that selects a word while a line comes, and
+    // the finger lifts. The view reads, and the selection stays put.
+    await play(ratio, 'touch: a follower\'s long press that selects a word while a line comes reads, its selection kept in place', async (run) => {
+      const shot = await run.fill();
+      const line = [...shot.ids.values()].filter((line) => line.y > shot.top + 70 && line.y < shot.bottom - 100)[2];
+      if (!line) return 'no line in the middle of the screen';
+      const [x, y] = [line.x / ratio + 2, line.y / ratio + 6];
+      await run.during(() => run.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }, run.session));
+      // (As the long press selects the word under it, and its lift leaves
+      // the selection, which Chromium's tap would clear.)
+      await run.evaluate(`window.addEventListener('touchend', (event) => event.preventDefault(), { passive: false, once: true })`);
+      await run.evaluate(`(() => { const at = document.caretRangeFromPoint(${x}, ${y}); const node = at.startContainer; at.setStart(node, 0); at.setEnd(node, Math.min(4, node.length)); const s = getSelection(); s.removeAllRanges(); s.addRange(at); })()`);
+      await run.feed({ do: 'notice', text: run.some(3, 2) });
+      await run.settle(null);
+      const selected = `(() => { const s = getSelection(); return s.isCollapsed ? null : { text: s.toString().trim(), top: Math.round(s.getRangeAt(0).getBoundingClientRect().top * devicePixelRatio) }; })()`;
+      const held = await run.evaluate(selected);
+      await run.during(() => run.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, run.session));
+      await run.settle(null);
+      const released = { shot: await run.look(), selection: await run.evaluate(selected) };
+      await run.feed({ do: 'notice', text: run.some(3, 2) });
+      await run.settle(null);
+      const later = { shot: await run.look(), selection: await run.evaluate(selected) };
+      const kept = (at) => at.shot.choice === 'read' && at.selection?.text === held?.text && at.selection.top === held.top;
+      return held && kept(released) && kept(later) ? null : `held: ${JSON.stringify(held)}; released: ${released.shot.choice} ${JSON.stringify(released.selection)}; another line: ${later.shot.choice} ${JSON.stringify(later.selection)}`;
+    });
+    // A follower's fold that took the end off the screen, and the notices
+    // that came below it, then the fold's row goes from the feed, or comes
+    // back without it after a reconnection. The view follows at the end.
+    for (const how of ['the row is removed', 'a reconnection leaves it out', 'a reconnection in another view leaves it out']) {
+      await play(ratio, `a follower capped by a fold follows once ${how}`, async (run) => {
+        await run.metrics(800, 255);
+        await run.fill(15);
+        const capped = await capByFold(run);
+        if (typeof capped === 'string') return capped;
+        const away = how.includes('another view');
+        if (away) for (const view of ['full', 'messages']) await run.pickView(view);
+        if (how === 'the row is removed') {
+          await run.evaluate(`window.__meter.source.dispatchEvent(new MessageEvent('remove', { data: JSON.stringify({ id: ${capped.id} }) }))`);
+        } else {
+          await run.evaluate(`new Promise((done) => {
+            const source = window.__meter.source;
+            const fresh = new EventSource(source.url);
+            fresh.addEventListener('reset', (event) => {
+              fresh.close();
+              const snapshot = JSON.parse(event.data);
+              snapshot.items = snapshot.items.filter((item) => item.id > ${capped.id} + 1);
+              source.dispatchEvent(new MessageEvent('reset', { data: JSON.stringify(snapshot) }));
+              done(true);
+            });
+          })`);
+        }
+        await run.settle(null);
+        if (away) await run.pickView('quiet');
+        const shot = await run.look();
+        return follows(shot) && !shot.marker && Math.abs(shot.end - shot.bottom) <= 1 ? null : `${shot.choice}${shot.following ? ', following' : ''}, marker "${shot.marker}", the end at ${shot.end} against ${shot.bottom}`;
+      }, 'quiet');
+    }
+    // A follower opens a Quiet row of three commands, and in it the one
+    // whose output takes the end off the screen. In another view a
+    // reconnection leaves that command out, and back in Quiet the view
+    // follows.
+    await play(ratio, 'a follower capped by a command in a Quiet row follows once a reconnection in another view leaves it out', async (run) => {
+      await run.metrics(800, 350);
+      await run.fill(15);
+      await run.feed({ do: 'user', text: `Please ${run.words(4)}` });
+      for (let at = 0; at < 3; at++) {
+        const { call } = await run.feed({ do: 'call', tool: 'shell', parameters: { command: `echo ${run.words(1)}` } });
+        await run.feed({ do: 'result', call, tool: 'shell', output: `exit code 0, 1.0 s\n${Array.from({ length: at === 1 ? 16 : 2 }, () => run.some(2, 3)).join('\n')}` });
+      }
+      await run.settle(null);
+      const row = `[...document.querySelectorAll('#rows .row.quiet summary')].pop()`;
+      await run.evaluate(`(${row}).click()`);
+      await run.settle(null);
+      if (!follows(await run.look())) return "the row's calls didn't fit";
+      const member = `document.querySelectorAll('#rows .quiet-member[data-member]')[document.querySelectorAll('#rows .quiet-member[data-member]').length - 2]`;
+      const id = await run.evaluate(`Number((${member}).dataset.member)`);
+      await run.evaluate(`(${member}).querySelector('.member-line').click()`);
+      await run.settle(null);
+      const opened = await run.look();
+      if (opened.capped !== 'fold') return `the command didn't cap the view (capped "${opened.capped}")`;
+      for (let at = 0; at < 22; at++) await run.feed({ do: 'notice', text: `Notice ${run.words(2)}` });
+      await run.settle(null);
+      for (const view of ['full', 'messages']) await run.pickView(view);
+      await run.evaluate(`new Promise((done) => {
+        const source = window.__meter.source;
+        const fresh = new EventSource(source.url);
+        fresh.addEventListener('reset', (event) => {
+          fresh.close();
+          const snapshot = JSON.parse(event.data);
+          snapshot.items = snapshot.items.filter((item) => item.id !== ${id} && item.id !== ${id} + 1);
+          source.dispatchEvent(new MessageEvent('reset', { data: JSON.stringify(snapshot) }));
+          done(true);
+        });
+      })`);
+      await run.settle(null);
+      await run.pickView('quiet');
+      const shot = await run.look();
+      return follows(shot) && !shot.marker && Math.abs(shot.end - shot.bottom) <= 1 ? null : `${shot.choice}${shot.following ? ', following' : ''}, capped "${shot.capped}", marker "${shot.marker}", the end at ${shot.end} against ${shot.bottom}`;
+    }, 'quiet');
+    // The same follower goes through the other views, or a worker's, and
+    // back, where the fold still stands open at the top, and closes it. The
+    // view follows at the end.
+    for (const trip of ['the views', "a worker's view"]) {
+      await play(ratio, `a follower capped by a fold closes it after ${trip} and back, and follows`, async (run) => {
+        await run.metrics(800, 255);
+        await run.fill(15);
+        if (trip !== 'the views') await run.feed({ do: 'worker', id: 'r1', text: `Task ${run.words(4)}` });
+        const capped = await capByFold(run);
+        if (typeof capped === 'string') return capped;
+        if (trip === 'the views') {
+          for (const view of ['full', 'messages', 'quiet']) await run.pickView(view);
+        } else {
+          await run.evaluate(`document.querySelector('#rows .wcard').click()`);
+          await run.settle(null);
+          if (!(await run.evaluate(`!!document.querySelector('.banner')`))) return "the worker's view didn't open";
+          await run.key('Escape', 'Escape');
+        }
+        await run.settle(null);
+        const back = await run.evaluate(`(() => { const line = ${capped.line}; return line && line.parentElement.open ? Math.round(line.getBoundingClientRect().top - document.getElementById('log').getBoundingClientRect().top) : null; })()`);
+        if (back === null || Math.abs(back) > 1) return `back, the fold isn't open at the top (${back})`;
+        await run.evaluate(`${capped.line}.click()`);
+        await run.settle(null);
+        const shot = await run.look();
+        return follows(shot) && !shot.marker && Math.abs(shot.end - shot.bottom) <= 1 ? null : `closed: ${shot.choice}${shot.following ? ', following' : ''}, marker "${shot.marker}", the end at ${shot.end} against ${shot.bottom}`;
+      }, 'quiet');
+    }
+    // A follower opens a worker's view, the main agent's output comes
+    // meanwhile, and the follower comes back. The main view follows on.
+    for (const view of ['full', 'quiet']) {
+      await play(ratio, `a follower back from a worker's view after output came follows (${view})`, async (run) => {
+        await run.fill();
+        await run.feed({ do: 'worker', id: 'r1', text: `Task ${run.words(4)}` });
+        await run.feed({ do: 'text', worker: 'r1', text: `${run.some(4, 8)} ` });
+        await run.settle(null);
+        const before = await run.look();
+        if (!follows(before)) return `not following before (${before.choice})`;
+        const opened = await run.evaluate(`(() => {
+          const card = [...document.querySelectorAll('#rows .wcard')].pop();
+          if (!card) return false;
+          card.click();
+          return true;
+        })()`);
+        if (!opened) return 'no worker card';
+        await run.settle(null);
+        if (!(await run.evaluate(`!!document.querySelector('.banner')`))) return 'the worker view did not open';
+        for (let at = 0; at < 3; at++) await run.feed({ do: 'text', text: `${run.some(12, 8)}\n\n` });
+        await run.settle(null);
+        await run.key('Escape', 'Escape');
+        await run.settle(null);
+        const back = await run.look();
+        return follows(back) && !back.marker ? null : `back: ${back.choice}${back.following ? ', following' : ''}, marker "${back.marker}", end ${back.end} against ${back.bottom}`;
+      }, view);
     }
     // A follower in Quiet on a phone, with nothing held: calls and their
     // output, text, thinking, workers that start, work and end, the

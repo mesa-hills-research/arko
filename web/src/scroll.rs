@@ -1,15 +1,19 @@
 //! The transcript's place. The page keeps the reader's choice, follow or
-//! read, and the hold, a press or a finger on the transcript. A frame
-//! follows when the choice is follow, nothing holds the view and the end
-//! shows, and then the end is on the bottom edge, unless the whole
-//! transcript shows from its start. What comes moves the lines up, and an
-//! end that gets shorter brings them down with it. A fold a follower opens
-//! grows as output does, so the end stays on the bottom edge, but the line
-//! clicked goes no higher than the top edge. A fold the reader closes
-//! leaves no blank where lines are hidden above, as the end comes down to
-//! the bottom edge with every line. A scroll up that moves a line reads,
-//! and a scroll down after which the end shows, End, Esc, the marker and
-//! sending follow. Nothing else changes the choice.
+//! read, the hold (a press or a finger on the transcript) and the cap (a
+//! fold or a door a follower opened that took the end off the screen, or
+//! the block such a follower left for another view). Every frame of a
+//! follower that nothing holds or caps follows, and then the end is on the
+//! bottom edge, unless the whole transcript shows from its start. What
+//! comes moves the lines up, and an end that gets shorter brings them down
+//! with it. A fold a follower opens grows as output does, so the end stays
+//! on the bottom edge, but the line clicked goes no higher than the top
+//! edge, and caps the view until it closes, its row goes or the end shows.
+//! A fold the reader closes leaves no blank where lines are hidden above,
+//! as the end comes down to the bottom edge with every line. A scroll up
+//! that moves a line reads, and a scroll down after which the end shows,
+//! End, Esc, the marker and sending follow. A hold that ends with a
+//! selection made while it held reads, so the selection stays where it is.
+//! Nothing else changes the choice.
 //!
 //! Three movers change the position. Every position this module writes is
 //! the page's own, on whole device pixels. A change the browser makes after
@@ -29,8 +33,6 @@ use web_sys::{Element, HtmlElement, KeyboardEvent, WheelEvent};
 /// Wheel events this far apart are two gestures (ms). A gesture's carry
 /// goes when it ends, and so does a coast.
 const GESTURE_GAP_MS: f64 = 100.0;
-/// A pointer that moves this far from its press drags (CSS px).
-const DRAG_PX: f64 = 4.0;
 
 /// What the reader chose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,6 +91,20 @@ fn end_shows(end: f64, bottom: f64, ratio: f64) -> bool {
 /// below the end holds the view at, whichever is lower.
 fn within(top: f64, end: f64, height: f64, floor: f64) -> f64 {
     top.clamp(0.0, (end - height).max(floor).max(0.0))
+}
+
+/// Where a follower's view puts its top, from `top`, in a view `height`
+/// tall whose end's bottom edge is at `end`. An end below the bottom edge
+/// comes to it, and so does one that blank above it would leave out of the
+/// view altogether.
+fn followed(top: f64, end: f64, height: f64) -> f64 {
+    if end > top + height {
+        end - height
+    } else if end <= top {
+        (end - height).max(0.0)
+    } else {
+        top
+    }
 }
 
 /// Where a fold closed puts the view's top, `top` where the line clicked
@@ -303,6 +319,8 @@ struct Clicked {
     line: Element,
     fold: Option<FoldKey>,
     row: Option<String>,
+    /// The item it's of ([`item_of`]).
+    item: Option<u64>,
     inner: f64,
     offset: f64,
     door: Option<u32>,
@@ -310,10 +328,22 @@ struct Clicked {
     follows: bool,
 }
 
-/// A fold keeps its identity even when the page redraws its control.
+/// The item a fold's control or a door `line` is of, its Quiet row's
+/// member's where it's in one, else its row's. An item is the same in
+/// every view, where a row's key isn't.
+fn item_of(line: &Element) -> Option<u64> {
+    let closest = |selector| line.closest(selector).ok().flatten();
+    closest(".quiet-member")
+        .and_then(|member| member.get_attribute("data-member")?.parse().ok())
+        .or_else(|| Some(Anchor::of(&closest("[data-row]")?)?.id))
+}
+
+/// A fold keeps its identity even when the page redraws its control, with
+/// the item it's of ([`item_of`]).
 #[derive(Clone, PartialEq, Eq)]
 struct FoldKey {
     row: String,
+    item: Option<u64>,
     member: Option<String>,
     question: Option<String>,
 }
@@ -323,10 +353,131 @@ impl FoldKey {
         let closest = |selector| line.closest(selector).ok().flatten();
         Self {
             row,
+            item: item_of(line),
             member: closest(".quiet-member").and_then(|row| row.get_attribute("data-member")),
             question: closest("li[data-question]")
                 .and_then(|row| row.get_attribute("data-question")),
         }
+    }
+
+    /// Whether the fold shows open among `rows`. Its control is the first
+    /// in its row, its Quiet row's member or its question.
+    fn open(&self, rows: &Element) -> bool {
+        let Some(row) = row_of(rows, &self.row) else {
+            return false;
+        };
+        let scope = match (&self.member, &self.question) {
+            (Some(member), _) => row
+                .query_selector(&format!(".quiet-member[data-member=\"{member}\"]"))
+                .ok()
+                .flatten(),
+            (None, Some(question)) => row
+                .query_selector(&format!("li[data-question=\"{question}\"]"))
+                .ok()
+                .flatten(),
+            (None, None) => Some(row),
+        };
+        scope
+            .and_then(|scope| {
+                scope
+                    .query_selector("summary, [aria-expanded]:not(.door)")
+                    .ok()
+                    .flatten()
+            })
+            .is_some_and(|control| is_open(&control))
+    }
+}
+
+/// What holds a follower's view above the end, so its frames stand there
+/// rather than follow. Each holds only while what it names still shows.
+#[derive(Clone, PartialEq)]
+enum Capped {
+    /// A fold the follower opened, taller than the screen from its line.
+    Fold(FoldKey),
+    /// A content's door the follower opened, by its row, its place among
+    /// the row's doors and the row's item.
+    Door {
+        row: String,
+        index: u32,
+        item: Option<u64>,
+    },
+    /// The row the follower's block was put on in another view, where the
+    /// fold or the door that took its end off the screen (`by`) doesn't
+    /// show, while the feed still holds it.
+    Block { row: String, by: Box<Capped> },
+}
+
+impl Capped {
+    /// The cap of what a follower opened, the line `clicked`.
+    fn of(clicked: &Clicked) -> Option<Self> {
+        match (&clicked.fold, &clicked.row, clicked.door) {
+            (Some(fold), _, _) => Some(Self::Fold(fold.clone())),
+            (None, Some(row), Some(index)) => Some(Self::Door {
+                row: row.clone(),
+                index,
+                item: clicked.item,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Whether what it names still shows among `rows`, a fold or a door
+    /// open, or the row while the feed holds the fold or the door. One the
+    /// feed let go of, or that closed without the reader, holds nothing.
+    fn holds(&self, rows: &Element) -> bool {
+        match self {
+            Self::Fold(fold) => fold.open(rows),
+            Self::Door { row, index, .. } => row_of(rows, row)
+                .and_then(|row| row.get_elements_by_class_name("door").item(*index))
+                .is_some_and(|door| is_open(&door)),
+            Self::Block { row, by } => row_of(rows, row).is_some() && by.in_feed(),
+        }
+    }
+
+    /// Whether the feed still holds the item of the fold or the door that
+    /// took the end off the screen, whichever view shows it.
+    fn in_feed(&self) -> bool {
+        let item = match self {
+            Self::Fold(fold) => fold.item,
+            Self::Door { item, .. } => *item,
+            Self::Block { by, .. } => return by.in_feed(),
+        };
+        item.is_some_and(|id| crate::app::STORE.with(|store| store.borrow().get(id).is_some()))
+    }
+
+    /// The cap of a follower's block put on the row `row` of another view.
+    /// It's the fold or the door that took the end off the screen where it
+    /// shows among `rows`, else the row while the feed holds them, else
+    /// none, and the follower follows.
+    fn on_row(self, row: String, rows: &Element) -> Option<Self> {
+        let by = match self {
+            Self::Block { by, .. } => *by,
+            cap => cap,
+        };
+        if by.holds(rows) {
+            Some(by)
+        } else if by.in_feed() {
+            Some(Self::Block {
+                row,
+                by: Box::new(by),
+            })
+        } else {
+            None
+        }
+    }
+
+    /// What the log's `data-capped` says of it.
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Fold(_) => "fold",
+            Self::Door { .. } => "door",
+            Self::Block { .. } => "block",
+        }
+    }
+
+    /// Whether it's the cap of the line `clicked`, which closes it.
+    fn of_line(&self, clicked: &Clicked) -> bool {
+        Self::of(clicked).as_ref() == Some(self)
     }
 }
 
@@ -350,14 +501,11 @@ struct Baseline {
 /// The press or the finger that holds the view.
 #[derive(Clone, Copy)]
 struct Hold {
-    x: f64,
-    y: f64,
-    /// The frame followed at the press.
-    followed: bool,
-    dragged: bool,
-    touch: bool,
-    /// A selection made by touch, which holds the view until it goes.
-    selection: bool,
+    /// The selection in the transcript changed while it held, as a drag, a
+    /// double or triple click or a long press makes one.
+    selected: bool,
+    /// A selection stood in the transcript as it began.
+    had: bool,
 }
 
 /// The main transcript as the reader left it for a worker's view.
@@ -370,6 +518,17 @@ struct Left {
     /// The blank below the end when the reader left (CSS px), which is all
     /// they find on the way back.
     blank: f64,
+    capped: Option<Capped>,
+}
+
+/// The block a reader left for another view, a row and how far its top is
+/// below the view's top, and the cap that held them above the end there,
+/// if one did, which holds them again where it shows.
+#[derive(Clone)]
+struct Kept {
+    anchor: Anchor,
+    offset: f64,
+    cap: Option<Capped>,
 }
 
 /// A place to put the view at the next frame, once the rows it names are
@@ -377,10 +536,11 @@ struct Left {
 enum Pending {
     /// The end on the bottom edge, with no blank below it.
     End,
-    /// The row of `anchor` at `offset` below the view's top, or the next
-    /// row the view shows. Where the end would then stand above the bottom
-    /// edge with lines hidden above, the end on the bottom edge.
-    At(Anchor, f64),
+    /// The block the reader left, the row of its anchor at its offset below
+    /// the view's top, or the next row the view shows. Where the end would
+    /// then stand above the bottom edge with lines hidden above, the end on
+    /// the bottom edge.
+    At(Kept),
     /// The main transcript as the reader left it.
     Back(Left),
 }
@@ -394,7 +554,6 @@ struct Painted {
     height: f64,
     width: f64,
     top_line: Option<Top>,
-    shows: bool,
     follows: bool,
 }
 
@@ -405,7 +564,6 @@ impl Default for Painted {
             height: 0.0,
             width: 0.0,
             top_line: None,
-            shows: true,
             follows: true,
         }
     }
@@ -437,12 +595,14 @@ struct State {
     gesture: Gesture,
     coast: Option<Coast>,
     clicked: Option<Clicked>,
-    capped: Option<FoldKey>,
+    /// What holds a follower above the end, if anything does.
+    capped: Option<Capped>,
     baseline: Option<Baseline>,
     /// The block the reader left for another view, until they move. It
     /// comes before following, so a follower whose fold took the end off the
-    /// screen comes back to it through a view where the end shows.
-    kept: Option<(Anchor, f64)>,
+    /// screen comes back to it through a view where the end shows, capped
+    /// there by it.
+    kept: Option<Kept>,
     pending: Option<Pending>,
     left: Option<Left>,
     /// The body text's line height (CSS px).
@@ -826,34 +986,21 @@ pub fn attach(log: Element, shown: Shown, width: RwSignal<i32>) {
         Box::new(on_press),
         &mut closures,
     );
-    listen(
-        &window_target,
-        "pointermove",
-        true,
-        false,
-        Box::new(on_move),
-        &mut closures,
-    );
-    listen(
-        &window_target,
-        "pointerup",
-        true,
-        false,
-        Box::new(|event| on_release(Some(event))),
-        &mut closures,
-    );
-    listen(
-        &window_target,
-        "pointercancel",
-        true,
-        false,
-        Box::new(|event| {
-            if !is_touch(&event) {
-                on_release(None);
-            }
-        }),
-        &mut closures,
-    );
+    // (A finger's own events end its hold, `on_lift`.)
+    for name in ["pointerup", "pointercancel"] {
+        listen(
+            &window_target,
+            name,
+            true,
+            false,
+            Box::new(|event| {
+                if !is_touch(&event) {
+                    on_release();
+                }
+            }),
+            &mut closures,
+        );
+    }
     listen(
         &log,
         "touchstart",
@@ -862,38 +1009,16 @@ pub fn attach(log: Element, shown: Shown, width: RwSignal<i32>) {
         Box::new(on_touch),
         &mut closures,
     );
-    listen(
-        &window_target,
-        "touchmove",
-        true,
-        false,
-        Box::new(|_| {
-            STATE.with(|state| {
-                if let Some(hold) = state.borrow_mut().hold.as_mut()
-                    && hold.touch
-                {
-                    hold.dragged = true;
-                }
-            });
-        }),
-        &mut closures,
-    );
-    listen(
-        &window_target,
-        "touchend",
-        true,
-        false,
-        Box::new(|event| on_lift(event, false)),
-        &mut closures,
-    );
-    listen(
-        &window_target,
-        "touchcancel",
-        true,
-        false,
-        Box::new(|event| on_lift(event, true)),
-        &mut closures,
-    );
+    for name in ["touchend", "touchcancel"] {
+        listen(
+            &window_target,
+            name,
+            true,
+            false,
+            Box::new(on_lift),
+            &mut closures,
+        );
+    }
     // (The window's own, since an element's blur doesn't bubble.)
     listen(
         &window_target,
@@ -903,7 +1028,7 @@ pub fn attach(log: Element, shown: Shown, width: RwSignal<i32>) {
         Box::new(|event| {
             let own: web_sys::EventTarget = window().into();
             if event.target() == Some(own) {
-                on_release(None);
+                on_release();
             }
         }),
         &mut closures,
@@ -1038,7 +1163,6 @@ impl State {
             height: geometry.height,
             width: geometry.width,
             top_line: top_line(&rows, geometry, top),
-            shows,
             follows: self.choice == Choice::Follow && self.hold.is_none() && shows,
         };
         if self.painted.follows {
@@ -1055,7 +1179,24 @@ impl State {
             },
         );
         let _ = log.set_attribute("data-held", &self.hold.is_some().to_string());
+        let _ = log.set_attribute("data-capped", self.capped.as_ref().map_or("", Capped::name));
         self.out(geometry, shows)
+    }
+
+    /// Whether the frame follows. The reader chose to, and nothing holds or
+    /// caps the view.
+    fn follower(&self) -> bool {
+        self.choice == Choice::Follow && self.hold.is_none() && self.capped.is_none()
+    }
+
+    /// Lets go of a cap whose fold, door or row no longer shows, as when it
+    /// closed without the reader or the feed let go of it.
+    fn drop_stale_cap(&mut self) {
+        if let (Some(capped), Some(rows)) = (&self.capped, &self.rows)
+            && !capped.holds(rows)
+        {
+            self.capped = None;
+        }
     }
 
     /// Puts the view's top at `wanted`. The browser
@@ -1160,16 +1301,16 @@ impl State {
     }
 
     /// Where a place puts the view, the row of `anchor` at `offset`, or the
-    /// nearest row the view shows. Another view (`another`) brings the end
-    /// to the bottom edge where it would stand above it with lines hidden
-    /// above.
+    /// nearest row the view shows, with that row's key. Another view
+    /// (`another`) brings the end to the bottom edge where it would stand
+    /// above it with lines hidden above.
     fn placed(
         &self,
         geometry: &Geometry,
         anchor: &Anchor,
         offset: f64,
         another: bool,
-    ) -> Option<f64> {
+    ) -> Option<(f64, String)> {
         let rows = self.rows.as_ref()?;
         let all = children(rows);
         let anchors: Vec<Anchor> = all
@@ -1191,7 +1332,7 @@ impl State {
         if another && top > 0.0 && geometry.end < top + geometry.height {
             top = (geometry.end - geometry.height).max(0.0);
         }
-        Some(top)
+        Some((top, anchors[at].key.clone()))
     }
 
     fn settle(&mut self) -> Out {
@@ -1209,25 +1350,45 @@ impl State {
                 self.choice = Choice::Follow;
                 top = (geometry.end - geometry.height).max(0.0);
             }
-            Some(Pending::At(anchor, offset)) => {
-                if let Some(at) = self.placed(&geometry, &anchor, offset, true) {
+            Some(Pending::At(kept)) => {
+                self.capped = None;
+                if let Some((at, row)) = self.placed(&geometry, &kept.anchor, kept.offset, true)
+                {
                     top = at;
+                    // A follower's block that keeps the end off the screen
+                    // in this view stays capped by what took the end off,
+                    // while the feed holds it ([`Capped::on_row`]).
+                    if self.choice == Choice::Follow
+                        && self.hold.is_none()
+                        && !geometry.shows(top)
+                        && let (Some(cap), Some(rows)) = (kept.cap, self.rows.as_ref())
+                    {
+                        self.capped = cap.on_row(row, rows);
+                    }
+                }
+                // (Any other follower follows from the first frame.)
+                if self.follower() {
+                    top = followed(top, geometry.end, geometry.height);
                 }
             }
             Some(Pending::Back(left)) => {
                 self.choice = left.choice;
                 self.owed = left.owed;
                 self.baseline = left.baseline;
+                self.capped = left.capped;
+                self.drop_stale_cap();
                 match left.place {
                     Some((anchor, offset)) => {
-                        if let Some(at) = self.placed(&geometry, &anchor, offset, false) {
+                        if let Some((at, _)) = self.placed(&geometry, &anchor, offset, false) {
                             top = at;
                         }
                     }
                     None => top = (geometry.end - geometry.height).max(0.0),
                 }
-                if self.choice == Choice::Follow && geometry.shows(top) {
-                    top = top.max(geometry.end - geometry.height);
+                // A follower that nothing caps comes back to the end, also
+                // where output came meanwhile.
+                if self.follower() {
+                    top = (geometry.end - geometry.height).max(0.0);
                 }
                 // A reader finds the blank below the end they left, and no
                 // more, as when the window got taller meanwhile.
@@ -1239,6 +1400,16 @@ impl State {
                 // The line that stays, the line the reader clicked, else the
                 // top line.
                 let clicked = self.clicked.take();
+                // (A click that closes the cap's own fold or door closes it
+                // before this frame, so it's known before the cap goes.)
+                let closes_cap = clicked.as_ref().is_some_and(|clicked| {
+                    clicked.closes
+                        && self
+                            .capped
+                            .as_ref()
+                            .is_some_and(|capped| capped.of_line(clicked))
+                });
+                self.drop_stale_cap();
                 let held = match &clicked {
                     Some(clicked) => self.clicked_at(&geometry, clicked),
                     None => painted
@@ -1271,7 +1442,7 @@ impl State {
                 // from the blank, and which gives back what shorter views
                 // took.
                 let by = geometry.height - painted.height;
-                let follows = self.choice == Choice::Follow && self.hold.is_none() && painted.shows;
+                let follows = self.follower();
                 if painted.height > 0.0 && exact(by) != 0.0 {
                     let blank = (painted.top + painted.height - geometry.end).max(0.0);
                     if by < 0.0 && self.shorter.is_none() {
@@ -1317,12 +1488,9 @@ impl State {
                 // Closing brings a follower back even if output came while
                 // a tall fold kept the end below the view. A reader keeps
                 // the line in place unless closing would leave blank.
-                if let Some(clicked) = clicked.as_ref().filter(|clicked| clicked.closes) {
-                    top = if self.choice == Choice::Follow
-                        && self.hold.is_none()
-                        && clicked.fold.is_some()
-                        && clicked.fold == self.capped
-                    {
+                if clicked.as_ref().is_some_and(|clicked| clicked.closes) {
+                    top = if closes_cap && self.choice == Choice::Follow && self.hold.is_none() {
+                        self.capped = None;
                         (geometry.end - geometry.height).max(0.0)
                     } else {
                         closed(top, geometry.end, geometry.height)
@@ -1340,7 +1508,7 @@ impl State {
                 {
                     top = top.max((geometry.end - geometry.height).min(cap));
                     if !geometry.shows(top) {
-                        self.capped = clicked.fold.clone();
+                        self.capped = Capped::of(clicked);
                     }
                     self.count_opened_as_seen(clicked);
                 }
@@ -1348,11 +1516,7 @@ impl State {
                 // to it, and blank that would fill the whole view brings the
                 // end to the bottom edge.
                 if follows && clicked.is_none() {
-                    if geometry.end > top + geometry.height {
-                        top = geometry.end - geometry.height;
-                    } else if geometry.end <= top {
-                        top = (geometry.end - geometry.height).max(0.0);
-                    }
+                    top = followed(top, geometry.end, geometry.height);
                 }
             }
         }
@@ -1513,6 +1677,7 @@ impl State {
         self.clicked = Some(Clicked {
             fold,
             inner: row.as_ref().map_or(0.0, |row| at - geometry.at(row)),
+            item: item_of(&line),
             row: key,
             offset: at - geometry.top,
             line,
@@ -1694,11 +1859,13 @@ fn on_click(event: web_sys::Event) {
         .closest("summary, button, [aria-expanded]")
         .ok()
         .flatten();
+    // (A content's door keeps its place itself, [`door_toggles`].)
     let line = control
         .filter(|control| {
-            control.has_attribute("aria-expanded")
-                || (control.tag_name().eq_ignore_ascii_case("summary")
-                    && control.get_attribute("tabindex").as_deref() != Some("-1"))
+            !control.class_list().contains("door")
+                && (control.has_attribute("aria-expanded")
+                    || (control.tag_name().eq_ignore_ascii_case("summary")
+                        && control.get_attribute("tabindex").as_deref() != Some("-1")))
         })
         .or_else(|| {
             target
@@ -1712,15 +1879,16 @@ fn on_click(event: web_sys::Event) {
     let Some(line) = line else {
         return;
     };
-    let closes = closes_fold(&line);
+    let closes = is_open(&line);
     STATE.with(|state| state.borrow_mut().keep(line, None, closes));
     changed();
 }
 
-/// Whether a click on `line` closes a fold, the summary of an open details
-/// or a control that says it's expanded. (The click comes here before the
-/// fold's own handler, so they say how it was.)
-fn closes_fold(line: &Element) -> bool {
+/// Whether the control `line` shows its fold open, the summary of an open
+/// details or a control that says it's expanded. (A click comes here before
+/// the fold's own handler, so it says how the fold was, and so whether the
+/// click closes it.)
+fn is_open(line: &Element) -> bool {
     if line.tag_name().eq_ignore_ascii_case("summary") {
         return line
             .parent_element()
@@ -1749,81 +1917,43 @@ fn on_press(event: web_sys::Event) {
     if event.pointer_type() == "touch" || event.button() != 0 {
         return;
     }
-    STATE.with(|state| {
-        let mut state = state.borrow_mut();
-        let Some(log) = state.log.clone() else { return };
-        let rect = log.get_bounding_client_rect();
-        if f64::from(event.client_x()) - rect.left() >= f64::from(log.client_width()) {
-            return;
-        }
-        let followed = state.painted.follows;
-        state.hold = Some(Hold {
-            x: f64::from(event.client_x()),
-            y: f64::from(event.client_y()),
-            followed,
-            dragged: false,
-            touch: false,
-            selection: false,
-        });
-    });
-    changed();
-}
-
-fn on_move(event: web_sys::Event) {
-    let Some(event) = event.dyn_ref::<web_sys::PointerEvent>() else {
+    let Some(log) = STATE.with(|state| state.borrow().log.clone()) else {
         return;
     };
-    STATE.with(|state| {
-        if let Some(hold) = state.borrow_mut().hold.as_mut()
-            && !hold.touch
-        {
-            let (x, y) = (f64::from(event.client_x()), f64::from(event.client_y()));
-            if (x - hold.x).hypot(y - hold.y) > DRAG_PX {
-                hold.dragged = true;
-            }
-        }
-    });
+    let rect = log.get_bounding_client_rect();
+    if f64::from(event.client_x()) - rect.left() >= f64::from(log.client_width()) {
+        return;
+    }
+    hold();
 }
 
 /// A finger down on the transcript holds the view.
 fn on_touch(_: web_sys::Event) {
+    hold();
+}
+
+/// A press or a finger holds the view.
+fn hold() {
+    let had = selection_in_log();
     STATE.with(|state| {
-        let mut state = state.borrow_mut();
-        let followed = state.painted.follows;
-        state.hold = Some(Hold {
-            x: 0.0,
-            y: 0.0,
-            followed,
-            dragged: false,
-            touch: true,
-            selection: false,
+        state.borrow_mut().hold = Some(Hold {
+            // (A selection there before the press is the press's only when
+            // the selection changes.)
+            selected: false,
+            had,
         });
     });
     changed();
 }
 
-/// The finger lifted, or the browser cancelled it. A selection it leaves
-/// holds the view until it goes.
-fn on_lift(event: web_sys::Event, cancelled: bool) {
+/// The finger lifted, or the browser cancelled it, and no other finger is
+/// on the screen.
+fn on_lift(event: web_sys::Event) {
     let touching = event
         .dyn_ref::<web_sys::TouchEvent>()
         .is_some_and(|event| event.touches().length() > 0);
-    if touching {
-        return;
-    }
-    let selected = !cancelled && selection_in_log();
-    let keep = STATE.with(|state| {
-        let mut state = state.borrow_mut();
-        match state.hold.as_mut() {
-            Some(hold) if hold.touch && selected => {
-                hold.selection = true;
-                true
-            }
-            _ => false,
-        }
-    });
-    if !keep {
-        on_release(None);
+    if !touching {
+        on_release();
     }
 }
 
@@ -1839,37 +1969,37 @@ fn selection_in_log() -> bool {
             .is_some_and(|node| log.contains(Some(&node)))
 }
 
+/// The selection changed. One in the transcript while a press or a finger
+/// holds the view is that hold's.
 fn on_selection() {
-    let held = STATE.with(|state| state.borrow().hold.is_some_and(|hold| hold.selection));
-    if held && !selection_in_log() {
-        on_release(None);
+    if selection_in_log() {
+        STATE.with(|state| {
+            if let Some(hold) = state.borrow_mut().hold.as_mut() {
+                hold.selected = true;
+            }
+        });
     }
 }
 
-/// The hold ends. A plain click by a follower, during which output took the
-/// end off the screen, goes to the end.
-fn on_release(event: Option<web_sys::Event>) {
-    if event.as_ref().is_some_and(is_touch) {
-        return;
-    }
-    let clicks = event
-        .as_ref()
-        .and_then(|event| event.dyn_ref::<web_sys::MouseEvent>())
-        .map_or(1, |event| event.detail());
-    let now = event.as_ref().map_or_else(now, |event| event.time_stamp());
+/// The hold ends. A selection it made that stands in the transcript reads,
+/// so the selection stays where it is, and the marker counts what came
+/// below it. Otherwise a follower that nothing caps catches up with the
+/// end that output took off the screen meanwhile.
+fn on_release() {
+    let selection = selection_in_log();
     let out = STATE.with(|state| {
         let mut state = state.borrow_mut();
         let hold = state.hold.take()?;
-        let geometry = state.geometry()?;
-        if hold.followed
-            && !hold.dragged
-            && clicks <= 1
-            && state.choice == Choice::Follow
-            && !geometry.shows(geometry.top)
-        {
-            return Some(state.end_now(now));
+        if selection && (hold.selected || !hold.had) {
+            state.chose(Choice::Read);
         }
-        Some(state.write(&geometry, geometry.top))
+        state.drop_stale_cap();
+        let geometry = state.geometry()?;
+        let top = match state.follower() {
+            true => followed(geometry.top, geometry.end, geometry.height),
+            false => geometry.top,
+        };
+        Some(state.write(&geometry, top))
     });
     if let Some(out) = out {
         out.apply();
@@ -1987,12 +2117,14 @@ pub fn key(event: &KeyboardEvent, typing: bool, empty: bool) -> bool {
 /// follows at its end, with no blank. A reader keeps the block they left
 /// on its row, or the next one the view shows, until they move, and so does
 /// a follower whose fold took the end off the screen, also through a view
-/// where the end shows.
+/// where the end shows. The block keeps the cap that held the follower
+/// there, so the fold that took the end off caps it again where it shows,
+/// and closing it there goes to the end.
 pub fn view_changing() {
     STATE.with(|state| {
         let mut state = state.borrow_mut();
         state.clicked = None;
-        state.capped = None;
+        let cap = state.capped.take();
         state.coast = Coast::after(&state.gesture, now());
         if state.kept.is_none() && state.painted.follows {
             state.pending = Some(Pending::End);
@@ -2000,22 +2132,28 @@ pub fn view_changing() {
         }
         let kept = state.kept.clone().or_else(|| {
             let top = state.painted.top_line.as_ref()?;
-            Some((top.anchor.clone(), top.offset))
+            Some(Kept {
+                anchor: top.anchor.clone(),
+                offset: top.offset,
+                cap,
+            })
         });
         state.kept = kept.clone();
-        state.pending = kept.map(|(anchor, offset)| Pending::At(anchor, offset));
+        state.pending = kept.map(Pending::At);
     });
     changed();
 }
 
 /// A worker's view is about to show (`worker`), or the main one again. A
 /// worker's opens at its end, following, and the main one comes back as
-/// the reader left it, with its choice, its top line and its marker.
+/// the reader left it. A reader comes back to their top line and their
+/// marker, a follower that a fold or a door capped to it, and any other
+/// follower to the end.
 pub fn worker_view(worker: bool) {
     STATE.with(|state| {
         let mut state = state.borrow_mut();
         state.clicked = None;
-        state.capped = None;
+        let capped = state.capped.take();
         // (Another view starts what the window took afresh.)
         state.shrunk = 0.0;
         state.shorter = None;
@@ -2036,6 +2174,7 @@ pub fn worker_view(worker: bool) {
                         .map(|top| (top.anchor.clone(), top.offset)),
                     baseline: state.baseline.clone(),
                     owed: state.owed,
+                    capped,
                 });
             }
             state.choice = Choice::Follow;
@@ -2124,6 +2263,20 @@ mod tests {
         // With blank below the end, the range ends where the view stands.
         assert_eq!(within(420.0, 900.0, 600.0, 400.0), 400.0);
         assert_eq!(within(250.0, 900.0, 600.0, 400.0), 250.0);
+    }
+
+    #[test]
+    fn a_follower_comes_to_the_end_wherever_its_view_stood() {
+        // The end 900 px down a view 600 tall. From above it the view comes
+        // down to it, and on it the view stays.
+        assert_eq!(followed(100.0, 900.0, 600.0), 300.0);
+        assert_eq!(followed(300.0, 900.0, 600.0), 300.0);
+        // Blank below the end that leaves part of the end in the view stays,
+        // and blank that fills the view brings the end to the bottom edge.
+        assert_eq!(followed(320.0, 900.0, 600.0), 320.0);
+        assert_eq!(followed(950.0, 900.0, 600.0), 300.0);
+        // A transcript shorter than the view shows from its start.
+        assert_eq!(followed(500.0, 400.0, 600.0), 0.0);
     }
 
     #[test]
