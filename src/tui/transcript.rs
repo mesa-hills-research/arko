@@ -10100,6 +10100,37 @@ mod tests {
         assert_eq!(rows(&mut t, &filter, 20, 4)[2..], ["  line 6", ""]);
     }
 
+    /// A follower's drag that selects text while a line comes, then lets
+    /// go, and more lines come. Every frame after the release either
+    /// follows or reads, the choice and the screen agreeing, never a
+    /// follower whose end stays below the screen.
+    #[test]
+    fn a_drag_that_let_a_line_come_leaves_a_follower_following_or_reading() {
+        let mut behind = Vec::new();
+        for view in [View::Full, View::Quiet] {
+            let mut t = Transcript::new();
+            for id in 1..=5 {
+                t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+            }
+            let filter = Filter::Main(view);
+            rows(&mut t, &filter, 40, 4);
+            assert!(t.following());
+            t.hold();
+            t.apply(Update::Item(item(6, Kind::Reply, "line 6")));
+            rows(&mut t, &filter, 40, 4);
+            t.release(Release::Drag);
+            let released = rows(&mut t, &filter, 40, 4);
+            let agreed = t.following() || t.reading();
+            t.apply(Update::Item(item(7, Kind::Reply, "line 7")));
+            t.apply(Update::Item(item(8, Kind::Reply, "line 8")));
+            let later = rows(&mut t, &filter, 40, 4);
+            if !agreed || !(t.following() || t.reading()) {
+                behind.push(format!("{view:?}: released {released:?}, later {later:?}"));
+            }
+        }
+        assert!(behind.is_empty(), "{behind:#?}");
+    }
+
     /// A drag whose release never came (the terminal lost it) doesn't stop
     /// End from following the bottom.
     #[test]

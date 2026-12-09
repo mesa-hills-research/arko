@@ -4089,6 +4089,131 @@ async function pixelCases(cdp, agent) {
       const shot = await run.look();
       return follows(shot) ? null : `${shot.choice}, end ${shot.end} against ${shot.bottom}`;
     });
+    // A follower's finger that moves while a line comes, such as a tap that
+    // jitters or a swipe at the end that can't scroll further, and lifts.
+    // Then another line comes. The view goes on following, with no marker.
+    // (Chromium holds back a touch's moves inside its slop, so the jitter
+    // case sends the page a touchmove of its own.)
+    for (const [how, dx, dy, jitter] of [['moves a pixel sideways', 1, 0, false], ['jitters', 0, 0, true], ['swipes up at the end', 0, -40, false]]) {
+      for (const scale of ratio === 2 ? [2, 3] : [ratio]) await play(scale, `touch: a finger that ${how} while a line comes, then lifts, keeps following`, async (run) => {
+        await run.fill();
+        const box = await run.evaluate(`(() => { const r = document.getElementById('log').getBoundingClientRect(); return [r.left + 100, r.top + 200]; })()`);
+        const at = (x, y) => [{ x: box[0] + x, y: box[1] + y }];
+        await run.during(() => run.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0, 0) }, run.session));
+        for (let step = 1; step <= 4; step++) {
+          await run.during(() => run.cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(dx * step / 4, dy * step / 4) }, run.session));
+        }
+        if (jitter) await run.evaluate(`window.dispatchEvent(new Event('touchmove'))`);
+        await run.feed({ do: 'text', text: run.some(3, 2) });
+        await run.settle(null);
+        const held = await run.look();
+        await run.during(() => run.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, run.session));
+        await run.settle(null);
+        const lifted = await run.look();
+        await run.feed({ do: 'text', text: `\n\n${run.some(30, 4)}` });
+        await run.settle(null);
+        const later = await run.look();
+        const say = (shot) => `${shot.choice}${shot.following ? ', following' : ''}, marker "${shot.marker}", end ${shot.end} against ${shot.bottom}, scrollTop ${shot.scrollTop}`;
+        if (follows(lifted) && follows(later)) return null;
+        return `held: ${say(held)}; lifted: ${say(lifted)}; another line: ${say(later)}`;
+      });
+    }
+    // The same with the mouse, a press that drags and a double click, which
+    // may leave the text it selected where it is. The view then follows or
+    // reads, the choice and the screen agreeing.
+    for (const [how, drag, clicks] of [['drags 10 px', 10, 1], ['double-clicks', 0, 2]]) {
+      await play(ratio, `a follower's press that ${how} while a line comes, then lets go, follows or reads`, async (run) => {
+        await run.fill();
+        const box = await run.evaluate(`(() => { const r = document.getElementById('log').getBoundingClientRect(); return [r.left + 100, r.top + 200]; })()`);
+        const mouse = (type, x, clickCount) => run.during(() => run.cdp.send('Input.dispatchMouseEvent', { type, x: box[0] + x, y: box[1], button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount }, run.session));
+        for (let click = 1; click < clicks; click++) {
+          await mouse('mousePressed', 0, click);
+          await mouse('mouseReleased', 0, click);
+        }
+        await mouse('mousePressed', 0, clicks);
+        if (drag) await mouse('mouseMoved', drag, clicks);
+        await run.feed({ do: 'text', text: run.some(3, 2) });
+        await run.settle(null);
+        await mouse('mouseReleased', drag, clicks);
+        await run.settle(null);
+        const released = await run.look();
+        await run.feed({ do: 'text', text: `\n\n${run.some(30, 4)}` });
+        await run.settle(null);
+        const later = await run.look();
+        const say = (shot) => `${shot.choice}${shot.following ? ', following' : ''}, marker "${shot.marker}", end ${shot.end} against ${shot.bottom}`;
+        const agrees = (shot) => follows(shot) || shot.choice === 'read';
+        if (agrees(released) && agrees(later)) return null;
+        return `released: ${say(released)}; another line: ${say(later)}`;
+      });
+    }
+    // A follower in Quiet on a phone, with nothing held: calls and their
+    // output, text, thinking, workers that start, work and end, the
+    // keyboard coming and going, and the views, some in the same frame as
+    // output. After every step the view follows and shows no marker.
+    if (ratio === 2) for (const view of ['quiet', 'full']) await play(3, `touch: a follower in ${view} keeps following through calls, workers, the keyboard and the views`, async (run) => {
+      await run.metrics(393, 659);
+      await run.settle(null);
+      await run.fill(10);
+      await run.feed({ do: 'started' });
+      const problems = [];
+      const check = async (what) => {
+        await run.settle(null);
+        const shot = await run.look();
+        if (!follows(shot) || shot.marker) problems.push(`${what}: ${shot.choice}${shot.following ? ', following' : ''}, marker "${shot.marker}", end ${shot.end} against ${shot.bottom}`);
+      };
+      const live = [];
+      let workers = 0;
+      let keyboard = false;
+      for (let step = 0; step < 80 && problems.length < 3; step++) {
+        const pick = run.rng.below(12);
+        let what;
+        if (pick <= 2) {
+          const lines = 1 + run.rng.below(30);
+          const { call } = await run.feed({ do: 'call', tool: 'shell', parameters: { command: run.rng.chance(30) ? `cd src\n${run.words(3)}` : run.words(3) } });
+          if (run.rng.chance(50)) await check(`step ${step} a call runs`);
+          await run.feed({ do: 'result', call, tool: 'shell', output: Array.from({ length: lines }, () => run.some(2, 6)).join('\n') });
+          what = `a call with ${lines} lines`;
+        } else if (pick === 3) {
+          await run.feed({ do: 'text', text: `${run.some(4, 20)}${run.rng.chance(30) ? '\n\n' : ' '}` });
+          what = 'text';
+        } else if (pick === 4) {
+          await run.feed({ do: 'think', text: `${run.some(2, 6)} ` });
+          what = 'thinking';
+        } else if (pick === 5) {
+          const id = `r${++workers}`;
+          live.push(id);
+          await run.feed({ do: 'worker', id, text: `Task ${run.words(4)}` });
+          what = `${id} starts`;
+        } else if (pick <= 7 && live.length) {
+          const id = live[run.rng.below(live.length)];
+          await run.feed({ do: 'text', worker: id, text: `${run.some(4, 12)} ` });
+          if (run.rng.chance(50)) {
+            const { call } = await run.feed({ do: 'call', worker: id, tool: 'shell', parameters: { command: run.words(4) } });
+            await run.feed({ do: 'result', worker: id, call, tool: 'shell', output: run.some(2, 8) });
+          }
+          what = `${id} works`;
+        } else if (pick === 8 && live.length) {
+          const id = live.splice(run.rng.below(live.length), 1)[0];
+          await run.feed({ do: 'worker', id, change: 'finished', text: run.words(6) });
+          what = `${id} ends`;
+        } else if (pick <= 10) {
+          // The keyboard, with a line in the same frame now and then.
+          keyboard = !keyboard;
+          if (keyboard) await run.focusBox();
+          await run.metrics(393, keyboard ? 659 - 300 : 659);
+          if (run.rng.chance(50)) await run.feed({ do: 'text', text: `${run.some(3, 6)} ` });
+          if (!keyboard) await run.evaluate('document.activeElement && document.activeElement.blur()');
+          what = keyboard ? 'the keyboard comes' : 'the keyboard goes';
+        } else {
+          await run.pickView(view === 'quiet' ? 'full' : 'quiet');
+          if (run.rng.chance(50)) await run.feed({ do: 'text', text: `${run.some(3, 6)} ` });
+          await run.pickView(view);
+          what = 'the views and back';
+        }
+        if (what) await check(`step ${step} ${what}`);
+      }
+      return problems.length ? problems.join('; ') : null;
+    }, view);
     await play(ratio, 'touch: a cancelled touch and a lost release end the hold', async (run) => {
       await run.fill();
       const box = await run.evaluate(`(() => { const r = document.getElementById('log').getBoundingClientRect(); return [r.left + 100, r.top + 100]; })()`);
