@@ -1617,6 +1617,8 @@ fn a_reader_at_random_sees_every_block_as_it_is() {
                 // unless the reader follows and it closed, or the
                 // transcript's start is on the top row, which stops it short
                 // or, following a transcript that fits, shows it from there.
+                // (A block whose blank row above it went, as the block above
+                // it closed, has its line a row higher.)
                 let closed = |key: u64| {
                     let height = |frame: &Frame| frame.heights.get(&key).copied().unwrap_or(0);
                     height(&shown) < height(&last)
@@ -1630,12 +1632,21 @@ fn a_reader_at_random_sees_every_block_as_it_is() {
                 // (A line held above the screen isn't checked.)
                 if let Some(pin) = pinned
                     && let Ok(pin_row) = usize::try_from(pin.row)
-                    && !(shown.following && closed(pin.key))
+                    && !(shown.following && (pin.closes || closed(pin.key)))
                     && t.view.placement().outcome == termelon::feed::Outcome::Kept
                     && pin_row < height as usize
                 {
-                    let row = shown.refs.iter().position(|at| {
-                        at.is_some_and(|at| (at.key, at.line) == (pin.key, pin.line))
+                    let line_at = |line: usize| {
+                        shown.refs.iter().position(|at| {
+                            at.is_some_and(|at| (at.key, at.line) == (pin.key, line))
+                        })
+                    };
+                    let row = line_at(pin.line).or_else(|| {
+                        pin.line.checked_sub(1).and_then(line_at).filter(|_| {
+                            let gap =
+                                |frame: &Frame| frame.sigs.get(&pin.key).is_some_and(|sig| sig.1);
+                            gap(&last) && !gap(&shown)
+                        })
                     });
                     let short =
                         at_start && (shown.following || row.is_some_and(|row| row < pin_row));
