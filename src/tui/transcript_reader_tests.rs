@@ -623,6 +623,158 @@ fn a_scroll_with_no_rows_leaves_a_follower_following() {
     assert!(t.following() && t.drawn.marker.is_none(), "{again:?}");
 }
 
+/// A follower opens a content's door, whose lines then take the end off
+/// the screen, and replies come. The screen gets wide enough for the
+/// content to show whole with no door, and the view follows at the end.
+#[test]
+fn a_follower_capped_by_a_door_that_goes_at_another_width_follows() {
+    let mut t = Transcript::new();
+    let filter = Filter::Main(View::Full);
+    for id in 1..=20 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+    }
+    let text = (1..=10)
+        .map(|n| format!("Word {n} {}", "result ".repeat(15)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut result = item(21, Kind::Result, &text);
+    result.content = Some(ContentKind::Plain);
+    t.apply(Update::Item(result));
+    let before = screen(&mut t, &filter, 28, 10);
+    let row = before
+        .iter()
+        .position(|line| line.contains("more lines"))
+        .unwrap_or_else(|| panic!("no door: {before:?}")) as u16;
+    click(&mut t, 4, row, &filter);
+    for id in 22..=45 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+    }
+    let open = screen(&mut t, &filter, 28, 10);
+    assert!(
+        matches!(t.capped, Some(Capped::Door(_))) && !t.following(),
+        "{open:?}"
+    );
+    let wide = screen(&mut t, &filter, 145, 10);
+    assert!(!t.folds_in(t.item(21).unwrap(), &filter));
+    assert!(t.following() && t.drawn.marker.is_none(), "{wide:?}");
+}
+
+/// A follower opens a long thought, which caps the view, and replies
+/// come. The screen gets wide enough for the thought to fit its line, so
+/// nothing folds it, here or after Messages, also where it just fits, and
+/// the view follows at the end.
+#[test]
+fn a_follower_capped_by_a_thought_that_fits_at_another_width_follows() {
+    let thought = "Long thought. ".repeat(15);
+    let fits = u16::try_from(thought.trim_end().len() + 2).unwrap();
+    for (away, width) in [(false, 245), (true, 245), (true, fits)] {
+        let mut t = Transcript::new();
+        let filter = Filter::Main(View::Full);
+        for id in 1..=20 {
+            t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+        }
+        t.apply(Update::Item(item(21, Kind::Thinking, &thought)));
+        t.apply(Update::Item(item(22, Kind::Reply, "Done.")));
+        let before = screen(&mut t, &filter, 28, 7);
+        let row = before
+            .iter()
+            .position(|line| line.contains("Long thought"))
+            .unwrap() as u16;
+        click(&mut t, 4, row, &filter);
+        let open = screen(&mut t, &filter, 28, 7);
+        assert!(t.capped.is_some() && !t.following(), "{open:?}");
+        for id in 23..=45 {
+            t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+        }
+        screen(&mut t, &filter, 28, 7);
+        if away {
+            let messages = Filter::Main(View::Messages);
+            screen(&mut t, &messages, 28, 7);
+            screen(&mut t, &messages, width, 7);
+        }
+        let wide = screen(&mut t, &filter, width, 7);
+        assert!(!t.folds_in(t.item(21).unwrap(), &filter), "{width}");
+        assert!(
+            t.following() && t.drawn.marker.is_none(),
+            "away {away}, {width}: {wide:?}"
+        );
+    }
+}
+
+/// A follower capped by a long thought in Full goes to Messages, where the
+/// thought's own view keeps the cap, while a read runs. The screen's lines
+/// and its live line are the same from one frame to the next.
+#[test]
+fn a_cap_kept_from_another_view_leaves_this_views_lines_as_they_are() {
+    let mut t = Transcript::new();
+    let full = Filter::Main(View::Full);
+    let messages = Filter::Main(View::Messages);
+    for id in 1..=20 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+    }
+    let mut thought = item(21, Kind::Thinking, &"Long thought.\n".repeat(20));
+    thought.turn = Some(1);
+    t.apply(Update::Item(thought));
+    t.apply(Update::Item(item(22, Kind::Reply, "Done.")));
+    let before = screen(&mut t, &full, 40, 8);
+    let row = before
+        .iter()
+        .position(|line| line.contains("Long thought"))
+        .unwrap() as u16;
+    click(&mut t, 4, row, &full);
+    screen(&mut t, &full, 40, 8);
+    assert!(t.capped.is_some());
+    for id in 23..=42 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("work {id}"))));
+    }
+    screen(&mut t, &full, 40, 8);
+    screen(&mut t, &messages, 40, 8);
+    assert!(matches!(t.capped, Some(Capped::Block { .. })));
+    t.working = Some(0);
+    let mut read = call(43, ActKind::Read, "src/example.rs", "read src/example.rs");
+    read.status = Some(CallStatus::Running);
+    t.apply(Update::Item(read));
+    screen(&mut t, &messages, 40, 8);
+    let first = screen(&mut t, &messages, 40, 80);
+    let second = screen(&mut t, &messages, 40, 80);
+    assert_eq!(first, second);
+}
+
+/// A follower shows a question's cut answer whole, which caps the view,
+/// and replies come. The screen gets wide enough for the answer to fit,
+/// so nothing cuts it again, and the view follows at the end.
+#[test]
+fn a_follower_capped_by_an_answer_that_fits_at_another_width_follows() {
+    let mut t = Transcript::new();
+    let filter = Filter::Main(View::Full);
+    for id in 1..=20 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+    }
+    let mut card = item(21, Kind::Question, "Questions");
+    let mut questions = crate::tui::app::tests::asking().questions;
+    questions[0].state = crate::questions::QuestionState::Answered {
+        answer: "Some words. ".repeat(17),
+    };
+    card.questions = Some(questions);
+    t.apply(Update::Item(card));
+    let before = screen(&mut t, &filter, 32, 10);
+    let row = before
+        .iter()
+        .position(|line| line.contains("Some words"))
+        .unwrap() as u16;
+    let hit = t.question_at(9, row, &filter, &Theme::terminal()).unwrap();
+    assert!(hit.cut);
+    t.toggle_whole(&hit);
+    let open = screen(&mut t, &filter, 32, 10);
+    assert!(t.capped.is_some() && !t.following(), "{open:?}");
+    for id in 22..=45 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+    }
+    screen(&mut t, &filter, 32, 10);
+    let wide = screen(&mut t, &filter, 245, 10);
+    assert!(t.following() && t.drawn.marker.is_none(), "{wide:?}");
+}
+
 /// A follower goes to a worker's view, the main agent's output comes, and
 /// they come back. The main view follows at its end.
 #[test]
