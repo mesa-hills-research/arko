@@ -383,13 +383,19 @@ fn scrolled_up_the_text_at_the_top_holds() {
 
 /// A click, pressed and let go, on the transcript's row `y`.
 pub(super) fn click(app: &mut App, y: usize) {
+    click_in(app, 4, y);
+}
+
+/// A click on the transcript's row `y` at its column `x`, which isn't a
+/// double click with one in another column just before it.
+pub(super) fn click_in(app: &mut App, x: u16, y: usize) {
     let area = app.transcript.drawn.area;
     let y = area.y + u16::try_from(y).unwrap();
     for kind in [
         MouseEventKind::Down(MouseButton::Left),
         MouseEventKind::Up(MouseButton::Left),
     ] {
-        app.mouse(MouseEvent::new(kind, area.x + 4, y, KeyModifiers::NONE));
+        app.mouse(MouseEvent::new(kind, area.x + x, y, KeyModifiers::NONE));
     }
 }
 
@@ -475,9 +481,10 @@ fn closed_near_the_end(lines: u64, notches: usize, up: usize) -> Option<Closed> 
         wheel(&mut s.app, MouseEventKind::ScrollUp);
         rows = frame(&mut terminal, &mut s.app);
     }
-    // Close.
+    // Close, with a click of its own rather than the second of a double
+    // click.
     let y = at(&rows)?;
-    click(&mut s.app, y);
+    click_in(&mut s.app, 5, y);
     let closed = frame(&mut terminal, &mut s.app);
     let what = format!("{lines} lines, {notches} notches down, {up} up");
     let down = down_alike(&rows, &closed, y, &what);

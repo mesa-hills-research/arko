@@ -232,6 +232,12 @@ impl Run {
             "{what}: the marker\n{}",
             self.rows.join("\n")
         );
+        // A follower that nothing holds or caps follows.
+        assert!(
+            self.following() || self.reading() || self.held() || t.capped(),
+            "{what}: a follower nothing held or capped doesn't follow\n{}",
+            self.rows.join("\n")
+        );
         assert!(
             self.rows.iter().any(|row| !row.trim().is_empty()),
             "{what}: no text shows"
@@ -571,7 +577,9 @@ impl Input {
             (Rv, ClickFold | KeyFold) => (true, false, Moves::Closed(9), false),
             (_, ClickFold | KeyFold) => (reading, false, Moves::Kept, false),
             (_, Press) => (reading, true, Moves::Same, false),
-            (HF | HR, Release | DragRelease) => (reading, false, Moves::Same, false),
+            (HF | HR, Release) => (reading, false, Moves::Same, false),
+            // (The drag selected text, which stays where it is.)
+            (HF | HR, DragRelease) => (true, false, Moves::Same, false),
             (_, Release | DragRelease) => return None,
             (HF | HR, FocusLost) => (reading, false, Moves::Same, false),
             (_, FocusLost) => (reading, false, Moves::Same, false),
@@ -1216,19 +1224,26 @@ fn the_keyboard_comes_in_on_the_door_of_lines_that_wrap() {
 }
 
 /// A double click on a tall thought's line opens and closes it and selects
-/// a word, and a follower follows on.
+/// a word, so a follower reads, and the word stays where it is as output
+/// comes.
 #[test]
-fn a_double_click_on_a_tall_fold_leaves_a_follower_following() {
+fn a_double_click_on_a_tall_fold_selects_a_word_and_reads() {
     let mut run = Run::new(View::Full);
     let first = run.thought(30);
     run.reply(1);
-    run.draw();
+    let before = run.draw();
     let y = run.row_of(&first).expect("the thought shows");
     run.click(y);
     run.click(y);
     let after = run.draw();
     run.check("double click");
-    assert!(run.following(), "{}", after.join("\n"));
+    assert!(run.reading(), "{}", after.join("\n"));
+    assert!(run.s.app.transcript.selection.is_some());
+    assert_eq!(after, before, "the fold closed again");
+    run.output(5);
+    let more = run.draw();
+    run.check("output");
+    check_moves(Moves::Same, &after, &more, None, "output");
 }
 
 /// A follower opens the last fold, whose last line would come to the
@@ -1302,9 +1317,9 @@ fn a_flick_to_the_end_and_a_click_in_one_frame_follow() {
 }
 
 /// A click while output takes a follower's end off the screen catches up
-/// to it at the release. A drag doesn't, so the selection stays in view.
+/// to it at the release. A drag reads, so the selection stays in view.
 #[test]
-fn a_click_catches_up_with_the_end_and_a_drag_does_not() {
+fn a_click_catches_up_with_the_end_and_a_drag_reads() {
     for drag in [false, true] {
         let mut run = State::F0.make(View::Full);
         let y = run.plain_row().expect("plain output");
@@ -1320,7 +1335,7 @@ fn a_click_catches_up_with_the_end_and_a_drag_does_not() {
         run.mouse(MouseEventKind::Up(MouseButton::Left), y + usize::from(drag));
         let after = run.draw();
         run.check("released");
-        assert!(!run.reading(), "drag {drag}");
+        assert_eq!(run.reading(), drag, "drag {drag}");
         if drag {
             assert!(!run.following() && run.marker().is_some(), "drag");
             check_moves(Moves::Same, &more, &after, None, "the drag's release");
@@ -1699,7 +1714,13 @@ fn a_reader_at_random_through_the_app() {
                         assert!(now >= was, "{what}: the count fell from {was} to {now}");
                     }
                 }
-                "focus" => assert_eq!(run.reading(), reading, "{what}: focus chose"),
+                // (Its press may have been a double click's, which selected
+                // a word, and so reads.)
+                "focus" => assert!(
+                    run.reading() == reading
+                        || (run.reading() && run.s.app.transcript.selection.is_some()),
+                    "{what}: focus chose"
+                ),
                 _ => {}
             }
         }
@@ -2367,7 +2388,11 @@ fn a_wider_reader_at_random_through_the_app() {
                     }
                 }
                 "focus" | "press" | "release" | "drag" | "height" | "width" | "view" | "menu" => {
-                    if p.reading() != reading {
+                    // (A press that ends with a selection it made reads.)
+                    let selected = matches!(name, "focus" | "release" | "drag")
+                        && p.reading()
+                        && p.s.app.transcript.selection.is_some();
+                    if p.reading() != reading && !selected {
                         say("the choice changed", now.clone());
                     }
                     if (name == "press" || (name == "focus" && !held)) && any {
@@ -2378,8 +2403,10 @@ fn a_wider_reader_at_random_through_the_app() {
                     }
                 }
                 "click" => {
-                    // (A click on the marker is End.)
-                    if marker.is_none() && p.reading() != reading {
+                    // (A click on the marker is End, and a double or triple
+                    // click selects text, which reads.)
+                    let selected = p.reading() && p.s.app.transcript.selection.is_some();
+                    if marker.is_none() && p.reading() != reading && !selected {
                         say("the choice changed", now.clone());
                     }
                 }
