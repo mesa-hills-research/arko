@@ -2270,7 +2270,10 @@ mod tests {
         let settings = help
             .split("Settings\n")
             .nth(1)
-            .and_then(|rest| rest.split(" can be in the environment or in a .env file").next())
+            .and_then(|rest| {
+                rest.split(" can be in the environment or in a .env file")
+                    .next()
+            })
             .unwrap();
         let named: Vec<&str> = settings
             .split(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
@@ -2278,7 +2281,10 @@ mod tests {
             .collect();
         assert!(named.contains(&TOOLS), "{named:?}");
         for name in named {
-            assert!(DOTENV_KEYS.contains(&name), "{name} isn't read from a .env file");
+            assert!(
+                DOTENV_KEYS.contains(&name),
+                "{name} isn't read from a .env file"
+            );
         }
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join(".env");
