@@ -2155,6 +2155,15 @@ class Case extends Run {
     this.at = 0;
   }
 
+  /// Opens the page, from when its inputs' times count. (Chromium dates an
+  /// input from before the page began as its start, which on a slow start
+  /// would put inputs meant to be apart at one time.)
+  async open(options) {
+    await super.open(options);
+    this.base = Date.now() / 1000;
+    this.at = 0;
+  }
+
   /// An input's time, `ms` after the case began.
   time(ms) {
     this.at = Math.max(this.at, ms);
@@ -2956,8 +2965,9 @@ async function pixelCases(cdp, agent) {
           // draws less often may have them.)
           await run.evaluate(`[...document.querySelectorAll('#rows button.door')].pop().click()`);
           if (!(await run.letGo())) return 'the click asked for no whole';
-          for (let at = 0; at < 200 && !(await run.evaluate(door)).label.startsWith('↑'); at++) await sleep(10);
         }
+        // (The answer comes in its own time, after the request goes.)
+        for (let at = 0; at < 200 && !(await run.evaluate(door)).label.startsWith('↑'); at++) await sleep(10);
         await run.settle(null);
         const open = await run.evaluate(door);
         if (!open.label.startsWith('↑') || open.lines <= shut.lines) return `the door didn't open ("${open.label}", ${shut.lines} → ${open.lines} lines)`;
