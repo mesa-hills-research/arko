@@ -199,7 +199,8 @@ of single lines under it.
   the lines up to keep the end in view. If the opened content would push its control above the
   top, the view stops with the control at the top and "↓ end" below. That caps the view until the
   row closes, leaves the transcript or the end shows again, also through other views and a
-  worker's, where the follower comes back to it. The marker counts new output, not the content the
+  worker's, where the follower comes back to it. In the terminal it also ends when another width
+  fits the row's lines, so nothing closes it. The marker counts new output, not the content the
   reader opened. Closing the row returns to the end, including output that arrived while it was
   open. Any other follower coming back from a worker's view comes back to the end. While following, the end
   stays at the bottom unless the whole transcript fits. When Working… goes, a line wraps shorter
