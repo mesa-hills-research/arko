@@ -2358,7 +2358,11 @@ fn a_wider_reader_at_random_through_the_app() {
                     }
                 }
                 "down" | "PageDown" => {
-                    if lower {
+                    // (Reading over blank rows below the end in sight, it
+                    // follows, and the end comes down onto the last row, every
+                    // line with it, as the table's Rv says.)
+                    let settles = reading && !held && ends && gap > 0;
+                    if lower && !settles {
                         say("a scroll down moved a line down", now.clone());
                     }
                     if p.reading() && !reading {
