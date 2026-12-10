@@ -201,7 +201,7 @@ of single lines under it.
   row closes, leaves the transcript or the end shows again, also through other views and a
   worker's, where the follower comes back to it. The marker counts new output, not the content the
   reader opened. Closing the row returns to the end, including output that arrived while it was
-  open. A follower coming back from a worker's view comes back to the end. While following, the end
+  open. Any other follower coming back from a worker's view comes back to the end. While following, the end
   stays at the bottom unless the whole transcript fits. When Working… goes, a line wraps shorter
   or a turn ends, the lines come down by the space the transcript lost. When the view gets taller,
   the lines come down with its bottom edge. Otherwise nothing above moves down as the agent works,

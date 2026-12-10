@@ -1352,8 +1352,7 @@ impl State {
             }
             Some(Pending::At(kept)) => {
                 self.capped = None;
-                if let Some((at, row)) = self.placed(&geometry, &kept.anchor, kept.offset, true)
-                {
+                if let Some((at, row)) = self.placed(&geometry, &kept.anchor, kept.offset, true) {
                     top = at;
                     // A follower's block that keeps the end off the screen
                     // in this view stays capped by what took the end off,
@@ -1514,8 +1513,10 @@ impl State {
                 }
                 // Following, the end that would go below the bottom edge comes
                 // to it, and blank that would fill the whole view brings the
-                // end to the bottom edge.
-                if follows && clicked.is_none() {
+                // end to the bottom edge, also in the frame of a fold the
+                // follower closed while output came. (A fold it opened grows
+                // as above.)
+                if self.follower() && clicked.as_ref().is_none_or(|clicked| clicked.closes) {
                     top = followed(top, geometry.end, geometry.height);
                 }
             }
