@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- On the web page and in the terminal, a view that follows the end keeps following after a touch
+  or a click while output comes in, after a worker's view, and when a fold you opened leaves the
+  transcript or fits at another width. The "↓ N new lines" marker used to stay while the view sat
+  short of the end, until you tapped it. A press that selects text switches to reading, so the
+  selection stays where it is.
+
 ## 0.25.1 (2026-12-04)
 
 - Arko builds with pin-project-lite 0.2.19. Its author yanked every earlier version, since their
