@@ -4,8 +4,9 @@
 
 ### Dependencies
 
-- Sandbolt 0.3.0 in place of 0.2.0, built without Intl as before. Code in run_code behaves as it
-  did, and a stop asked for while a tool call is answered still ends the run before the next call.
+- Sandbolt 0.3.0 in place of 0.2.0, built without Intl as before. Code in run_code gets the fixes
+  and behaviour changes in
+  [Sandbolt's changelog](https://github.com/mesa-hills-research/sandbolt/blob/main/CHANGELOG.md#030-2026-12-10).
 
 ## 0.25.2 (2026-12-10)
 
