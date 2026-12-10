@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Dependencies
+
+- Sandbolt 0.3.0 in place of 0.2.0, built without Intl as before. Code in run_code behaves as it
+  did, and a stop asked for while a tool call is answered still ends the run before the next call.
+
 ## 0.25.2 (2026-12-10)
 
 - On the web page and in the terminal, a view that follows the end keeps following after a touch

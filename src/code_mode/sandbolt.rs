@@ -5,15 +5,16 @@
 
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Mutex, PoisonError};
 
-use sandbolt::{EvalOptions, JsEngine};
+use sandbolt::{Engine, Handle, Source, ValueType};
 
 use super::engine::{Arg, EngineError, EngineLimits, Frame, Interpreter};
 
 /// A Sandbolt engine with its one realm.
 pub struct Sandbolt {
-    engine: JsEngine,
-    /// The engine panicked, so it isn't run again.
+    engine: Engine,
+    /// The engine or the host panicked, so the engine isn't run again.
     broken: bool,
 }
 
@@ -23,16 +24,46 @@ impl Interpreter for Sandbolt {
         stop: Box<dyn FnMut() -> bool + Send>,
         to_host: Box<dyn FnMut(&str) -> String + Send>,
     ) -> Result<Self, EngineError> {
-        let limits = sandbolt::EngineLimits {
-            heap_bytes: limits.heap_bytes,
-            stack_bytes: limits.stack_bytes,
-        };
         let started = catch_unwind(AssertUnwindSafe(|| {
-            let mut engine = JsEngine::new(limits)?;
+            let mut engine = Engine::builder()
+                .heap_limit(limits.heap_bytes)
+                .stack_limit(limits.stack_bytes)
+                // Code may catch running out of memory, and an uncaught one
+                // still ends the run as `OutOfMemory`.
+                .catchable_out_of_memory(true)
+                // Jobs run only in `run_jobs`, which the host loop calls.
+                .auto_jobs(false)
+                // The prelude settles the run from its own promises, and a
+                // rejection it leaves unhandled isn't an error of the run.
+                .report_unhandled_rejections(false)
+                .build()?;
             // `Atomics.wait` throws, so the code never blocks its thread.
             engine.set_can_block(false);
-            engine.set_interrupt_handler(Some(stop));
-            engine.install_host_bridge(to_host)?;
+            // A host function is `Fn + Sync`, and `to_host` is neither. Only
+            // the engine's thread calls it, and it never calls back into
+            // the engine, so the lock is never contended or taken twice.
+            let to_host = Mutex::new(to_host);
+            engine.scope(|scope| {
+                let bridge = scope.new_raw_function("__host", 1, move |scope, call| {
+                    let text: String = match call.args.get(0) {
+                        Some(arg) if scope.type_of(arg) == ValueType::String => {
+                            scope.from_js(arg)?
+                        }
+                        _ => return Err(scope.throw_type_error("__host expects a string")),
+                    };
+                    let answer = {
+                        let mut to_host = to_host.lock().unwrap_or_else(PoisonError::into_inner);
+                        to_host(&text)
+                    };
+                    // A stop the host asked for while it answered ends the
+                    // run here, before the code can make another call.
+                    scope.check_interrupt()?;
+                    scope.new_string(&answer)
+                })?;
+                scope.define_global("__host", bridge)
+            })?;
+            // Set last, so starting the engine never polls it.
+            engine.set_interrupt_handler(stop);
             Ok(engine)
         }));
         match started {
@@ -46,16 +77,15 @@ impl Interpreter for Sandbolt {
     }
 
     fn eval(&mut self, file: &str, source: &str) -> Result<(), EngineError> {
-        let options = EvalOptions::default().with_filename(file).with_strict(true);
-        self.run(|engine| engine.eval(source, options))
+        let source = Source::new(source).name(file).strict(true);
+        self.run(|engine| engine.run(source))
     }
 
     fn call(&mut self, function: &str, args: &[Arg<'_>]) -> Result<(), EngineError> {
         self.run(|engine| {
             engine.scope(|scope| {
                 let global = scope.global()?;
-                let callee = scope.get(global, function)?;
-                let this = scope.undefined()?;
+                let callee: Handle<'_> = scope.get(global, function)?;
                 let mut values = Vec::with_capacity(args.len());
                 for arg in args {
                     values.push(match *arg {
@@ -64,28 +94,28 @@ impl Interpreter for Sandbolt {
                         Arg::Bool(value) => scope.boolean(value)?,
                     });
                 }
-                scope.call(callee, this, &values)?;
-                Ok(())
+                scope.call::<()>(callee, (), values)
             })
         })
     }
 
     fn run_jobs(&mut self) -> Result<(), EngineError> {
-        self.run(JsEngine::run_jobs)
+        self.run(Engine::run_jobs)
     }
 
     fn heap_bytes(&self) -> u64 {
-        self.engine.heap_bytes()
+        self.engine.heap_used() as u64
     }
 }
 
 impl Sandbolt {
     /// Runs `f` on the engine. A panic in the engine, or in the `stop` or
     /// `to_host` it calls, is the engine's failure, and the engine isn't
-    /// run again.
+    /// run again. Sandbolt reports its own panics as `Internal` and lets
+    /// the host's unwind to here.
     fn run(
         &mut self,
-        f: impl FnOnce(&mut JsEngine) -> Result<(), sandbolt::EngineError>,
+        f: impl FnOnce(&mut Engine) -> Result<(), sandbolt::EngineError>,
     ) -> Result<(), EngineError> {
         if self.broken {
             return Err(EngineError::Failed(
@@ -94,6 +124,10 @@ impl Sandbolt {
         }
         let engine = &mut self.engine;
         match catch_unwind(AssertUnwindSafe(|| f(engine))) {
+            Ok(Err(error @ sandbolt::EngineError::Internal { .. })) => {
+                self.broken = true;
+                Err(error_of(error))
+            }
             Ok(ran) => ran.map_err(error_of),
             Err(panic) => {
                 self.broken = true;
@@ -119,20 +153,36 @@ fn panicked(panic: &(dyn Any + Send)) -> EngineError {
 /// exhausted heap apart from what code throws, so no message is read.
 fn error_of(error: sandbolt::EngineError) -> EngineError {
     match error {
-        sandbolt::EngineError::Thrown { message, frames } => EngineError::Thrown {
-            message,
-            frames: frames
-                .into_iter()
-                .map(|frame| Frame {
-                    file: frame.file,
-                    line: frame.line,
-                })
-                .collect(),
+        sandbolt::EngineError::Thrown(exception) => EngineError::Thrown {
+            message: exception.to_string(),
+            frames: frames_of(exception.frames),
         },
-        sandbolt::EngineError::OutOfMemory => EngineError::OutOfMemory,
-        sandbolt::EngineError::Interrupted => EngineError::Interrupted,
+        // The RangeError the script didn't catch, which Sandbolt reports on
+        // its own. Its message is the one the script would have caught.
+        sandbolt::EngineError::StackOverflow { frames } => EngineError::Thrown {
+            message: "RangeError: Maximum call stack size exceeded".into(),
+            frames: frames_of(frames),
+        },
+        sandbolt::EngineError::OutOfMemory { .. } => EngineError::OutOfMemory,
+        // No deadline is set, so only `stop` ends a run early.
+        sandbolt::EngineError::Interrupted { .. }
+        | sandbolt::EngineError::DeadlineExceeded { .. } => EngineError::Interrupted,
         sandbolt::EngineError::Failed(message) => EngineError::Failed(message),
+        sandbolt::EngineError::Internal { message } => {
+            EngineError::Failed(format!("The engine failed ({message})."))
+        }
+        other => EngineError::Failed(format!("The engine failed ({other}).")),
     }
+}
+
+fn frames_of(frames: Vec<sandbolt::Frame>) -> Vec<Frame> {
+    frames
+        .into_iter()
+        .map(|frame| Frame {
+            file: frame.file,
+            line: frame.line,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -207,6 +257,49 @@ mod tests {
             *heard.lock().unwrap(),
             r#"[["string","a \"quoted\"\nline"],["number",7.5],["boolean",true]]"#
         );
+    }
+
+    #[test]
+    fn a_stop_asked_for_during_a_host_call_ends_the_run_before_the_next() {
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut engine = Sandbolt::start(
+            limits(),
+            Box::new({
+                let calls = calls.clone();
+                move || calls.load(std::sync::atomic::Ordering::SeqCst) > 0
+            }),
+            Box::new({
+                let calls = calls.clone();
+                move |_: &str| {
+                    calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    String::new()
+                }
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            engine.eval("code.js", "__host('one'); __host('two');"),
+            Err(EngineError::Interrupted)
+        );
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn the_host_takes_only_a_string() {
+        let mut engine = Sandbolt::start(
+            limits(),
+            Box::new(|| false),
+            Box::new(|_: &str| -> String { unreachable!() }),
+        )
+        .unwrap();
+        for call in ["__host();", "__host(17);"] {
+            match engine.eval("code.js", call) {
+                Err(EngineError::Thrown { message, .. }) => {
+                    assert_eq!(message, "TypeError: __host expects a string");
+                }
+                other => panic!("{call} {other:?}"),
+            }
+        }
     }
 
     #[test]
