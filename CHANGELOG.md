@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.25.2 (2026-12-10)
 
 - On the web page and in the terminal, a view that follows the end keeps following after a touch
   or a click while output comes in, after a worker's view, and when a fold you opened leaves the
