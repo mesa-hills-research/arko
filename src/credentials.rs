@@ -93,12 +93,13 @@ pub(crate) const SECRETS: [&str; 6] = [
 ];
 /// The settings a `.env` file can hold. It may set others, which are left
 /// alone, API keys among them.
-const DOTENV_KEYS: [&str; 13] = [
+const DOTENV_KEYS: [&str; 14] = [
     CODEX_AUTH,
     OPENAI_AUTH,
     CACHE_1H,
     BUILTIN_SKILLS,
     BUILTIN_SKILLS_OFF,
+    TOOLS,
     SHELL,
     WORKER_BILLING,
     API_BUDGET,
@@ -2257,6 +2258,32 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    /// Every setting `--help` says a `.env` file may hold is read from one.
+    #[test]
+    fn every_setting_the_help_names_is_read_from_a_dotenv_file() {
+        let help = <crate::cli::Args as clap::CommandFactory>::command()
+            .get_after_help()
+            .unwrap()
+            .to_string();
+        let settings = help
+            .split("Settings\n")
+            .nth(1)
+            .and_then(|rest| rest.split(" can be in the environment or in a .env file").next())
+            .unwrap();
+        let named: Vec<&str> = settings
+            .split(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
+            .filter(|word| word.starts_with("ARKO_"))
+            .collect();
+        assert!(named.contains(&TOOLS), "{named:?}");
+        for name in named {
+            assert!(DOTENV_KEYS.contains(&name), "{name} isn't read from a .env file");
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join(".env");
+        std::fs::write(&path, "ARKO_TOOLS=both\n").unwrap();
+        assert_eq!(read_dotenv(&path), vec![(TOOLS, "both".to_string())]);
     }
 
     /// Programs that change the ChatGPT logins at once each keep the

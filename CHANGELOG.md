@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- ARKO_TOOLS is read from a .env file, as `--help` says. Only the environment set it.
+
 ## 0.26.0 (2026-12-10)
 
 ### Context window on the ChatGPT login
