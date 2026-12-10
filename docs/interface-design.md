@@ -190,13 +190,19 @@ of single lines under it.
   Ctrl+G's line going above the screen, chooses to read, even with the end in sight, so what comes
   next doesn't move the lines they went back to. A scroll down that reaches the end, End, Esc, the
   "↓ N new lines" marker and sending a message choose to follow. A press holds the view while the
-  button is down, and a click, a fold, another view or losing the focus leaves the choice as it was.
-  The view follows when the reader chose to, nothing holds it and the end shows. In the terminal
-  that is the end down to its blank row, and the marker goes by the end's last line. On both
-  surfaces, opening any row while following pushes the lines up to keep the end in view. If the
-  opened content would push its control above the top, the view stops with the control at the top
-  and "↓ end" below. The marker counts new output, not the content the reader opened. Closing the
-  row returns to the end, including output that arrived while it was open. While following, the end
+  button or the finger is down. When it lets go, a selection it made in the transcript (a drag, a
+  double or triple click, a long press) chooses to read, so the selection stays where it is, and
+  otherwise a follower catches up with the end that output took off the screen meanwhile. A click,
+  a fold, another view or losing the focus leaves the choice as it was. Every frame of a follower
+  that nothing holds or caps follows. In the terminal that is the end down to its blank row, and
+  the marker goes by the end's last line. On both surfaces, opening any row while following pushes
+  the lines up to keep the end in view. If the opened content would push its control above the
+  top, the view stops with the control at the top and "↓ end" below. That caps the view until the
+  row closes, leaves the transcript or the end shows again, also through other views and a
+  worker's, where the follower comes back to it. In the terminal it also ends when another width
+  fits the row's lines, so nothing closes it. The marker counts new output, not the content the
+  reader opened. Closing the row returns to the end, including output that arrived while it was
+  open. Any other follower coming back from a worker's view comes back to the end. While following, the end
   stays at the bottom unless the whole transcript fits. When Working… goes, a line wraps shorter
   or a turn ends, the lines come down by the space the transcript lost. When the view gets taller,
   the lines come down with its bottom edge. Otherwise nothing above moves down as the agent works,
@@ -218,7 +224,6 @@ of single lines under it.
   another width and another view, and output fills the blank rows. Once it passes the bottom row,
   the marker counts the new rows below the last row. A reader's fold opened or closed, with a
   click or a key, otherwise keeps its line on its row.
-  A plain click while output takes a follower's end off the screen catches up to it.
   The page reads these rules in device pixels. It applies the wheel, a touchpad and the keys that
   scroll the transcript itself, in the frame they come, with no glide and no bounce at either end,
   and its marker counts lines of body text.
@@ -517,7 +522,7 @@ the default). The terminal has no switch for it. Nothing needs motion to be unde
 | Working, thinking | A shimmer across the label, one sweep every 2 s. On the web page and in the terminal a band about 60 % of the label wide, in the text color, sweeps over the muted label. In Studio the band's half-width is 30 % of the label and its color the text's mixed 20 % toward the background (light themes) or the text color (dark ones), at most 12 frames a second |
 | A call running | A spinner on its row. Studio's is GPUI Kit's eased spokes at 1.2 s a turn, the web page's two arcs at 1.2 s a turn, the terminal's the balanced braille frames ⣷⣯⣟⡿⢿⣻⣽⣾ at 100 ms each |
 | Streaming text | Appears as it comes, with no fade. Smooth typing in text fields is on by default |
-| A new row arriving | Appears in place. The view follows only where the reader chose to and the end shows |
+| A new row arriving | Appears in place. The view follows only where the reader chose to and nothing holds or caps it |
 | The marker, End | Go to the end at once |
 | Mouse wheel, touchpad, the keys that scroll | Move the lines in the frame they come, by whole device pixels, with no glide |
 | Moving to the background, done, failed | The row changes in place, with no motion |

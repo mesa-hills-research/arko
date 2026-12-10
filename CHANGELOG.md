@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.26.0 (2026-12-04)
+## 0.26.0 (2026-12-10)
 
 ### Context window on the ChatGPT login
 
@@ -58,6 +58,23 @@
 - Tests that failed on a busy machine check what they mean to without racing the clock. They
   cover uploads that hold up no worker, code that fans out behind a blocked call, the full-screen
   view's elapsed times, a command moved to the background and a session's naming once stopped.
+
+### Dependencies
+
+- Sandbolt 0.3.0 in place of 0.2.0, built without Intl as before. Code in run_code gets the fixes
+  and behaviour changes in
+  [Sandbolt's changelog](https://github.com/mesa-hills-research/sandbolt/blob/main/CHANGELOG.md#030-2026-12-10).
+- serde_json 1.0.157, which fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659. The
+  worst let deeply nested JSON from a provider or a tool overflow the stack.
+- arko_ai 0.5.0, arko_agents 0.12.0 and arko_workflows 0.13.0.
+
+## 0.25.2 (2026-12-10)
+
+- On the web page and in the terminal, a view that follows the end keeps following after a touch
+  or a click while output comes in, after a worker's view, and when a fold you opened leaves the
+  transcript or fits at another width. The "↓ N new lines" marker used to stay while the view sat
+  short of the end, until you tapped it. A press that selects text switches to reading, so the
+  selection stays where it is.
 
 ## 0.25.1 (2026-12-04)
 

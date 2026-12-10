@@ -213,9 +213,9 @@ dependencies = [
 
 [[package]]
 name = "arko_agents"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a60131cf7f1d31aac8d4c3d1cfab5a0d8a12fc7f22e1ef1b2679b427eabed47"
+checksum = "543ffb086562b7918fc056953185980a1a1c20ef5ebaea0c289e51139770215a"
 dependencies = [
  "arko_ai",
  "async-trait",
@@ -241,9 +241,9 @@ dependencies = [
 
 [[package]]
 name = "arko_ai"
-version = "0.4.1"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7094c5aa8453cf052f4d6b3de4e9354cc1bff7502324edb42beb23f081bc245d"
+checksum = "52b3681913eb16c48ad5d6529f82950db108a35bff5b855d4efc42a592167453"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -340,9 +340,9 @@ dependencies = [
 
 [[package]]
 name = "arko_workflows"
-version = "0.12.0"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d4fbd5e473e123b277acb620d5f3e82ba7e03e50bf5ba0253630d25508c6db1"
+checksum = "8511f7ed5b0b702499362161cb7c4f18bb2607a109681ff391d41fc342f52ab5"
 dependencies = [
  "arko_agents",
  "arko_ai",
@@ -3514,30 +3514,30 @@ dependencies = [
 
 [[package]]
 name = "sandbolt"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab09e95146d21b64b47d39d843dd754766e10bce6d05851668baf8f6c91b4cbe"
+checksum = "ea1b7e449561eed5bd35d13a4afffac59ef6f234a36d16c96c9ca82680302c90"
 dependencies = [
  "sandbolt-runtime",
 ]
 
 [[package]]
 name = "sandbolt-bigint"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d686c560f6faba8ee6d48427c53d692d026683a61a73b3f6e5635001b43fd6f"
+checksum = "195fbba61a89b6c3e82490f8fed989b01f8a80a95336658536d204da9456a919"
 
 [[package]]
 name = "sandbolt-bytecode"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "94f23f12b4edc51ac2645608e09b94afa8f206bd98c19720386e601de74d6ba8"
+checksum = "c3519dc40cdba0becb47f147d3eac110189e846059f9d71f7cf7a7a5950a39cc"
 
 [[package]]
 name = "sandbolt-compiler"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f940282df545771fa097fd2c3190d1f989d0e9c42f22465bed68c414f7b6cb2"
+checksum = "da55d311de3d32b6869f82a75659279fb8db231b8c5ba1e066a79aa3d8108c3d"
 dependencies = [
  "sandbolt-bytecode",
  "sandbolt-regexp",
@@ -3547,24 +3547,24 @@ dependencies = [
 
 [[package]]
 name = "sandbolt-dtoa"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "258b89fcaa798383dd02d7ff1f63c0423b5adea32099c3fef86b8597220ee64e"
+checksum = "aeb32f9de5ca435a8c0643e62f3982ade4e3d627bee5d446cb32707505a7f525"
 
 [[package]]
 name = "sandbolt-regexp"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "265a2d618ea372a1755d7028ed5edb89fa160643e09c7ac7666e0928a8578b5f"
+checksum = "f329419ff2fe50200d8922b472bb1c74c8b67666b889afc1222706ec88aa8d46"
 dependencies = [
  "sandbolt-unicode",
 ]
 
 [[package]]
 name = "sandbolt-runtime"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b61688c5ae98305be09ded6914aff7a0b9ea7c0a52045b02649c98c50e2fdf97"
+checksum = "0f10492375a8784af530bf4155b10b17c7aac4a8e75cb500a5e27f325b7902ac"
 dependencies = [
  "sandbolt-bigint",
  "sandbolt-bytecode",
@@ -3577,9 +3577,9 @@ dependencies = [
 
 [[package]]
 name = "sandbolt-syntax"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c54217b5b31a5d5bc7f64f809ea4f463fb6b22edcd95d3ccf30055ae117b80c"
+checksum = "7f6893c62ed82aaefac9dc968fb023ebef0e228a9dff41ff291c7e709152bf58"
 dependencies = [
  "sandbolt-dtoa",
  "sandbolt-regexp",
@@ -3588,9 +3588,9 @@ dependencies = [
 
 [[package]]
 name = "sandbolt-unicode"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f773bcb5c1625682d78fc09c745bee125c403782f7c061d254070d50207e1813"
+checksum = "4f2ced287b6fa563b9437079e6adbcb56dd2ca74309d65283ee3f1ce86a9a5d0"
 
 [[package]]
 name = "schannel"
@@ -3724,14 +3724,15 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.140"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20068b6e96dc6c9bd23e01df8827e6c7e1f2fddd43c21810382803c136b99373"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
- "ryu",
  "serde",
+ "serde_core",
+ "zmij",
 ]
 
 [[package]]
@@ -5253,6 +5254,12 @@ name = "zlib-rs"
 version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40990edd51aae2c2b6907af74ffb635029d5788228222c4bb811e9351c0caad3"
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zopfli"

@@ -232,8 +232,9 @@ struct QuietCached {
 /// the end stays on the last row ([`Transcript::opened_at_end`]).
 #[derive(Debug, Clone, Copy)]
 struct Pin {
-    /// The row fold. A content door holds a line but does not own the cap.
+    /// The fold, or the content's door (`door`).
     fold: Option<FoldId>,
+    door: bool,
     /// The block it's in, and its line there.
     key: u64,
     line: usize,
@@ -265,7 +266,8 @@ impl Pin {
         // (A content's door is on another of its lines once it toggled.)
         let door = was.is_some_and(|was| was.block == now.block && was.line != now.line);
         Self {
-            fold: (!door).then_some(fold),
+            fold: Some(fold),
+            door,
             key: now.block,
             line: now.line,
             row,
@@ -290,11 +292,41 @@ struct Acted {
     reveal: bool,
 }
 
+/// What holds a follower's view above the end, so its frames stay there
+/// rather than follow, as on the web page (`Capped` in
+/// `web/src/scroll.rs`). Each holds only while what it names still shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Capped {
+    /// A fold the follower opened, taller than the screen from its line.
+    Fold(FoldId),
+    /// A content's door the follower opened.
+    Door(FoldId),
+    /// The block the follower was put on in another view, where the fold or
+    /// the door that took its end off the screen (`by`) doesn't show, while
+    /// it's still open with its control in its own view (`home`).
+    Block {
+        key: u64,
+        by: Box<Capped>,
+        home: Filter,
+    },
+}
+
+impl Capped {
+    /// The cap of what a follower opened, the fold or the door of `pin`.
+    fn of(pin: &Pin) -> Option<Self> {
+        let fold = pin.fold?;
+        Some(match pin.door {
+            true => Self::Door(fold),
+            false => Self::Fold(fold),
+        })
+    }
+}
+
 /// What the reader chose, to follow the end or to read. Only their own way
 /// toward the end (a scroll down that reaches it, End, Esc, the marker,
 /// sending) or away from it (a scroll up or Home that moves a line, the
-/// keyboard's line above the screen) changes it. A frame follows when they
-/// chose to, nothing holds the view and the end shows.
+/// keyboard's line above the screen, a drag that selects text) changes it.
+/// Every frame of a follower that nothing holds or caps follows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum Choice {
     #[default]
@@ -308,8 +340,8 @@ pub enum Release {
     /// A click, with no drag. A follower whose end output took off the
     /// screen meanwhile catches up to it.
     Click,
-    /// A drag, or a double or triple click, which copies. The lines stay
-    /// where the selection is.
+    /// A drag, or a double or triple click, which selects and copies. It
+    /// reads, so the selection stays where it is.
     Drag,
 }
 
@@ -317,9 +349,11 @@ pub enum Release {
 #[derive(Debug, Clone)]
 struct Away {
     choice: Choice,
-    /// The block they were on and its row, when reading.
+    /// The block they were on and its row, when reading or capped.
     place: Option<(u64, u32)>,
     baseline: Option<Baseline>,
+    /// What capped them there, and the view it was opened in.
+    capped: Option<(Capped, Filter)>,
 }
 
 /// Which way a reveal brought the keyboard's line into sight.
@@ -658,14 +692,18 @@ pub struct Transcript {
     baseline: Option<Baseline>,
     /// Whether the reader chose to follow the end or to read.
     choice: Choice,
-    /// The fold that stopped a follower from keeping the end in sight.
-    capped: Option<FoldId>,
+    /// What holds a follower above the end, if anything does.
+    capped: Option<Capped>,
     /// The frame followed when the press that holds the view began.
     held_following: bool,
     /// The block the reader was on when they last went to another view,
     /// and its row, kept until they move, so the way back through the
     /// views comes to it again.
     left: Option<(u64, u32)>,
+    /// The cap that held a follower on the block it left and the view it
+    /// was opened in, which holds it there again in another view
+    /// ([`Transcript::cap_on_block`]).
+    left_cap: Option<(Capped, Filter)>,
     /// Another view placed the reader on their block in this frame.
     switched: bool,
     /// The main view as the reader left it for a worker's.
@@ -744,6 +782,7 @@ impl Transcript {
             baseline: None,
             choice: Choice::Follow,
             capped: None,
+            left_cap: None,
             held_following: false,
             left: None,
             switched: false,
@@ -1308,14 +1347,16 @@ impl Transcript {
             choice: self.choice,
             place,
             baseline: self.baseline.clone(),
+            capped: self.homed(self.capped.clone()),
         });
         self.follow();
     }
 
     /// Back to the main view from a worker's, as the reader left it. A
-    /// follower whose view followed is at its end. Anyone else is on their
-    /// block, with the marker counting what came since, and a follower
-    /// follows from there where the end shows.
+    /// follower whose view followed is at its end. A reader is on their
+    /// block, with the marker counting what came since, and so is a follower
+    /// that a fold or a door capped there, while it holds. Any other
+    /// follower catches up with the end.
     pub fn back_to_main(&mut self) {
         let away = self.main.take();
         self.follow();
@@ -1324,6 +1365,7 @@ impl Transcript {
         {
             self.choice = away.choice;
             self.left = away.place;
+            self.left_cap = away.capped;
             self.baseline = away.baseline;
         }
     }
@@ -1376,6 +1418,7 @@ impl Transcript {
         {
             self.acted.pin = Some(Pin {
                 fold: Some(FoldId::Row(Target::Block(key))),
+                door: false,
                 key,
                 line: at.line,
                 row: row as i64,
@@ -2623,7 +2666,19 @@ impl Transcript {
             self.left = None;
             self.shrunk = None;
         }
-        self.lay(filter, &blocks, theme_key(theme) ^ u64::from(own));
+        // A follower put on its block in another view stays capped by what
+        // took the end off the screen, while the feed holds it.
+        if let Some(key) = self.lay(filter, &blocks, theme_key(theme) ^ u64::from(own))
+            && self.choice == Choice::Follow
+            && !self.hold
+        {
+            self.capped = match self.left_cap.clone() {
+                Some((cap, home)) => {
+                    self.cap_on_block(cap, home, key, (filter, &blocks, &at), theme)
+                }
+                None => None,
+            };
+        }
         // What the reader did, applied to their place. (A scroll down is
         // toward the end, a scroll up or Home away from it.)
         let mut acted = std::mem::take(&mut self.acted);
@@ -2634,11 +2689,17 @@ impl Transcript {
         acted.pin = acted
             .pin
             .map(|pin| self.opened_at_end(pin, &blocks, &at, theme, width, own, area.height));
-        let follow_close = acted
-            .pin
-            .is_some_and(|pin| pin.closes && pin.fold.is_some() && self.capped == pin.fold)
-            && self.choice == Choice::Follow
+        // (A fold or a door that closes its cap closed before this frame, so
+        // it's known before the cap goes.)
+        let follow_close = acted.pin.as_ref().is_some_and(|pin| {
+            pin.closes && Capped::of(pin).is_some_and(|cap| self.capped.as_ref() == Some(&cap))
+        }) && self.choice == Choice::Follow
             && !self.hold;
+        if let Some(cap) = self.capped.clone()
+            && !self.holds(&cap, (filter, &blocks, &at), theme)
+        {
+            self.capped = None;
+        }
         let feed = self.view.feed_mut();
         let mut toward_end = match acted.scroll {
             Scroll::None => None,
@@ -2729,6 +2790,9 @@ impl Transcript {
             || rows.t.hold
             || switched
             || grew > 0
+            // (The first frame with rows after a frame of none lays the view
+            // out afresh, which a follower may need to catch up from.)
+            || (was == 0 && area.height > 0)
             || wants != view.feed().is_following()
         {
             // (The area the render draws in.)
@@ -2772,19 +2836,18 @@ impl Transcript {
                         feed.stay();
                     }
                 }
-                // A follower follows from where the end shows, and catches
-                // up to it after a click, which is too short to hold the
-                // view. Where blank rows stand below the end with lines
-                // hidden above, the end comes down to the last row.
+                // A follower follows from where the end shows, and one that
+                // nothing caps catches up to it where it doesn't, as after a
+                // click or a fold it closed while output came, once the fold
+                // or the door that capped it went, or back from another view.
+                // Where blank rows stand below the end with lines hidden
+                // above, the end comes down to the last row.
                 None if rows.t.choice == Choice::Follow => {
-                    let caught = acted.released == Some(Release::Click)
-                        && rows.t.held_following
-                        && pinned.is_none();
                     let settles = ends && shown.gap > 0 && hidden_above(feed, &shown);
                     if !shown.following {
                         if settles {
                             feed.follow();
-                        } else if ends || caught {
+                        } else if ends || (rows.t.capped.is_none() && height > 0) {
                             feed.follow_in_place();
                         }
                     }
@@ -2953,7 +3016,7 @@ impl Transcript {
             below = below.saturating_add(rows(self, block));
         }
         if height > 0 && below > height {
-            self.capped = pin.fold;
+            self.capped = Capped::of(&pin);
         }
         Pin {
             row: height.saturating_sub(below).clamp(0, pin.row.max(0)),
@@ -3017,11 +3080,17 @@ impl Transcript {
     /// Another view starts over, at its end where the view followed, and
     /// otherwise on the block the reader was on (the one they left at the
     /// last switch, while they haven't moved since) if it shows there, else
-    /// the next that does.
-    fn lay(&mut self, filter: &Filter, blocks: &[Block], style: u64) {
+    /// the next that does, whose key it returns.
+    fn lay(&mut self, filter: &Filter, blocks: &[Block], style: u64) -> Option<u64> {
         if self.laid.filter.as_ref() != Some(filter) {
-            self.capped = None;
+            let cap = self.capped.take();
+            let cap = self.homed(cap);
             let place = self.away_place();
+            // (The block's cap goes with it, the first one's through the
+            // views.)
+            if self.left.is_none() {
+                self.left_cap = cap;
+            }
             self.left = place;
             self.view = new_view();
             self.shrunk = None;
@@ -3041,19 +3110,22 @@ impl Transcript {
                 // call and "Working…" after them all.)
                 let order = |key: u64| if is_count(key) { key & !COUNT_KEY } else { key };
                 let found = match self.laid.slots.get(&key) {
-                    Some((item, _)) => Some((*item, offset)),
+                    Some((item, _)) => Some((*item, offset, key)),
                     None => blocks
                         .iter()
                         .find(|block| order(block.key) >= order(key))
-                        .and_then(|block| self.laid.slots.get(&block.key))
-                        .map(|(item, _)| (*item, 0)),
+                        .and_then(|block| {
+                            let (item, _) = self.laid.slots.get(&block.key)?;
+                            Some((*item, 0, block.key))
+                        }),
                 };
-                if let Some((item, offset)) = found {
+                if let Some((item, offset, key)) = found {
                     self.view.feed_mut().place(item, offset, 0);
                     self.switched = true;
+                    return Some(key);
                 }
             }
-            return;
+            return None;
         }
         if self.laid.style != style {
             self.laid.style = style;
@@ -3090,6 +3162,159 @@ impl Transcript {
                 keys, shown,
                 "the feed's items are the view's blocks, in order"
             );
+        }
+        None
+    }
+
+    /// A cap with the view it was opened in, the view laid out now, where
+    /// it isn't a block's already.
+    fn homed(&self, cap: Option<Capped>) -> Option<(Capped, Filter)> {
+        match cap? {
+            Capped::Block { by, home, .. } => Some((*by, home)),
+            cap => Some((cap, self.laid.filter.clone()?)),
+        }
+    }
+
+    /// The cap of a follower's block put on the block `key` of `filter`'s
+    /// view (`blocks`, `at` their places), from the fold or the door `cap`
+    /// opened in the view `home`. It's that fold or door where it shows
+    /// here, else the block while it's still open with its control in
+    /// `home`, else none, and the follower follows.
+    fn cap_on_block(
+        &mut self,
+        cap: Capped,
+        home: Filter,
+        key: u64,
+        view: (&Filter, &[Block], &HashMap<u64, usize>),
+        theme: &Theme,
+    ) -> Option<Capped> {
+        if self.holds(&cap, view, theme) {
+            return Some(cap);
+        }
+        let block = Capped::Block {
+            key,
+            by: Box::new(cap),
+            home,
+        };
+        self.holds(&block, view, theme).then_some(block)
+    }
+
+    /// Whether the cap `cap` still holds in `filter`'s view (`blocks`, `at`
+    /// their places): its fold or door open there with its control, or its
+    /// block there while that fold or door is open with its control in its
+    /// own view. One the feed let go of, that closed without the reader or
+    /// whose control went (its lines fit at another width) holds nothing.
+    fn holds(
+        &mut self,
+        cap: &Capped,
+        (filter, blocks, at): (&Filter, &[Block], &HashMap<u64, usize>),
+        theme: &Theme,
+    ) -> bool {
+        match cap {
+            Capped::Fold(fold) | Capped::Door(fold) => {
+                self.open_in(*fold, (filter, blocks, at), theme)
+            }
+            Capped::Block { key, by, home } => {
+                if !at.contains_key(key) {
+                    return false;
+                }
+                // (Its own view's blocks, at this width, made apart from the
+                // view laid out now, whose Quiet rows and live line stay as
+                // they are.)
+                let width = self.width;
+                let kept = (
+                    std::mem::take(&mut self.quiet_cache),
+                    self.quiet_order.take(),
+                    std::mem::take(&mut self.motion),
+                );
+                let theirs = self.blocks(home, theme, width);
+                let places: HashMap<u64, usize> = theirs
+                    .iter()
+                    .enumerate()
+                    .map(|(index, block)| (block.key, index))
+                    .collect();
+                let open = self.holds(by, (home, &theirs, &places), theme);
+                (self.quiet_cache, self.quiet_order, self.motion) = kept;
+                self.width = width;
+                open
+            }
+        }
+    }
+
+    /// Whether the entry `id` is open, in Quiet's own state for a thinking
+    /// or a call inside a Quiet row (`inside`) or alone in Quiet but for a
+    /// worker's row, as [`Transcript::toggle`] keeps it.
+    fn entry_open(&self, id: u64, filter: &Filter, inside: bool) -> bool {
+        self.index(id).is_some_and(|index| {
+            let entry = &self.entries[index];
+            let quiet = matches!(entry.item.kind, Kind::Thinking | Kind::Call)
+                && (inside
+                    || (self.shown_quiet(id, filter)
+                        && filter.owns(&entry.item)
+                        && going(&entry.item).is_none()));
+            if quiet { entry.open_quiet } else { entry.open }
+        })
+    }
+
+    /// Whether the question `index` of the card `item` shows whole and its
+    /// line still has the control that cuts it again, at this width.
+    fn question_whole(&self, item: u64, index: usize, theme: &Theme) -> bool {
+        self.index(item).is_some_and(|at| {
+            let entry = &self.entries[at];
+            let Some(questions) = entry.item.questions.as_ref() else {
+                return false;
+            };
+            questions.get(index).is_some_and(|question| {
+                entry.whole.contains(&question.id)
+                    && record(&entry.item.text, questions, &entry.whole, theme, self.width)
+                        .cuts
+                        .get(index)
+                        .copied()
+                        .unwrap_or(false)
+            })
+        })
+    }
+
+    /// Whether the fold `fold` shows open in `filter`'s view (`blocks`, `at`
+    /// their places), with the control that closes it.
+    fn open_in(
+        &self,
+        fold: FoldId,
+        (filter, blocks, at): (&Filter, &[Block], &HashMap<u64, usize>),
+        theme: &Theme,
+    ) -> bool {
+        match fold {
+            FoldId::Row(Target::Block(key)) => {
+                let Some(&index) = at.get(&key) else {
+                    return false;
+                };
+                match &blocks[index].shown {
+                    _ if is_count(key) => self.counts_open.contains(&(key & !COUNT_KEY)),
+                    Shown::Quiet(row) => {
+                        self.quiet_open.contains(&key) && Self::quiet_opens(row, self.width)
+                    }
+                    _ => {
+                        self.entry_open(key, filter, false)
+                            && self
+                                .item(key)
+                                .is_some_and(|item| self.folds_in(item, filter))
+                    }
+                }
+            }
+            FoldId::Row(Target::Inner { row, item }) => {
+                let Some(&index) = at.get(&row) else {
+                    return false;
+                };
+                let merged = blocks[index].merged();
+                self.quiet_open.contains(&row)
+                    && self.entry_open(item, filter, true)
+                    && self
+                        .item(item)
+                        .is_some_and(|item| self.folds_inside(item, merged))
+            }
+            FoldId::Question { item, index } => {
+                at.contains_key(&item) && self.question_whole(item, index, theme)
+            }
         }
     }
 
@@ -3320,14 +3545,18 @@ impl Transcript {
         self.hold = true;
     }
 
-    /// The press that held the view ended, as `how`. A reader who chose to
-    /// follow follows again where the next frame shows the end, and after a
-    /// click also where output took it off the screen meanwhile. (Without a
-    /// press that held the view, as when the terminal loses the focus,
-    /// nothing ended.)
+    /// The press that held the view ended, as `how`. A drag, a double or a
+    /// triple click selected text, so the reader reads and it stays where it
+    /// is. After a click, a follower that nothing caps catches up with the
+    /// end that output took off the screen meanwhile. (Without a press that
+    /// held the view, as when the terminal loses the focus, nothing ended.)
     pub fn release(&mut self, how: Release) {
         if std::mem::take(&mut self.hold) {
             self.acted.released = Some(how);
+            if how == Release::Drag && self.selection.is_some() {
+                self.choice = Choice::Read;
+                self.left = None;
+            }
         }
     }
 
@@ -3438,6 +3667,13 @@ impl Transcript {
     #[cfg(test)]
     pub(super) fn held(&self) -> bool {
         self.hold
+    }
+
+    /// Whether a fold or a door a follower opened, or the block it left for
+    /// another view, holds it above the end (tests).
+    #[cfg(test)]
+    pub(super) fn capped(&self) -> bool {
+        self.capped.is_some()
     }
 
     /// Whether the last frame showed the end's last line, which the marker
@@ -3743,6 +3979,7 @@ impl Transcript {
                 item: hit.item,
                 index: hit.index,
             }),
+            door: false,
             key: hit.item,
             line: hit.line,
             row: hit.row,
@@ -3903,6 +4140,7 @@ impl Transcript {
             self.acted.pin = if is_count(item) {
                 self.drawn.rows.get(row).copied().flatten().map(|at| Pin {
                     fold: Some(FoldId::Row(focus)),
+                    door: false,
                     key: at.key,
                     line: at.line,
                     row: row as i64,
@@ -4291,13 +4529,15 @@ fn reveal(
     let height = i64::from(height);
     let row = match shown.items.iter().find(|placed| placed.item == item) {
         Some(placed) => placed.y + i64::from(line),
-        // (Above what shows, or below it.)
+        // (Above what shows, or below it. With no rows, a move away from
+        // the end, and the line goes on the first row of those that come
+        // back.)
         None => match (shown.items.first(), feed.rank(item)) {
             (Some(first), Some(rank)) if feed.rank(first.item).is_some_and(|top| rank < top) => -1,
+            (None, _) => -1,
             _ => height,
         },
     };
-    // (With no rows, the line goes on the first row of those that come back.)
     if row < 0 {
         feed.place(item, line, 0);
         Some(Revealed::Above)
@@ -7339,8 +7579,10 @@ mod tests {
             entry.item.whole = None;
             entry.touch();
         }
+        // (Closed by a follower, the end comes down to its blank row.)
         let shown = rows(&mut t, &main, 40, 20);
-        assert_eq!(shown[19], "│ No longer kept", "{shown:?}");
+        assert_eq!(shown[18], "│ No longer kept", "{shown:?}");
+        assert_eq!(shown[19], "", "{shown:?}");
         t.toggle(2, 2, &main, &theme);
 
         // One that failed, and one a stop cut short.
@@ -10183,6 +10425,7 @@ mod tests {
         for id in 1..=KEPT as u64 {
             t.apply(Update::Item(item(id, Kind::Output, &format!("line {id}"))));
         }
+        rows(&mut t, &full(), 30, 5);
         t.scroll(-50);
         let before = rows(&mut t, &full(), 30, 5);
         for id in KEPT as u64 + 1..=KEPT as u64 + 10 {

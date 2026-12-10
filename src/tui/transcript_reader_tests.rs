@@ -410,6 +410,393 @@ fn a_fold_opened_and_closed_at_the_end_follows_on() {
     );
 }
 
+/// A transcript of 20 lines with a thought of 30 at its end, which a
+/// follower opens on a screen of 12 rows, so it caps the view at its line,
+/// and the notices that come below it.
+fn capped_by_a_thought(filter: &Filter) -> Transcript {
+    let mut t = Transcript::new();
+    for id in 1..=20 {
+        t.apply(Update::Item(item(id, Kind::Output, &format!("line {id}"))));
+    }
+    let lines: Vec<String> = (1..=30).map(|n| format!("Thought line {n}.")).collect();
+    t.apply(Update::Item(item(21, Kind::Thinking, &lines.join("\n"))));
+    t.apply(Update::Item(item(22, Kind::Text, "Done.")));
+    let before = screen(&mut t, filter, 40, 12);
+    assert!(t.following());
+    let row = before
+        .iter()
+        .position(|row| row.contains("Thought line 1."))
+        .unwrap() as u16;
+    click(&mut t, 4, row, filter);
+    let open = screen(&mut t, filter, 40, 12);
+    assert!(open[0].contains("Thought line 1."), "{open:?}");
+    assert!(!t.following() && !t.reading(), "{open:?}");
+    for id in 23..=45 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("notice {id}"))));
+    }
+    screen(&mut t, filter, 40, 12);
+    t
+}
+
+/// A follower whose fold took the end off the screen follows once the
+/// feed lets go of the fold.
+#[test]
+fn a_follower_capped_by_a_fold_the_feed_lets_go_of_follows() {
+    let filter = Filter::Main(View::Full);
+    let mut t = capped_by_a_thought(&filter);
+    t.apply(Update::Remove { id: 21 });
+    let after = screen(&mut t, &filter, 40, 12);
+    assert!(t.following(), "{after:?}");
+    assert!(after[10].contains("notice 45"), "{after:?}");
+}
+
+/// A follower whose fold took the end off the screen goes through the
+/// other views and back, where the fold stands open at the top, and
+/// closes it. The view follows at the end.
+#[test]
+fn a_follower_closes_its_fold_after_the_views_and_follows() {
+    let full = Filter::Main(View::Full);
+    let mut t = capped_by_a_thought(&full);
+    for view in [View::Quiet, View::Messages, View::Full] {
+        screen(&mut t, &Filter::Main(view), 40, 12);
+    }
+    let back = screen(&mut t, &full, 40, 12);
+    assert!(back[0].contains("Thought line 1."), "{back:?}");
+    click(&mut t, 4, 0, &full);
+    let closed = screen(&mut t, &full, 40, 12);
+    assert!(t.following(), "{closed:?}");
+    assert!(closed[10].contains("notice 45"), "{closed:?}");
+}
+
+/// A follower opens a read at the end whose lines take the end off the
+/// screen, notices come below it, and the feed lets go of the call. The
+/// view follows at the end.
+#[test]
+fn a_follower_capped_by_a_call_the_feed_lets_go_of_follows() {
+    let mut t = Transcript::new();
+    let filter = Filter::Main(View::Full);
+    for id in 1..=20 {
+        t.apply(Update::Item(item(id, Kind::Output, &format!("line {id}"))));
+    }
+    t.apply(Update::Item(call(
+        21,
+        ActKind::Read,
+        "src/a.rs",
+        "read src/a.rs",
+    )));
+    let lines: Vec<String> = (1..=14).map(|n| format!("{n}\tline {n}")).collect();
+    let mut result = item(22, Kind::Result, &lines.join("\n"));
+    result.content = Some(ContentKind::Lines);
+    result.call = Some(21);
+    result.turn = Some(1);
+    t.apply(Update::Item(result));
+    let closed = screen(&mut t, &filter, 40, 10);
+    let header = closed
+        .iter()
+        .position(|row| row.contains("read src/a.rs"))
+        .unwrap() as u16;
+    click(&mut t, 4, header, &filter);
+    let open = screen(&mut t, &filter, 40, 10);
+    assert!(open[0].contains("read src/a.rs"), "{open:?}");
+    assert!(!t.following() && !t.reading(), "{open:?}");
+    for id in 23..=45 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("notice {id}"))));
+    }
+    screen(&mut t, &filter, 40, 10);
+    t.apply(Update::Remove { id: 22 });
+    t.apply(Update::Remove { id: 21 });
+    let after = screen(&mut t, &filter, 40, 10);
+    assert!(t.following(), "{after:?}");
+    assert!(after[8].contains("notice 45"), "{after:?}");
+}
+
+/// A follower's drag that selects text while a line comes, then lets go,
+/// and more lines come. The view reads, so the selected text stays where
+/// it is, and the marker counts what came.
+#[test]
+fn a_followers_drag_that_let_a_line_come_reads() {
+    for view in [View::Full, View::Quiet] {
+        let filter = Filter::Main(view);
+        let mut t = Transcript::new();
+        for id in 1..=20 {
+            t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+        }
+        let before = screen(&mut t, &filter, 40, 8);
+        assert!(t.following());
+        // (As the app makes a drag of a press, a move and a release.)
+        t.hold();
+        let (from, to) = (t.point_at(2, 2).unwrap(), t.point_at(8, 2).unwrap());
+        t.select(from, to, &filter);
+        t.apply(Update::Item(item(21, Kind::Reply, "line 21")));
+        let held = screen(&mut t, &filter, 40, 8);
+        t.release(Release::Drag);
+        let released = screen(&mut t, &filter, 40, 8);
+        t.apply(Update::Item(item(22, Kind::Reply, "line 22")));
+        let later = screen(&mut t, &filter, 40, 8);
+        assert!(
+            t.reading(),
+            "{view:?}: {before:?}, {held:?}, {released:?}, {later:?}"
+        );
+        assert_eq!(released[..6], held[..6], "{view:?}");
+        assert_eq!(later[..6], held[..6], "{view:?}");
+        assert!(later[7].contains("new lines"), "{view:?}: {later:?}");
+    }
+}
+
+/// A follower opens a short thought, which fits, and closes it while
+/// replies come before the next frame. That frame follows at the end.
+#[test]
+fn a_short_fold_closed_while_output_comes_follows() {
+    let mut t = Transcript::new();
+    let filter = Filter::Main(View::Full);
+    for id in 1..=20 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+    }
+    t.apply(Update::Item(item(
+        21,
+        Kind::Thinking,
+        "A short thought.\nWith a second line.\nAnd a third.",
+    )));
+    t.apply(Update::Item(item(22, Kind::Reply, "Done.")));
+    let before = screen(&mut t, &filter, 40, 12);
+    let row = before
+        .iter()
+        .position(|row| row.contains("A short thought."))
+        .unwrap() as u16;
+    click(&mut t, 4, row, &filter);
+    let open = screen(&mut t, &filter, 40, 12);
+    assert!(
+        open.iter().any(|row| row.contains("And a third.")) && t.following(),
+        "{open:?}"
+    );
+    let row = open
+        .iter()
+        .position(|row| row.contains("A short thought."))
+        .unwrap() as u16;
+    click(&mut t, 4, row, &filter);
+    for id in 23..=40 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("notice {id}"))));
+    }
+    let closed = screen(&mut t, &filter, 40, 12);
+    assert!(t.following(), "{closed:?}");
+    assert!(closed[10].contains("notice 40"), "{closed:?}");
+}
+
+/// A follower's screen has no rows for a while, as output comes, and then
+/// has some again. Its first frame with rows follows at the end.
+#[test]
+fn a_followers_first_frame_after_no_rows_follows() {
+    for view in [View::Full, View::Quiet, View::Messages] {
+        let filter = Filter::Main(view);
+        let mut t = Transcript::new();
+        for id in 1..=20 {
+            t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+        }
+        screen(&mut t, &filter, 40, 8);
+        assert!(t.following());
+        screen(&mut t, &filter, 40, 0);
+        for id in 21..=30 {
+            t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+        }
+        screen(&mut t, &filter, 40, 0);
+        let back = screen(&mut t, &filter, 40, 8);
+        assert!(t.following(), "{view:?}: {back:?}");
+        assert!(back[6].contains("line 30"), "{view:?}: {back:?}");
+    }
+}
+
+/// A follower's screen has no rows, a long reply comes and a scroll up
+/// moves nothing there. The first frame with rows follows at the end.
+#[test]
+fn a_scroll_with_no_rows_leaves_a_follower_following() {
+    let mut t = Transcript::new();
+    let filter = Filter::Main(View::Full);
+    for id in 1..=20 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+    }
+    screen(&mut t, &filter, 40, 8);
+    screen(&mut t, &filter, 40, 0);
+    t.apply(Update::Item(item(21, Kind::Reply, &"x".repeat(2000))));
+    t.scroll(-3);
+    screen(&mut t, &filter, 40, 0);
+    assert!(!t.reading() && t.following());
+    let again = screen(&mut t, &filter, 40, 8);
+    assert!(t.following() && t.drawn.marker.is_none(), "{again:?}");
+}
+
+/// A follower opens a content's door, whose lines then take the end off
+/// the screen, and replies come. The screen gets wide enough for the
+/// content to show whole with no door, and the view follows at the end.
+#[test]
+fn a_follower_capped_by_a_door_that_goes_at_another_width_follows() {
+    let mut t = Transcript::new();
+    let filter = Filter::Main(View::Full);
+    for id in 1..=20 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+    }
+    let text = (1..=10)
+        .map(|n| format!("Word {n} {}", "result ".repeat(15)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut result = item(21, Kind::Result, &text);
+    result.content = Some(ContentKind::Plain);
+    t.apply(Update::Item(result));
+    let before = screen(&mut t, &filter, 28, 10);
+    let row = before
+        .iter()
+        .position(|line| line.contains("more lines"))
+        .unwrap_or_else(|| panic!("no door: {before:?}")) as u16;
+    click(&mut t, 4, row, &filter);
+    for id in 22..=45 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+    }
+    let open = screen(&mut t, &filter, 28, 10);
+    assert!(
+        matches!(t.capped, Some(Capped::Door(_))) && !t.following(),
+        "{open:?}"
+    );
+    let wide = screen(&mut t, &filter, 145, 10);
+    assert!(!t.folds_in(t.item(21).unwrap(), &filter));
+    assert!(t.following() && t.drawn.marker.is_none(), "{wide:?}");
+}
+
+/// A follower opens a long thought, which caps the view, and replies
+/// come. The screen gets wide enough for the thought to fit its line, so
+/// nothing folds it, here or after Messages, also where it just fits, and
+/// the view follows at the end.
+#[test]
+fn a_follower_capped_by_a_thought_that_fits_at_another_width_follows() {
+    let thought = "Long thought. ".repeat(15);
+    let fits = u16::try_from(thought.trim_end().len() + 2).unwrap();
+    for (away, width) in [(false, 245), (true, 245), (true, fits)] {
+        let mut t = Transcript::new();
+        let filter = Filter::Main(View::Full);
+        for id in 1..=20 {
+            t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+        }
+        t.apply(Update::Item(item(21, Kind::Thinking, &thought)));
+        t.apply(Update::Item(item(22, Kind::Reply, "Done.")));
+        let before = screen(&mut t, &filter, 28, 7);
+        let row = before
+            .iter()
+            .position(|line| line.contains("Long thought"))
+            .unwrap() as u16;
+        click(&mut t, 4, row, &filter);
+        let open = screen(&mut t, &filter, 28, 7);
+        assert!(t.capped.is_some() && !t.following(), "{open:?}");
+        for id in 23..=45 {
+            t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+        }
+        screen(&mut t, &filter, 28, 7);
+        if away {
+            let messages = Filter::Main(View::Messages);
+            screen(&mut t, &messages, 28, 7);
+            screen(&mut t, &messages, width, 7);
+        }
+        let wide = screen(&mut t, &filter, width, 7);
+        assert!(!t.folds_in(t.item(21).unwrap(), &filter), "{width}");
+        assert!(
+            t.following() && t.drawn.marker.is_none(),
+            "away {away}, {width}: {wide:?}"
+        );
+    }
+}
+
+/// A follower capped by a long thought in Full goes to Messages, where the
+/// thought's own view keeps the cap, while a read runs. The screen's lines
+/// and its live line are the same from one frame to the next.
+#[test]
+fn a_cap_kept_from_another_view_leaves_this_views_lines_as_they_are() {
+    let mut t = Transcript::new();
+    let full = Filter::Main(View::Full);
+    let messages = Filter::Main(View::Messages);
+    for id in 1..=20 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+    }
+    let mut thought = item(21, Kind::Thinking, &"Long thought.\n".repeat(20));
+    thought.turn = Some(1);
+    t.apply(Update::Item(thought));
+    t.apply(Update::Item(item(22, Kind::Reply, "Done.")));
+    let before = screen(&mut t, &full, 40, 8);
+    let row = before
+        .iter()
+        .position(|line| line.contains("Long thought"))
+        .unwrap() as u16;
+    click(&mut t, 4, row, &full);
+    screen(&mut t, &full, 40, 8);
+    assert!(t.capped.is_some());
+    for id in 23..=42 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("work {id}"))));
+    }
+    screen(&mut t, &full, 40, 8);
+    screen(&mut t, &messages, 40, 8);
+    assert!(matches!(t.capped, Some(Capped::Block { .. })));
+    t.working = Some(0);
+    let mut read = call(43, ActKind::Read, "src/example.rs", "read src/example.rs");
+    read.status = Some(CallStatus::Running);
+    t.apply(Update::Item(read));
+    screen(&mut t, &messages, 40, 8);
+    let first = screen(&mut t, &messages, 40, 80);
+    let second = screen(&mut t, &messages, 40, 80);
+    assert_eq!(first, second);
+}
+
+/// A follower shows a question's cut answer whole, which caps the view,
+/// and replies come. The screen gets wide enough for the answer to fit,
+/// so nothing cuts it again, and the view follows at the end.
+#[test]
+fn a_follower_capped_by_an_answer_that_fits_at_another_width_follows() {
+    let mut t = Transcript::new();
+    let filter = Filter::Main(View::Full);
+    for id in 1..=20 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+    }
+    let mut card = item(21, Kind::Question, "Questions");
+    let mut questions = crate::tui::app::tests::asking().questions;
+    questions[0].state = crate::questions::QuestionState::Answered {
+        answer: "Some words. ".repeat(17),
+    };
+    card.questions = Some(questions);
+    t.apply(Update::Item(card));
+    let before = screen(&mut t, &filter, 32, 10);
+    let row = before
+        .iter()
+        .position(|line| line.contains("Some words"))
+        .unwrap() as u16;
+    let hit = t.question_at(9, row, &filter, &Theme::terminal()).unwrap();
+    assert!(hit.cut);
+    t.toggle_whole(&hit);
+    let open = screen(&mut t, &filter, 32, 10);
+    assert!(t.capped.is_some() && !t.following(), "{open:?}");
+    for id in 22..=45 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+    }
+    screen(&mut t, &filter, 32, 10);
+    let wide = screen(&mut t, &filter, 245, 10);
+    assert!(t.following() && t.drawn.marker.is_none(), "{wide:?}");
+}
+
+/// A follower goes to a worker's view, the main agent's output comes, and
+/// they come back. The main view follows at its end.
+#[test]
+fn a_follower_back_from_a_workers_view_follows() {
+    let mut t = Transcript::new();
+    let filter = Filter::Main(View::Quiet);
+    for id in 1..=20 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+    }
+    screen(&mut t, &filter, 40, 8);
+    assert!(t.following());
+    t.leave_main();
+    for id in 21..=30 {
+        t.apply(Update::Item(item(id, Kind::Reply, &format!("line {id}"))));
+    }
+    t.back_to_main();
+    let back = screen(&mut t, &filter, 40, 8);
+    assert!(t.following(), "{back:?}");
+    assert!(back.iter().any(|row| row.contains("line 30")), "{back:?}");
+}
+
 /// A fold the keyboard opens while the reader follows keeps its line
 /// in sight.
 #[test]
@@ -969,6 +1356,16 @@ fn check(t: &mut Transcript, filter: &Filter, shown: &Frame) -> Vec<String> {
     if shown.following && height > 0 && !t.view.feed().is_empty() && !t.end_in_sight() {
         wrong.push("following with the end out of sight".into());
     }
+    // A follower that nothing holds or caps follows, with no marker.
+    if t.choice == Choice::Follow
+        && !t.hold
+        && t.capped.is_none()
+        && height > 0
+        && !t.view.feed().is_empty()
+        && (!shown.following || t.drawn.marker.is_some())
+    {
+        wrong.push("a follower nothing held or capped didn't follow".into());
+    }
     wrong
 }
 
@@ -1221,6 +1618,8 @@ fn a_reader_at_random_sees_every_block_as_it_is() {
                 // unless the reader follows and it closed, or the
                 // transcript's start is on the top row, which stops it short
                 // or, following a transcript that fits, shows it from there.
+                // (A block whose blank row above it went, as the block above
+                // it closed, has its line a row higher.)
                 let closed = |key: u64| {
                     let height = |frame: &Frame| frame.heights.get(&key).copied().unwrap_or(0);
                     height(&shown) < height(&last)
@@ -1234,12 +1633,21 @@ fn a_reader_at_random_sees_every_block_as_it_is() {
                 // (A line held above the screen isn't checked.)
                 if let Some(pin) = pinned
                     && let Ok(pin_row) = usize::try_from(pin.row)
-                    && !(shown.following && closed(pin.key))
+                    && !(shown.following && (pin.closes || closed(pin.key)))
                     && t.view.placement().outcome == termelon::feed::Outcome::Kept
                     && pin_row < height as usize
                 {
-                    let row = shown.refs.iter().position(|at| {
-                        at.is_some_and(|at| (at.key, at.line) == (pin.key, pin.line))
+                    let line_at = |line: usize| {
+                        shown.refs.iter().position(|at| {
+                            at.is_some_and(|at| (at.key, at.line) == (pin.key, line))
+                        })
+                    };
+                    let row = line_at(pin.line).or_else(|| {
+                        pin.line.checked_sub(1).and_then(line_at).filter(|_| {
+                            let gap =
+                                |frame: &Frame| frame.sigs.get(&pin.key).is_some_and(|sig| sig.1);
+                            gap(&last) && !gap(&shown)
+                        })
                     });
                     let short =
                         at_start && (shown.following || row.is_some_and(|row| row < pin_row));

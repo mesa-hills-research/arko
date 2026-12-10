@@ -743,7 +743,7 @@ pub fn content_view(data: RwSignal<ItemData>) -> impl IntoView {
     let door_view = move || {
         has_door.get().then(|| {
             view! {
-                <button type="button" class="door" disabled=gone on:click=toggle node_ref=door>
+                <button type="button" class="door" disabled=gone aria-expanded=move || open().to_string() on:click=toggle node_ref=door>
                     {label}
                 </button>
             }
