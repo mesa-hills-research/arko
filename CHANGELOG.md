@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.26.2 (2026-12-11)
 
 - GPT-6.3 Astra, on the ChatGPT login or an OpenAI API key. `astra` now names it, and the `/model`
   menu lists it where GPT-6.2 Astra was. It takes low to max effort and Fast mode, at GPT-6.2
   Astra's prices. On the ChatGPT login its window is 272k, which `/context-window` raises to 872k.
   GPT-6.2 Astra stays available by its ID.
+- arko_ai 0.5.1 and arko_agents 0.12.1.
 
 ## 0.26.1 (2026-12-11)
 
