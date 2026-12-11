@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.26.1 (2026-12-11)
 
 - ARKO_TOOLS is read from a .env file, as `--help` says. Only the environment set it.
 - Sandbolt 0.3.1. Code in run_code stopped or out of memory just as the engine made an error to
