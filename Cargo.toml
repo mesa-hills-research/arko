@@ -60,8 +60,8 @@ dictation = ["dep:speech", "dep:capta"]
 [dependencies]
 # The framework, from crates.io. CONTRIBUTING.md shows how to build against
 # a local checkout of it.
-arko_ai = "0.5.0"
-arko_agents = "0.12.0"
+arko_ai = "0.5.1"
+arko_agents = "0.12.1"
 arko_workflows = "0.13.0"
 arko_index = "0.4.0"
 
