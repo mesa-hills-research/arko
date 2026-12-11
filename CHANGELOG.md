@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- GPT-6.3 Astra, on the ChatGPT login or an OpenAI API key. `astra` now names it, and the `/model`
+  menu lists it where GPT-6.2 Astra was. It takes low to max effort and Fast mode, at GPT-6.2
+  Astra's prices. On the ChatGPT login its window is 272k, which `/context-window` raises to 872k.
+  GPT-6.2 Astra stays available by its ID.
+
 ## 0.26.1 (2026-12-11)
 
 - ARKO_TOOLS is read from a .env file, as `--help` says. Only the environment set it.
