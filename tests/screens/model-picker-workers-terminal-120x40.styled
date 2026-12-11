@@ -37,7 +37,7 @@ style 10 0 2 fg=cyan
 style 10 14 39 bold dim
 text 11 "            │   gpt-6.2-sol    sol    API, $2/$10                                                         │"
 style 11 31 56 dim
-text 12 "  Done. The │   gpt-6.2-astra  astra  API, $8/$40                                                         │"
+text 12 "  Done. The │   gpt-6.3-astra  astra  API, $8/$40                                                         │"
 style 12 31 56 dim
 text 13 "            │   gpt-6.1-terra  terra  API, $1/$5                                                          │"
 style 13 31 56 dim

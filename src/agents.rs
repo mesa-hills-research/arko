@@ -1397,7 +1397,8 @@ mod tests {
     fn aliases_and_ids_name_models_of_every_provider() {
         assert_eq!(resolve_model("opus").unwrap().id, "claude-opus-5-5");
         assert_eq!(resolve_model("Sol").unwrap().id, "gpt-6.2-sol");
-        assert_eq!(resolve_model("Astra").unwrap().id, "gpt-6.2-astra");
+        assert_eq!(resolve_model("Astra").unwrap().id, "gpt-6.3-astra");
+        assert_eq!(resolve_model("gpt-6.2-astra").unwrap().id, "gpt-6.2-astra");
         assert_eq!(resolve_model("Terra").unwrap().id, "gpt-6.1-terra");
         assert_eq!(resolve_model("gemini").unwrap().id, "gemini-4-carbon");
         assert_eq!(resolve_model("Carbon").unwrap().id, "gemini-4-carbon");

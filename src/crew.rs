@@ -2731,7 +2731,7 @@ pub(crate) mod tests {
         // A worker started now gets the edit.
         let second = start("r2", &[("profile", "judge")]);
         let after = prepared(&crew, &second, &registered);
-        assert_eq!(after["llm_config"]["model"]["id"], "gpt-6.2-astra");
+        assert_eq!(after["llm_config"]["model"]["id"], "gpt-6.3-astra");
         assert_eq!(
             opening(&crew, &second).as_deref(),
             Some("# Your profile (judge)\nJudge version two.")

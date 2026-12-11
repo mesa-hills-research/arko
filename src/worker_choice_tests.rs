@@ -332,7 +332,7 @@ async fn a_worker_runs_the_model_effort_and_profile_the_main_agent_chose() {
 
     start_worker(&mut harness, &mut inputs, "Start on a model.").await;
     let (model, effort, opening) = worker_with(&seen, "Start on a model.").unwrap();
-    assert_eq!((model.as_str(), effort.as_str()), ("gpt-6.2-astra", "low"));
+    assert_eq!((model.as_str(), effort.as_str()), ("gpt-6.3-astra", "low"));
     assert!(!opening.contains("Your profile"), "{opening}");
 
     start_worker(&mut harness, &mut inputs, "Start with the judge.").await;
@@ -372,7 +372,7 @@ async fn a_worker_runs_the_model_effort_and_profile_the_main_agent_chose() {
     // profile's.
     assert!(harness.live_command("/model worker astra", Source::Terminal));
     start_worker(&mut harness, &mut inputs, "Start again plainly.").await;
-    assert_eq!(worker_with(&seen, "Start again plainly.").unwrap().0, "gpt-6.2-astra");
+    assert_eq!(worker_with(&seen, "Start again plainly.").unwrap().0, "gpt-6.3-astra");
     start_worker(&mut harness, &mut inputs, "Start with the judge.").await;
     let judged: Vec<String> = seen
         .lock()
@@ -723,11 +723,11 @@ async fn a_worker_billed_per_token_starts_once_the_user_allows_it_in_the_tray() 
             let approval = &requests[0].approval;
             assert_eq!(
                 approval.title(),
-                "Start a worker on GPT-6.2 Astra, billed per token?"
+                "Start a worker on GPT-6.3 Astra, billed per token?"
             );
             assert_eq!(
                 approval.option().as_deref(),
-                Some("Allow GPT-6.2 Astra for this session")
+                Some("Allow GPT-6.3 Astra for this session")
             );
             let approved: &[usize] = if approve { &[0] } else { &[] };
             send_tray_answer(&sender, &requests, approved, true, "");
@@ -737,7 +737,7 @@ async fn a_worker_billed_per_token_starts_once_the_user_allows_it_in_the_tray() 
     start_worker(&mut harness, &mut inputs, "Start on a model.").await;
     assert!(
         last_result(&seen).contains(
-            "The user denied a worker on GPT-6.2 Astra, which is billed per token, so it didn't start."
+            "The user denied a worker on GPT-6.3 Astra, which is billed per token, so it didn't start."
         ),
         "{}",
         last_result(&seen)
@@ -745,7 +745,7 @@ async fn a_worker_billed_per_token_starts_once_the_user_allows_it_in_the_tray() 
     assert!(worker_with(&seen, "Start on a model.").is_none(), "no worker started");
     start_worker(&mut harness, &mut inputs, "Start on a model.").await;
     let (model, _, _) = worker_with(&seen, "Start on a model.").unwrap();
-    assert_eq!(model, "gpt-6.2-astra");
+    assert_eq!(model, "gpt-6.3-astra");
     tokio::time::timeout(Duration::from_secs(20), answers)
         .await
         .expect("the answers were given in time")
@@ -847,7 +847,7 @@ async fn worker_models_sets_who_chooses_the_workers_models() {
     assert!(told, "the main agent read a note");
     assert!(harness.live_command("/worker-models agent", Source::Terminal));
     start_worker(&mut harness, &mut inputs, "Start on a model.").await;
-    assert!(worker_with(&seen, "Start on a model.").is_some_and(|(model, ..)| model == "gpt-6.2-astra"));
+    assert!(worker_with(&seen, "Start on a model.").is_some_and(|(model, ..)| model == "gpt-6.3-astra"));
     harness.crew.as_ref().unwrap().shutdown().await;
 }
 
@@ -1485,7 +1485,7 @@ async fn a_resumed_session_reads_what_its_workers_cost_from_their_saved_runs() {
     let summary = |harness: &Harness| harness.feed.worker_summary("r1").unwrap();
     let before = summary(&harness);
     assert!(before.cost_billed > 0.0, "{before:?}");
-    assert_eq!(before.model.as_deref(), Some("gpt-6.2-astra"));
+    assert_eq!(before.model.as_deref(), Some("gpt-6.3-astra"));
 
     // As if the page and the cost had been lost, so the saved runs say it.
     let mut lost = crate::remote::WorkerInfo::new();
@@ -1634,7 +1634,7 @@ async fn a_note_wakes_a_billing_approval_wait_and_keeps_the_handle() {
     let results = last_results(&seen, 3);
     assert!(
         results[0].starts_with(
-            "A note arrived while waiting for approval to start a worker on GPT-6.2 Astra, so it didn't start."
+            "A note arrived while waiting for approval to start a worker on GPT-6.3 Astra, so it didn't start."
         ),
         "{results:?}"
     );

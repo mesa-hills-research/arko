@@ -377,16 +377,16 @@ async fn before_the_start_model_worker_sets_the_workers_own_model() {
     let temp = tempfile::tempdir().unwrap();
     let (mut harness, _inputs, _sender) = harness(temp.path(), server.client(), true);
     assert!(harness.live_command("/model worker astra", Source::Terminal));
-    assert!(said(&harness.feed).contains("Workers without a profile or a model of their own now run gpt-6.2-astra (high effort)."));
+    assert!(said(&harness.feed).contains("Workers without a profile or a model of their own now run gpt-6.3-astra (high effort)."));
     assert!(!harness.settings.workers_follow_main());
     assert_eq!(
-        harness.worker_config.llm_config.model.id, "gpt-6.2-astra",
+        harness.worker_config.llm_config.model.id, "gpt-6.3-astra",
         "the workers' configuration, built again"
     );
     assert!(harness.live_command("/model sol", Source::Terminal));
     assert!(
         said(&harness.feed)
-            .contains("The main agent now runs gpt-6.2-sol (high effort). Workers keep gpt-6.2-astra (high effort).")
+            .contains("The main agent now runs gpt-6.2-sol (high effort). Workers keep gpt-6.3-astra (high effort).")
     );
     assert!(harness.live_command("/model worker main", Source::Terminal));
     assert!(harness.settings.workers_follow_main());
@@ -402,7 +402,7 @@ async fn before_the_start_model_worker_sets_the_workers_own_model() {
     assert!(harness.live_command("/model worker astra low", Source::Web));
     assert_eq!(harness.settings.worker.effort, Effort::Low);
     assert!(harness.live_command("/model worker astra low", Source::Web));
-    let reply = "Workers without a profile or a model of their own now run gpt-6.2-astra (low effort).";
+    let reply = "Workers without a profile or a model of their own now run gpt-6.3-astra (low effort).";
     assert!(said(&harness.feed).ends_with(&format!("{reply}\n{reply}")));
     harness.crew.as_ref().unwrap().shutdown().await;
 }

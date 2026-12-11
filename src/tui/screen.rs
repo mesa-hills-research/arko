@@ -4265,7 +4265,7 @@ mod tests {
             "{rows}"
         );
         assert!(rows.contains("  gpt-6.2-sol    sol"), "{rows}");
-        assert!(rows.contains("  gpt-6.2-astra  astra"), "{rows}");
+        assert!(rows.contains("  gpt-6.3-astra  astra"), "{rows}");
         assert!(rows.contains("  gpt-6.1-terra  terra"), "{rows}");
         assert!(
             rows.contains("Google Gemini, billed per token  needs GEMINI_API_KEY"),

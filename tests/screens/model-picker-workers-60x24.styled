@@ -58,7 +58,7 @@ style 7 21 46 fg=#9d9d9d bg=#101010
 style 7 46 57 fg=#dedede bg=#101010
 style 7 57 58 fg=#303030 bg=#101010
 style 7 58 60 fg=#dedede bg=#131313
-text 8 "  │   gpt-6.2-astra  astra  API, $8/$40                  │"
+text 8 "  │   gpt-6.3-astra  astra  API, $8/$40                  │"
 style 8 0 2 fg=#dedede bg=#131313
 style 8 2 3 fg=#303030 bg=#101010
 style 8 3 21 fg=#dedede bg=#101010

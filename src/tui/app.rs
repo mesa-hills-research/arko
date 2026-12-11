@@ -5717,10 +5717,10 @@ pub(super) mod tests {
         press(&mut app, KeyCode::Down, KeyModifiers::NONE);
         press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
         assert!(app.overlay.is_none());
-        assert_eq!(sent(&mut app), ["/model gpt-6.2-astra xhigh"]);
+        assert_eq!(sent(&mut app), ["/model gpt-6.3-astra xhigh"]);
         assert_eq!(
             app.hint.as_ref().map(|(text, _)| text.as_str()),
-            Some("The main agent runs gpt-6.2-astra at xhigh effort")
+            Some("The main agent runs gpt-6.3-astra at xhigh effort")
         );
         // With a model, the line goes to the session as typed.
         type_text(&mut app, "/model sol high");

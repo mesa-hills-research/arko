@@ -71,7 +71,7 @@ pub const ALIASES: [(&str, &str); 15] = [
     ("haiku", "claude-haiku-5-5"),
     ("mythos", "claude-mythos-5-2"),
     ("sol", "gpt-6.2-sol"),
-    ("astra", "gpt-6.2-astra"),
+    ("astra", "gpt-6.3-astra"),
     ("terra", "gpt-6.1-terra"),
     ("luna", "gpt-6-luna"),
     ("carbon", "gemini-4-carbon"),
@@ -84,7 +84,7 @@ pub const ALIASES: [(&str, &str); 15] = [
 
 /// Registry models and the exact slug each has on OpenRouter, one row for
 /// each model OpenRouter also serves, written by hand from OpenRouter's
-/// model list (checked on 2026-11-17). A slug names its model only by
+/// model list (checked on 2026-12-11). A slug names its model only by
 /// equality, after one of [`OPENROUTER_ROUTING_SUFFIXES`] comes off (see
 /// [`openrouter_equivalent`]), so a "-v2" variant, a fine-tune or another
 /// publisher's model is none of these. Nothing fills it from OpenRouter's
@@ -92,7 +92,8 @@ pub const ALIASES: [(&str, &str); 15] = [
 ///
 /// GPT-6.2 Sol and Astra have a second row, their `-pro` slug, which
 /// OpenRouter serves as the same model with `reasoning.mode` set to `pro`
-/// (OpenAI's API takes that as a request option, not a model).
+/// (OpenAI's API takes that as a request option, not a model). GPT-6.3
+/// Astra has no pro mode, and OpenRouter no `-pro` slug for it.
 ///
 /// An alias moved or added in [`ALIASES`] needs a row here, or its model in
 /// [`NOT_ON_OPENROUTER`], and a test fails until it has one. A live test
@@ -116,6 +117,7 @@ pub const OPENROUTER_EQUIVALENTS: &[(&str, &str)] = &[
     ("claude-haiku-5-5", "anthropic/claude-haiku-5.5"),
     ("claude-haiku-4-5-20251001", "anthropic/claude-haiku-4.5"),
     // OpenAI
+    ("gpt-6.3-astra", "openai/gpt-6.3-astra"),
     ("gpt-6.2-sol", "openai/gpt-6.2-sol"),
     ("gpt-6.2-sol", "openai/gpt-6.2-sol-pro"),
     ("gpt-6.2-astra", "openai/gpt-6.2-astra"),
@@ -978,7 +980,8 @@ pub fn efforts(model: &Model) -> Vec<Effort> {
         Provider::OpenAI => {
             let id = model.id.as_str();
             let pro = |version: &str| id.starts_with(&format!("gpt-{version}-pro"));
-            if model.is_openai_gpt_6_2()
+            if model.is_openai_gpt_6_3_astra()
+                || model.is_openai_gpt_6_2()
                 || model.is_openai_gpt_6_astra()
                 || model.is_openai_gpt_6_sol_or_luna()
                 || model.is_openai_gpt_5_6()
@@ -1159,7 +1162,7 @@ pub fn model_menu(
             "gpt-6.2-sol",
             &[
                 ("gpt-6.2-sol", "sol"),
-                ("gpt-6.2-astra", "astra"),
+                ("gpt-6.3-astra", "astra"),
                 ("gpt-6.1-terra", "terra"),
                 ("gpt-6-luna", "luna"),
             ],
@@ -2623,7 +2626,8 @@ mod tests {
             ("Fable", Provider::Anthropic, "claude-fable-5-2"),
             ("claude-fable-5-1", Provider::Anthropic, "claude-fable-5-1"),
             ("sol", Provider::OpenAI, "gpt-6.2-sol"),
-            ("Astra", Provider::OpenAI, "gpt-6.2-astra"),
+            ("Astra", Provider::OpenAI, "gpt-6.3-astra"),
+            ("gpt-6.2-astra", Provider::OpenAI, "gpt-6.2-astra"),
             ("gpt-6.1-sol", Provider::OpenAI, "gpt-6.1-sol"),
             ("gpt-6-astra", Provider::OpenAI, "gpt-6-astra"),
             ("Terra", Provider::OpenAI, "gpt-6.1-terra"),
@@ -4254,6 +4258,7 @@ mod tests {
         assert_eq!(efforts("cc:fable"), [Low, Medium, High, Xhigh, Max]);
         assert_eq!(efforts("sol"), [Low, Medium, High, Xhigh, Max]);
         assert_eq!(efforts("astra"), [Low, Medium, High, Xhigh, Max]);
+        assert_eq!(efforts("gpt-6.2-astra"), [Low, Medium, High, Xhigh, Max]);
         assert_eq!(efforts("gpt-6.1-sol"), [Low, Medium, High, Xhigh, Max]);
         assert_eq!(efforts("terra"), [Low, Medium, High, Xhigh, Max]);
         assert_eq!(
@@ -4346,7 +4351,7 @@ mod tests {
             names,
             [
                 "gpt-6.2-sol",
-                "gpt-6.2-astra",
+                "gpt-6.3-astra",
                 "gpt-6.1-terra",
                 "gpt-6-luna",
                 "gpt-5.6-terra"
