@@ -3,6 +3,9 @@
 ## Unreleased
 
 - ARKO_TOOLS is read from a .env file, as `--help` says. Only the environment set it.
+- Sandbolt 0.3.1. Code in run_code stopped or out of memory just as the engine made an error to
+  throw could end as an engine failure. It now ends as stopped or out of memory, as it does
+  anywhere else.
 
 ## 0.26.0 (2026-12-10)
 
