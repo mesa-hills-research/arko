@@ -1,15 +1,15 @@
-//! Code mode. The agent writes a short JavaScript program that calls its
-//! tools (`run_code`), so loops, filtering and chaining happen in the
-//! program and only its result goes back to the model.
+//! With `run_code`, an agent can write JavaScript to loop over results,
+//! filter them, and chain tool calls. Only the program's result goes back
+//! to the model.
 //!
-//! The program runs in a child process of its own, the code runner (this
-//! same program, started with [`RUNNER_ARGUMENT`]), which holds no key or
-//! tool. Its calls come to Arko as messages ([`protocol`]), and Arko runs
-//! each through the gate that judges a call of the model's
-//! ([`arko_agents::NestedCalls`]). The runner sets its limits with the
-//! operating system before any code runs ([`os_limits`]), so a runaway or
-//! crashing program, or a fault in the engine, ends the child and never
-//! Arko.
+//! Arko starts a copy of itself with [`RUNNER_ARGUMENT`] to run the
+//! program. This child process has no keys or tools. It sends calls to Arko
+//! over the [`protocol`]. Arko applies the same checks as for direct model
+//! calls ([`arko_agents::NestedCalls`]).
+//!
+//! Before running code, the child sets operating system limits
+//! ([`os_limits`]) so a runaway program or engine fault stops the child
+//! instead of Arko.
 
 #[cfg(feature = "code-mode")]
 mod child;
@@ -46,7 +46,7 @@ pub const RUN_CODE: &str = "run_code";
 pub const RUNNER_ARGUMENT: &str = "code-runner";
 
 /// The tools an agent under [`Tools::Code`] reaches only from code, those
-/// that read, search, write files or run commands. The first four only
+/// that read, search, write files, or run commands. The first four only
 /// read. Code calls these and every other tool its agent has, but for
 /// `complete_task` and `handover_report`, which end the agent's turn or
 /// task. (Sessions saved while the agents edited with `apply_diff` have
@@ -122,8 +122,8 @@ pub const THREAD_STACK_BYTES: usize = 2 * 1024 * 1024;
 /// The memory the operating system lets the runner have, the heap and room
 /// for the runner itself and the results coming in.
 pub const OS_MEMORY_BYTES: u64 = 512 * 1024 * 1024;
-/// The address space the runner may add to what it has as it starts: the
-/// memory above, and the reservations of its threads' allocators.
+/// Additional address space allowed after startup. Covers the memory above
+/// and reservations by each thread's allocator.
 pub const OS_ADDRESS_SPACE_BYTES: u64 = 1024 * 1024 * 1024;
 /// Processor time the operating system lets the runner have, above the
 /// computing time, for reading results and writing frames.
@@ -306,7 +306,7 @@ impl Tools {
 mod tests {
     use super::*;
 
-    /// Under `--tools code` only the tools that read, search, write files
+    /// Under `--tools code` only the tools that read, search, write files,
     /// or run commands move into code.
     #[test]
     fn under_code_only_eight_tools_move_into_code() {

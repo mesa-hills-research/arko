@@ -228,7 +228,7 @@ async fn a_session_saved_with_apply_diff_resumes_with_it() {
     harness.crew.as_ref().unwrap().shutdown().await;
 }
 
-/// Each of `edits`, a file, its text and a call's parameters, made in turn
+/// Each of `edits`, a file, its text, and a call's parameters, made in turn
 /// in one session, `tool` for every call, and each call's item and its
 /// result's item in the feed.
 async fn edits_shown(
@@ -307,14 +307,13 @@ fn check_diffs(shown: &[(remote::Item, Option<remote::Item>)], expected: &[Optio
     }
 }
 
-/// An edit_file call's diff in the transcript is the edit that ran, as it
-/// was: the whole lines it changed as the file had them before and has them
-/// after, numbered, with the lines around them, and changes far apart with
-/// "…" between them. That holds for a deletion inside a line, a line break
-/// the edit takes away, a file with CRLF line breaks, every match of an
-/// edit of all of them, a file with both CRLF and LF line breaks, and
-/// multi-edit batches via `edits`. A failed edit shows why it failed and no
-/// diff.
+/// Checks that `edit_file` shows the actual edit in the transcript. The
+/// diff includes complete numbered lines before and after the change,
+/// surrounding context, and “…” between distant changes.
+///
+/// Cover deletions within a line, removed line breaks, CRLF and mixed
+/// endings, every match of a replace-all operation, and batches passed
+/// through `edits`. Failed edits show the error without a diff.
 #[tokio::test]
 async fn an_edit_file_calls_diff_is_the_edit_that_ran() {
     let far: String = (1..=12)
@@ -379,11 +378,10 @@ async fn an_edit_file_calls_diff_is_the_edit_that_ran() {
     check_diffs(&shown, &expected);
 }
 
-/// An apply_diff call's diff in a session saved with it is the edit that
-/// ran: the whole lines each of its blocks changed as the file had them
-/// before and has them after, numbered, with the lines around them, and its
-/// changes far apart with "…" between them. A call with a block that didn't
-/// apply shows why it failed and no diff.
+/// Checks that saved `apply_diff` results show the actual edits. For every
+/// block, include whole numbered lines before and after the change,
+/// surrounding context, and “…” between distant changes. If a block fails,
+/// show only the error.
 #[tokio::test]
 async fn an_apply_diff_calls_diff_is_the_edit_that_ran() {
     let far: String = (1..=12)

@@ -51,7 +51,7 @@ pub(crate) enum Switch {
 }
 
 /// Why a message isn't sent while the old model writes its report for a
-/// switch, as the page, apps and the full-screen view say it (they stop it
+/// switch, as the page, apps, and the full-screen view say it (they stop it
 /// their own way).
 pub(crate) const REPORTING: &str = "Writing the report. Stopping skips it.";
 
@@ -472,7 +472,7 @@ impl Harness {
             }
             self.start_new_workers();
         }
-        // The next conversation's handover size, compaction and window.
+        // The next conversation's handover size, compaction, and window.
         self.handover
             .configure_for(&self.main_config, &self.providers.openai_auth);
         self.save_session();
@@ -553,7 +553,7 @@ impl Harness {
             tokio::select! {
                 outcome = &mut asking => break outcome,
                 (event, mut reply) = input.next_event(false) => {
-                    // A stop, a quit and the like are accepted as they are
+                    // A stop, a quit, and the like are accepted as they are
                     // read.
                     if !event.is_send() {
                         reply.accept(Delivery::Command, None);

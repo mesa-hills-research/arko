@@ -569,7 +569,7 @@ async fn end_on_signals(
     // take the terminal back, and the terminal's modes come back last.
     ui::stop_reading();
     // The full-screen view's modes too (the alternate screen, the mouse,
-    // focus and paste reports, the keyboard protocol, the title, the
+    // focus, and paste reports, the keyboard protocol, the title, the
     // cursor), not only the line editor's. (It waits a moment for the
     // terminal to take them, with the runtime's other tasks moved off this
     // thread.)
@@ -792,7 +792,7 @@ pub(crate) fn list_sessions(root: &Path) {
     }
 }
 
-/// The sessions in Arko's folder `root`, a line each, with its ID, model and
+/// The sessions in Arko's folder `root`, a line each, with its ID, model, and
 /// folder, and its name (the one the user gave it, a model's, or its first
 /// words, as everything else shows it).
 fn session_lines(root: &Path) -> Vec<String> {

@@ -1,5 +1,5 @@
 //! Native subagent configuration and the session's worker status display.
-//! arko owns the runs, mail, checkpoints, costs and isolated workspaces.
+//! arko owns the runs, mail, checkpoints, costs, and isolated workspaces.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -228,7 +228,7 @@ fn load_kept<T: serde::de::DeserializeOwned>(
 pub struct WorkerFacts {
     /// Its ID, such as r1 or r2.
     pub id: String,
-    /// Its run's state, such as running, finished, failed or stopped.
+    /// Its run's state, such as running, finished, failed, or stopped.
     pub state: String,
     pub task: String,
     /// The model it started on, when Arko recorded it.
@@ -274,7 +274,7 @@ pub struct WorkerFacts {
 /// What a worker run starts with that its setup decides, meaning the model with
 /// its generation settings (the prompt cache's lifetime too), Claude Code's
 /// settings, the handover size, and what its profile adds. The start hook
-/// works it out from the call, the profile and the session's settings,
+/// works it out from the call, the profile, and the session's settings,
 /// records it with the run, and gives the same again every time the run is
 /// resumed or continued.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -487,8 +487,8 @@ impl WorkerRecords {
     }
 }
 
-/// Whether `start_agent`'s `cache` (or a profile's) asks for the long prompt
-/// cache, meaning `long`, or `1h` as it was first called, against `short` or `5m`.
+/// Parses `cache` in a profile or `start_agent` call. Returns true for
+/// `long` or `1h` and false for `short` or `5m`.
 pub(crate) fn long_cache_asked(text: &str) -> Result<bool, String> {
     match text.trim().to_ascii_lowercase().as_str() {
         "long" | "1h" => Ok(true),
@@ -497,10 +497,11 @@ pub(crate) fn long_cache_asked(text: &str) -> Result<bool, String> {
     }
 }
 
-/// The longest skill or MCP server name a list takes, in characters.
+/// Maximum length of a skill or MCP server name in a list, in characters.
 const MAX_NAME_LENGTH: usize = 100;
 
-/// Why `name` can't be in a list of skills or MCP servers, when it can't.
+/// Returns the reason a list of skills or MCP servers can't include `name`,
+/// or `None` for a valid name.
 pub(crate) fn name_problem(name: &str) -> Option<&'static str> {
     if name.trim().is_empty() {
         Some("has an empty name")
@@ -780,7 +781,7 @@ fn finish_start(
     models.save()
 }
 
-/// Synchronous start hook for resume, relaunch and handover. Never waits on a
+/// Synchronous start hook for resume, relaunch, and handover. Never waits on a
 /// person.
 fn prepare(
     hook: &StartHook,
@@ -1136,7 +1137,7 @@ fn first_message_context(
 }
 
 /// The parameters of the host's own that `start_agent` takes, meaning the prompt
-/// cache, the worker's profile, model and effort, the skills and MCP servers
+/// cache, the worker's profile, model, and effort, the skills and MCP servers
 /// it gets, and whether it may start workers of its own.
 fn start_parameters() -> Vec<ToolParameterDefinition> {
     let text = |name: &str, description: &str| ToolParameterDefinition {
@@ -1666,7 +1667,7 @@ impl Crew {
                     calls.get(&run.handle).copied().unwrap_or(0),
                     cache.as_ref(),
                 );
-                // Who started it, what it started with and what it cost before.
+                // Who started it, what it started with, and what it cost before.
                 if let Some(parent) = started_by(&runs, run.run_id) {
                     feed.worker_under(&run.handle, &parent);
                 }
@@ -2063,7 +2064,7 @@ impl Crew {
     }
 
     /// Why a `message_agent` call with `params` doesn't continue its worker, meaning
-    /// the worker has ended, its cache expired and continuing it re-reads
+    /// the worker has ended, its cache expired, and continuing it re-reads
     /// enough to matter (or an older Arko saved it, so its cache isn't
     /// known), and the call didn't confirm it. `None` sends it.
     pub fn uncached_refusal(&self, params: &HashMap<String, Value>) -> Option<String> {
@@ -2773,7 +2774,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// A skills folder with the skills alpha, beta and gamma and one for the
+    /// A skills folder with the skills alpha, beta, and gamma and one for the
     /// main agent alone, and a crew whose workers run with them and with
     /// the MCP servers github and sentry. Returns the crew and the
     /// registered worker's configuration.
@@ -3197,7 +3198,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// A record from before profiles (a model, Claude Code's settings and
+    /// A record from before profiles (a model, Claude Code's settings, and
     /// the handover size, nothing more) loads and gives the run the same
     /// configuration as then.
     #[test]

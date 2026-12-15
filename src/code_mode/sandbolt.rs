@@ -1,7 +1,7 @@
 //! The [`Interpreter`] on Sandbolt, a JavaScript engine in safe Rust. This
 //! is the only file that names Sandbolt. Its global object has the
 //! language's own names and `__host`, and no module loader, so the engine
-//! has no file, network or process access of its own.
+//! has no file, network, or process access of its own.
 
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};

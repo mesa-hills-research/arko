@@ -1,92 +1,96 @@
 # Approvals
 
-Some of what the main agent does waits for your OK first. Each request waits in the approval tray
-above the message box, apart from the agent's [questions](questions.md), until you approve or
-reject it. Requests that come while others wait join them, so the saves of one response, for
-example, are answered at once.
+The main agent needs your approval for some actions. Requests appear in the approval tray above
+the message box, separate from the agent's [questions](questions.md). The tray groups new
+requests with pending ones so you can answer several at once. Requests stay there until you
+answer or the turn stops.
 
 ## What asks first
 
 | Request | When it asks |
 |---|---|
 | Adding an [MCP server](mcp.md#servers-the-agent-adds) | Always, unless you turn off `ask-mcp` |
-| Saving a [skill](skills.md#skills-the-agent-saves) | For every project, from a download, and with `auto_load: true`, always. Otherwise, for the project, only with `review-skills` on |
+| Saving a [skill](skills.md#skills-the-agent-saves) | Always for a skill that applies to every project, comes from a download, or has `auto_load: true`. Otherwise a project skill needs approval only with `review-skills` on |
 | Saving a [worker profile](worker-profiles.md#what-the-main-agent-can-do) | For every project, or in a project folder that git doesn't ignore |
-| Starting a worker on a model billed per token | Under [worker billing](worker-profiles.md#worker-billing) `ask`, the default |
-| Writing a file into a general folder's `.arko` with `write_file`, `edit_file` or `apply_diff` | Always |
+| Starting a worker on a model billed per token | When [worker billing](worker-profiles.md#worker-billing) is `ask` (the default) |
+| Removing a kept index | Always |
+| Writing a file into a general folder's `.arko` with `write_file`, `edit_file`, or `apply_diff` | Always |
 
-In a [general folder](arko-folder.md#general-folders), such as your home folder, a profile, skill
-or server for the project always asks too, whatever the switches say, since every session started
-there would get it.
+In a [general folder](arko-folder.md#general-folders) like your home folder, a project profile,
+skill, or server always needs approval. The switches below make no difference because the change
+would apply to every session started there.
 
-`/extensions` shows three switches, and `/extensions ask-mcp off` changes one. They are also in
-`/settings` and on the web page.
+`/extensions` shows three switches. To change one, use a command like `/extensions ask-mcp off`.
+The same switches appear in `/settings` and on the web page.
 
 | Switch | Default | Effect |
 |---|---|---|
 | `ask-mcp` | On | Off lets agents add MCP servers without asking. A server runs a program with your permissions, outside the command guard, so `/settings` and the web page ask before they turn it off |
-| `review-skills` | Off | On has agents ask before they save a skill in the project too. A skill folder an agent writes with its file tools or the shell loads as before, without asking |
+| `review-skills` | Off | Turn on to require approval for skills saved in the project too. A skill folder written with file tools or the shell still loads without approval |
 | `keep-out-of-git` | On | Keeps what agents save in the project's `.arko` folder out of git. See [the .arko folder](arko-folder.md) |
 
-The switches are kept in Arko's folder, and a running session follows a change at the agent's next
-add.
+Arko stores the switches in its folder. In a running session, changes apply the next time the
+agent adds something.
 
 ## What a request shows
 
-Each request is a row with its kind (profile, skill, update, server, worker or file), its name,
-where it applies and a short summary. A request for every project shows "every project" in the
-warning colour, and one for a general folder "general folder", with its first line saying which
-folder. A skill that would load into every new conversation says so in its summary and its
-question. A row opens to its details.
+Each row shows the request type (profile, skill, update, server, worker, index, or file), name,
+scope, and a short summary. Open the row for details. The scope appears in the warning colour for
+"every project" and "general folder". In the latter case the first line names the folder. If a
+skill would load into every new conversation, both the summary and the question say so.
 
 | Kind | Details |
 |---|---|
-| Profile | Its model with its effort, fast mode and prompt cache, what it is for, whether its workers can start workers, the skills and MCP servers it limits its workers to, the folder it is saved in, and its instructions |
-| Skill | Description, source, who gets it, scripts and files with `SKILL.md` in a box, and the agent's reason |
-| Update | As for a skill, with what the update changes, the files it adds, removes and changes and `SKILL.md`'s changed lines in a box |
-| Server | Its command, the variables it needs and which aren't set, whether workers get it, where it is kept, whether sessions share one copy, and the agent's reason |
-| Worker | The model's price, what your sessions were billed per token today and the worker's task, with the option "Allow MODEL for this session", which Approve covers when you turn it on |
-| File | The file, and the text a write puts in it or the lines an edit changes, in a box |
+| Profile | Model, effort, fast mode, prompt cache, and purpose. The details also show whether workers may start workers, restrictions on skills and MCP servers, the destination folder, and instructions |
+| Skill | Description, source, recipients, scripts, files, and the agent's reason. A box shows `SKILL.md` |
+| Update | Skill details plus a summary of changes and a list of added, removed, and changed files. A box shows changes to `SKILL.md` |
+| Server | Command, required variables and which are missing, availability to workers, storage location, whether sessions share a copy, and the agent's reason |
+| Worker | Model price, today's per-token charges across your sessions, and the worker's task. Turn on "Allow MODEL for this session" and Approve covers that model for the session |
+| Index | Indexed folder and index type. Disk usage and embedding cost appear when positive. Removing the index leaves the files intact |
+| File | File name and a box showing the text to write or the lines to change |
 
-A profile for a general folder has the option "Only for this session", which saves it for the
-session instead when you turn it on.
+For a profile in a general folder, select "Only for this session" to save the profile for the
+session instead.
 
-With several requests each row has a box, and all start checked. Approve approves the rows checked and
-rejects the others in the same answer ("Approve 2, reject 1"), and Reject all rejects them all.
+When several requests are pending, each row starts checked. Approve accepts the checked rows and
+rejects the others in one response ("Approve 2, reject 1"). Reject all rejects every request.
 
-Include message appears beside Approve and Reject when the box has text. It starts off for a draft
-already there when the newest request appeared, even if you keep typing. It starts on if the box was
-empty, or you emptied it since, then wrote a message. Once you flip it, your choice stays until a new
-request arrives or the box empties.
+Include message appears beside Approve and Reject when the message box contains text. If you
+already had a draft when the latest request arrived, the switch starts off and stays off as you
+type. If you start typing in an empty box or clear it and write a new message, the switch starts
+on. Once you change it, your choice lasts until another request arrives or you empty the box.
 
-With it on, the text goes to the agent with each answer and the box empties. With it off, the text
-stays. A message you send while requests wait is an ordinary message, which answers none of them.
-Approve and Reject answer only requests shown for at least half a second. Their labels count those
-requests, and the page enables the buttons once one is ready. Newer or unseen requests keep waiting.
+With Include message on, Arko sends the text with each answer and clears the box. Otherwise the
+text stays in the box. Sending an ordinary message leaves the requests unanswered.
+
+Approve and Reject apply only to requests visible for at least half a second. The button labels
+count just those requests. The web page enables the buttons as soon as one qualifies. Newer or
+unseen requests stay pending.
 
 ## Keys in the full-screen view
 
-Alt+A gives the tray the keys, and Alt+A or Esc gives them back to the message box. Until then,
-what you type goes to the message box. On a Mac, Alt+A is Option+A, which needs Option to work as
-Alt. In the Terminal app, turn on Use Option as Meta key.
+Press Alt+A to focus the tray. Until then, typing goes to the message box. Press Alt+A again or
+Esc to return to the box. On a Mac, use Option+A with Option configured as Alt. In Terminal,
+turn on Use Option as Meta key.
 
 | Key | In the tray |
 |---|---|
 | ↑ ↓ | Move between the rows |
 | Space | Check or uncheck a row |
-| A | Check all, or none |
-| V | Open a row's details, or close them |
-| O | Turn a row's option on or off, in its details |
+| A | Check all or none |
+| V | Open or close the row's details |
+| O | In the row's details, turn its option on or off |
 | PgUp, PgDn | Scroll a profile's instructions or a skill's SKILL.md |
-| Enter | Approve the rows checked, and reject the others |
+| Enter | Approve checked rows and reject the rest |
 | R | Reject all |
 | M | Turn Include message on or off |
 
-The status line says "needs approval" while requests wait, and the terminal's bell rings for new
-ones while its window isn't focused. On the web page the tray has the same rows, boxes and buttons,
-and the header says "Needs approval".
+The status line shows "needs approval" while requests are pending. If the terminal window lacks
+focus, its bell rings for new requests. The web page has the same rows, checkboxes, and buttons.
+Its header shows "Needs approval".
 
-At the line prompt (`--repl`), each request prints with its details, and commands answer them.
+At the line prompt (`--repl`), Arko prints each request with its details. Use these commands to
+respond:
 
 | Command | Does |
 |---|---|
@@ -98,25 +102,30 @@ Words after the numbers, or after `/reject`, go to the agent with the answer.
 
 ## What the agent reads
 
-Each request's tool call reads its own answer. An approved request goes ahead and a rejected one
-doesn't, and your words come with either. A rejection with words asks the agent to change the
-profile, skill or server as they say and ask again. A worker rejected doesn't start, and the agent
-reads why with your words. A request whose turn stops leaves the tray. When no one can answer (`-p`,
-or Arko without a terminal, while the web page isn't served), the agent is told so and nothing is
-saved, added or started.
+Each tool call gets its own answer and any message you include. Only approved actions proceed.
+If you reject a profile, skill, or server with a message, Arko asks the agent to make the changes
+you describe and try again. A rejected worker doesn't start. The agent sees your reason.
+
+If nobody can answer (`-p` or no terminal, with the web page unavailable), Arko tells the agent
+and nothing is saved, added, or started.
 
 The tray isn't kept with the session. A tool that runs again after a resume asks again.
 
 ## The web page and apps
 
-The status's `approvals` (`Reading::approvals`) lists the requests in the order they came, each with
-its id (`a1`, `a2`, ...), its `batch` and its `approval`, tagged by `kind` (`profile`, `skill`,
-`mcp_server`, `worker_billing`, `remove_index` or `file`). A profile, skill, server or file for a
-general folder has the folder in `general`, and `Approval::general` gives it. The types are in `arko::approvals`. `Approval::title`,
-`kind_word`, `name`, `scope`, `summary`, `details` and `option` give the words every front end
-shows, and `every_project` says when a row's scope stands out, and `approvals_heading`, `approve_label` and `reject_label` those of the tray's heading and
-buttons. `ShownApprovals` keeps the half-second rule and `MessageSwitch` the Include message switch,
-as the terminal and the page do.
+The `approvals` field in the status (`Reading::approvals`) lists requests in arrival order. Each
+entry has an ID (`a1`, `a2`, ...), a `batch`, and an `approval` tagged by `kind` (`profile`,
+`skill`, `mcp_server`, `worker_billing`, `remove_index`, or `file`). For profiles, skills,
+servers, and files in general folders, `general` holds the folder. Use `Approval::general` to
+read it.
+
+Use the types in `arko::approvals` to match the terminal and web page:
+
+- `Approval::title`, `kind_word`, `name`, `scope`, `summary`, `details`, and `option` supply the
+  text for each request. `every_project` tells you when to highlight the scope.
+- `approvals_heading`, `approve_label`, and `reject_label` supply the tray heading and button
+  labels.
+- `ShownApprovals` enforces the half-second rule. `MessageSwitch` handles Include message.
 
 `POST /api/approvals` answers the requests named in `choices`. Omit `words` to answer without a message.
 
@@ -124,7 +133,8 @@ as the terminal and the page do.
 {"choices": [{"id": "a1", "approve": true, "option": true}, {"id": "a2", "approve": false}], "words": "Keep it to this project."}
 ```
 
-A request it doesn't name keeps waiting. The response is the session's verdict (`arko::Verdict`) as
-JSON. It's refused as `not_open` when none of the requests waits any more, and as `too_long` when the
-words are over 16 KB (`arko::approvals::MAX_APPROVAL_WORDS`), with how short to make them. An app
-sends the same as `Input::AnswerApprovals`, and `Seam::send` gives it the verdict.
+Requests omitted from `choices` stay pending. The response is the session verdict
+(`arko::Verdict`) in JSON. If none of the listed requests are pending, Arko refuses the response
+with `not_open`. If `words` exceeds 16 KB (`arko::approvals::MAX_APPROVAL_WORDS`), Arko refuses
+it with `too_long` and tells you how much to shorten the message. An app sends
+`Input::AnswerApprovals` with the same fields and gets the verdict from `Seam::send`.

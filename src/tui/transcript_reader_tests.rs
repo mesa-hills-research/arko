@@ -1,4 +1,4 @@
-//! What a reader sees as they scroll, click, select and switch views while
+//! What a reader sees as they scroll, click, select, and switch views while
 //! the session goes on, and a reader at random over sessions at random,
 //! whose every frame is checked against the blocks as they are.
 
@@ -523,7 +523,7 @@ fn a_followers_drag_that_let_a_line_come_reads() {
         }
         let before = screen(&mut t, &filter, 40, 8);
         assert!(t.following());
-        // (As the app makes a drag of a press, a move and a release.)
+        // (As the app makes a drag of a press, a move, and a release.)
         t.hold();
         let (from, to) = (t.point_at(2, 2).unwrap(), t.point_at(8, 2).unwrap());
         t.select(from, to, &filter);
@@ -605,7 +605,7 @@ fn a_followers_first_frame_after_no_rows_follows() {
     }
 }
 
-/// A follower's screen has no rows, a long reply comes and a scroll up
+/// A follower's screen has no rows, a long reply comes, and a scroll up
 /// moves nothing there. The first frame with rows follows at the end.
 #[test]
 fn a_scroll_with_no_rows_leaves_a_follower_following() {

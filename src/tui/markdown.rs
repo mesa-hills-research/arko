@@ -1,5 +1,5 @@
 //! The agents' text as markdown, drawn with the terminal's styles, which are bold,
-//! italics, code spans and blocks, headings, lists, quotes and rules. What
+//! italics, code spans and blocks, headings, lists, quotes, and rules. What
 //! isn't markdown (a table, an unclosed marker in text that is still
 //! streaming) is drawn as it is.
 
@@ -114,7 +114,7 @@ fn heading(line: &str) -> Option<&str> {
     }
 }
 
-/// `---`, `***` or `___` (spaces between allowed).
+/// `---`, `***`, or `___` (spaces between allowed).
 fn is_rule(line: &str) -> bool {
     let marks: String = line.chars().filter(|c| !c.is_whitespace()).collect();
     marks.len() >= 3
@@ -234,7 +234,7 @@ fn number_columns(lines: &[&str]) -> Vec<usize> {
     columns
 }
 
-/// A line's inline markdown as spans, namely `**bold**`, `*italics*`, `` `code` ``
+/// A line's inline markdown as spans, namely `**bold**`, `*italics*`, `` `code` ``,
 /// and `[links](url)`.
 fn inline(text: &str, base: Style, theme: &Theme) -> Vec<Span<'static>> {
     let chars: Vec<char> = text.chars().collect();
@@ -342,7 +342,7 @@ fn has_closing(rest: &[char], mark: char, count: usize) -> bool {
     })
 }
 
-/// A link `[label](url)` at `start`, with its label, its URL and where it ends.
+/// A link `[label](url)` at `start`, with its label, its URL, and where it ends.
 fn link(chars: &[char], start: usize) -> Option<(String, String, usize)> {
     let close = (start + 1..chars.len()).find(|&at| chars[at] == ']')?;
     if chars.get(close + 1) != Some(&'(') {
@@ -515,7 +515,7 @@ mod tests {
             ]
         );
         assert_eq!(styled("*it*")[0], ("it".to_string(), italic));
-        // Arithmetic, snake_case and unclosed markers are text.
+        // Arithmetic, snake_case, and unclosed markers are text.
         assert_eq!(styled("2 * 3 * 4"), [("2 * 3 * 4".into(), Style::new())]);
         assert_eq!(styled("a_b_c"), [("a_b_c".into(), Style::new())]);
         assert_eq!(styled("**open"), [("**open".into(), Style::new())]);

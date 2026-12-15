@@ -2,7 +2,7 @@
 //! the values that context marks as secret. Only what such a marker shows
 //! is caught. A secret written with nothing marking it, such as a bare
 //! `Cookies$123`, can't be told from any other word, and the names stay
-//! (`password_hash`, `--password-file` and its path).
+//! (`password_hash`, `--password-file`, and its path).
 
 use std::ops::Range;
 
@@ -22,12 +22,12 @@ const PASSWORD_PROGRAMS: &[&str] = &[
 
 /// The byte ranges of `text` that context marks as secret, in order:
 ///
-/// - the value after a password, key or token name (`API_KEY=…`,
+/// - the value after a password, key, or token name (`API_KEY=…`,
 ///   `password: …`, `--token …`, `"client_secret": "…"`, `?token=…`), to its
 ///   closing quote when it's quoted.
-/// - the rest of an `Authorization`, `Proxy-Authorization` or `Cookie`
+/// - the rest of an `Authorization`, `Proxy-Authorization`, or `Cookie`
 ///   header's line, and what follows `Bearer`.
-/// - the password `sshpass -p`, `mysql -p…` and `curl -u user:…` take.
+/// - the password `sshpass -p`, `mysql -p…`, and `curl -u user:…` take.
 /// - emails, the user (and password) in a URL, and PEM blocks.
 pub(super) fn secret_ranges(text: &str) -> Vec<Range<usize>> {
     let spans = spans(text);
@@ -219,7 +219,7 @@ enum Pem {
 /// What a name marks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Marker {
-    /// A secret value, meaning a password, a key or a token.
+    /// A secret value, meaning a password, a key, or a token.
     Value,
     /// A header whose value runs to the line's end.
     Header,
@@ -286,7 +286,7 @@ fn quote_opened(span: &str) -> Option<char> {
         .find(|mark| span.matches(*mark).count() % 2 == 1)
 }
 
-/// `span` without the quotes, brackets and punctuation around it.
+/// `span` without the quotes, brackets, and punctuation around it.
 fn bare(span: &str) -> &str {
     span.trim_matches(|c: char| {
         matches!(

@@ -1,8 +1,6 @@
-//! A worker's row in the terminal's transcript. The call that set a worker
-//! going (a start, or a message that continued it) is the worker's one row
-//! in every view, which says how the worker stands and opens to what the
-//! worker was asked. The feed's placeholder for the worker shows only where
-//! no such call stands for it.
+//! Every transcript view uses the call that started or continued a worker
+//! as its row. It shows the worker's status and opens to the request. Use
+//! the feed's placeholder only when no such call is visible.
 
 use std::collections::{HashMap, HashSet};
 

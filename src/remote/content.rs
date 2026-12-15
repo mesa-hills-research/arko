@@ -1,15 +1,14 @@
-//! A call's content, which opening its row shows: the lines it read, its
-//! diff, its output, its message, its result. The server makes it from the
-//! call and its result (`render`), as a `result` item whose text is the
-//! content's first lines, and every client draws those lines as this module
-//! reads them, so the terminal, the page and the apps agree.
+//! Opening a tool call shows the lines it read, a diff, command output, a
+//! message, or another result. The server uses `render` to turn the call
+//! and its result into a `result` item. Its text contains the first lines
+//! of the content. All clients use this module to interpret them.
 //!
-//! A content of files' lines keeps each line's number before a tab, and a
-//! diff's line its mark before the number. A line without them (a note
-//! between a diff's parts) is plain.
+//! A file line starts with its number and a tab. A diff line adds a marker
+//! before the number. Other lines, including notes between diff sections,
+//! are plain text.
 //!
-//! The web page compiles this file beside `protocol.rs` as a module of its
-//! own, so it depends on the standard library and that module alone.
+//! The web page compiles this module alongside `protocol.rs`, so it depends
+//! only on that module and the standard library.
 
 use super::protocol::{ContentKind, noun};
 
@@ -189,16 +188,14 @@ pub fn grouped(count: usize) -> String {
     out
 }
 
-/// The preview of the content `text`, its first lines, from which every
-/// client shows the rows its width makes of them, and when it leaves some
-/// out, the door as a client that doesn't wrap would say it. It holds
-/// [`PREVIEW_LINES`] lines and one more, so a content of one line more
-/// shows whole, and at most [`PREVIEW_CHARS`] characters, where it cuts a
-/// long line. Its text is the start of `text`, each line as written, so
-/// the highlighting of the whole holds for it.
+/// Returns the start of `text` and a label for any omitted lines, assuming
+/// the client doesn't wrap text. The preview preserves the original text so
+/// it can use the same highlighting as the full version.
 ///
-/// A client that wraps cuts it by its rows ([`shown_rows`]) and counts the
-/// rows it leaves out, of the whole, which it has or asks for.
+/// Keeps up to [`PREVIEW_LINES`] plus one line so the client needn't hide a
+/// single remaining line. The [`PREVIEW_CHARS`] limit can cut a long line
+/// short. Clients that wrap text use [`shown_rows`] to trim the preview and
+/// count omitted rows against the complete text, fetching it if necessary.
 pub fn preview(text: &str) -> (String, Option<String>) {
     let total = text.lines().count();
     let mut shown = String::new();

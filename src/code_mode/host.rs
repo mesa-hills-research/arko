@@ -1,8 +1,8 @@
-//! Runs code on an [`Interpreter`]: the prelude, the code as the body of an
-//! async function, and the loop that hands its tool calls out and their
-//! answers in. It runs on the interpreter's thread, in the code runner's
-//! process, and in the engine tests. It decides why a run ended from its
-//! own flags, never from the engine's text.
+//! Runs the prelude and the async function body on an [`Interpreter`]. The
+//! host forwards tool calls and returns their results. It runs on the
+//! interpreter thread in the runner process and in engine tests. The host
+//! uses its own flags rather than engine messages to decide why execution
+//! ended.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -323,8 +323,8 @@ fn drive<E: Interpreter>(
     }
 }
 
-/// What the prelude said, and the answer `__host` gives it: empty, or for
-/// a call the host refuses, why.
+/// Handles a prelude message. `__host` replies with an empty string unless
+/// the host refuses the call, in which case it returns the reason.
 fn hear(
     text: &str,
     state: &Mutex<State>,

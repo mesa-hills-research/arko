@@ -1,8 +1,8 @@
-//! Where indexes live and what is saved with them, as one folder per index under
-//! `<data root>/indexes/`, named after the indexed directory, its kind and a short
-//! hash of both, with the manifest (`index.json`), arko_index's index state
-//! (`state/`) and the watcher's state (`watch2/` on Linux, `watch/` for the polling
-//! watcher). The two states are separate directories, and each takes its own lock.
+//! Each folder under `<data root>/indexes/` takes its name from the indexed
+//! directory, the index kind, and a short hash of both. It holds
+//! `index.json`, the `arko_index` state in `state/`, and watcher state in
+//! `watch2/` on Linux or `watch/` for polling. The two state directories
+//! have separate locks.
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
@@ -88,7 +88,7 @@ impl Kind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Rules {
-    /// Honour `.gitignore`, `.ignore` and `.git/info/exclude` (always on for
+    /// Honour `.gitignore`, `.ignore`, and `.git/info/exclude` (always on for
     /// indexes Arko creates).
     pub respect_ignore: bool,
     /// Gitignore-syntax patterns. When any, only matching files are indexed.
@@ -389,7 +389,7 @@ pub fn index_id(root: &Path, kind: Kind) -> String {
 }
 
 /// The directory's name, lowercased, with runs of other characters than ASCII
-/// letters, digits, `_` and `.` as one `-`, at most 40 characters.
+/// letters, digits, `_`, and `.` as one `-`, at most 40 characters.
 pub fn slug(root: &Path) -> String {
     let name = root
         .file_name()
@@ -559,9 +559,9 @@ pub fn fmt_bytes(bytes: u64) -> String {
     }
 }
 
-/// Whether `root` was deleted: the folder itself does not exist, while its
-/// parent directory does. An unmounted drive has a missing parent and returns
-/// `false`.
+/// Returns true if `root` is missing but its parent directory still exists.
+/// A missing parent can indicate an unmounted drive, so returns false in
+/// that case.
 pub fn folder_deleted(root: &Path) -> bool {
     !root.exists() && root.parent().is_some_and(Path::exists)
 }
@@ -620,7 +620,7 @@ pub fn absolute(path: &Path, cwd: &Path) -> PathBuf {
 
 /// The directory to index, meaning `path` (relative to `cwd`) canonicalized. Refused for
 /// a missing path or a file, the file system root (or a drive root), the home
-/// directory and the directories that contain it, and Arko's own index folders.
+/// directory, and the directories that contain it, and Arko's own index folders.
 pub fn validate_root(
     path: &Path,
     cwd: &Path,
@@ -669,7 +669,7 @@ pub fn validate_root(
     Ok(root)
 }
 
-/// A name for an index, trimmed, 1 to 64 characters, no `/`, `\` or control
+/// A name for an index, trimmed, 1 to 64 characters, no `/`, `\`, or control
 /// characters.
 pub fn validate_name(name: &str) -> Result<String, String> {
     let name = name.trim();

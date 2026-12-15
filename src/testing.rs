@@ -1,7 +1,8 @@
-//! For tests only (the `testing` feature), meaning a local model server that
-//! answers as a test scripts it, and the client for it, which
-//! [`Options::client`](crate::Options::client) gives a session in place of
-//! the one its credentials would make. Not for builds that ship.
+//! The `testing` feature provides a local model server with scripted
+//! responses. Pass its client to
+//! [`Options::client`](crate::Options::client) instead of the client Arko
+//! would create from session credentials. Leave this feature out of release
+//! builds.
 
 pub use crate::mock_model::*;
 pub use crate::options::GivenClient;

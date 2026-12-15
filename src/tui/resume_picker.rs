@@ -2,7 +2,7 @@
 //! the first line of its first message and when it was last used, with the
 //! current one marked. It opens on the one used last before the current
 //! one, so going back to it is one key. Enter sends the session the
-//! `/resume N` line a user would type, so the line prompt, the page and
+//! `/resume N` line a user would type, so the line prompt, the page, and
 //! the picker switch one way.
 
 use chrono::{DateTime, Local};

@@ -1,5 +1,5 @@
 //! A chat session's agent, Arko as a conversation partner, with no tools
-//! (no shell, files, workers, MCP servers or skills). Each message is a
+//! (no shell, files, workers, MCP servers, or skills). Each message is a
 //! turn its reply answers. At the handover size it writes a summary of the
 //! conversation in text and goes on from it, answering the latest message.
 

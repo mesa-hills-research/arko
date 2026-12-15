@@ -1,13 +1,12 @@
-//! A synthetic long, busy session served for the remote page, to measure
-//! the page as a session grows, with Arko's feed and server and no model.
-//! Not a test. Run it with `ARKO_LOAD_CONTROL=/tmp/load cargo test --lib
-//! remote_page_load -- --ignored --nocapture`, open the link it prints, and
-//! add commands to the control file, one per line:
+//! Measures how the web page handles a growing session using Arko's feed
+//! and server without a model. Run `ARKO_LOAD_CONTROL=/tmp/load cargo test
+//! --lib remote_page_load -- --ignored --nocapture` and open the link it
+//! prints. Append one command per line to the control file:
 //!
 //! - `grow W` adds the history of W finished workers (calls with long
-//!   details, command output, text and a report), with the main agent's
+//!   details, command output, text, and a report), with the main agent's
 //!   calls between.
-//! - `main N` adds N rounds of the main agent's own calls, output and text.
+//! - `main N` adds N rounds of the main agent's own calls, output, and text.
 //! - `busy A` keeps A workers working (0 stops them).
 //! - `status on|off` changes the status every second, as the costs of a
 //!   session with running workers do.

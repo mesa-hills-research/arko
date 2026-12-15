@@ -1,27 +1,23 @@
-//! The transcript, the feed's items as the reader sees them. It keeps the
-//! items (and the workers' summaries) as the feed sends them, and draws
-//! them through a view, a filter and grouping over the items, so changing
-//! the view changes no item.
+//! Each transcript view filters and groups the original feed items and
+//! worker summaries without changing them.
 //!
-//! - **Full** shows everything, the workers' calls inline.
-//! - **Quiet** shows the main agent's work. Each worker is one line that
-//!   changes in place.
-//! - **Messages** shows what was said (the user's messages, the agent's replies,
-//!   messages and questions, warnings and errors) and the workers' lines.
-//!   Each turn's tool activity is one line that counts it.
-//! - **A worker's own** (the worker view) shows its text, calls, results and
-//!   report.
+//! - Full shows everything, including worker calls inline.
+//! - Quiet shows the main agent's work and updates one line per worker in
+//!   place.
+//! - Messages shows user messages, agent replies, messages and questions,
+//!   warnings, errors, and worker lines. Each turn gets one line with a
+//!   tool call count.
+//! - The worker view shows one worker's text, calls, results, and report.
 //!
-//! The reading position is the reader's. The blocks of the view are the
-//! items of a [`FeedView`], which keeps the reader's place as a block and a
-//! row of it, and measures only the blocks it shows. While the reader
-//! follows the end the transcript follows what comes, and the end stays on
-//! the last row: when it gets shorter every line comes down with it
-//! ([`GAP_LIMIT`]). Once they scroll up the screen stays
-//! where it is, however much comes, goes or grows elsewhere, and a marker
-//! counts what is new below. Only their own scroll moves the view, but for a
-//! fold they close that would leave blank rows below the end with rows
-//! hidden above. That brings the end down to the last row.
+//! [`FeedView`] tracks the reader's position by block and row within that
+//! block. It measures only visible blocks. While following new output, the
+//! last row stays at the bottom. If the transcript shrinks, all lines move
+//! down together ([`GAP_LIMIT`]).
+//!
+//! Scrolling up fixes the reading position even as items arrive, disappear,
+//! or grow. A marker counts new items below. Closing a fold moves the view
+//! only if it would leave blank rows below the end while hiding rows above.
+//! In that case, the last row moves back to the bottom.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -197,7 +193,7 @@ enum Shown {
 /// A row of the Quiet view.
 #[derive(Debug, Clone, PartialEq)]
 struct QuietRow {
-    /// Its entries in order, which are its calls, the thinking after them and the
+    /// Its entries in order, which are its calls, the thinking after them, and the
     /// calls' results, which show when it's open.
     members: Vec<usize>,
     words: quiet::Words,
@@ -255,7 +251,7 @@ enum FoldId {
 
 impl Pin {
     /// What a fold toggled holds, from where its line was (`was`, on the
-    /// area's row `row`) and where it is now (`now`). A call, a thinking or a
+    /// area's row `row`) and where it is now (`now`). A call, a thinking, or a
     /// row folds at its first line, which stays on its row. A content folds
     /// at its last, the door to the rest or the line that closes it, which
     /// stays on its row too, so the rest comes in or goes above it and the
@@ -376,10 +372,10 @@ enum Scroll {
     Top(i64),
 }
 
-/// What the keyboard is on (Ctrl+G): a block that opens (a Quiet row, a
-/// call, a content, a thinking), by its key, or something inside an open
-/// Quiet row (a call, a content, a thinking), by the row's key and its item.
-/// A row's key is its first call's, so the row and that call are apart.
+/// Keyboard focus for Ctrl+G. A key identifies a collapsible block (Quiet
+/// row, call, content, or thought). For items inside an open Quiet row, use
+/// both the row key and the item. The row and its first call share a key,
+/// so the key alone can't distinguish them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
     Block(u64),
@@ -388,7 +384,7 @@ pub enum Target {
 
 /// Where a fold opens and closes, with the item whose fold it is, the block it
 /// shows in (an open Quiet row's, for an item inside it), and its line
-/// there. A click, the keyboard and a selection all find a fold by it.
+/// there. A click, the keyboard, and a selection all find a fold by it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fold {
     pub item: u64,
@@ -543,11 +539,10 @@ struct WorkerFace {
     facts: Vec<(String, Tone)>,
 }
 
-/// Blank rows the end may leave below it while the reader follows. None, so
-/// the end stays on the last row: when it gets shorter ("Working…" going, a
-/// closing mark re-wrapping a line, a taller window), every line comes down
-/// by the rows it lost. A transcript shorter than the screen shows from its
-/// start.
+/// Number of blank rows allowed below the end while following. Zero keeps
+/// the end on the last row. Lines move down when “Working…” disappears, a
+/// closing mark changes the wrapping, or the window grows taller. A
+/// transcript shorter than the screen starts at the top.
 const GAP_LIMIT: u32 = 0;
 
 /// The blocks the feed holds, as they were when it last took them.
@@ -746,7 +741,7 @@ pub struct Transcript {
     contents: HashSet<u64>,
     /// The Quiet view's rows' lines as last drawn, by their first call.
     quiet_cache: HashMap<u64, QuietCached>,
-    /// One more each time an item comes, changes or goes.
+    /// One more each time an item comes, changes, or goes.
     generation: u64,
     /// The Quiet view's order as last worked out, for a view and a
     /// generation. It's worked out again only when the items change.
@@ -825,7 +820,7 @@ impl Transcript {
 
     /// An entry for `item`, where an agent's thinking opens as `open_thinking`
     /// says, and a command shows its output in the Full view, as a code run
-    /// shows its code, its calls and its result.
+    /// shows its code, its calls, and its result.
     fn entry(&self, item: Item) -> Entry {
         let item = for_terminal(item);
         let open = match item.kind {
@@ -856,7 +851,7 @@ impl Transcript {
     /// items by its rule, and the agent's own workers as their reports and
     /// their messages to it, each a row that opens to its words, a
     /// message's content under it while it's open. The rest of a worker's,
-    /// its text, its calls, its conversation with the user and its workers,
+    /// its text, its calls, its conversation with the user, and its workers,
     /// is its own view's.
     fn shows(&self, filter: &Filter, item: &Item) -> Show {
         // A call that set the worker going stands for its placeholder.
@@ -1009,7 +1004,7 @@ impl Transcript {
 
     /// Whether `item`'s block opens and closes in `filter`'s view, as it
     /// does in every view ([`Transcript::folds`]), or as a worker's row
-    /// there, a report that has words and a message whose content came.
+    /// there, a report that has words, and a message whose content came.
     fn folds_in(&self, item: &Item, filter: &Filter) -> bool {
         match self.status_row(item, filter) {
             Some(quiet::WorkerRow::Reported) => !item.text.trim().is_empty(),
@@ -1493,7 +1488,7 @@ impl Transcript {
             match item.kind {
                 Kind::Call if item.status == Some(CallStatus::Running) => return Busy::Tool,
                 Kind::Call | Kind::Result => after_call = true,
-                // Arko's lines, a command's output, the workers' places and
+                // Arko's lines, a command's output, the workers' places, and
                 // what the user typed beside the agent's work.
                 Kind::Notice | Kind::Output | Kind::WorkerLine => {}
                 Kind::User
@@ -1542,10 +1537,9 @@ impl Transcript {
                 ..Motion::default()
             },
             Busy::Thinking(_) => working(true),
-            // The Messages view counts calls, so the line says what the
-            // agent's call does while it runs, unless its turn's count is
-            // open, where its row shows that, or it is a worker's row,
-            // which Messages shows too.
+            // Messages normally collapses tool calls into a count, so show
+            // the active call here. Skip it if the count is open or the
+            // worker row already shows it.
             Busy::Tool
                 if filter.view() == View::Messages
                     && !self.running(agent).is_some_and(|at| {
@@ -1769,13 +1763,15 @@ impl Transcript {
                         worker,
                         whole: entry.whole.clone(),
                     };
-                    // A call opens to what it holds, a content is what it
-                    // opened to, and a thinking or a worker's row is open
-                    // when it shows more than its line. (Only the work's
-                    // lines stand apart by it, so the rest aren't wrapped
-                    // for it.) The blank line comes below it, so what opens
-                    // by itself (a command's output once it ends, a thinking
-                    // shown whole as it streams) moves nothing above it.
+                    // Calls expand to show their content. Thinking and
+                    // worker rows count as open when they show more than
+                    // one line. Only work lines need this spacing check, so
+                    // skip wrapping the rest.
+                    //
+                    // Put the blank line below the expanded item. Content
+                    // that opens automatically (finished command output or
+                    // streaming thinking) then leaves everything above it
+                    // in place.
                     let open = match entry.item.kind {
                         Kind::Call if status.is_none() => face.open && folds,
                         Kind::Result => true,
@@ -1861,11 +1857,11 @@ impl Transcript {
             blocks.push(Block::other(WORKING_KEY, Shown::Working, gap));
             last = Some(Class::Work);
         }
-        // The status line's rule stands where a row of the last block's kind
-        // would, so a blank row comes under what is said, a note waiting and
-        // anything open, and none under a line of work.
-        // (The banner or a heading alone is no row, and on a screen of one
-        // row, the row shows text rather than the blank.)
+        // Treat the status line divider as another row of the last block's
+        // kind. Leave a blank row after speech, pending notes, and open
+        // items but not after a work line. A banner or heading alone
+        // doesn't count. If just one row fits, show text instead of the
+        // gap.
         if let (Some(block), Some(class)) = (blocks.last_mut(), last)
             && !matches!(block.shown, Shown::Banner | Shown::Heading(_))
             && self.height != 1
@@ -2541,9 +2537,9 @@ impl Transcript {
     /// The line of `block` that the keyboard is on when it's on `target`,
     /// if `target` is there. That is a block's first line below a surface's
     /// edge, a content's door, or inside an open Quiet row the line that
-    /// opens and closes a call, a thinking or a content
+    /// opens and closes a call, a thinking, or a content
     /// ([`Self::inner_line`]). Its highlight,
-    /// what comes into sight and where the keyboard comes in all go by it.
+    /// what comes into sight, and where the keyboard comes in all go by it.
     fn target_line(
         &mut self,
         target: Target,
@@ -2580,7 +2576,7 @@ impl Transcript {
     }
 
     /// The line of `block`, an open Quiet row, that opens and closes the
-    /// call, the content or the thinking `id` inside it (the first line of
+    /// call, the content, or the thinking `id` inside it (the first line of
     /// a call or a thinking, the last of a content).
     fn inner_line(&self, block: &Block, id: u64) -> Option<usize> {
         let Shown::Quiet(_) = block.shown else {
@@ -2836,12 +2832,12 @@ impl Transcript {
                         feed.stay();
                     }
                 }
-                // A follower follows from where the end shows, and one that
-                // nothing caps catches up to it where it doesn't, as after a
-                // click or a fold it closed while output came, once the fold
-                // or the door that capped it went, or back from another view.
-                // Where blank rows stand below the end with lines hidden
-                // above, the end comes down to the last row.
+                // While following, catch up to the end unless a fold or
+                // preview limits scrolling. The end may have moved during a
+                // click or close, while switching views, or when the
+                // limiting item disappeared. If blank rows remain below the
+                // end while lines are hidden above, move the end to the
+                // last row.
                 None if rows.t.choice == Choice::Follow => {
                     let settles = ends && shown.gap > 0 && hidden_above(feed, &shown);
                     if !shown.following {
@@ -2853,11 +2849,11 @@ impl Transcript {
                     }
                 }
                 None if shown.following => feed.stay(),
-                // A taller view (a panel below that closed) shows earlier
-                // rows at its top rather than more blank below the end than
-                // the reader had before it got shorter, while rows are hidden
-                // above, the rows the reader reads coming down by as much,
-                // and the reader reads on.
+                // When a panel closes and the viewport grows during
+                // reading, show earlier rows at the top. Move the visible
+                // rows down rather than add more blank space than the
+                // reader had before the panel opened, as long as there are
+                // hidden rows above.
                 None if grew > 0 && !switched && shown.gap > had && hidden_above(feed, &shown) => {
                     if let Some(last) = shown.items.last() {
                         let down = i64::from(grew.min(shown.gap - had));
@@ -3199,11 +3195,12 @@ impl Transcript {
         self.holds(&block, view, theme).then_some(block)
     }
 
-    /// Whether the cap `cap` still holds in `filter`'s view (`blocks`, `at`
-    /// their places): its fold or door open there with its control, or its
-    /// block there while that fold or door is open with its control in its
-    /// own view. One the feed let go of, that closed without the reader or
-    /// whose control went (its lines fit at another width) holds nothing.
+    /// Checks whether `cap` still limits the view selected by `filter`.
+    /// `blocks` holds the visible blocks and `at` their positions. The fold
+    /// or preview must remain open with its control here or in its own view
+    /// with its block still present here. Release the cap when the feed
+    /// drops the item, the fold closes, or a width change makes the control
+    /// unnecessary.
     fn holds(
         &mut self,
         cap: &Capped,
@@ -3545,7 +3542,7 @@ impl Transcript {
         self.hold = true;
     }
 
-    /// The press that held the view ended, as `how`. A drag, a double or a
+    /// The press that held the view ended, as `how`. A drag, a double, or a
     /// triple click selected text, so the reader reads and it stays where it
     /// is. After a click, a follower that nothing caps catches up with the
     /// end that output took off the screen meanwhile. (Without a press that
@@ -3580,7 +3577,7 @@ impl Transcript {
     }
 
     /// The keys of the blocks that show the call `call` or its contents, its
-    /// own block, its contents' blocks or the Quiet row that holds it
+    /// own block, its contents' blocks, or the Quiet row that holds it
     /// (tests).
     #[cfg(test)]
     pub(super) fn keys_of_call(
@@ -3794,7 +3791,7 @@ impl Transcript {
     }
 
     /// The line of the entry `index`'s block in `filter`'s view that opens
-    /// and closes it, the first of a call, a thinking or a worker's row,
+    /// and closes it, the first of a call, a thinking, or a worker's row,
     /// else its last.
     fn fold_line(
         &mut self,
@@ -4022,7 +4019,7 @@ impl Transcript {
     }
 
     /// The blocks of `filter`'s view that open and close, by key. Those are Quiet
-    /// rows, calls, contents and the agents' thinking.
+    /// rows, calls, contents, and the agents' thinking.
     fn openable(&mut self, filter: &Filter, theme: &Theme) -> Vec<Target> {
         let width = self.drawn.area.width as usize;
         let mut keys = Vec::new();
@@ -4031,7 +4028,7 @@ impl Transcript {
                 Shown::Quiet(row) if !Self::quiet_opens(row, self.width) => {}
                 Shown::Quiet(_) => {
                     keys.push(Target::Block(block.key));
-                    // The calls, contents and thinking inside it, while it's
+                    // The calls, contents, and thinking inside it, while it's
                     // open.
                     if let Some(cached) = self.quiet_cache.get(&block.key) {
                         keys.extend(
@@ -4178,7 +4175,7 @@ impl Transcript {
         })
     }
 
-    /// Opens, closes or toggles `focus`, and returns whether it's open now,
+    /// Opens, closes, or toggles `focus`, and returns whether it's open now,
     /// where it changed.
     fn open_target(
         &mut self,
@@ -4388,7 +4385,7 @@ impl Transcript {
     }
 
     /// The highlighted text, as written, without the view's margins,
-    /// gutters and indents, and with the lines wrapped only for the screen
+    /// gutters, and indents, and with the lines wrapped only for the screen
     /// joined again.
     pub fn selected_text(&mut self, filter: &Filter, theme: &Theme) -> Option<String> {
         let selection = self.selection.clone()?;
@@ -4759,7 +4756,7 @@ pub(super) fn text_line(rows: &[Wrapped], row: usize) -> Option<(usize, usize)> 
 }
 
 /// What a copy of `range` takes of `lines` (each with its place, as
-/// (block, line)), as written, without the margins, gutters and indents,
+/// (block, line)), as written, without the margins, gutters, and indents,
 /// and with the lines wrapped only for the screen joined again.
 pub(super) fn copied<'a>(
     lines: impl IntoIterator<Item = ((usize, usize), &'a Wrapped)>,
@@ -6923,7 +6920,7 @@ fn worker_line(
         .decorated(marker(fold_symbol(None), theme.dim()))
 }
 
-/// A worker view's heading, the worker's ID, task and state, and its run
+/// A worker view's heading, the worker's ID, task, and state, and its run
 /// time ([`worker_time`]).
 fn heading_lines(
     worker: &WorkerSummary,
@@ -7369,7 +7366,7 @@ mod tests {
 
     /// The main transcript shows a worker of the main agent only as its
     /// reports and its messages to its lead, in every view, each a row that
-    /// opens to its words. Its text, its calls and what went wrong are its
+    /// opens to its words. Its text, its calls, and what went wrong are its
     /// own view's, and so is a report of a worker's worker.
     #[test]
     fn a_worker_shows_in_the_main_transcript_as_its_reports_and_messages() {
@@ -7892,7 +7889,7 @@ mod tests {
             for row in shown.iter().filter(|row| !row.trim().is_empty()) {
                 let chars: Vec<char> = row.chars().collect();
                 let at = |column: usize| chars.get(column).copied().unwrap_or(' ');
-                // A marker, or none for the agent's text, its thinking and
+                // A marker, or none for the agent's text, its thinking, and
                 // a row's other lines, then the text at the margin.
                 marked += usize::from(at(0) != ' ' && !is_working(row));
                 assert_eq!(at(1), ' ', "{view:?} {row:?}");
@@ -8316,7 +8313,7 @@ mod tests {
     /// While the main agent waits on its model with nothing on the screen
     /// to show it (a turn began, a call's result went back, its text went
     /// quiet), "Working…" stands at the end. Its thinking, its text as it
-    /// streams and its calls running show it instead, and it goes once
+    /// streams, and its calls running show it instead, and it goes once
     /// the agent replied or stopped working.
     #[test]
     fn working_shows_while_the_agent_waits_on_its_model() {
@@ -8500,7 +8497,7 @@ mod tests {
     /// A user's words carry a tag only for what isn't the usual. A note the
     /// agent hasn't read is "pending", and once it has, it is a message like
     /// any other. An answer and a line waiting for its turn say so, and a
-    /// command, a refresh and where it was typed have none.
+    /// command, a refresh, and where it was typed have none.
     #[test]
     fn a_user_message_is_tagged_only_for_what_is_unusual() {
         let tag = |delivery: Option<Delivery>, pending: bool, source: Option<Source>| {
@@ -9044,7 +9041,7 @@ mod tests {
         }
     }
 
-    /// A feed of `calls`, each a tool, its parameters and its result (none
+    /// A feed of `calls`, each a tool, its parameters, and its result (none
     /// while it runs), as the feed makes them.
     fn played(calls: &[(&str, serde_json::Value, Option<&str>)]) -> crate::remote::Feed {
         let feed = crate::remote::Feed::new(MAIN_AGENT);
@@ -9415,7 +9412,7 @@ mod tests {
         }
     }
 
-    /// Whatever the tag, the width and the rows the message wraps to. A
+    /// Whatever the tag, the width, and the rows the message wraps to. A
     /// message that doesn't wrap has its tag at the right of its first row
     /// when it fits there. Else the message's rows are as they are without
     /// it (the full width), and the tag has a row of its own under the
@@ -10097,7 +10094,7 @@ mod tests {
     }
 
     /// A selection copies what the screen shows as it is written, without
-    /// the margins, the code's gutter and the output's prefix, and with a
+    /// the margins, the code's gutter, and the output's prefix, and with a
     /// line the screen wrapped joined again.
     #[test]
     fn a_selection_copies_clean_text() {
@@ -10164,7 +10161,7 @@ mod tests {
     }
 
     /// A line's text ends at its last character before its tail, whether
-    /// the tail is blank, a mark or a tag, after wide characters too.
+    /// the tail is blank, a mark, or a tag, after wide characters too.
     #[test]
     fn a_lines_text_ends_before_its_tail() {
         for tail in ["     ", " ✗", "  \u{254f}", "  [tag]"] {
@@ -11578,7 +11575,7 @@ mod tests {
 
     /// A worker's own view is the selected view over its own items, as the
     /// main view is over the main agent's. Messages shows its text, messages,
-    /// replies and the rows of the workers it started and counts its other
+    /// replies, and the rows of the workers it started and counts its other
     /// calls, and Quiet and Full show the start of a worker as its row.
     #[test]
     fn a_workers_own_view_follows_the_selected_view() {
@@ -11872,11 +11869,11 @@ mod tests {
         }
     }
 
-    /// A worker's row keeps its ID, its state, its count and its time at
+    /// A worker's row keeps its ID, its state, its count, and its time at
     /// every width, and its title gives way to them, cut and then dropped.
     /// A message's row keeps its worker's ID in place of its words, and a
     /// worker's line has the dot of a row with nothing to open. The rows
-    /// are drawn at 40, 60 and 100 columns, in Quiet, and match
+    /// are drawn at 40, 60, and 100 columns, in Quiet, and match
     /// `tests/transcript/worker-rows.txt` (`UPDATE_GOLDENS=1` writes it
     /// again).
     #[test]

@@ -1,7 +1,7 @@
-//! How the agents' calls and results read in the feed, as the terminal
-//! shows them, without its styles, with the long parts (a worker's task, a
-//! multi-line command, a handover report) kept whole as details, and with
-//! each result told in a few words on its call's line.
+//! Formats tool calls and results for the feed as the terminal does,
+//! without terminal styling. Each call line includes a short result.
+//! Details keep the full text of long items like worker tasks, multiline
+//! commands, and handover reports.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -60,14 +60,14 @@ pub(crate) fn worker_title(task: &str) -> String {
     cut(line, 72)
 }
 
-/// How a call of an agent (the main one or a worker) shows, and `None` for
-/// calls not shown (a question is shown as Arko asks it, a reply or a
-/// worker's report as it ends). A call's item names its tool and keeps its
-/// parameters, for an app's view of it.
+/// Returns the feed item for a main agent or worker call. The item keeps
+/// the tool name and parameters for app views. Returns `None` for calls
+/// displayed separately, including questions when asked and replies or
+/// worker reports on completion.
 ///
-/// `lead` is who the calling agent's lead is ("main", or the worker that
-/// started it), which a message to its lead names. What a call says comes
-/// from the call and `lead` alone, so a restored session says the same.
+/// Messages to an agent's lead use `lead` (`main` or the ID of the worker
+/// that started it). A call and its `lead` are enough to reproduce the same
+/// text when restoring a session.
 pub fn call(tool: &str, parameters: &Parameters, lead: &str) -> Option<Item> {
     let mut item = line(tool, parameters, lead)?;
     if item.kind == Kind::Call {
@@ -707,7 +707,7 @@ fn text_of<'a>(parameters: &'a Parameters, name: &str) -> &'a str {
 /// A command's words, with what they keep of it ([`command_words_kept`]).
 struct CommandWords {
     words: String,
-    /// They state the command as it is, one line with no variables, no `cd`
+    /// They state the command as it is, one line with no variables, no `cd`,
     /// and no program by its path.
     kept: bool,
     /// The folder they name, the `cwd`'s or the one a `cd` goes to.
@@ -910,8 +910,9 @@ fn line(tool: &str, parameters: &Parameters, lead: &str) -> Option<Item> {
     })
 }
 
-/// Who a `message_agent` call's `to` is, as the user reads it: the agent's
-/// lead by its name ("main", "r5"), else as it is.
+/// Formats the recipient of `message_agent`. Replaces a reference to the
+/// sender's lead with its name (`main` or a worker ID like `r5`). Leaves
+/// other `to` values unchanged.
 fn addressee(to: &str, lead: &str) -> String {
     if to.eq_ignore_ascii_case("lead") {
         lead.to_string()
@@ -1108,10 +1109,10 @@ fn job_found(job: &terminal::TerminalSnapshot, wait: bool, seen: u64) -> Found {
     }
 }
 
-/// How far into its job's output the agent got before a call of `tool` with
-/// `parameters` that looks at the job or waits on it, from its calls
-/// `earlier`: the furthest any of them got (a look may ask for earlier
-/// output), and 0 when none got any. 0 for any other call.
+/// Returns the furthest position reached in this job's output by `earlier`
+/// calls. A later lookup can request older output, so the last position
+/// isn't necessarily the furthest. Returns 0 if no output has been read or
+/// `tool` and `parameters` don't describe a lookup or wait.
 pub(crate) fn job_seen<'a>(
     tool: &str,
     parameters: &Parameters,
@@ -1405,8 +1406,7 @@ impl Settled {
 /// agent what to do next. The person reads what happened, so the
 /// transcript leaves them out, and the agent still gets them in the tool's
 /// result.
-// shortcut: matches the framework's sentences, until arko_agents gives its
-// advice apart from the error.
+// Match the wording because arko_agents returns advice and errors together.
 const ADVICE: [&str; 11] = [
     "Read the lines again and copy them exactly.",
     "Copy those exactly as the file has them.",
@@ -1617,9 +1617,8 @@ fn brief(tool: &str, output: &str) -> Outcome {
                 _ => Outcome::ok(cut(output, OUTCOME_CHARS)),
             }
         }
-        // shortcut: reads the first line of the search's result, which
-        // one function of the search writes and reads back, until the
-        // framework gives a tool's result as data.
+        // The framework returns text rather than structured results. The
+        // search formatter also parses its first line.
         "index_search" => {
             let first = output.lines().next().unwrap_or_default();
             // ("6 results from arko (code, hybrid)", without the colon that
@@ -1632,12 +1631,11 @@ fn brief(tool: &str, output: &str) -> Outcome {
         }
         // (Its text is its content, so the line needs no words of it.)
         LOAD_SKILL_TOOL_NAME if skill_text(output).is_some() => Outcome::ok(""),
-        // A message that sets a worker that ended going again ("Sent: r2
-        // continues its task", "restarts where it stopped", "goes on with
-        // your message once an agent run ends") names it, as a start does.
-        // shortcut: reads the words the workflow's board writes, as the
-        // start's "Started r2" is read, until the framework gives a tool's
-        // result as data.
+        // A message that resumes a finished worker names it like a start
+        // does (“Sent: r2 continues its task”, “restarts where it stopped”,
+        // or “goes on with your message once an agent run ends”). The
+        // framework returns text, so match the board’s wording as for
+        // “Started r2”.
         crew::MESSAGE_AGENT if output.starts_with("Sent") => {
             let going = [
                 "continues its task",
@@ -1674,8 +1672,8 @@ fn brief(tool: &str, output: &str) -> Outcome {
     }
 }
 
-/// A call's content before it's a block: its kind, its whole text, and the
-/// language of its file's lines.
+/// The kind, complete text, and file language of a call's content before
+/// formatting it as a block.
 struct Content {
     kind: ContentKind,
     text: String,
@@ -1877,8 +1875,8 @@ fn content(
 
 /// The text of the skill a call of load_skill loaded, without the lines that
 /// mark its start and end for the agent. `None` when it loaded none.
-// shortcut: reads the lines load_skill writes around a skill, until the
-// framework gives a tool's result as data.
+// The framework returns text, so match the lines load_skill puts around the
+// skill.
 fn skill_text(output: &str) -> Option<&str> {
     let (begin, rest) = output.split_once('\n')?;
     if !begin.starts_with("--- BEGIN SKILL") {
@@ -1908,10 +1906,10 @@ fn json_text(value: &Value) -> String {
     }
 }
 
-/// A read's lines, numbered, from its result: `read_file`'s `12 | text`
-/// lines (`claude_code`, Claude Code's `Read`, numbers its lines `12→text`).
-/// The line that says which lines it read goes, since the call's line says
-/// it. `None` for a result without numbered lines (an image).
+/// Extracts numbered lines from a `read_file` result (`12 | text`) or
+/// Claude Code's `Read` (`12→text` with `claude_code`). Drops the line
+/// range because the call already shows it. Returns `None` for results
+/// without numbered lines, including images.
 fn read_lines(output: &str, claude_code: bool) -> Option<String> {
     let mut lines = Vec::new();
     let mut numbered = false;
@@ -2019,7 +2017,7 @@ fn blocks_of(diff: &str) -> Vec<(String, String)> {
                 }
             }
             Part::Search if is(line, MARKERS[1]) => {
-                // (The old form's header, `:start_line:` and `-------`.)
+                // (The old form's header, `:start_line:`, and `-------`.)
                 if search.len() >= 2
                     && search[0].trim().starts_with(":start_line:")
                     && search[1].trim_end() == "-------"
@@ -2053,11 +2051,10 @@ fn bare_diff(old: &str, new: &str) -> String {
     removed.chain(added).collect::<Vec<_>>().join("\n")
 }
 
-/// What came while a wait waited, from its result, as the user reads it:
-/// each item of mail by its heading, from the user's side ("r3 finished.
-/// Its report:"), and its text, without the markers that set it apart for
-/// the agent.
-// shortcut: reads the framework's markers and headings, as `came` does.
+/// Mail received during a wait. Each item includes its user-facing heading
+/// (“r3 finished. Its report:”) and message text without the delimiters
+/// used for the agent.
+// Use the same framework markers and headings as `came`.
 fn mail(output: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut inside: Option<&str> = None;
@@ -2108,8 +2105,8 @@ fn mail(output: &str) -> String {
 /// its heading ("r1 (agent `worker`) finished. Its report:"), and the
 /// update (a note, a terminal update, a monitor's alert) that ended it
 /// early. A report that quotes mail inside it counts once.
-// shortcut: reads the framework's markers and headings, until
-// wait_for_agents gives the mail it returns as data.
+// wait_for_agents returns mail as text, so parse the framework markers and
+// headings.
 fn came(output: &str) -> Came {
     let mut came = Came::default();
     let first = output.lines().next().unwrap_or_default();
@@ -2146,7 +2143,7 @@ fn came(output: &str) -> Came {
 }
 
 /// Whether `command` runs tests (`cargo test`, `go test`, `pytest`, `npm
-/// test` and the like), whose run has a row of its own in the Quiet view
+/// test`, and the like), whose run has a row of its own in the Quiet view
 /// whatever it prints. A runner's own options and a toolchain before its
 /// subcommand (`cargo +nightly --locked test`, `go -C dir test`, `npm
 /// --prefix web test`) don't hide it.
@@ -2335,7 +2332,7 @@ const ERROR_WRAPPERS: &[&str] = &[
     "Retry attempt limit exhausted. ",
 ];
 
-/// The wrappers of [`ERROR_WRAPPERS`] that name the agent, the attempt or
+/// The wrappers of [`ERROR_WRAPPERS`] that name the agent, the attempt, or
 /// the cause, each as its start and the words that end it.
 const ERROR_WRAPPERS_NAMING: &[(&str, &str)] = &[
     ("Agent '", "' was interrupted: "),
@@ -2626,10 +2623,10 @@ mod tests {
         super::outcome(tool, &Parameters::new(), output)
     }
 
-    /// Each call of the shared fixtures ([`quiet::fixtures`]) makes their
-    /// item, its act once its result came, and its content: a read's lines
-    /// numbered, an edit's diff, a command's output, a message's text, a
-    /// search's hits, the mail a wait got, any other tool's result muted.
+    /// Checks the feed item, completed action, and content for every call
+    /// in [`quiet::fixtures`]. Expected results include numbered file
+    /// lines, diffs, command output, message text, search hits, and mail
+    /// received during a wait. Other results use muted text.
     #[test]
     fn calls_make_the_fixtures_items_and_contents() {
         for fixture in quiet::fixtures() {
@@ -3296,7 +3293,7 @@ mod tests {
         );
         // (Its task is its content.)
         assert_eq!(item.detail, None);
-        // The worker's profile, model and effort show on its call.
+        // The worker's profile, model, and effort show on its call.
         let item = call(
             crew::START_AGENT,
             &params(&[
@@ -3355,7 +3352,7 @@ mod tests {
 
     /// A start that began or queued its worker sets it going, and so does a
     /// message that continued or restarted a worker that ended. A refusal, a
-    /// message the worker reads as it runs and a result of another kind set
+    /// message the worker reads as it runs, and a result of another kind set
     /// none. A start keeps its task's title.
     #[test]
     fn a_call_names_the_worker_it_set_going() {
@@ -3417,7 +3414,7 @@ mod tests {
     }
 
     /// Only a start that began the worker at once names it as started. One
-    /// that waits for a place, a refusal and a result of another kind do not.
+    /// that waits for a place, a refusal, and a result of another kind do not.
     #[test]
     fn a_start_names_its_worker_only_when_it_began_at_once() {
         let started = |output: &str| outcome(crew::START_AGENT, output).started;
@@ -4099,7 +4096,7 @@ mod tests {
     }
 
     /// A `monitor_start` call's detail names its lifetime for timed,
-    /// while-workers-run, session and standing monitors without inventing a
+    /// while-workers-run, session, and standing monitors without inventing a
     /// countdown for the non-expiring ones.
     #[test]
     fn monitor_settings_describes_all_lifetimes() {

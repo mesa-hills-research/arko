@@ -1,4 +1,4 @@
-//! The message box, with the command menu, Stop and the files attached
+//! The message box, with the command menu, Stop, and the files attached
 //! ([`crate::attach`]), and the agent's questions and the approval tray
 //! above it.
 

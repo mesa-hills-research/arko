@@ -7,7 +7,7 @@
 //! prices, and a row that opens all of OpenRouter's models to filter and
 //! choose from. The second step lists the efforts that model takes, on the
 //! one it ran at last. Enter applies. The picker sends the session the
-//! `/model` line a user would type, so the line prompt, the page and the
+//! `/model` line a user would type, so the line prompt, the page, and the
 //! picker change models one way.
 
 pub use crate::models::{menu, names, needs};

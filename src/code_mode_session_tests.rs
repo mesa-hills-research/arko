@@ -1,7 +1,6 @@
-// Sessions whose agents run code (`--tools both`), with the mock model, and
-// the gate as a session has it: the outside-access hook, the command guard
-// and the approval policy. Each gate test fails if a call from code skips
-// the gate. (Included in `harness`'s tests, whose helpers they use.)
+// Uses a mock model with `--tools both` to check that calls from code go
+// through the session's outside-access hook, command guard, and approval
+// policy.
 
 use crate::code_mode::{RUN_CODE, Tools};
 use crate::mock_model::{ModelServer, complete, tool_call};
@@ -1231,8 +1230,9 @@ async fn from_code_a_call_that_needs_approval_is_refused_instead_of_waiting() {
     assert!(!harness.settings.workspace.join("approved.txt").exists());
 }
 
-/// Code calls every tool its agent has but those that end its turn or task:
-/// here it keeps a note, which the session keeps as it keeps the agent's.
+/// Code can call any tool available to the agent except those that end a
+/// turn or task. The session keeps a note created from code just like one
+/// created directly.
 #[tokio::test]
 async fn code_calls_every_tool_but_those_that_end_the_turn() {
     let temp = tempfile::tempdir().unwrap();

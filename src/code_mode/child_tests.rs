@@ -1,6 +1,5 @@
-//! The code runner as a child process: its OS limits, each way a run ends,
-//! and Arko's side of the protocol. The runner is this test program, run as
-//! the test [`runner`].
+//! Tests the child process limits, exit paths, and Arko's side of the
+//! protocol. The test executable acts as the runner by running [`runner`].
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -988,12 +987,12 @@ async fn a_runner_that_ends_with_a_done_during_a_call_reports_it() {
     );
     assert!(gate.dropped.load(Ordering::SeqCst));
     // Each echo is some 200 bytes, and all the frames together some 2.8 KB.
-    // Arko holds the block, two echoes and the end at most.
+    // Arko holds the block, two echoes, and the end at most.
     assert!(ran.most_held < 1500, "{} bytes held", ran.most_held);
 }
 
-/// A runner that isn't one: its output ends before the magic line, or it
-/// sends a frame Arko can't read.
+/// Simulates a runner that exits before sending the magic line or sends an
+/// unreadable frame.
 #[tokio::test]
 async fn a_program_that_isnt_a_runner_is_a_clean_error() {
     let ran = super::run(
@@ -1032,9 +1031,10 @@ async fn a_program_that_isnt_a_runner_is_a_clean_error() {
     );
 }
 
-/// Calls fanned out with large arguments while the first waits: Arko holds
-/// at most two of them, and the code waits on the full pipe. (That the wait
-/// isn't computing time is an engine test's, on a clock it holds.)
+/// While the first call waits, concurrent calls pass large arguments. Arko
+/// holds at most two, and the code waits for space in the pipe. An engine
+/// test with a controlled clock checks that waiting doesn't count as
+/// computation.
 #[tokio::test]
 async fn a_fan_out_behind_a_blocked_call_is_held_back() {
     let gate = Arc::new(FakeGate::default());
@@ -1134,8 +1134,8 @@ async fn runs_at_once_on_a_multi_thread_runtime() {
     rounds.await.expect("the runs made progress");
 }
 
-/// How long a run takes to start: the process and the engine, for a run
-/// that returns at once. Prints the median of 20.
+/// Measures process and engine startup with a run that returns immediately.
+/// Prints the median of 20 runs.
 #[tokio::test]
 #[ignore = "a measurement, run with --ignored --nocapture"]
 async fn start_time() {
@@ -1222,9 +1222,9 @@ async fn a_cycle_that_never_changes_stops_the_run() {
     assert_eq!(gate.calls.load(Ordering::SeqCst), 22);
 }
 
-/// Loops whose rounds bring something new never stop, however long they
-/// run: one over a range whose calls use its index, one over a list of
-/// files, and a send and poll whose poll changes and then ends.
+/// Loops that make progress can keep running. Check calls that use a range
+/// index, iteration over files, and a send followed by a poll that changes
+/// and then finishes.
 #[tokio::test]
 async fn loops_that_make_progress_run_to_their_end() {
     let gate = FakeGate::default();

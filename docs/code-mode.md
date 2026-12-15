@@ -1,8 +1,8 @@
 # Code mode
 
-With code mode on, the agents have one more tool, `run_code`. It runs a short JavaScript program
-that calls their tools, so a loop over many files, a filter or a chain of calls happens in the
-program, and only what the program returns goes back to the model.
+Code mode gives agents a `run_code` tool that runs short JavaScript programs. A program can call
+tools in a loop over files, filter results, or pass the output of one call to the next. The model
+receives only what the program returns.
 
 ```sh
 arko --tools both
@@ -11,18 +11,18 @@ arko --tools both
 `ARKO_TOOLS=both`, in the environment or a `.env` file, does the same for every new session.
 `classic`, without `run_code`, is the default.
 
-`--tools code` offers `run_code` in place of the file tools, the shell and the index searches, so
-the agents reach those only from code. `run_code`'s description then declares each of them with
-its arguments. The agents' other tools stay direct calls, which code can make too.
+With `--tools code`, agents use `run_code` instead of calling file tools, the shell, and index
+searches directly. The `run_code` description lists those tools and their arguments. Agents can
+still call their other tools directly or from code.
 
-Use `/tools classic`, `/tools both` or `/tools code` between turns. The next message reads the
-whole conversation again without the prompt cache. If your message continues a turn stopped
-with Ctrl+C, that turn keeps its tools and the next one gets the change. New workers get the
-new tools. Existing workers keep theirs.
+Switch between turns with `/tools classic`, `/tools both`, or `/tools code`. The next message
+requires rereading the conversation without the prompt cache. If you continue a turn stopped
+with Ctrl+C, that turn keeps its tools and the change takes effect on the next turn. New workers
+get the new tools. Existing workers keep theirs.
 
-`/tools` shows the session setting, the current conversation's tools when they differ, and
-any switch waiting for its next turn. An Antigravity conversation keeps its tools. Use `/new`
-to take the session's tools.
+`/tools` shows the session setting, the current conversation's tools if different, and any
+switch pending for the next turn. Antigravity conversations keep their tools. Use `/new` to
+start one with the session's tools.
 
 On resume, `--tools` changes what new conversations and workers start with. Saved conversations
 on the session's model take the session's tools at their next handover unless they already switched
@@ -32,9 +32,9 @@ change a saved conversation without waiting for a handover.
 
 ## What the code does
 
-The code is the body of an async function. `await tools.read_file({ path })` calls a tool with
-the arguments it takes as a tool and gives its result as text. `return` gives the result, and
-`console.log` adds lines above it.
+Write the body of an async function. `await tools.read_file({ path })` takes the same arguments
+as a direct tool call and returns text. Use `return` for the result and `console.log` for lines
+above it.
 
 ```js
 const hits = [];
@@ -46,41 +46,44 @@ for (const path of ["src/engine.rs", "src/harness.rs"]) {
 return hits.join("\n");
 ```
 
-Code calls every tool its agent has but `complete_task` and `handover_report`, which end the
-agent's turn or task. Each agent's code reaches only that agent's tools, so a worker's code starts
-workers only where the worker may.
+Code can call any tool available to its agent except `complete_task` and `handover_report`.
+Those two tools end the agent's turn or task. A worker can start workers from code only if it
+can start them directly.
 
-Each call passes the checks a call of the model's does, meaning outside access, the command
-guard, the path and approval policies, and every hook. A call that the approval policy would
-hold for your approval is refused at once. A tool that asks you itself, such as for a worker
-billed per token or a new MCP server, asks as it does for the model, and the code waits. A failed
-or refused call throws an `Error` the code can catch, and the third refused call ends the run.
+Every call goes through the same checks as a direct call from the model. These include outside
+access, the command guard, path and approval policies, and all hooks.
 
-Each call shows under the run's row, as it would as a direct call. A message the code sends with
-`message_user` shows as a message.
+- Arko immediately refuses a call that the approval policy would hold for your approval.
+- Tools that request approval themselves still ask. The code waits for your answer, for example
+  when starting a worker billed per token or adding an MCP server.
+- A failed or refused call throws an `Error` the code can catch. The third refusal ends the run.
+
+Each call appears under the run's row as it would for a direct call. Messages sent with
+`message_user` appear as messages.
 
 ## Calls that wait
 
-A call that waits, such as `wait_for_agents`, `terminal_control`'s wait or `ask_user`, waits
-within the run's `timeout_seconds`, and its wait isn't computing time. A message or note that
-reaches the agent ends the wait as it ends a direct one, with the tool's own result, and the agent
-reads it once the run ends.
+Time spent waiting counts toward `timeout_seconds` but not computing time. This applies to
+`wait_for_agents`, `terminal_control` with `wait`, and `ask_user`, for example. An incoming
+message or note ends the wait just as it does for a direct call. The tool returns its own
+result. The agent reads the message or note once the run ends.
 
-`ask_user` from code gives the code the user's answer, which then reaches the agent no other way.
-With `wait: false`, or when the run stops before the answer, the answer reaches the agent as a
-note.
+`ask_user` returns the answer to the code alone. With `wait: false` or if the run stops before
+you answer, the answer goes to the agent as a note instead.
 
-A stop, or the end of `timeout_seconds`, ends the call that runs. An index build that has
-started runs to its end, and one still waiting for another build doesn't start.
+Stopping a run or reaching `timeout_seconds` ends the current call. An index build already in
+progress finishes. One still waiting for another build doesn't start.
 
 ## Loops that make no progress
 
-A call that comes back as an earlier call of the run did, with the same tool, arguments and
-result, at once and with nothing new between, is a repeat. When one call comes 11 times that way,
-the run stops, and the error names the call and its result and says how to end the loop. Something
-new is a call no earlier call matched, or a call that took a second or more, such as a wait or a
-command that sleeps. So a loop whose rounds bring something new, or wait, runs on until it ends or
-`timeout_seconds` does. A loop without calls ends at the computing limit.
+A quick call counts as a repeat if it matches an earlier call in the same run and nothing new
+happened between them. The tool, arguments, and result must all match. A call counts as new if it
+has no earlier match or takes at least one second, for example a wait or a command that sleeps.
+
+After 11 occurrences of the same call without progress, Arko stops the run. The error identifies
+the repeated call and its result and explains how to end the loop. A loop that keeps making
+progress or waiting can continue until it finishes or reaches `timeout_seconds`. A loop without
+calls stops at the computing limit.
 
 ## Limits
 
@@ -96,15 +99,13 @@ command that sleeps. So a loop whose rounds bring something new, or wait, runs o
 | The result | 30,000 characters, cut with a line saying how much was left out |
 | One result into the code, one call's arguments | 8 MB each |
 
-A run that fails says its line in the code and what it had changed (files written or edited,
-commands run).
+When a run fails, Arko reports the line in the code, files written or edited, and commands run.
 
 ## The code runner
 
-The code runs in a process of its own, Arko started again as a code runner, one for each run. It
-gets none of Arko's environment, so none of its keys, and it has no files, network or processes
-of its own. It reaches the tools only through Arko. Before it reads the code it sets its limits
-with the operating system.
+Arko starts a separate copy of itself as a code runner for each run. The runner inherits none of
+Arko's environment or keys and has no file, network, or process access of its own. It can reach
+tools only through Arko. It sets these operating system limits before reading the code:
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
@@ -112,11 +113,11 @@ with the operating system.
 | Processor time | `RLIMIT_CPU` (60 seconds) | `RLIMIT_CPU` | The Job Object's user time |
 | Other | No core dumps or file writes, and `oom_score_adj` 1000 | No core dumps or file writes | One process, no error dialog |
 
-Arko also ends a runner whose resident memory passes 512 MB on Linux and macOS. A runaway
-script, or a fault in the engine, ends the runner and never Arko, and the agent reads why.
+On Linux and macOS, Arko also stops a runner if its resident memory exceeds 512 MB. A runaway
+script or an engine fault ends the runner rather than Arko. The agent receives the reason.
 
 ## In an app
 
-The runner is the same program as the one that runs the session. An app built on the library
-whose sessions run code calls `arko::code_mode::run_if_asked()` first in `main`. Until it does,
-`run_code` says the app can't run code.
+The program running the session also serves as the runner. To support code mode in an app, call
+`arko::code_mode::run_if_asked()` first in `main`. Otherwise `run_code` reports that the app
+can't run code.

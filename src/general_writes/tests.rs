@@ -104,7 +104,7 @@ async fn within<T>(future: impl std::future::Future<Output = T>) -> T {
 }
 
 /// A write into the general folder's `.arko` waits for the user, its card
-/// showing the file, the folder and the text. Approved, it is written, and
+/// showing the file, the folder, and the text. Approved, it is written, and
 /// the user's words follow the result. Turned down, nothing is written.
 #[tokio::test]
 async fn a_write_into_a_general_folders_arko_waits_for_the_user() {

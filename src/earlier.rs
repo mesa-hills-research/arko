@@ -1,20 +1,15 @@
-//! The brief Arko writes of an earlier conversation, and the
-//! `earlier_conversation` tool that reads it, for a conversation that goes
-//! on from another one (when the main agent's model is switched
-//! mid-session, or the user types `/new continue`).
+//! After a model switch or `/new continue`, Arko summarizes the earlier
+//! conversation for the new model. It uses saved data without calling the
+//! old model, so the summary doesn't depend on the old model's
+//! availability. [`budget`] limits the summary to fit the new model. The
+//! `earlier_conversation` tool retrieves more detail as needed.
 //!
-//! Arko writes the brief from what it saved, without a model, so it works
-//! whatever state the old model is in. It is a map of the old conversation
-//! sized to the new model (see [`budget`]), and the tool reads the rest as
-//! the work needs it.
-//!
-//! Both read a conversation the same way. Its turns are numbered from 1
-//! across its runs, by the transcript's rule ([`remote::message_turns`]), as
-//! a saved conversation's export numbers them. A turn's parts are numbered
-//! from 1 in order. They are the reports of the handovers that replaced what
-//! came before it, the user's messages, the agent's text and reply, its
-//! calls with their results, and context updates. `12.3` is turn 12's third
-//! part.
+//! The summary and tool number turns from 1 across all runs, just like the
+//! transcript and conversation export ([`remote::message_turns`]). Parts
+//! within each turn also start at 1. For example, `12.3` is the third part
+//! of turn 12. Parts include handover reports that replaced earlier
+//! context, user messages, agent text and replies, tool calls with results,
+//! and context updates.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -70,7 +65,7 @@ fn tokens(text: &str) -> usize {
 pub struct Worker {
     /// Its handle, such as `r2`.
     pub handle: String,
-    /// What it does now, such as running, waiting or done.
+    /// What it does now, such as running, waiting, or done.
     pub state: String,
     /// Its task's first line.
     pub task: String,
@@ -144,7 +139,7 @@ pub fn brief(parts: &BriefParts) -> String {
     sections.join("\n\n")
 }
 
-/// The brief's heading and header, meaning the conversation's number, model and
+/// The brief's heading and header, meaning the conversation's number, model, and
 /// size, and how the tool reads it.
 fn header(parts: &BriefParts, transcript: &Transcript) -> String {
     let size = parts
@@ -740,7 +735,7 @@ fn run_turns(task: &arko_agents::Task, before: usize) -> Vec<Turn> {
     let mut restated =
         handed_over.then(|| remote::shown_words(&task.initial_task_prompt).to_string());
 
-    // The user's words, the replies and the lines for news, as the
+    // The user's words, the replies, and the lines for news, as the
     // transcript shows them.
     let items = remote::all_items(messages, text_replies, &crate::images::Images::default());
     for item in items {
@@ -901,7 +896,7 @@ fn words_of(text: &str) -> String {
 }
 
 /// The file a call of a file tool writes or edits (Arko's `apply_diff`,
-/// `edit_file` and `write_file`, and Claude Code's), relative to `cwd` when
+/// `edit_file`, and `write_file`, and Claude Code's), relative to `cwd` when
 /// it's inside.
 fn edited(tool: &str, arguments: &Value, cwd: &Path) -> Option<String> {
     let key = match tool {

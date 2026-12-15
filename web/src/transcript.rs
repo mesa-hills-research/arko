@@ -438,10 +438,9 @@ fn quiet_row(id: u64, key: String, row: layout::QuietRow, thinking: Memo<Option<
                 .collect_view()
         })
     };
-    // A row of one call opens to what its line left out, each once. Where
-    // the line cut its words, the call as written, unless its detail or
-    // content holds it, and where it left out its news or note, them, after
-    // its words whole where it cut those too.
+    // Show omitted text once when opening a single call. Include the full
+    // call if it was truncated and the details or content don't repeat it.
+    // Then add any omitted news or note.
     let whole = move || {
         if data.with(|row| row.merged) {
             return None;
@@ -567,7 +566,7 @@ fn quiet_row(id: u64, key: String, row: layout::QuietRow, thinking: Memo<Option<
 }
 
 /// The room each part after a Quiet row's words takes on its line with its
-/// gap and its dot or parentheses, its news, its note and how it runs, in
+/// gap and its dot or parentheses, its news, its note, and how it runs, in
 /// the order they come ([`quiet::Words`]), each with the columns the words
 /// keep before it gives way. (Its news and note say what happened.)
 fn quiet_parts(words: &quiet::Words, m: fit::Metrics) -> Vec<(f64, usize)> {
@@ -709,7 +708,7 @@ fn quiet_member(
 }
 
 /// An agent's thinking, in the words' column with no label or marker, its
-/// muted italic words its first line, which a click, a tap or Enter opens
+/// muted italic words its first line, which a click, a tap, or Enter opens
 /// whole and closes again. One that fits on its line has nothing to open.
 /// While it streams, the spinner turns in the markers' column. `inside` is
 /// set for one on an open Quiet row's rail. One the reader opened on its own
@@ -828,11 +827,10 @@ fn sync_gaps(mut gaps: HashMap<String, layout::Gaps>, shown: &HashSet<String>) {
     });
 }
 
-/// The space around a row of the transcript, as its attributes say it to
-/// the page's style: the step above it (`data-gap`), the step above it when
-/// the row before is open (`data-gap-open`), and on the last row the step
-/// below it, closed and open (`data-end`, `data-end-open`). The style picks
-/// by what shows open, and a row inside another has none.
+/// Spacing attributes for a top-level transcript row. CSS uses `data-gap`
+/// above the row or `data-gap-open` if the preceding row is open. On the
+/// last row, `data-end` and `data-end-open` give the space below it when
+/// closed and open. Nested rows have no spacing attributes.
 #[derive(Clone, Copy)]
 struct Spaced(RwSignal<Option<layout::Gaps>>);
 
@@ -957,9 +955,9 @@ fn item_row(id: u64, key: String, cell: RowCell, thinking: Memo<Option<u64>>) ->
                         && item.files.is_empty()
                 })
             };
-            // (Decided as soon as the row is in the page, before the frame
-            // that settles the view, which then lays out the end with the
-            // tag where it stands, so no blank is left under the end.)
+            // Decide as soon as the row mounts. The next frame can position
+            // the end with the tag already in place, leaving no gap below
+            // it.
             Effect::new(move |_| {
                 page.width.track();
                 text.track();
@@ -1256,22 +1254,24 @@ fn full_open(page: Page, id: u64, command: bool) -> bool {
 }
 
 /// Whether `item` is a command's call, whose content shows in Full from the
-/// start, or a code run's, whose code, calls and result do.
+/// start, or a code run's, whose code, calls, and result do.
 fn is_command(item: &ItemData) -> bool {
     item.act
         .as_ref()
         .is_some_and(|act| matches!(act.kind, ActKind::Command | ActKind::Code))
 }
 
-/// A call's line, as the terminal's Full line: its fold's triangle (`mark`),
-/// whose it is (a worker's in the main view), what it does, its mark and
-/// outcome ([`quiet::mark`]), and the spinner, Move to background or Stop
-/// while those apply, except in a Quiet row (`in_row`), whose own line has
-/// them. Its actions follow the status only while the call runs and the
-/// jobs only while it has one, so the many settled calls of a long session
-/// follow neither. Its words and outcome fit its width by the rule every
-/// row's line follows ([`fit`]), and `cut`, where given, says whether they
-/// cut its words or left out its outcome's words.
+/// Draws a call line as in the terminal's Full view. Shows the fold
+/// triangle (`mark`), the worker's name in the main view, the action, and
+/// the outcome with its status mark ([`quiet::mark`]). A spinner, Move to
+/// background, or Stop appears when applicable. Inside a Quiet row
+/// (`in_row`), the row itself shows these controls.
+///
+/// Actions follow status only while the call runs and job updates only
+/// while the call has a job. Completed calls don't need either
+/// subscription. [`fit`] allocates width to the words and outcome. When
+/// supplied, `cut` records whether the line truncated the text or omitted
+/// the outcome.
 fn call_line(
     data: RwSignal<ItemData>,
     mark: impl Fn() -> &'static str + Clone + Send + Sync + 'static,
@@ -2073,9 +2073,9 @@ fn Md(
     );
     let tail = RwSignal::new(open);
     let blocks = StoredValue::new(blocks);
-    // Takes what the text has now: the blocks it finished since are frozen
-    // and the open one is the tail. Both effects below take it this way,
-    // so whichever runs first, no finished block is passed over.
+    // Keep newly completed blocks and treat the remaining open block as the
+    // tail. Both effects do this so neither skips a completed block,
+    // whichever runs first.
     let advance = move |streaming: bool| {
         let (done, open) = text.with_untracked(|text| blocks.write_value().update(text, streaming));
         if blocks.with_value(|blocks| blocks.started_over) {
@@ -2332,7 +2332,7 @@ mod tests {
     }
 
     /// A Quiet row keeps its key while calls join it and its words change,
-    /// so the page keeps its element, its focus and what's open inside it.
+    /// so the page keeps its element, its focus, and what's open inside it.
     #[test]
     fn a_quiet_rows_key_is_its_first_call() {
         let row = |text: &str, calls: Vec<Row>| Row::Quiet {

@@ -157,8 +157,8 @@ def main() -> None:
         help="an argument for Arko, before -p (repeatable), such as --text-replies",
     )
     args = parser.parse_args()
-    # The binary each run used: build the one to measure apart from the
-    # one you work on, since a build replaces target/release/arko.
+    # Record the binary used for each run. Build it separately from the
+    # working copy because each build replaces target/release/arko.
     args.arko_sha256 = hashlib.sha256(Path(args.arko).read_bytes()).hexdigest()
     tasks = [BY_ID[name] for name in args.tasks.split(",")]
     models = args.models.split(",")

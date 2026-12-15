@@ -1,4 +1,4 @@
-//! What the page says of figures, workers, states and settings.
+//! What the page says of figures, workers, states, and settings.
 
 pub use crate::protocol::plural;
 use crate::protocol::{
@@ -300,7 +300,7 @@ fn state_word(state: WorkerState) -> &'static str {
     }
 }
 
-/// How many skills a narrowed worker has, like `no skills`, `1 skill` or `3 skills`.
+/// How many skills a narrowed worker has, like `no skills`, `1 skill`, or `3 skills`.
 fn skills_words(skills: Option<&[String]>) -> Option<String> {
     skills.map(|skills| match skills.len() {
         0 => "no skills".to_string(),
@@ -308,7 +308,7 @@ fn skills_words(skills: Option<&[String]>) -> Option<String> {
     })
 }
 
-/// How many MCP servers a narrowed worker reaches, like `no MCP`, `1 MCP server`
+/// How many MCP servers a narrowed worker reaches, like `no MCP`, `1 MCP server`,
 /// or `3 MCP servers`.
 fn servers_words(mcp: Option<&[String]>) -> Option<String> {
     mcp.map(|mcp| match mcp.len() {
@@ -377,8 +377,8 @@ const STATE: u8 = 9;
 
 /// The parts of a worker's meta line, in their order on it. Where the line
 /// is too short, the steady ones give way first (its servers, skills,
-/// profile, model and who started it), then the live ones (its costs, its
-/// time and its calls), and its state stays. `viewing` is the worker whose
+/// profile, model, and who started it), then the live ones (its costs, its
+/// time, and its calls), and its state stays. `viewing` is the worker whose
 /// own view shows, which says who started it already. `usual` has the model
 /// and effort workers start with, which the line names only when the worker
 /// runs another.

@@ -621,7 +621,7 @@ impl Book {
     }
 
     /// Whether any of run `run`'s questions in `ids` has already been settled
-    /// (answered, dismissed or closed).
+    /// (answered, dismissed, or closed).
     pub(crate) fn any_settled(&self, run: Uuid, ids: &[String]) -> bool {
         self.entries.iter().any(|entry| {
             entry.run == run && ids.contains(&entry.question.id) && !entry.question.state.is_open()

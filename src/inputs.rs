@@ -1,5 +1,5 @@
 //! What the session waits for between and during turns, meaning the user's input,
-//! the main agent's `ask_user` questions, finished jobs, monitors' alerts
+//! the main agent's `ask_user` questions, finished jobs, monitors' alerts,
 //! and the crew's wake-ups.
 
 use std::sync::Arc;
@@ -89,7 +89,7 @@ pub(crate) enum Event {
 impl Event {
     /// Whether it is something the user sent, which is accepted where it
     /// goes or refused, rather than a stop, a quit, a move to the
-    /// background or what isn't the user's.
+    /// background, or what isn't the user's.
     pub(crate) fn is_send(&self) -> bool {
         matches!(
             self,
@@ -115,7 +115,7 @@ impl Event {
 
 impl Inputs {
     /// The next input, question, action from the remote page, or (when
-    /// `woken`) wake-up, job finished or monitor's alert, with where its
+    /// `woken`) wake-up, job finished, or monitor's alert, with where its
     /// verdict goes when a client sent it with one to come ([`Request::Send`],
     /// the web page's sends). The reader settles that verdict. It's
     /// cancel-safe.

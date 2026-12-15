@@ -1,10 +1,9 @@
 # MCP servers
 
-MCP servers are programs that give the agents more tools. Arko starts them when a session opens,
-talks to them over standard input and output, and gives the agents one tool, `mcp`, to reach all of
-them. The tool never changes, so a server can start, stop, come or go in the middle of a
-conversation without losing the prompt cache, and a large server's tool list stays out of every
-request.
+MCP servers are programs that give agents more tools. Arko starts them when a session opens and
+communicates over standard input and output. Agents reach all servers through one tool called
+`mcp`. Its definition stays the same when a server starts, stops, joins, or leaves a
+conversation. That preserves the prompt cache and keeps large tool lists out of every request.
 
 ## Setting servers up
 
@@ -17,10 +16,11 @@ Arko reads servers from these files, in this order. The first file that names a 
 | `.mcp.json` in the project | Claude Code's file for a project |
 | `mcp.json` in Arko's folder | Servers for every project |
 
-Arko asks before it starts the servers in a project's `.arko/mcp.json` or `.mcp.json`, since they
-run programs as soon as Arko opens there, and remembers your answer until the file's servers change.
+Servers in a project's `.arko/mcp.json` or `.mcp.json` run programs as soon as you open Arko
+there. Arko asks for approval before starting them and remembers your answer until the servers
+in that file change.
 
-A file uses Claude Code's format.
+Use Claude Code's file format:
 
 ```json
 {
@@ -35,12 +35,12 @@ A file uses Claude Code's format.
 }
 ```
 
-A list of servers that each have a `name` works too. `${VAR}` and `${VAR:-default}` in a command,
-its arguments and its environment come from Arko's environment. Servers reached by a URL and
-entries with `"disabled": true` are skipped. A server gets 60 seconds to start and list its tools,
-and a chat starts none.
+You can also supply a list of servers with a `name` for each. Arko expands `${VAR}` and
+`${VAR:-default}` from its own environment in the command, arguments, and server environment.
+Arko skips URL-based servers and entries with `"disabled": true`. Each server has 60 seconds to
+start and list its tools. Chat sessions start no servers.
 
-Two fields are Arko's own.
+Arko supports two additional fields:
 
 | Field | Effect |
 |---|---|
@@ -49,75 +49,79 @@ Two fields are Arko's own.
 
 ## The mcp tool
 
-The main agent's `mcp` has seven actions, and a worker's has the first four.
+The main agent can use all seven `mcp` actions. Workers can use only `servers`, `tools`, `call`,
+and `start`.
 
 | Action | Does |
 |---|---|
-| `servers` | Lists the servers with their state, how many tools each has and what it is for |
-| `tools` | Lists a server's tools, and gives the full input schema of those it names |
+| `servers` | Lists the servers with their state, how many tools each has, and what it is for |
+| `tools` | Lists a server's tools and returns the full input schema for each tool requested by name |
 | `call` | Runs a tool, starting its server first if it stopped |
-| `start`, `stop` | Starts a server that stopped or failed, or stops one. `stop` ends the programs the server started too |
-| `add`, `remove` | Sets up a new server or takes out one an agent added. Main agent only |
+| `start` | Starts a stopped or failed server |
+| `stop` | Stops a server and the programs it started |
+| `add`, `remove` | Sets up a new server or removes one an agent added |
 
-A worker has the servers of the agent that started it. See
-[Skills and MCP servers for a worker](worker-profiles.md#skills-and-mcp-servers-for-a-worker)
-to give it fewer. A worker with no servers isn't offered `mcp`.
+A worker inherits the servers available to the agent that started it. To restrict the list, see
+[Skills and MCP servers for a worker](worker-profiles.md#skills-and-mcp-servers-for-a-worker).
+Arko omits `mcp` for workers with no servers.
 
-A conversation saved when each server tool was a tool of its own keeps those tools until its next
-handover, while new conversations and new workers get `mcp` at once. When a server of theirs doesn't
-start, its tools keep the definitions they had when the session last ran it, so the prompt cache
-holds, and a call says the server isn't running. A session an older Arko opened last has none of
-those definitions kept, so its tools get plain ones and the conversation's prompt cache starts
-again.
+Conversations saved with a separate tool for each server tool keep them until the next handover.
+New conversations and workers get `mcp` immediately. If a server fails to start in an older
+conversation, Arko keeps the last tool definitions used in that session to preserve the prompt
+cache. Calls report that the server isn't running. Sessions last opened with an older Arko have
+no saved definitions, so Arko supplies generic ones and rebuilds the conversation's prompt
+cache.
 
 ## Servers the agent adds
 
-The main agent adds a server with `mcp add`, for the project or for every project. The server
-goes in the project's `.arko/mcp.json` (see [the .arko folder](arko-folder.md)) or in `mcp.json` in
-Arko's folder. The agent names the environment variables a server needs and never their values.
-Arko writes each as `"NAME": "${NAME}"`, so the value comes from your environment when the server
-starts.
+The main agent uses `mcp add` to add a server. Project servers go in `.arko/mcp.json` (see [the
+.arko folder](arko-folder.md)). Servers for every project go in `mcp.json` in Arko's folder. The
+agent supplies the names of required environment variables without their values. Arko writes
+each as `"NAME": "${NAME}"` and gets the value from your environment when the server starts.
 
-Adding a server waits for your OK in the [approval tray](approvals.md). The request shows the
-command, the variables and which ones aren't set, whether workers get the server, where it is
-kept, and the agent's reason. Once you approve, the server starts at once, unless a variable it
-needs isn't set, and the project's file is remembered as approved, so the next session starts it
-without asking. A server runs with your
-permissions, outside the command guard, so read the command before you approve. You can let agents
-add servers without asking with `/extensions ask-mcp off` (see [Approvals](approvals.md#what-asks-first)).
-In a [general folder](arko-folder.md#general-folders), such as your home folder, a server for the
-project asks all the same.
+By default, adding a server requires your approval in the [approval tray](approvals.md). The
+request shows the command, required variables, missing values, worker access, storage location,
+and the agent's reason. A server runs with your permissions outside the command guard, so read
+the command before approving it.
 
-An add that names a server another file sets up is refused. An add that names a server the agent
-added before replaces it. The agent can remove only servers that agents added, and doesn't ask.
+Once you approve, Arko starts the server immediately unless a required variable is missing. Arko
+remembers the project file as approved and starts the server without asking in the next session.
+
+Use `/extensions ask-mcp off` to allow agents to add servers without asking (see
+[Approvals](approvals.md#what-asks-first)). Project servers in a [general
+folder](arko-folder.md#general-folders) like your home folder still require approval.
+
+Arko refuses a name already configured in another file. Reusing a name the agent added earlier
+replaces that server. The agent can remove only servers added by agents. Removal doesn't require
+approval.
 
 ## Shared servers
 
-Each session runs its own copy of every server and stops it when the session closes. A server
-marked `"shared": true` runs once for all the sessions open in one app, as long as their command,
-arguments and environment match, and it stops when the last one closes. A session that stops it
-only lets go of it.
+By default each session runs a separate copy of every server and stops it when the session
+closes. With `"shared": true`, sessions in one app share a copy if the command, arguments, and
+environment match. Stopping the server from one session only disconnects that session. The
+server stops when the last session closes.
 
-Sharing suits a server that keeps nothing for a particular client. A browser server, one that
-indexes a project, or one that remembers state for each client mixes the sessions up when shared.
-The agent proposes sharing only after it has checked that the server
+Share only servers that keep no client-specific state. Sharing a browser server, a project
+indexer, or a server that remembers each client can mix up sessions. Before proposing a shared
+server, the agent checks all four conditions:
 
-- keeps no state for a client or a session,
-- holds no browser or open files,
-- uses no paths, environment or credentials that belong to one project, and
-- behaves the same in every session.
+- The server stores no state for a client or session.
+- It holds no browser or open files.
+- It uses no project-specific paths, environment, or credentials.
+- It behaves the same in every session.
 
-When it isn't sure, it leaves the server unshared. Its reason says what it checked, and the request
-shows that reason under "Why shared". Read it before you approve, and set `shared` in a file by
-hand for a server you know is safe.
+If in doubt, the agent leaves the server unshared. Read the agent's explanation of what it
+checked under "Why shared" before approving. You can set `shared` by hand in the file for a
+server you know is safe to share.
 
 ## Commands
 
 | Command | Does |
 |---|---|
-| `/mcp` | Lists the servers with their command, file and tools |
-| `/mcp NAME` | Shows one server whole, with its variables ("set" or "not set"), whether workers get it, its tools, and who added it and why |
-| `/mcp remove NAME` | Removes a server an agent added from its file and stops it. For any other server, it names the file to edit |
+| `/mcp` | Lists the servers with their command, file, and tools |
+| `/mcp NAME` | Shows the full server configuration, variable status ("set" or "not set"), worker access, tools, and who added it and why |
+| `/mcp remove NAME` | Removes a server added by an agent from its file and stops it. For any other server, it names the file to edit |
 
 When agents may add servers without asking, `/mcp` ends with a line saying so.
 

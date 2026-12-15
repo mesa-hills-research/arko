@@ -1,5 +1,5 @@
-//! `arko code-runner`, as Arko starts it for a run of `run_code`: it reads
-//! the run as a frame on its input and writes how it ended.
+//! Runs `arko code-runner` as `run_code` does. The child reads a framed
+//! request and reports the outcome.
 
 #![cfg(feature = "code-mode")]
 // The measurement prints its numbers. (No full screen runs here.)

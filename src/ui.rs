@@ -112,7 +112,7 @@ pub struct Message {
     pub continue_uncached: bool,
 }
 
-/// A file attached to a message, with its bytes, its type and its name.
+/// A file attached to a message, with its bytes, its type, and its name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attachment {
     pub bytes: std::sync::Arc<[u8]>,
@@ -256,10 +256,10 @@ impl Output {
         }
     }
 
-    /// Prints a line the feed has already (the user's text, a notice, the
-    /// agent's question or reply, the end of a turn), or one only the line
-    /// prompt needs, as [`line`](Self::line) does, but not while the
-    /// full-screen view shows the feed.
+    /// Prints a line with [`line`](Self::line) unless the full-screen view
+    /// is showing the feed. Use this for lines already in the feed (user
+    /// messages, notices, questions, replies, and turn endings) or needed
+    /// only at the line prompt.
     pub fn echo(&self, text: &str) {
         if self.feed.lock().unwrap().is_none() {
             self.line(text);
@@ -996,7 +996,7 @@ impl EventPrinter {
     }
 
     /// Prints `held` with `event` in one line where the event says more of
-    /// its failure, a retry after an error or the error that waits for a
+    /// its failure, a retry after an error, or the error that waits for a
     /// usage limit's reset, and returns whether it did.
     fn joined(&mut self, held: &Held, event: &WorkflowEvent) -> bool {
         if event.agent_run_id != held.run {
@@ -1811,9 +1811,9 @@ pub fn brief(tool: &str, parameters: &HashMap<String, serde_json::Value>) -> Str
     brief_waiting_for(tool, parameters, &[], MAIN)
 }
 
-/// A worker's call, briefly, where `own` are the runs the worker has going
-/// (what its `wait_for_agents` waits for) and `lead` is who its lead is
-/// ("main", or the worker that started it), which a message to it names.
+/// Summarizes a worker's call. `own` lists its active runs for
+/// `wait_for_agents`. Messages to its lead name `lead` (`main` or the ID of
+/// the worker that started it).
 pub fn brief_waiting_for(
     tool: &str,
     parameters: &HashMap<String, serde_json::Value>,
@@ -2379,7 +2379,7 @@ mod tests {
                 .unwrap(),
             "● waiting for r1, r2"
         );
-        // A worker's calls to start, stop and list workers read as the main
+        // A worker's calls to start, stop, and list workers read as the main
         // agent's do.
         assert_eq!(
             brief(
@@ -2634,7 +2634,7 @@ mod tests {
     }
 
     /// A ChatGPT account's credits show beside its plan windows in the
-    /// status line and the figures `/cost`, the page and `worker_options`
+    /// status line and the figures `/cost`, the page, and `worker_options`
     /// read, when the backend reports them, meaning what is left, "unlimited
     /// credits", or nothing.
     #[tokio::test]

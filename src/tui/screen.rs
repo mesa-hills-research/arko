@@ -1,9 +1,6 @@
-//! The screen's layout and its quiet parts, from the bottom, the input
-//! box, the status line above it, and above that what docks there for a
-//! while (the answer panel or its chip, the command menu, the worker
-//! switcher);
-//! the transcript takes the rest. The transcript is what the reader is
-//! there for. Everything else stays small.
+//! The input box sits at the bottom with the status line above it. The
+//! answer panel or chip, command menu, and worker switcher dock temporarily
+//! above the status line. The transcript takes the remaining space.
 
 use termelon::Frame;
 use termelon::layout::{Position, Rect};
@@ -28,7 +25,7 @@ const INPUT_LINES: usize = 8;
 const MENU_LINES: usize = 8;
 
 /// The agent list shows this many rows at most, namely the main agent, five
-/// workers and the count of the others.
+/// workers, and the count of the others.
 const LIST_LINES: usize = 7;
 
 /// Draws the whole screen.
@@ -247,7 +244,7 @@ fn draw_input(
     }
 }
 
-/// A worker's time in the agent list, such as `45s`, `12m` or `1h 05m`. The
+/// A worker's time in the agent list, such as `45s`, `12m`, or `1h 05m`. The
 /// minutes have two digits beside the hours, so they line up with those of
 /// the rows that show minutes only.
 fn list_time(ms: i64) -> String {
@@ -282,7 +279,7 @@ fn draw_list(frame: &mut Frame, app: &mut App, area: Rect, rows: Vec<ListRow>) {
         .map(|row| row.map_or(4, |w| indent(w) + w.id.len()))
         .max()
         .unwrap_or(4);
-    // The state, time and tool call columns are as wide as their widest
+    // The state, time, and tool call columns are as wide as their widest
     // figure among the rows drawn.
     let drawn = || {
         rows.iter().filter_map(|row| match *row {
@@ -398,7 +395,7 @@ fn draw_list(frame: &mut Frame, app: &mut App, area: Rect, rows: Vec<ListRow>) {
                     },
                     theme.dim(),
                 ));
-                // In columns, so the state, the time and the tool calls line
+                // In columns, so the state, the time, and the tool calls line
                 // up from row to row.
                 let (state, style) = transcript::state(worker, theme);
                 right.push(Span::styled(format!("{state:<state_width$}"), style));
@@ -445,7 +442,7 @@ fn draw_list(frame: &mut Frame, app: &mut App, area: Rect, rows: Vec<ListRow>) {
 /// The worker whose own transcript is shown, with what the session knows of
 /// it, which the status line shows in place of the main agent's figures.
 struct Watched<'a> {
-    /// What the feed keeps of it (its state, run time and cost), once its
+    /// What the feed keeps of it (its state, run time, and cost), once its
     /// summary has come.
     worker: Option<&'a WorkerSummary>,
     /// Its context and the size it hands over at, once a request reported
@@ -501,7 +498,7 @@ impl<'a> Watched<'a> {
     }
 }
 
-/// The status line shows the turn's time, context and costs, any unusual
+/// The status line shows the turn's time, context, and costs, any unusual
 /// state, and the key that matters now. A watched worker has its own figures.
 fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
     let theme = &app.theme;
@@ -887,15 +884,16 @@ mod tests {
     use crate::tui::golden;
     use termelon::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    /// The transcript's views of the session `ARKO_SCENARIO` names, at 100
-    /// columns, in the folder `ARKO_RENDERINGS` names (`remote::scenario`):
-    /// Full, Quiet closed, Quiet with every row open, Messages, Messages with
-    /// each turn's count open, and the own view (Full) of the worker r3 when
-    /// the session has it. Each view's `-bottom` file is the foot of a
-    /// screen 20 rows tall before anything opens, where the space around
-    /// the Working line and the messages waiting to be read shows.
-    /// With `ARKO_RENDER_STEPS` set, each step gets its own folder, at 100
-    /// and 50 columns, including the worker's Quiet views, with all folds open.
+    /// Renders the session from `ARKO_SCENARIO` into `ARKO_RENDERINGS` at
+    /// 100 columns (`remote::scenario`). Includes Full, Quiet with rows
+    /// closed and open, Messages with turn counts closed and open, and
+    /// worker r3’s Full view if present.
+    ///
+    /// Each `-bottom` file shows the bottom of a 20-row screen before
+    /// opening anything. Check spacing around Working and pending messages
+    /// there. Set `ARKO_RENDER_STEPS` for a separate folder per step at 100
+    /// and 50 columns with all folds open, including the worker’s Quiet
+    /// views.
     #[test]
     #[ignore]
     fn renderings() {
@@ -1162,7 +1160,7 @@ mod tests {
         assert!(text.contains("\"expires\": 10"), "{text}");
     }
 
-    /// A colour as CSS writes it, where it's one of red, green and blue.
+    /// A colour as CSS writes it, where it's one of red, green, and blue.
     fn css(color: termelon::style::Color) -> Option<String> {
         match color {
             termelon::style::Color::Rgb(r, g, b) => Some(format!("#{r:02x}{g:02x}{b:02x}")),
@@ -1483,7 +1481,7 @@ mod tests {
     }
 
     /// The agent list under the input, with the main agent, five of the workers
-    /// running and how many more. A worker that ended more than five minutes
+    /// running, and how many more. A worker that ended more than five minutes
     /// ago isn't in it.
     #[test]
     fn the_agent_list_shows_five_workers_running_and_counts_the_rest() {
@@ -1615,7 +1613,7 @@ mod tests {
         );
     }
 
-    /// The agent list's state, time and tool calls are columns as wide as
+    /// The agent list's state, time, and tool calls are columns as wide as
     /// their widest figure in the rows drawn, with one space on each side of
     /// the dots. A longer time or more tool calls in one row widen the
     /// columns of them all.
@@ -3186,7 +3184,7 @@ mod tests {
     /// with plain ASCII (`ascii`), the whole screen is drawn in characters
     /// those fonts have, namely the banner, every kind of item, the separators
     /// between their parts, the status line, the agent list, the docked
-    /// question, a worker's own view and the overlays.
+    /// question, a worker's own view, and the overlays.
     #[test]
     fn every_symbol_on_the_screen_has_its_stand_in() {
         use crate::glyphs::Symbols;
@@ -3557,7 +3555,7 @@ mod tests {
     }
 
     /// A frame of what moves alone (the spinner, the highlight over
-    /// "Working…" and the status line's timer) leaves the screen as a whole
+    /// "Working…", and the status line's timer) leaves the screen as a whole
     /// frame at that moment draws it, in the default theme and in the
     /// terminal's own colours. Under an overlay it isn't drawn alone.
     #[test]
@@ -3710,8 +3708,8 @@ mod tests {
         ));
     }
 
-    /// Letting go of a drag copies what it highlighted, and says how much;
-    /// a click copies nothing. A double click copies a word.
+    /// Releasing a drag copies the selection and reports how much was
+    /// copied. A single click copies nothing. A double-click copies a word.
     #[test]
     fn a_drag_copies_and_a_click_does_not() {
         use crate::tui::app::Effect;
@@ -3974,7 +3972,7 @@ mod tests {
     /// A click on a command's "more lines" opens its whole output, and the
     /// line keeps its row as the line that ends it, so the output's end
     /// shows and a second click there closes it, the line keeping its row
-    /// again. A drag, a double click and a triple click select text as
+    /// again. A drag, a double click, and a triple click select text as
     /// anywhere else, and leave the block as it was.
     #[test]
     fn a_click_opens_and_closes_a_commands_output() {

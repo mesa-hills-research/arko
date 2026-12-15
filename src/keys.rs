@@ -1,17 +1,19 @@
-//! The API keys while Arko runs. `/keys` lists the providers' keys, and adds,
-//! replaces and removes them. A key is saved in the keyring as the setup
-//! screen saves, and used at once. Where no keyring is reachable, nothing is
-//! saved, and Arko says to set the key in the environment. The session's model client gets the
-//! provider for the agents' next requests, and the search indexes embed with
-//! a Voyage key. Nothing is sent to the provider until an agent or a search
-//! uses the key. It travels from the screen to here as a [`Secret`], so it
-//! never reaches the input history, the transcript, the feed or the logs.
+//! Use `/keys` to list, add, replace, or remove API keys during a session.
+//! Like the setup screen, `/keys` saves keys in the system keyring. If the
+//! keyring is unreachable, Arko saves nothing and asks you to set the key
+//! in the environment.
 //!
-//! A replaced key is used from the next request on, by the agents already
-//! running too (the old one may be why it was replaced). A removed key is
-//! kept by the agents already using it until Arko quits, and nothing new
-//! starts on it. The session stops offering its provider, new workers can't
-//! start on it, and searches go back to keywords.
+//! The session updates its model client for the agents' next requests and
+//! uses the Voyage key for index embeddings. Arko contacts the provider
+//! only when an agent or search uses the key. The screen passes the key as
+//! a [`Secret`] to keep it out of the input history, transcript, feed, and
+//! logs.
+//!
+//! Even running agents use a replacement key on their next request. If
+//! you remove a key without a replacement, agents already using it can
+//! keep using it until Arko quits. The session stops offering that
+//! provider for new work, including new workers. Removing the Voyage key
+//! without a replacement switches searches back to keywords.
 
 use std::sync::{Arc, Mutex};
 
@@ -22,7 +24,7 @@ use crate::index;
 use crate::providers::{self, OpenAiAuth, OpenAiWay};
 use crate::remote::{self, Level, Source};
 
-/// A key's value, which is never shown. `Debug` writes `Secret(…)`.
+/// A key value. `Debug` prints `Secret(…)` to keep the value private.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Secret(String);
 
@@ -31,7 +33,7 @@ impl Secret {
         Self(value.into())
     }
 
-    /// The value, to save and use.
+    /// Returns the value to save and use.
     pub fn reveal(&self) -> &str {
         &self.0
     }
@@ -439,8 +441,8 @@ impl Keys {
         })
     }
 
-    /// Adds `key` (or replaces it) with `value`, saved in the keyring (in
-    /// Arko's `.env` where no keyring is reachable) and used at once.
+    /// Saves or replaces `key` in the keyring and applies `value` to the
+    /// session. Returns `Outcome::Failed` if the keyring is unavailable.
     pub fn add(&self, key: &'static Key, value: Secret) -> Outcome {
         crate::context::within(self.context.clone(), || self.add_here(key, value))
     }
@@ -471,9 +473,8 @@ impl Keys {
         Outcome::Done { said, warnings }
     }
 
-    /// Removes `key`, when Arko saved the one in use, from the keyring and
-    /// for what starts from now on. A key the environment sets takes its
-    /// place.
+    /// Removes `key` from the keyring if Arko saved the key in use. If the
+    /// environment supplies a replacement, Arko uses it for new work.
     pub fn remove(&self, key: &'static Key) -> Outcome {
         crate::context::within(self.context.clone(), || self.remove_here(key))
     }
@@ -780,9 +781,9 @@ pub fn added_at_prompt(line: &str) -> Option<&'static Key> {
     }
 }
 
-/// The line prompt's `/keys add` reads `key` with the input hidden, saves
-/// it and uses it, saying what happens. (On the input thread, so that the
-/// terminal is the prompt's.)
+/// Reads `key` at the line prompt with echo off, saves it, and reports
+/// how Arko will use it. Run `/keys add` on the input thread so the prompt
+/// has exclusive use of the terminal.
 #[cfg(feature = "tui")]
 pub fn add_at_prompt(keys: &Keys, key: &'static Key) {
     let out = crate::ui::Output::new(None, false);

@@ -1,13 +1,12 @@
-//! Claude Code. Claude models run in the user's installed `claude` CLI,
-//! under its Claude plan (`-m cc:opus`). arko_agents' Claude Code runtime
-//! drives the CLI. Arko finds it, checks that it is signed in, and says how
-//! it runs.
+//! With `-m cc:opus` and other `cc:` models, Arko uses the installed
+//! `claude` CLI on the user's Claude plan. Arko finds the CLI, checks that
+//! it's signed in, and reports how it runs. The Claude Code runtime in
+//! `arko_agents` drives it.
 //!
-//! The agents get Arko's own tools only, served to Claude Code in-process,
-//! and none of Claude Code's built-in ones (`Bash`, `Edit`, ...), so every
-//! command still goes through Arko's `shell` tool and its command guard, as
-//! on the other providers. Arko's system prompt replaces Claude Code's,
-//! which explains those built-in tools.
+//! Arko supplies its own system prompt and serves its tools in process.
+//! Agents don't get Claude Code's built-in tools like `Bash` and `Edit`.
+//! Commands still go through Arko's `shell` tool and command guard as on
+//! other providers.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -135,7 +134,7 @@ impl Ready {
 
 /// The variables that can send Claude Code to another login or to a
 /// billed backend (an API key or token of Anthropic's, a gateway, Bedrock,
-/// Vertex or Foundry, a token of the user's own), each set empty, which
+/// Vertex, or Foundry, a token of the user's own), each set empty, which
 /// Claude Code reads as unset. They are `names` of the environment that
 /// match, and the API key either way. Work that must run on the Claude plan
 /// and cost nothing per token runs Claude Code with them.
@@ -401,7 +400,7 @@ fn find_in(folders: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
 
 /// Where Claude Code's installers put `claude` besides the PATH, which are
 /// the native installer's `~/.local/bin` and `~/.claude/local`, npm's global
-/// folders, Homebrew's and Bun's. An app started from a desktop doesn't get
+/// folders, Homebrew's, and Bun's. An app started from a desktop doesn't get
 /// the PATH a shell sets up, so it looks there too.
 pub fn install_dirs() -> Vec<PathBuf> {
     let var = |name: &str| {
@@ -718,7 +717,7 @@ mod tests {
 
     /// Work that must not be billed asks which login Claude Code has with
     /// the variables that can give it another one set empty. Only a Claude
-    /// plan's login counts. An API key's, a login that isn't said and a
+    /// plan's login counts. An API key's, a login that isn't said, and a
     /// version too old don't.
     #[cfg(unix)]
     #[test]

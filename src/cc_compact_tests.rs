@@ -1,9 +1,7 @@
-// End-to-end tests of what agents on cc: models do at the handover size.
-// Claude Code compacts their conversation (the default), or they hand over.
-// The flags choose it for a new session, the session keeps it, and
-// `/cc-compact` changes it before the conversation starts. (Included in
-// `main`'s tests, whose helpers they use.) Which configuration compacts is
-// tested in `agents`.
+// At the handover threshold, Claude Code compacts by default or hands over
+// if configured. Flags set the initial choice. The session saves it, and
+// `/cc-compact` can change it before the conversation starts. The tests in
+// `agents` cover which configurations compact.
 
 use crate::mock_model::{ModelServer, complete};
 
@@ -62,12 +60,11 @@ fn new_sessions_compact_unless_the_flag_says_hand_over() {
     assert!(session.load_settings().unwrap().cc_handover);
 }
 
-/// `/cc-compact` changes nothing in a session with no agent in Claude
-/// Code, and says why. With workers on a cc: model, it changes the choice
-/// before the conversation starts. The agents are built again, and the
-/// session and the settings (the full screen's, the web page's) have it.
-/// Once the conversation has started, the session keeps it, and Arko says
-/// so. A resumed session's agents are built with the choice it saved.
+/// Without a Claude Code agent, `/cc-compact` explains why it has no
+/// effect. With a `cc:` worker, changing the setting before a conversation
+/// starts rebuilds the agents and updates the session, terminal settings,
+/// and web settings. After the conversation starts, Arko keeps the setting
+/// and explains why. Resuming rebuilds agents with the saved choice.
 #[tokio::test]
 async fn cc_compact_changes_before_the_conversation_starts_only() {
     let server = ModelServer::start(Arc::new(|_, _| {

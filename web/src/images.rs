@@ -71,7 +71,7 @@ fn Thumbnail(image: ImageData) -> impl IntoView {
     .into_any()
 }
 
-/// The image the page opened, large. Esc, Close or a tap beside it closes
+/// The image the page opened, large. Esc, Close, or a tap beside it closes
 /// it.
 #[component]
 pub fn ImageViewer() -> impl IntoView {

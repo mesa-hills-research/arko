@@ -1,49 +1,49 @@
-//! The main agent's tools for skills. `add_skill` saves a new skill for the
-//! project (in its `.arko/skills`) or for every project (in Arko's
-//! `skills`), `edit_skill` updates one an agent saved, and `remove_skill`
-//! removes one an agent saved. `add_skill` refuses a name an agent's skill
-//! has, and `edit_skill` a name none has, so the user's card always says
-//! whether a skill is new or what an update changes.
+//! The main agent can save skills in `.arko/skills` for the project or in
+//! Arko's `skills` folder for every project. `add_skill` requires a new
+//! name. `edit_skill` updates a skill saved by an agent. Separate tools let
+//! the approval card distinguish a new skill from an update. `remove_skill`
+//! and `/skills remove` can remove only skills recorded as agent additions
+//! ([`agent_added`]).
 //!
-//! A skill comes from a folder with a `SKILL.md`, a Markdown file, a `.zip`
-//! or `.skill` bundle, or an https URL of one of the files. A source in a
-//! folder skills are read from is refused, since agents would load it
-//! before anyone approved it, so an agent writes its draft somewhere else,
-//! such as a scratch folder. Arko reads the source into memory once, by the
-//! code that loads skills, and checks it before anyone is asked, meaning its front
-//! matter, its name (one no other skill has), its size, links and files.
-//! That copy is what the card shows and what is saved, so a change to the
-//! source after it was read isn't saved, and nothing reaches a skill folder
-//! before the user approves. A skill for every project, a downloaded
-//! skill, and one with `auto_load: true` (which loads into every new
-//! conversation) always ask, and so does a skill for a project that is a
-//! general folder ([`arko_dir::general`](crate::arko_dir::general)). Any
-//! other project skill asks when the user turned on Review project skills. Files are written without the
-//! executable bit, and nothing in a skill runs when it is saved.
+//! Sources can be a folder with `SKILL.md`, a Markdown file, a `.zip` or
+//! `.skill` bundle, or an HTTPS URL for one of those files. Keep drafts
+//! outside the skill search paths. Arko refuses sources there because
+//! agents could load them before approval.
 //!
-//! The user approves a save in the session's approval tray, whose card
-//! shows the skill's text and files, and for an update what changes, meaning
-//! `SKILL.md`'s changed lines and the other files added, removed and
-//! changed.
+//! The skill loader reads a source into memory once. Before asking for
+//! approval, Arko checks the front matter, name and conflicts, size, links,
+//! and files. The approval card shows the skill text and files. For updates
+//! it highlights changed `SKILL.md` lines and lists added, removed, and
+//! changed files. Arko saves only the copy on the card, even if the source
+//! changes afterward.
 //!
-//! Once approved, a save takes a lock in Arko's folder that every session's
-//! saves and removals take ([`LOCK_FILE`]), checks that the skill's folder
-//! is as it was when the card was made (not there, or the agent's skill it
-//! replaces, unchanged), writes the skill into a hidden folder beside it and
-//! renames that into place without replacing anything, then records it. A
-//! change while the user decided stops the save, and the agent asks again.
-//! Neither the skill's folder nor a folder on the way to it may be a link
-//! (see [`arko_dir::folder`](crate::arko_dir::folder)).
+//! The following saves always need approval in the session's tray:
 //!
-//! Each save is recorded in Arko's folder ([`agent_added`]), so only a skill
-//! an agent saved can be removed by `remove_skill` or `/skills remove`.
+//! - Skills for every project
+//! - Downloaded skills
+//! - Skills with `auto_load: true`
+//! - Project skills in general folders
+//!   ([`arko_dir::general`](crate::arko_dir::general))
 //!
-//! The tools are offered to the main agent from the start of every
-//! conversation, with `load_skill`, so its tool list never changes and its
-//! prompt cache holds. `load_skill` reads the skill folders at each call, so
-//! it loads a saved skill at once, and the skill list in the system prompt
-//! shows it from the next conversation. A skill with `auto_load` is in the
-//! system prompt from the next conversation instead.
+//! Other project skills need approval if Review project skills is on.
+//! Nothing enters the skill folder until any required approval arrives.
+//! Files are saved without execute permission. Nothing runs during
+//! installation.
+//!
+//! All sessions use the same lock ([`LOCK_FILE`]) for saves and removals.
+//! Under that lock, Arko checks that the destination is still absent or
+//! still holds the unchanged skill the agent is updating. A change during
+//! approval stops the save and requires another request. The skill folder
+//! and its ancestors can't be links
+//! ([`arko_dir::folder`](crate::arko_dir::folder)). Arko stages the files
+//! in a hidden sibling folder, renames it into place without overwriting
+//! anything, and records the save.
+//!
+//! The main agent gets these tools and `load_skill` at the start of every
+//! conversation so the tool list and prompt cache stay stable. `load_skill`
+//! rereads folders on every call and can load a new skill immediately. The
+//! next conversation's system prompt lists the skill or includes its full
+//! text for `auto_load`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -316,11 +316,11 @@ fn lock_saves(root: &Path) -> Result<std::fs::File, String> {
 struct Stamp {
     /// The folder's device and inode, where the system has them.
     id: Option<(u64, u64)>,
-    /// A hash of the names, kinds and bytes of everything in it.
+    /// A hash of the names, kinds, and bytes of everything in it.
     hash: [u8; 32],
 }
 
-/// The most a stamp reads of a folder, meaning its files, folders and other
+/// The most a stamp reads of a folder, meaning its files, folders, and other
 /// entries, their bytes, and how deep its folders go. A skill's folder that
 /// holds more isn't replaced, since the user has put more in it than a save
 /// does.
@@ -1707,8 +1707,8 @@ const DIFF_LINES: usize = 200;
 /// and `+` before each added one, with up to two unchanged lines around
 /// them (two spaces before each), and `…` where unchanged lines are left
 /// out. Lines are compared with their ends, so a changed line end or
-/// trailing space shows. A changed line's trailing spaces, tabs and
-/// carriage return show as `·`, `→` and `␍`, and a changed last line
+/// trailing space shows. A changed line's trailing spaces, tabs, and
+/// carriage return show as `·`, `→`, and `␍`, and a changed last line
 /// without a newline has a line after it that says so. Empty when the texts
 /// are the same.
 fn line_diff(before: &str, after: &str) -> String {
@@ -1949,7 +1949,7 @@ impl Tool for AddSkill {
         let mut words = None;
         if asks {
             if !self.0.approver.can_answer() {
-                // (A user-scope, downloaded or auto-loading save was refused before.)
+                // (A user-scope, downloaded, or auto-loading save was refused before.)
                 return Err(refused(
                     "No one can approve a skill in this session, and the user reviews the skills agents save. Tell the user what it would hold.",
                 ));

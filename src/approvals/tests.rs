@@ -138,7 +138,7 @@ fn a_skill_reads_as_its_card() {
 }
 
 /// An update of a skill an agent saved reads as one, in its row, its
-/// question and its details, which say what changes before the reason, with
+/// question, and its details, which say what changes before the reason, with
 /// SKILL.md's changed lines in a box of their own.
 #[test]
 fn an_update_reads_as_what_it_changes() {
@@ -182,7 +182,7 @@ fn an_update_reads_as_what_it_changes() {
     assert_eq!(files.sentence(), "It adds a.md.");
 }
 
-/// A server's details give its command, the names of its environment and
+/// A server's details give its command, the names of its environment, and
 /// whether each is set (never a value), who can use it, where it is kept,
 /// the warning in the warning style, and the agent's reasons.
 #[test]
@@ -313,7 +313,7 @@ fn a_profile_says_its_mode_cache_and_nesting() {
 }
 
 /// A save for a project that is a general folder says so in its row, its
-/// question and its first line, in the warning style, and names the folder
+/// question, and its first line, in the warning style, and names the folder
 /// where the details named this project's. A profile offers to save it for
 /// this session only.
 #[test]
@@ -422,7 +422,7 @@ fn a_save_in_a_general_folder_says_so() {
     assert_ne!(lines(&everywhere)[0].0, Look::Warning);
 }
 
-/// The line prompt shows the question, the folder's line and how to save
+/// The line prompt shows the question, the folder's line, and how to save
 /// for this session only.
 #[test]
 fn the_line_prompt_offers_this_session_only() {

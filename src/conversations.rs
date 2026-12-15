@@ -1,22 +1,19 @@
-//! The session's conversations with the main agent. `/new` starts one, and
-//! `/resume` goes back to an earlier one.
+//! Each `/new` starts another conversation with the main agent. `/resume`
+//! returns to an earlier one. A conversation includes all the main agent's
+//! runs from session startup or `/new` to the next `/new`.
 //!
-//! A conversation is the main agent's runs from one `/new` (or the
-//! session's start) to the next. A handover goes on in the same run, with
-//! a fresh context. A turn that fails leaves its run unable to go on, so
-//! the next message starts another run of the same conversation. The next
-//! message in a conversation continues its latest run.
+//! A new message continues the latest run unless a turn failed. After a
+//! failure, the next message starts another run in the same conversation. A
+//! handover keeps the run but starts with fresh context.
 //!
-//! The record of them is kept in the session's folder (`conversations.json`),
-//! so a resumed session lists them too, and goes on in the one it was in.
-//! Sessions saved before it have none, so theirs is worked out from the main
-//! agent's runs (see [`Conversations::derive`]).
+//! Arko saves `conversations.json` in the session folder so a resumed
+//! session can list past conversations and continue the current one. For
+//! older sessions, [`Conversations::derive`] reconstructs the list from the
+//! main agent's runs.
 //!
-//! What belongs to a conversation goes with it. The lines the user typed
-//! during its last turn that the agent didn't read wait in its record
-//! while another one is current, and a handover asked for its next turn
-//! stays asked (it is asked of its run). The workers belong to the
-//! session, so their news goes to the conversation current when it comes.
+//! Unread user messages and pending handover requests stay with their
+//! conversation when the user switches away. Workers belong to the session.
+//! Their news goes to whichever conversation is current when it arrives.
 
 use std::path::Path;
 
@@ -445,7 +442,7 @@ impl Harness {
     }
 
     /// The current conversation is left, and the next message starts a new
-    /// one on the main agent's configuration, meaning its handover size, compaction
+    /// one on the main agent's configuration, meaning its handover size, compaction,
     /// and window from now on. (A switch then adds what it carries over.)
     pub(crate) fn start_new_conversation(&mut self) {
         self.leave_conversation();
@@ -593,7 +590,7 @@ impl Harness {
             .as_ref()
             .and_then(|result| result.task().ok()?.current_conversation_context_size());
         self.handover.switch(run, input);
-        // Its handover size, compaction and window are its configuration's.
+        // Its handover size, compaction, and window are its configuration's.
         let config = result.as_ref().map_or_else(
             || self.main_config.clone(),
             |result| result.info().agent_config.clone(),

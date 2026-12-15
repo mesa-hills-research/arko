@@ -1,7 +1,7 @@
-//! Whether each built-in skill loads automatically (its whole text in the
-//! agents' instructions) or on demand (the agents see its description and load
-//! it with `load_skill`), for every model and for particular models, kept in
-//! `builtin-skills.json` in Arko's folder:
+//! Automatic skills appear in full in the agent's instructions. For
+//! on-demand skills, agents see a description and call `load_skill` as
+//! needed. Set defaults and per-model overrides in `builtin-skills.json` in
+//! Arko's folder:
 //!
 //! ```json
 //! {
@@ -12,20 +12,20 @@
 //! }
 //! ```
 //!
-//! `load` is for every model the `models` don't name, and without it a skill
-//! loads as the table in [`crate::builtin_skills`] says. A model pattern names
-//! a model as Arko does, by its ID or a short name for it (`claude-opus-5-5`,
-//! `opus`), with `*` and `?` as wildcards, and names one way of reaching it:
-//! without a prefix by API key, with `cc:` in Claude Code on the Claude plan,
-//! with `agy:` in Antigravity, and with `openrouter:` on OpenRouter. So `opus`
-//! is Opus by API key and `cc:opus` Opus on the plan, and a choice for both
-//! takes both. Where several patterns match, the most specific wins
-//! ([`specificity`]).
+//! `load` applies when no entry under `models` matches. If `load` is
+//! absent, the default comes from [`crate::builtin_skills`]. Patterns
+//! accept model IDs or aliases (`claude-opus-5-5` or `opus`) and the
+//! wildcards `*` and `?`. The most specific match wins ([`specificity`]).
 //!
-//! A session reads the file when it starts. A run keeps the choice it started
-//! with (`SkillsConfig::embedded_auto_load` is saved with it), so a change
-//! reaches new workers and new conversations, and the conversation going on
-//! keeps its instructions and its prompt cache.
+//! A pattern applies to one route. Use `cc:` for Claude Code on a Claude
+//! plan, `agy:` for Antigravity, or `openrouter:` for OpenRouter. For
+//! direct access omit the prefix. To cover Opus both by API key and on a
+//! Claude plan, set both `opus` and `cc:opus`.
+//!
+//! A session reads the file at startup. Each run saves its choice in
+//! `SkillsConfig::embedded_auto_load`. Changes apply to new workers and
+//! conversations. The current conversation keeps its instructions and
+//! prompt cache.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -129,12 +129,10 @@ fn route(text: &str) -> (&'static str, &str) {
     ("", text)
 }
 
-/// `pattern` as the file keeps it: its way of reaching a model in one
-/// spelling (`cc:` for `claude-code:`) and in lower case, as matching reads it,
-/// so two spellings of one pattern are one entry.
-/// A pattern without wildcards that names a model Arko knows is kept as Arko
-/// names that model (`cc:opus` as `cc:claude-opus-5-5`), so its alias and its
-/// ID are one entry, whether the file or a command gives it.
+/// Normalizes `pattern` to lowercase and standardizes prefixes (`cc:` for
+/// `claude-code:`). For a known model without wildcards, expands aliases
+/// like `cc:opus` to `cc:claude-opus-5-5`. Equivalent entries in the file
+/// and commands use the same key.
 pub fn canonical(pattern: &str) -> String {
     let (way, rest) = route(pattern);
     let written = format!("{way}{}", rest.trim().to_lowercase());
@@ -148,13 +146,11 @@ pub fn canonical(pattern: &str) -> String {
         .unwrap_or(written)
 }
 
-/// Whether `pattern` matches a model that goes by `model_names`
-/// ([`crate::skills::model_names`]): both name the same way of reaching it,
-/// and the rest of the pattern matches the rest of one of the model's names
-/// on that way, as a skill's `models` pattern does
-/// ([`arko_agents::skill::models_match`]). A model reached another way than by
-/// API key also goes by its plain names, which only patterns for the API
-/// would match, so those are left out.
+/// Checks whether `pattern` matches any of `model_names`
+/// ([`crate::skills::model_names`]). The route must match first. Compares
+/// the rest with [`arko_agents::skill::models_match`] just like a skill's
+/// `models` pattern. Excludes plain names for models on other routes so a
+/// direct API pattern can't match them.
 fn pattern_matches(pattern: &str, model_names: &[String]) -> bool {
     let routed = model_names
         .iter()
@@ -174,11 +170,10 @@ fn pattern_matches(pattern: &str, model_names: &[String]) -> bool {
     arko_agents::skill::models_match(&[rest], &names)
 }
 
-/// How specific a model pattern is, compared in order: a pattern without
-/// wildcards beats one with, and then the pattern with more characters that
-/// aren't wildcards wins. So `claude-opus-5-5` beats `claude-opus-*`, and
-/// `claude-opus-*` beats `claude-*`. (Two patterns for different ways of
-/// reaching a model never both match it.)
+/// Ranks exact matches above patterns with wildcards. Breaks ties by the
+/// number of literal characters. For example, `claude-opus-5-5` beats
+/// `claude-opus-*`, and `claude-opus-*` beats `claude-*`. Only patterns for
+/// the selected route can match.
 pub fn specificity(pattern: &str) -> (bool, usize) {
     let (_, rest) = route(pattern);
     let wildcards = rest.contains(['*', '?']);
@@ -222,10 +217,9 @@ impl LoadSettings {
             .collect()
     }
 
-    /// The settings in `text`, a file's, with a warning for each part that
-    /// is passed over: a name no built-in skill has, a load that isn't `auto`
-    /// or `on_demand`, and a part of the wrong shape. The rest still counts,
-    /// so one mistake doesn't undo every choice.
+    /// Parses settings from `text`. Warns and skips unknown skill names,
+    /// values other than `auto` or `on_demand`, and malformed entries.
+    /// Keeps valid entries even if others are invalid.
     pub fn parse(text: &str) -> (Self, Vec<String>) {
         let mut warnings = Vec::new();
         let mut settings = Self::default();
@@ -390,10 +384,9 @@ impl LoadSettings {
     }
 }
 
-/// The pattern `/builtin-skills` keeps for `word`, a model as the user
-/// types it: a model Arko knows (`opus`, `cc:opus`) as Arko names it on its
-/// way of reaching it (`claude-opus-5-5`, `cc:claude-opus-5-5`), or a pattern
-/// with `*` or `?` as written.
+/// Returns the pattern `/builtin-skills` stores for `word`. Expands `opus`
+/// to `claude-opus-5-5` and `cc:opus` to `cc:claude-opus-5-5`. Preserves
+/// patterns containing `*` or `?`.
 pub fn pattern_for(word: &str) -> Result<String, String> {
     let (_, rest) = route(word);
     if rest.contains(['*', '?']) {
@@ -408,8 +401,8 @@ pub fn pattern_for(word: &str) -> Result<String, String> {
         })
 }
 
-/// A pattern as a reply says it: the model, then the way of reaching it
-/// (`claude-opus-5-5 on the Claude plan`).
+/// Formats the model and route for a reply (`claude-opus-5-5 on the Claude
+/// plan`).
 pub fn describe_pattern(pattern: &str) -> String {
     let (route, rest) = route(pattern);
     let way = match route {
@@ -434,7 +427,7 @@ pub fn route_name(pattern: &str) -> (&str, &'static str) {
     (rest, way)
 }
 
-/// How a reply says a load: it loads `automatically` or `on demand`.
+/// Formats the load mode as `automatically` or `on demand`.
 pub fn load_words(load: Load) -> &'static str {
     match load {
         Load::Auto => "automatically",
@@ -463,9 +456,9 @@ impl LoadSettings {
         }
     }
 
-    /// Each built-in skill as the settings show it: whether `builtin` leaves
-    /// it out by name, and how it loads, on models without a row and on each
-    /// row's.
+    /// Returns each built-in skill’s settings. Includes whether `builtin`
+    /// excludes the name, the default load mode, and the overrides for each
+    /// model.
     pub fn settings_rows(
         &self,
         builtin: &BuiltinSkills,
@@ -499,10 +492,10 @@ impl LoadSettings {
             .collect()
     }
 
-    /// How the built-in skills `builtin` gives load, as `/builtin-skills`
-    /// says it: those with no rows for models together, by their load on
-    /// every model, then each with rows, every row as the file has it (a row
-    /// can be an exception to a pattern's row, so none is left out).
+    /// Formats `/builtin-skills` output for `builtin`. Groups skills
+    /// without model overrides by their load mode, then lists each
+    /// remaining skill with all its model entries. A specific entry can
+    /// override a broader pattern, so readers need both.
     pub fn describe(&self, builtin: &BuiltinSkills) -> String {
         let mut simple: Vec<(Load, Vec<&str>)> = Vec::new();
         let mut with_rows: Vec<String> = Vec::new();

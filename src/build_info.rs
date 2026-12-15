@@ -1,9 +1,8 @@
-//! What build of Arko this is, as `build.rs` found it.
-//!
-//! Each session folder keeps a line in `launches.jsonl` for every time the
-//! session opens, with the build that opened it, and every checkpoint names
-//! that build in its `workflow_metadata.version`, so a session's records
-//! say which build wrote them, also across builds that share a version.
+//! Build information from `build.rs`. Each time a session opens, Arko
+//! appends a line with the build ID to `launches.jsonl` in the session
+//! folder. Checkpoints also record the build in
+//! `workflow_metadata.version`. This distinguishes builds even when they
+//! share a version number.
 
 use std::io::Write;
 use std::path::Path;
@@ -23,7 +22,7 @@ pub const ID: &str = env!("ARKO_BUILD_ID");
 
 /// Everything `build.rs` recorded of the build as JSON, which is the ID,
 /// version, whole hash, profile, target, features, compiler, Git commit,
-/// the framework's versions and each dependency that doesn't come from
+/// the framework's versions, and each dependency that doesn't come from
 /// crates.io.
 pub const DETAILS: &str = include_str!(concat!(env!("OUT_DIR"), "/build.json"));
 

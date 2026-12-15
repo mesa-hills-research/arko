@@ -358,7 +358,7 @@ fn packed(headers: &HeaderMap, bytes: &'static [u8], kind: &'static str) -> Resp
         .into_response()
 }
 
-/// Headers every response gets, meaning no caching, sniffing, framing or
+/// Headers every response gets, meaning no caching, sniffing, framing, or
 /// referrers, and a page that loads only its own files (a file served as an
 /// attachment has a stricter policy of its own).
 async fn harden(mut response: Response) -> Response {
@@ -746,14 +746,17 @@ async fn answer_device(State(app): State<Arc<App>>, headers: HeaderMap, body: By
     }
 }
 
-/// `GET /api/events` is the stream. It starts with `reset` (the history, the
-/// workers, the background jobs and the status), then sends `item` (a new
-/// item), `append` (more text for an item), `change` (an item, changed, such as a
-/// call's outcome), `worker` (a worker's summary), `job` (a background
-/// job's summary), `code` (the code blocks a streaming text finished,
-/// highlighted), `status` and `ping` (an answer to `POST /api/ping`)
-/// events. An item's Markdown comes with its finished code blocks
-/// highlighted. A stream that falls behind starts over with a `reset`.
+/// Streams events on `GET /api/events`. The stream starts with `reset`
+/// (history, workers, background jobs, and status). A client that falls
+/// behind gets another `reset`. Subsequent events include:
+///
+/// - `item` adds an item. Markdown includes highlighting for completed code
+///   blocks.
+/// - `append` adds text and `change` replaces an item, for example when a
+///   call finishes.
+/// - `worker` and `job` update worker and background job summaries.
+/// - `code` supplies highlights for code blocks completed during streaming.
+/// - `status` updates the session status. `ping` answers `POST /api/ping`.
 async fn events(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     // A stream ends when its session does, so it keeps the session's hash.
     let session = match app.let_in(&headers) {
@@ -1028,7 +1031,7 @@ impl Stream {
 
     async fn next(mut self) -> Option<(Result<Event, Infallible>, Self)> {
         loop {
-            // Its session ended (expired, evicted or revoked), so it sends
+            // Its session ended (expired, evicted, or revoked), so it sends
             // nothing more, and the page asks for the key again.
             if self.session_ended() {
                 return None;
@@ -1163,8 +1166,8 @@ fn other_feed(app: &App, body: &[u8]) -> bool {
         .is_some_and(|feed| feed != format!("{:016x}", app.feed.id()))
 }
 
-/// The 409 for a stop, a move to the background, a job's stop or a device's
-/// answer from a page of another feed, because its call, turn or request
+/// The 409 for a stop, a move to the background, a job's stop, or a device's
+/// answer from a page of another feed, because its call, turn, or request
 /// were another session's.
 fn not_this_feed() -> Response {
     (
@@ -1210,7 +1213,7 @@ async fn message(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -
         Some(worker) if !reads_as_command => format!("/message {worker} {}", text.trim()),
         _ => text,
     };
-    // The files are claimed, sent and committed or released in a task of
+    // The files are claimed, sent, and committed or released in a task of
     // its own, so the claim ends with the verdict however this request
     // ends (a phone's dropped connection included).
     let sending = tokio::spawn(async move {
@@ -1419,7 +1422,7 @@ async fn links(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
 }
 
 /// `GET /api/commands` gives the commands the page runs, each with its name,
-/// what may follow it and what it does, for the menu of the input.
+/// what may follow it, and what it does, for the menu of the input.
 async fn commands(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     if let Err(refusal) = app.authorize(&headers) {
         return refusal.into_response();
@@ -1455,7 +1458,7 @@ struct ChoicesBody {
 /// `POST /api/choices` with `{"command": "/model", "before": ["worker"]}` gives
 /// the words that may come next in that command's arguments, as the
 /// full-screen view completes them (fixed ones, or the session's workers,
-/// models and so on). `"typed"` is the start of the word being typed, which
+/// models, and so on). `"typed"` is the start of the word being typed, which
 /// `/model` completes from OpenRouter's models when it starts with
 /// `openrouter:`. `"notes"` has a note for some words, by word, such as how a model
 /// billed per token is billed (`API, $5/$25`).
@@ -1867,7 +1870,7 @@ fn download_disposition(name: &str) -> String {
     )
 }
 
-/// `name` with every byte but a letter, a digit and `-._~` written `%XX`,
+/// `name` with every byte but a letter, a digit, and `-._~` written `%XX`,
 /// as it goes in an address or an RFC 5987 name.
 fn encoded(name: &str) -> String {
     name.bytes()
@@ -2553,7 +2556,7 @@ mod tests {
         assert_eq!(cross.status(), StatusCode::FORBIDDEN);
     }
 
-    /// The tab's icon, the lock screen's mark and the phone's home screen
+    /// The tab's icon, the lock screen's mark, and the phone's home screen
     /// icon load before the key is entered, as what the page links to. The
     /// home screen icon is the 180 pixel PNG iOS asks for.
     #[tokio::test]
@@ -2888,7 +2891,7 @@ mod tests {
         assert_eq!(reset.status.cost, 1.25);
     }
 
-    /// The Rust page reads the workers, the jobs and every part of the status
+    /// The Rust page reads the workers, the jobs, and every part of the status
     /// it shows, with the values the server wrote. A worker's summary with a
     /// field it doesn't know fails (in tests).
     #[tokio::test]
@@ -3587,7 +3590,7 @@ mod tests {
     }
 
     /// A page away while a call ended and the next began, whose stream went
-    /// quiet, connects again and gets both as they are now. A ping, which a
+    /// quiet, connects again, and gets both as they are now. A ping, which a
     /// page back from sleep sends, comes out of every stream, after what
     /// waited in it. It needs a session.
     #[tokio::test]
@@ -3918,7 +3921,7 @@ mod tests {
 
     /// What the user sends comes out as actions with where their verdicts
     /// go, and the response is the verdict. Stops, moves to the
-    /// background and a job's stop come out as they are.
+    /// background, and a job's stop come out as they are.
     #[tokio::test]
     async fn actions_come_out_of_the_channel() {
         let feed = Feed::new("main");
@@ -4018,7 +4021,7 @@ mod tests {
             let response = served.post(path, cookie, body).await;
             assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
         }
-        // Without the session's cookie, nothing moves, stops or is sent.
+        // Without the session's cookie, nothing moves, stops, or is sent.
         let response = served.post("/api/background", None, "{}").await;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         let response = served
@@ -4051,7 +4054,7 @@ mod tests {
             })
         ));
         assert!(served.actions.try_recv().is_err());
-        // So are a stop, a move to the background and a job's stop.
+        // So are a stop, a move to the background, and a job's stop.
         for (path, body) in [
             (
                 "/api/stop",
@@ -4139,8 +4142,8 @@ mod tests {
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
 
-    /// The answer panel's endpoints, meaning answers (per question a choice, text
-    /// or "you decide"), dismissals and a message that answers questions
+    /// The answer panel's endpoints, meaning answers (per question a choice, text,
+    /// or "you decide"), dismissals, and a message that answers questions
     /// become their actions, and a body that says nothing gets a 400. An
     /// older page's "anything_else" is ignored.
     #[tokio::test]
@@ -4297,7 +4300,7 @@ mod tests {
     }
 
     /// A stream let in with a session cookie sends nothing once its session
-    /// ends, whether it was idle too long, reached its 7 days or was evicted,
+    /// ends, whether it was idle too long, reached its 7 days, or was evicted,
     /// and the page asks for the key again.
     #[tokio::test]
     async fn a_stream_sends_nothing_once_its_session_ends() {
@@ -4463,7 +4466,7 @@ mod tests {
     }
 
     /// Two servers of one session, as while the page moves to another port,
-    /// share their sessions. One's logins, renewals and evictions are the
+    /// share their sessions. One's logins, renewals, and evictions are the
     /// other's.
     #[test]
     fn servers_of_one_session_share_their_sessions() {
@@ -4943,8 +4946,7 @@ mod tests {
         assert!(!file.exists());
     }
 
-    /// Two messages sent at once with one upload: only one of them takes
-    /// it.
+    /// Only one of two simultaneous messages can claim the same upload.
     #[tokio::test]
     async fn two_messages_cant_send_one_upload() {
         let mut served = serve(&Feed::new("main"));

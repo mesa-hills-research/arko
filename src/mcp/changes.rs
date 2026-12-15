@@ -1,26 +1,24 @@
-//! The main agent adds and removes MCP servers (the `mcp` actions `add`
-//! and `remove`).
+//! The main agent uses the `mcp` actions `add` and `remove`. Removal is
+//! limited to servers recorded as agent additions.
 //!
-//! An add is checked first, so the user is never asked about a server that
-//! can't be written, meaning its name, a command rather than a URL, and environment
-//! variables by name only. A name another file sets up is refused, unless an
-//! agent added it in the same file, which the add then replaces. Then the
-//! user is asked, unless they turned off Ask before adding MCP servers and
-//! the project isn't a general folder
-//! ([`arko_dir::general`](crate::arko_dir::general)). The
-//! entry goes in the project's `.arko/mcp.json` (made through
-//! [`crate::arko_dir::ensure`]) or in Arko's `mcp.json`, in Claude Code's
-//! form, with each variable as `"NAME": "${NAME}"`, so its value comes from
-//! Arko's environment when the server starts and no value is ever written,
-//! shown or returned. The project file is remembered as approved, so the
-//! next session starts it without asking, the record of what agents added
-//! gets the server, and the hub starts it as the user approved it. The name's
-//! checks are made again as the entry is written, and a change made while
-//! the user decided (an entry of that name, or a change to the agent's own)
-//! writes nothing. The record, the entry and the approval are written in
-//! that order as one change, and a step that fails puts back the others.
+//! Before requesting approval, Arko checks the server name, requires a
+//! command rather than a URL, and accepts environment variables by name
+//! only. An existing name is valid only when replacing a server an agent
+//! added in the same file. Adding a server requires approval unless the
+//! user disabled Ask before adding MCP servers and the project isn't a
+//! general folder ([`arko_dir::general`](crate::arko_dir::general)).
 //!
-//! A remove works only on a server the record says an agent added.
+//! Arko writes Claude Code entries to the project's `.arko/mcp.json`
+//! (created through [`crate::arko_dir::ensure`]) or `mcp.json` in Arko's
+//! folder. It stores variables as `"NAME": "${NAME}"`. Values come from
+//! Arko's environment at server startup. Arko never writes, displays, or
+//! returns those values.
+//!
+//! Arko checks the name again before writing. If a conflicting entry
+//! appeared or the original changed during approval, nothing is written.
+//! Arko writes the agent record, server entry, and approval in that order
+//! and rolls back earlier steps if one fails. The hub starts the approved
+//! server. The next session remembers the project's approval.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

@@ -1,61 +1,72 @@
 # The agent's questions
 
-The main agent asks you with `ask_user` when it needs a decision only you can make, and waits for
-the answer. A question may come with suggested answers and a default you can choose with "You
-decide". The agent passes `wait: false` only for work no answer could change, such as reading and
-investigating. While a question is open, it must not use its default to write or delete files,
-spend money, start workers, or follow a preference, design or scope.
+The main agent uses `ask_user` when only you can make a decision. It waits for your answer. A
+question can include suggested answers and a default you can choose with "You decide".
 
-What waits for your OK, such as an MCP server to add, a skill or worker profile to save, or a
-worker billed per token, goes to the [approval tray](approvals.md) instead.
+The agent can pass `wait: false` only for work your answer couldn't change, like reading or
+investigating. While a question is open, the agent must not use the default to write or delete
+files, spend money, start workers, or follow a preference, design, or scope.
+
+Requests for approval go to the [approval tray](approvals.md) instead. Examples include adding
+an MCP server, saving a skill or worker profile, and starting a worker billed per token.
 
 ## Answering in the full-screen view
 
-New questions open the answer panel above the message box when you aren't typing or replying to
-questions. Otherwise a chip says "Arko asks 2 questions" instead, and Alt+Q opens the panel. The
-questions of one ask are numbered 1, 2, 3, and a question asked alone has no number. A question that
-takes more than one of its suggested answers says "Choose any" after its text.
+New questions open the answer panel above the message box unless you're typing or replying to
+other questions. In that case a chip shows a message like "Arko asks 2 questions". Press Alt+Q
+to open the panel. Questions asked together are numbered 1, 2, 3. A single question has no
+number. If you can select several suggestions, "Choose any" follows the question.
+
+The panel shows one question at a time, then a summary. Review or change your answers before
+sending them. Unanswered questions stay open.
 
 | Key | In the answer panel |
 |---|---|
-| 1 to 9 | Pick a suggested answer, or "You decide" after them (the agent goes with its default) |
-| ↓, Tab | From a question's answers to its Other field, then on to the next question, and from the last back to the first |
-| ↑, Shift+Tab | Back |
-| Typing | An answer of your own (Other). A question without suggested answers takes typing at once |
+| 1 to 9 | Pick a suggested answer or "You decide" (use the agent's default). A single choice advances automatically. In the summary, open that question to change your answer |
+| ↑, ↓ | Move between choices and Other, or between rows in the summary |
+| Space | Toggle the highlighted choice |
+| Tab | Advance without selecting another choice. After the last question or an edit, return to the summary |
+| Shift+Tab | Go back one question, or to the last question from the summary |
+| Typing | Enter your own answer in Other. You can type immediately if there are no suggested answers |
 | PgUp, PgDn | Scroll a long question |
-| Enter | Send what you filled in. The questions you left out stay open |
+| Enter | Accept the answer and advance. In the summary, edit the highlighted answer or send your answers with Send selected |
 | Esc | Answer in a message instead. The questions open now go with your next message ("Replying to 2 questions"), and Backspace in the empty message box takes them off |
 | Ctrl+N | Not now. The agent goes on with its defaults |
 
-Open questions you haven't answered show as a quiet chip, "2 open questions", where Alt+Q and Ctrl+N
-work too. Beside questions you're replying to, Ctrl+N dismisses only the others. Alt+Q works over
-the settings and other windows, which come back when the panel closes. The terminal's bell rings for
-new questions while its window isn't focused. On a Mac, Alt+Q is Option+Q, which needs Option to
-work as Alt. In the Terminal app, turn on Use Option as Meta key.
+A chip shows the number of unanswered questions ("2 open questions"). Alt+Q and Ctrl+N work here
+too. If you're replying to some questions, Ctrl+N dismisses only the others. Alt+Q opens the
+panel over settings and other windows. They return when you close the panel.
 
-Only the answer panel answers, or a message you send with the questions attached. Any other message
-from the message box is an ordinary one, also while the agent waits for an answer. It reaches the
-agent at once, and starts a turn when the agent is idle. The questions stay open in the panel, and
-the agent replies and reminds you of them. At the line prompt (`--repl`), which has no answer panel,
-the line you type after a question answers it.
+The terminal bell rings for new questions if the window lacks focus. On a Mac, use Option+Q with
+Option configured as Alt. In Terminal, turn on Use Option as Meta key.
 
-A question shows in one place at a time. While it is open it is in the answer panel, and the
-transcript has one quiet line where it was asked ("Arko asked 2 questions"). Click that line to
-open the panel. Once a question is answered, closed or dismissed, the line becomes the ask's record,
-a box like the panel with each settled question, numbered, and what became of it. It can be
-answered, answered in your message, closed by the agent (it found the answer or the question no
-longer matters), or dismissed. The text of the panel and of the record selects with the mouse and
-copies as the rest of the transcript does.
+Use the panel or attach questions to a message to answer them. Any other message reaches the
+agent immediately, even while it's waiting for an answer. If the agent is idle, the message
+starts a turn. The questions stay open in the panel. The agent replies to your message and
+reminds you about them. At the line prompt (`--repl`) there's no panel, so the line you type
+after a question answers it.
+
+Each question appears in one place at a time. Open questions appear in the panel. A single muted
+line in the transcript marks where the agent asked them ("Arko asked 2 questions"). Click the
+line to open the panel.
+
+When you answer or dismiss a question or the agent closes one, the line becomes a box like the
+panel. It lists each settled question by number and shows whether you answered it in the panel
+or a message, dismissed it, or the agent closed it. The agent closes a question if it finds the
+answer or the question no longer matters. You can select and copy text in the panel and the box
+with the mouse as in the rest of the transcript.
 
 ## What the agent reads
 
-Each question has an id that is unique in the session (`q1`, `q2`, ...), which the agent uses and
-you don't see. Each time you send answers, the agent gets one note. An idle agent starts a turn with
-it, as it does with a worker's report. An agent that waits for the answers hears that you replied,
-and the note follows. In Claude Code the agent starts waiting only when its turn ends, and doesn't
-wait for a question whose answer it read before then. The note names each question by a short
-excerpt and gives your answers whole. Answers too long for one note (about 16 KB) aren't sent.
-Arko says how short to make them, and the questions stay open with what you typed in the panel.
+The agent identifies each question by an ID unique to the session (`q1`, `q2`, ...). You don't
+see these IDs. Each time you submit answers, the agent receives one note. For an idle agent the
+note starts a turn just like a worker's report. A waiting agent gets a notification that you
+replied, then the note. In Claude Code, the agent starts waiting only at the end of its turn and
+skips questions whose answers it has already read.
+
+The note includes a short excerpt of each question and your full answers. If they won't fit in
+one note (about 16 KB), Arko doesn't send them. It tells you how much to shorten them and keeps
+the questions open with your answers in the panel.
 
 ```
 The user answered q3 and q4.
@@ -64,28 +75,29 @@ q4 Push now? You decide (you said you'd assume: not yet)
 Still open: q5.
 ```
 
-A message you send with the questions attached starts with "(This message answers q3 and q4.)".
-Any other message ends with the questions still open, "(Still open: q5.)". An agent that waits for
-an answer hears that you sent a message instead and that the questions stay open, and the message
-follows. "Not now" tells the agent "The user dismissed q5." A message sent as the answer that isn't
-one, such as a new request, leaves the question unanswered. The agent replies to it, repeats the
-question in the same words, and reminds you that it is still waiting for your answer. A resumed
-session's transcript shows your messages as you wrote them.
+A message with questions attached starts with "(This message answers q3 and q4.)". Other
+messages end with a list of open questions, for example "(Still open: q5.)". If the agent is
+waiting for an answer, Arko first tells it you sent an ordinary message and the questions remain
+open. The message follows. "Not now" tells the agent "The user dismissed q5."
 
-The session keeps its questions in its folder (`questions.json`), with the answers the agent hasn't
-read yet, so open questions are open again when you resume it, and an answer given before you quit
-reaches the agent with its next turn. After a handover or a compaction the agent is reminded of the
-questions still open.
+If you attach a question but send a new request instead of an answer, the question stays
+unanswered. The agent replies, repeats the question in the same words, and reminds you it's
+waiting for an answer. When you resume, the transcript shows your messages as you wrote them.
 
-Workers ask the agent that started them, not you, with the same ids, suggested answers and defaults.
+Arko saves questions and unread answers in `questions.json` in the session folder. Open
+questions remain open when you resume. Answers you sent before quitting reach the agent on its
+next turn. After a handover or compaction, Arko reminds the agent about open questions.
+
+Workers ask the agent that started them rather than asking you. They use the same IDs, suggested
+answers, and defaults.
 
 ## The web page and apps
 
-The web page's status (`Reading::questions`) lists the open questions with their ids, numbers,
-suggested answers, `multiple`, default and state, and each ask's feed item (`Item::questions`) has
-all of its questions, updated as they change. `Activity::question` is the card the agent waits on,
-if any. A question with `multiple` shows "Choose any" (`arko::questions::CHOOSE_ANY`), muted, right
-after its text.
+The web page's status (`Reading::questions`) lists open questions with their IDs, numbers,
+suggested answers, `multiple`, defaults, and states. The feed item for each `ask_user` call
+(`Item::questions`) includes all its questions and updates as they change. `Activity::question`
+holds the card the agent is waiting on, if any. For `multiple` questions, the muted label
+"Choose any" (`arko::questions::CHOOSE_ANY`) appears immediately after the text.
 
 | Request | Body |
 |---|---|
@@ -93,15 +105,17 @@ after its text.
 | `POST /api/questions/dismiss` | `{"ids": ["q5"]}` |
 | `POST /api/message` | `{"text": "...", "answers": ["q3", "q4"]}` answers them in a message, and without `answers` it answers none |
 
-Each answers with the session's verdict (`arko::Verdict`) as JSON. Answers and dismissals are
-refused as `not_open` when none of their questions is open, and when only some were, the others are
-in the verdict's `partial.dropped`. An answer names every question its panel shows, an unanswered
-one by its id alone (`{"id": "q6"}`), and one with nothing filled in gets a 400. Answers, or a
-message that answers questions, must fit in one note for the agent (16 KB,
-`arko::questions::MAX_ANSWER_NOTE_BYTES`, with each question named by a short excerpt). Longer ones
-are refused as `too_long`, with words that say how short to make them ("Your answer is too long to
-send. Shorten it to 15 KB."), and nothing is settled, so the questions stay open and a page keeps
-what was typed.
+Each request returns the session verdict (`arko::Verdict`) in JSON. Arko refuses answers and
+dismissals with `not_open` when none of the questions are open. If only some are open,
+`partial.dropped` lists the rest.
 
-An app does the same with `Input::AnswerQuestions`, `Input::DismissQuestions` and
-`Message::answers`, and `Seam::send` gives it the verdict. The types are in `arko::questions`.
+An answer must list every question shown in the panel. Include just the ID for unanswered
+questions (`{"id": "q6"}`). If you leave all answers blank, the server returns HTTP 400.
+
+Answers and messages that answer questions must fit in a single note to the agent (16 KB,
+`arko::questions::MAX_ANSWER_NOTE_BYTES`). This includes a short excerpt of each question. If
+the note is too long, Arko refuses it with `too_long` and a message like "Your answer is too
+long to send. Shorten it to 15 KB." All questions stay open and the page keeps what you typed.
+
+Apps use `Input::AnswerQuestions`, `Input::DismissQuestions`, and `Message::answers`.
+`Seam::send` returns the verdict. The types are in `arko::questions`.

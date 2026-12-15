@@ -984,7 +984,7 @@ fn the_instructions_name_profiles_and_only_short_known_models() {
     );
 }
 
-/// The basis of a session with the skills alpha, beta and gamma, one for the
+/// The basis of a session with the skills alpha, beta, and gamma, one for the
 /// main agent alone (`private`), and the MCP servers github and sentry.
 fn with_skills(temp: &std::path::Path) -> Basis {
     let folder = temp.join("skills");
@@ -1076,7 +1076,7 @@ fn start_under(
     )
 }
 
-/// Names come as text with commas, a JSON array of text or `none`, and a
+/// Names come as text with commas, a JSON array of text, or `none`, and a
 /// call may send the array as a list.
 #[test]
 fn skills_and_servers_take_commas_a_json_array_or_none() {
@@ -1451,10 +1451,10 @@ fn levels_are_counted_one_or_many() {
     assert_eq!(levels(2), "2 levels");
 }
 
-/// A worker keeps the built-in skills that load automatically on its own
-/// model, chosen when it starts: one on a model the start or a profile picks
-/// gets that model's list over the registered worker's, also as a start after a
-/// change of the choice. Only skills the session gives are in it.
+/// Checks that workers use the automatic skills for the model chosen at
+/// startup, whether the call or a profile chose it. This overrides the
+/// registered worker's list. New workers pick up setting changes. Only
+/// skills available in the session qualify.
 #[test]
 fn a_worker_loads_the_built_in_skills_chosen_for_its_own_model() {
     let temp = tempfile::tempdir().unwrap();
@@ -1504,8 +1504,8 @@ fn a_worker_loads_the_built_in_skills_chosen_for_its_own_model() {
     WorkerSetup::of(&registered).apply(&mut config);
     assert_eq!(skills(&config), ["ui-taste"]);
 
-    // A start after the choice changed gets the new one; prose turned off
-    // is left out.
+    // New workers use the updated setting and omit the disabled prose
+    // skill.
     let (load, _) = crate::skill_load::LoadSettings::parse(
         r#"{"prose": {"load": "auto"}, "worker-choice": {"load": "auto"}}"#,
     );

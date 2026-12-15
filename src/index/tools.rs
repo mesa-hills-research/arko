@@ -375,7 +375,7 @@ pub(crate) fn parse_search(
     })
 }
 
-/// `code`, `docs` or `auto` (None).
+/// `code`, `docs`, or `auto` (None).
 pub(crate) fn parse_kind(text: Option<&str>) -> Result<Option<Kind>, String> {
     match text.map(str::trim).filter(|text| !text.is_empty()) {
         None => Ok(None),
@@ -669,12 +669,12 @@ fn search_header(query: &str, searched: &[String], output: &SearchOutput) -> Str
     format!("{count} from {names}:")
 }
 
-/// The hits of a search's result, as [`format_search_detail`] writes it,
-/// for a person: its first line ("6 results from arko (code, hybrid)"),
-/// then each result's header ("src/engine.rs:96-105 · fn branched", also
-/// for results grouped by file) without the notes the agent reads (where the
-/// rest of a definition is, the lines that matched). `None` when it found
-/// nothing.
+/// Returns the search summary and result headers from
+/// [`format_search_detail`] for display. Includes the first line (“6
+/// results from arko (code, hybrid)”) and each heading
+/// (“src/engine.rs:96-105 · fn branched”), including file groups. Omits
+/// agent notes on matching lines and where a definition continues. Returns
+/// `None` if there are no hits.
 pub fn read_search_hits(output: &str) -> Option<Vec<String>> {
     let mut lines = output.lines();
     let first = lines.next()?;
@@ -947,9 +947,9 @@ pub(super) fn next_note(output: &SearchOutput, command: bool) -> Option<String> 
 }
 
 /// `text` as one word of a POSIX shell command or a PowerShell one, in single
-/// quotes. Nothing inside single quotes is changed, run or split, except
+/// quotes. Nothing inside single quotes is changed, run, or split, except
 /// their delimiters, which are written as the shell takes them literally. In
-/// POSIX sh a single quote ends the quotes, is escaped and begins them again.
+/// POSIX sh a single quote ends the quotes, is escaped, and begins them again.
 /// In PowerShell every one of [`SINGLE_QUOTES`] is doubled. A cursor holds
 /// none of them, so the word for a cursor holds no delimiter but its own
 /// wrapping quotes. Other shells, such as cmd.exe, are not covered.
@@ -995,9 +995,9 @@ pub fn format_status(reports: &[IndexReport], spent: Option<(u64, f64)>) -> Stri
     format_status_output(&output, spent)
 }
 
-/// Formats a scoped `StatusOutput`: expiring-soon warning line on top,
-/// worktree indexes indented under their main index, lifetime, last search,
-/// disk size, health flags, and hidden-index count.
+/// Formats a scoped `StatusOutput` with expiration warnings first and
+/// worktree indexes under their main index. Includes lifetime, last search,
+/// disk use, health flags, and the number of hidden indexes.
 pub fn format_status_output(output: &StatusOutput, spent: Option<(u64, f64)>) -> String {
     let mut out = String::new();
     let reports = &output.reports;

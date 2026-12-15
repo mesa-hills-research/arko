@@ -202,7 +202,7 @@ mod tests {
         Some((above, below, at + 1 + below))
     }
 
-    /// The sizes the full-screen view is used at. They are 60, 80 and 120 columns,
+    /// The sizes the full-screen view is used at. They are 60, 80, and 120 columns,
     /// and a short terminal of 12 rows.
     const SIZES: [(u16, u16); 5] = [(60, 24), (80, 24), (120, 24), (80, 12), (60, 12)];
 
@@ -439,14 +439,14 @@ mod tests {
         app
     }
 
-    /// Whatever starts the turn (a worker's report, a job or a monitor, the
-    /// user's answers, the notes they typed, a model switch), and whatever
-    /// comes in before the agent's own output (a worker's calls, a queued
-    /// worker's card, a worker's warning), the line is spaced as a line of
-    /// work below what's above it: a blank row after the user's message, a
-    /// note or a reply, none after a notice, a worker's line or its calls.
-    /// None comes below it, before the chip, the panel, the menu or the
-    /// status line's rule. The notes the user typed wait above it.
+    /// Check spacing around Working for turns started by worker reports,
+    /// jobs, monitors, answers, typed notes, and model switches. Worker
+    /// calls, queued worker cards, and worker warnings may arrive before
+    /// agent output. Pending notes stay above Working.
+    ///
+    /// Leave a blank row after a user message, note, or reply but not after
+    /// a notice, worker line, or call. Leave no gap below Working before
+    /// the chip, panel, menu, or status divider.
     #[test]
     fn a_turn_that_starts_by_itself_spaces_the_line_by_what_is_above_it() {
         let (width, height) = (80, 30);

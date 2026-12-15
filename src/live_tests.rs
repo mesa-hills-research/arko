@@ -1101,7 +1101,7 @@ impl Tool for Big {
 /// How a turn on the ChatGPT login goes when its first call returns
 /// `bytes` of text at 240k tokens of input, 10k under the handover size, giving
 /// whether it ends answered, how many requests the backend refused for
-/// their size, the page's notices, the handovers, the reply and the
+/// their size, the page's notices, the handovers, the reply, and the
 /// requests' bodies. The mock backend counts a request's tokens as 240k
 /// for the first one plus 3 bytes a token for what was added since, and
 /// refuses one over 272k, as the ChatGPT backend does.

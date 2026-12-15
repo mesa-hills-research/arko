@@ -1,41 +1,44 @@
 # OpenRouter
 
-`openrouter:<slug>` names any model OpenRouter serves, such as `openrouter:moonshotai/kimi-k3`.
-Arko keeps the models you pick and lists them in `/model`'s OpenRouter group, with their context
-size and prices. The row at the end of the group opens every model OpenRouter lists that takes tool
-calls, which the agents need. Type to filter by name or slug, and Enter chooses. `/model openrouter:`
-and a few letters completes slugs from the same list.
+Use `openrouter:<slug>` for any model OpenRouter serves, for example
+`openrouter:moonshotai/kimi-k3`. The OpenRouter group in `/model` lists the models you've chosen
+along with their context sizes and prices.
 
-OpenRouter's list is read without a key, kept in memory for ten minutes and fetched again when it is
-older. It never delays a request to a model.
+Open the last row in the group to see all models that support tool calls. Agents need this
+support. Type to filter by name or slug and press Enter to choose a model. For slug completion
+from the same list, type `/model openrouter:` followed by a few letters.
+
+Arko fetches the list without an API key and caches it in memory for ten minutes before fetching
+it again. The fetch never delays a model request.
 
 ## Settings
 
-`/openrouter` opens a menu in the full-screen view. Anywhere else it says the settings, and these
-words change them.
+`/openrouter` opens a menu in the full-screen view and shows the current settings elsewhere. Use
+these commands to change them:
 
 | Command | Setting |
 |---|---|
-| `/openrouter zdr on\|off` | Only providers that keep no data. Fewer models offer it, and the list shows only those. |
-| `/openrouter data-collection allow\|deny` | Only providers that don't collect your prompts. Zero data retention covers it. |
-| `/openrouter region any\|us\|eu\|us-or-eu` | Keeps requests in a region. US or EU sends each model to the US when OpenRouter offers it there, and to the EU otherwise. |
+| `/openrouter zdr on\|off` | With zero data retention on, only providers that retain no data can serve requests. Fewer models offer it and only those appear in the list. |
+| `/openrouter data-collection allow\|deny` | `deny` excludes providers that collect your prompts. Zero data retention already excludes them. |
+| `/openrouter region any\|us\|eu\|us-or-eu` | Restricts requests to a region. `us-or-eu` uses the US if the model is available there and the EU otherwise. |
 | `/openrouter sort default\|price\|throughput\|latency` | How OpenRouter orders the providers. |
 | `/openrouter precision any\|fp8\|bf16` | The least precise weights a provider may serve. |
 | `/openrouter only SLUGS\|none` | The only providers that may serve a request, such as `anthropic, google-vertex`. |
 | `/openrouter ignore SLUGS\|none` | Providers that never serve a request. |
 | `/openrouter refresh` | Fetches the list of models again. |
 
-A region needs OpenRouter's Business or Enterprise plan, and fewer models are offered in one. The
-privacy settings of your OpenRouter account apply too, and these settings only tighten them.
+Regional routing requires an OpenRouter Business or Enterprise plan and limits the choice of
+models. Your OpenRouter account's privacy settings still apply. Arko's settings can only make
+them stricter.
 
-Open sessions use a change from their next request, in the terminal and in an app. Another Arko
-process reads it when its next session starts. A session that can't read the file doesn't start on
-an OpenRouter model, and a folder on a file system that can't lock files can't have the settings
-changed.
+In the terminal and in apps, changes take effect on each open session's next request. Other Arko
+processes read the settings when they start their next session. Arko can't start a session on an
+OpenRouter model if it can't read the file. Changing settings requires a file system that
+supports file locks.
 
 ## The file
 
-The settings are `openrouter.json` in Arko's folder.
+Arko saves these settings in `openrouter.json` in its own folder.
 
 ```json
 {
@@ -54,7 +57,9 @@ The settings are `openrouter.json` in Arko's folder.
 ```
 
 `provider` is OpenRouter's [provider routing object](https://openrouter.ai/docs/guides/routing/provider-selection).
-The menu and the words change `zdr`, `data_collection`, `sort`, `quantizations`, `only` and `ignore`.
-Other fields, such as `max_price` or `allow_fallbacks`, work when written by hand, and Arko keeps
-them. `recent` lists the models picked, newest first and at most eight, with what OpenRouter said of
-each when it was picked. A slug alone is enough.
+The menu and commands change `zdr`, `data_collection`, `sort`, `quantizations`, `only`, and
+`ignore`. Arko also uses and preserves fields you add by hand, including `max_price` and
+`allow_fallbacks`.
+
+`recent` lists up to eight models, newest first. Each entry includes the details OpenRouter
+reported when you chose the model. An entry can also be just the slug.

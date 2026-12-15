@@ -162,7 +162,7 @@ fn choices(answers: &ApprovalAnswers) -> Vec<(&str, bool, bool)> {
 }
 
 /// Several requests show a row each, with a box all start checked, the
-/// kind, the name, the scope and a short summary in columns, under a
+/// kind, the name, the scope, and a short summary in columns, under a
 /// heading that counts them. Unfocused, the heading says how to answer,
 /// and the status line says approval waits.
 #[test]
@@ -685,7 +685,7 @@ fn one_request_is_one_row_with_approve_and_reject() {
 }
 
 /// V opens a row's details in place, under it, with a profile's model, its
-/// description and its instructions in a box, which PgDn scrolls.
+/// description, and its instructions in a box, which PgDn scrolls.
 #[test]
 fn v_opens_the_details_in_place() {
     let instructions = (1..=20)
@@ -727,7 +727,7 @@ fn v_opens_the_details_in_place() {
 }
 
 /// A server's details give its command as code and the warning, and a
-/// worker billed per token its price, the day's spend and the option that
+/// worker billed per token its price, the day's spend, and the option that
 /// allows its model for the session, which O turns on and Approve covers.
 #[test]
 fn a_rows_option_goes_with_its_approval() {

@@ -1,11 +1,11 @@
-//! The notes the user sent during a turn that the agent never got to read.
-//! Each goes with the user's next message in its conversation as the agent
-//! would have read it, its images too. The images are saved as files in
-//! the session's folder, so a conversation's record keeps their paths, not
-//! their bytes, and they outlast a restart. Saving, loading and clearing
-//! open the images folder below the session's folder as a [`Folder`], so
-//! nothing there is written, read or deleted through a link, and a saved
-//! path is read only by its name, from that folder.
+//! Notes the agent didn't read during a turn accompany the next user
+//! message in that conversation, including images. Arko stores image files
+//! in the session folder so they survive restarts. The conversation record
+//! holds paths rather than bytes.
+//!
+//! Saving, loading, and clearing use an open [`Folder`] below the session
+//! folder. Arko reads saved paths by filename only from that folder and
+//! never follows links to read, write, or delete an image.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ const EXTENSIONS: [(&str, &str); 5] = [
 ];
 
 /// The images folder of the session's folder `session`, opened without
-/// following a link there, the one way saving, loading and clearing reach
+/// following a link there, the one way saving, loading, and clearing reach
 /// it. With `make`, one that isn't there is made, else it's `None`.
 fn images(session: &Path, make: bool) -> Result<Option<Folder>, String> {
     let session = Folder::base(session).map_err(|error| error.to_string())?;

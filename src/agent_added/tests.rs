@@ -25,7 +25,7 @@ fn server(file: &Path, name: &str) -> ServerRecord {
     }
 }
 
-/// Skills and servers are recorded, found, replaced and forgotten, and the
+/// Skills and servers are recorded, found, replaced, and forgotten, and the
 /// file reads as the design shows it.
 #[test]
 fn skills_and_servers_are_recorded_and_forgotten() {

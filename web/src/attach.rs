@@ -1,4 +1,4 @@
-//! Files attached to the message box. The Attach button, a paste of files
+//! Files attached to the message box. The Attach button, a paste of files,
 //! and a drop add them, each as a chip above the box with its upload, one
 //! file at a time. An upload that breaks off goes on from what Arko holds,
 //! after a wait that grows, and at once when the page shows again. While
@@ -115,7 +115,7 @@ fn chip_signals(
     })
 }
 
-/// A request of a chip's upload, which removing the chip, a change of feed
+/// A request of a chip's upload, which removing the chip, a change of feed,
 /// or the page showing again can stop.
 struct Attempt {
     stop: Box<dyn Fn()>,
@@ -749,9 +749,9 @@ pub fn feed_changed() {
     }
 }
 
-/// Of `chips`, those whose uploads another Arko than the feed `now`'s took:
-/// those whose files `has_file` says the page has, to upload again, and the
-/// others, to remove.
+/// Chips uploaded to an Arko instance other than the one serving feed
+/// `now`. Upload them again if `has_file` confirms the page still has their
+/// files. Remove the rest.
 fn moved_chips(chips: &[Chip], now: u64, has_file: impl Fn(u64) -> bool) -> (Vec<u64>, Vec<u64>) {
     chips
         .iter()

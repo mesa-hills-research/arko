@@ -1,20 +1,15 @@
-//! A row's line fitted to its width before the browser paints it, by the
-//! rule every client follows ([`quiet::fit`]). The page measures the room a
-//! call line leaves for its words and what follows them, and the width of
-//! what it draws there, in pixels. The row then draws its words cut where a
-//! word ends and the parts after them whole or not at all, as the terminal
-//! does in its cells.
+//! The page uses [`quiet::fit`] like other clients. It measures both the
+//! available space and the text in pixels rather than terminal cells. It
+//! truncates text at word boundaries and shows each trailing part in full
+//! or not at all.
 //!
-//! A line is its grapheme clusters, so a cut never splits one. Printable
-//! ASCII takes the call lines' monospaced font's advance (`ch`). Anything
-//! else (an accent, a wide character, an emoji, another script, a glyph the
-//! font draws from a fallback) is measured as the browser draws it, and a
-//! text that holds any is measured whole, since shaping across clusters can
-//! change their advances.
+//! Never split a grapheme cluster. Printable ASCII uses the monospace
+//! font's character width (`ch`). For text with accents, wide characters,
+//! emoji, other scripts, or fallback glyphs, measure the entire string in
+//! the browser. Shaping across clusters can change their widths.
 //!
-//! The room is measured in the task that drew or changed the line, after
-//! the browser lays it out and before it paints, so no frame shows a line
-//! that doesn't fit and then the line fitted.
+//! Measure in the task that drew or changed the line, after layout but
+//! before paint. This prevents a frame with text that doesn't fit.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -98,7 +93,7 @@ pub struct Fitted {
 
 /// `words` and the parts after them (`parts`, the room each takes with the
 /// gap and dot before it, and the columns the words keep before it gives
-/// way, [`quiet::WORDS_KEEP`], [`quiet::WORDS_KEEP_RUNNING`] or
+/// way, [`quiet::WORDS_KEEP`], [`quiet::WORDS_KEEP_RUNNING`], or
 /// [`quiet::WORDS_KEEP_LIVE`]) fitted to
 /// `room` pixels, where `fixed` is the width of what never gives way among
 /// them (a call's ✓ or ✗).
@@ -160,7 +155,7 @@ pub struct FittedFile {
 }
 
 /// A file tool's line fitted to `room` pixels by [`quiet::file_fit`], from
-/// its `lead`, `folders` and `name`, the width of what never gives way
+/// its `lead`, `folders`, and `name`, the width of what never gives way
 /// after them (`fixed`, its ✓ or ✗ with its dot) and of its outcome's words
 /// (`outcome`, none without them). Folders that don't fit show from where
 /// a folder starts, after "…/", and a name that doesn't fit is cut at its
@@ -308,8 +303,9 @@ fn draw_width(font: &str, text: &str) -> f64 {
     })
 }
 
-/// The width of `text` in tests, where no browser draws it: 8 px a cluster,
-/// 16 for one past U+2E80 (CJK, emoji).
+/// Estimates text width in tests without a browser. Uses 8 px per grapheme
+/// cluster or 16 px if its first character is U+2E80 or higher (including
+/// CJK and most emoji).
 #[cfg(test)]
 fn draw_width(_font: &str, text: &str) -> f64 {
     text.graphemes(true)
@@ -375,7 +371,7 @@ fn room(line: &web_sys::Element) -> Option<Room> {
 
 /// The room of the call line `line` holds ([`Room`]), kept up to date before
 /// the browser paints, whenever `track` reads something new, the
-/// transcript's width changes or the fonts load. `None` until it's
+/// transcript's width changes, or the fonts load. `None` until it's
 /// measured.
 pub fn watch(
     line: NodeRef<leptos::html::Span>,
@@ -657,7 +653,7 @@ mod tests {
         let words = "Ran (git worktree list | grep -q row-m0-render || git worktree add -q --detach ../wt/row-m0-render 4f7a2c1e) && git worktree list | grep row-m0-render in demo_kit";
         let fitted = line(words, 0.0, &[], 40.0 * 8.0, M);
         assert_eq!(fitted.words, "Ran (git worktree list | grep -q…");
-        // (The widest word, a space and the ellipsis.)
+        // (The widest word, a space, and the ellipsis.)
         let most = "../wt/row-m0-render".len() + 2;
         let mut last = 0;
         for columns in 8..words.len() {

@@ -1,4 +1,4 @@
-//! The prompt cache's timer, as the full-screen terminal view, the web page
+//! The prompt cache's timer, as the full-screen terminal view, the web page,
 //! and apps show it, worked out from a session's [`CacheStatus`] and the
 //! time, so each says the same words.
 //!
@@ -41,29 +41,31 @@ pub enum CacheTimer {
 /// The last minute, when the timer warns (in milliseconds).
 pub const WARNING_MS: i64 = 60_000;
 
-/// How long before the cache lapses an early reminder comes (in
-/// milliseconds), for caches that last [`EARLY_FROM_LIFETIME`] or more.
+/// Time in milliseconds from the early reminder to expiry. Only caches
+/// that last at least [`EARLY_FROM_LIFETIME`] get this reminder.
 pub const EARLY_MS: i64 = 5 * 60_000;
 
-/// How long before it lapses the last reminder comes (in milliseconds).
+/// Time in milliseconds from the final reminder to expiry.
 pub const FINAL_MS: i64 = 60_000;
 
 /// Caches that last less than this get only the last reminder.
 pub const EARLY_FROM_LIFETIME: Duration = Duration::from_secs(15 * 60);
 
-/// Whether the session's requests keep its prompt cache warm now, which is
-/// while a turn runs and isn't waiting for the user's answer to a question.
+/// Returns whether requests are keeping the cache warm. A turn has to
+/// be running without waiting for the user to answer a question.
 pub fn requests_run(activity: &Activity) -> bool {
     activity.working && activity.question.is_none()
 }
 
 impl CacheTimer {
-    /// The timer for `cache` at `now`, hidden (`None`) while requests run
-    /// (each one refreshes the cache, see [`requests_run`]) and where its
-    /// lifetime or its last use isn't known. The time left is never more
-    /// than the lifetime, whatever the clock did. While keep-warm's next
-    /// refresh comes before the cache lapses, it is
-    /// [`KeptWarm`](Self::KeptWarm).
+    /// Returns the timer for `cache` at `now`. Each request refreshes the
+    /// cache, so the timer stays hidden (`None`) while requests run (see
+    /// [`requests_run`]). It also stays hidden if the cache lifetime or
+    /// time of last use is unknown.
+    ///
+    /// A clock change can't extend the remaining time beyond the cache
+    /// lifetime. If keep-warm will refresh the cache before it expires,
+    /// the timer shows [`KeptWarm`](Self::KeptWarm).
     pub fn of(cache: &CacheStatus, requests_run: bool, now: i64) -> Option<Self> {
         if requests_run {
             return None;
@@ -87,12 +89,11 @@ impl CacheTimer {
         })
     }
 
-    /// "cache 3:12", "cache expired", "cache warm until 07:00", "cache warm,
-    /// 9 refreshes left".
+    /// Returns the timer label, for example "cache 3:12", "cache expired",
+    /// "cache warm until 07:00", or "cache warm, 9 refreshes left".
     pub fn label(self) -> String {
         match self {
-            // The minutes and seconds left, counted up to the next second, so
-            // the timer reads 0:01 until the moment it lapses.
+            // Round up so the timer shows 0:01 until the cache expires.
             CacheTimer::Counting { left } => format!("cache {}", clock(left + 999)),
             CacheTimer::Expired => "cache expired".to_string(),
             CacheTimer::KeptWarm {
@@ -105,7 +106,7 @@ impl CacheTimer {
         }
     }
 
-    /// In its last minute.
+    /// Returns whether the countdown is in its last minute.
     pub fn warns(self) -> bool {
         matches!(self, CacheTimer::Counting { left } if left <= WARNING_MS)
     }
@@ -226,8 +227,9 @@ pub fn refresh_each(cache: &CacheStatus) -> Option<String> {
     }
 }
 
-/// What a reminder says the two choices cost, such as "Refresh ≈ $0.04 ·
-/// Letting it expire re-caches ≈ $0.90". On a plan, it counts tokens.
+/// Formats the available cost estimates for the reminder, for example
+/// "Refresh ≈ $0.04 · Letting it expire re-caches ≈ $0.90". Uses token
+/// counts on a plan.
 pub fn refresh_choices(cache: &CacheStatus) -> String {
     match (cache.refresh_cost, cache.miss_cost) {
         (Some(refresh), Some(miss)) => format!(
@@ -249,8 +251,8 @@ pub fn refresh_choices(cache: &CacheStatus) -> String {
     }
 }
 
-/// What letting the cache lapse costs, such as "Letting it expire re-caches
-/// ≈ $0.90". On a plan, it counts tokens.
+/// Formats the cost of letting the cache expire, for example "Letting it
+/// expire re-caches ≈ $0.90". Uses token counts on a plan.
 pub fn expiry_cost(cache: &CacheStatus) -> Option<String> {
     match (cache.miss_cost, cache.tokens, cache.on_plan) {
         (Some(miss), _, _) => Some(format!("Letting it expire re-caches ≈ {}", dollars(miss))),
@@ -266,8 +268,8 @@ pub fn expiry_cost(cache: &CacheStatus) -> Option<String> {
     }
 }
 
-/// What a reminder says while a question waits. Answering keeps the cache
-/// warm, and it says what letting the cache lapse costs.
+/// Explains that answering a pending question keeps the cache warm.
+/// Includes the cost of letting it expire if known.
 pub fn answer_choices(cache: &CacheStatus) -> String {
     let mut text = "Answering before then keeps it warm".to_string();
     if let Some(expiry) = expiry_cost(cache) {
@@ -277,9 +279,9 @@ pub fn answer_choices(cache: &CacheStatus) -> String {
     text
 }
 
-/// A reminder's headline, `left` milliseconds before the cache lapses, such
-/// as "The prompt cache expires in 5 minutes" or "The prompt cache expires in
-/// a minute".
+/// Formats the reminder headline with `left` milliseconds until expiry.
+/// Rounds up to whole minutes, as in "The prompt cache expires in 5
+/// minutes" or "The prompt cache expires in a minute".
 pub fn headline(left: i64) -> String {
     match (left.max(0) + 59_999) / 60_000 {
         0 | 1 => "The prompt cache expires in a minute".to_string(),
@@ -287,13 +289,13 @@ pub fn headline(left: i64) -> String {
     }
 }
 
-/// A token count, short, as "820", "8.2k", "142k", "1M".
+/// Abbreviates a token count, for example "820", "8.2k", "142k", or "1M".
 pub(crate) fn token_count(count: usize) -> String {
     protocol::tokens(count as u64)
 }
 
-/// Dollars, to the cent, as "$1.20" or "$4,007.05", and "< $0.01" for less
-/// than a cent.
+/// Formats dollars to the cent, as in "$1.20" or "$4,007.05". Shows
+/// "< $0.01" for positive amounts below half a cent.
 pub(crate) fn dollars(amount: f64) -> String {
     if amount > 0. && amount < 0.005 {
         "< $0.01".to_string()
@@ -302,7 +304,7 @@ pub(crate) fn dollars(amount: f64) -> String {
     }
 }
 
-/// A length of time on a clock, as "0:05", "1:23", "12:00", "1:02:03".
+/// Formats a duration as "0:05", "1:23", "12:00", or "1:02:03".
 fn clock(ms: i64) -> String {
     let seconds = ms.max(0) / 1000;
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);

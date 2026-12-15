@@ -1,9 +1,13 @@
-//! `/worker-models`, `/worker-billing`, `/api-budget`, `/worker-depth`,
-//! `/worker-retry-cap`, `/message-copies` and `/profiles`, covering who chooses the
-//! workers' models, whether they may run on models billed per token and the
-//! day's budget for those, how deep workers go, how many failed requests
-//! stop a worker, whether the agent that started a worker gets a copy of the
-//! user's messages to it, and the worker profiles the user keeps.
+//! Worker settings at the command prompt:
+//!
+//! - `/worker-models` controls who picks the model.
+//! - `/worker-billing` and `/api-budget` control per-token billing and
+//!   daily spending.
+//! - `/worker-depth` limits nesting.
+//! - `/worker-retry-cap` limits failed requests before a worker stops.
+//! - `/message-copies` determines whether the lead gets copies of messages
+//!   the user sends to a worker.
+//! - `/profiles` manages saved worker profiles.
 
 use arko_workflows::notes::{Note, NoteSource};
 
@@ -84,9 +88,9 @@ impl Harness {
         }
     }
 
-    /// `/worker-models`, typed at the prompt, sent from the page or chosen in
+    /// `/worker-models`, typed at the prompt, sent from the page, or chosen in
     /// the settings, says who chooses the workers' models, and with `agent`,
-    /// `profiles` or `session` changes it, at any time. The start hook
+    /// `profiles`, or `session` changes it, at any time. The start hook
     /// enforces it on each start. Before the conversation starts the agents
     /// are built again, since their instructions say what the main agent
     /// may choose. After, the main agent is told in a note.
@@ -163,9 +167,9 @@ impl Harness {
         Ok(sentence)
     }
 
-    /// `/worker-billing`, typed at the prompt, sent from the page or chosen
+    /// `/worker-billing`, typed at the prompt, sent from the page, or chosen
     /// in the settings, says whether workers may run on models billed per
-    /// token, and with `plans`, `ask` or `api` changes it, at any time. The
+    /// token, and with `plans`, `ask`, or `api` changes it, at any time. The
     /// start hook holds each start to it. Before the conversation starts the
     /// agents are built again, since the main agent's instructions say it.
     /// After, the main agent is told in a note.
@@ -234,9 +238,9 @@ impl Harness {
         ))
     }
 
-    /// `/api-budget`, typed at the prompt, sent from the page or chosen in
+    /// `/api-budget`, typed at the prompt, sent from the page, or chosen in
     /// the settings, says the daily API budget and the day's spend, or with
-    /// `off`, `on` or dollars sets it, at any time. The start hook holds each
+    /// `off`, `on`, or dollars sets it, at any time. The start hook holds each
     /// start to it, and the agents aren't told.
     pub(crate) fn api_budget_command(&mut self, argument: &str) {
         let result = self.api_budget_request(argument);
@@ -290,7 +294,7 @@ impl Harness {
         }
     }
 
-    /// `/worker-depth`, typed at the prompt, sent from the page or chosen in
+    /// `/worker-depth`, typed at the prompt, sent from the page, or chosen in
     /// the settings, says how many levels of workers the session allows, or
     /// sets it, from 1 to 4.
     pub(crate) fn worker_depth_command(&mut self, argument: &str) {
@@ -347,9 +351,9 @@ impl Harness {
         ))
     }
 
-    /// `/worker-retry-cap`, typed at the prompt, sent from the page or chosen
+    /// `/worker-retry-cap`, typed at the prompt, sent from the page, or chosen
     /// in the settings, says how many failed model requests in a row stop a
-    /// worker, or with `off`, `on` or a number sets it. Before the
+    /// worker, or with `off`, `on`, or a number sets it. Before the
     /// conversation starts the agents are built again. After it the running
     /// workflow gets the cap, and its running workers have it at their next
     /// failed request.
@@ -451,7 +455,7 @@ impl Harness {
         }
     }
 
-    /// `/message-copies`, typed at the prompt, sent from the page or chosen
+    /// `/message-copies`, typed at the prompt, sent from the page, or chosen
     /// in the settings, says whether the agent that started a worker gets a
     /// copy of the user's messages to it, or with `on` or `off` sets that.
     /// It applies from the next message, and the agents aren't told.
@@ -535,7 +539,7 @@ impl Harness {
         let worker = &self.settings.worker;
         let reasons = providers::resolve_model(&worker.model)
             .map_or(true, |model| !providers::efforts(&model).is_empty());
-        // Each profile is a line with its name, what it runs and where it
+        // Each profile is a line with its name, what it runs, and where it
         // is, and under it what it is for, so a narrow screen wraps only
         // the words.
         struct Row {

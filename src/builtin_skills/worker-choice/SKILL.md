@@ -1,8 +1,8 @@
 ---
 name: worker-choice
 description: >
-  How to choose a worker's model, effort and billing before starting one. Load it before starting
-  a worker or saving a worker profile.
+  How to choose a worker's model, effort, and billing. Load it before starting a worker or saving
+  a worker profile.
 license: MIT
 ---
 
@@ -10,36 +10,35 @@ license: MIT
 
 ## Billing comes first
 
-- Prefer models on the user's plans (Claude Code's `cc:` models, OpenAI models on the ChatGPT
-  login) whenever one can do the job.
-- Use a model billed per token (an API key, OpenRouter, Gemini) only when no plan model will do,
-  following the session's worker billing. When asking the user first, say which model, why no plan
-  model will do, and roughly what it may cost.
-- Before starting many workers, check how much of each plan is left (`worker_options`). When a
-  plan is nearly used up, ask before moving the work to another plan or to the API, and say what
+- Prefer a model on the user's plans whenever one can do the job. These include Claude Code's
+  `cc:` models and OpenAI models on the ChatGPT login.
+- Use a model billed per token (an API key, OpenRouter, Gemini) only if no plan model can do the
+  job. Follow the session's worker billing setting. When asking for approval, name the model,
+  explain why no plan model will do and estimate the cost.
+- Before starting many workers, check the remaining usage on each plan with `worker_options`.
+  If a plan is nearly used up, ask before switching to another plan or the API. Explain what
   waiting for the reset would mean instead.
 
 ## Model
 
-- Open-ended work, such as root causes, designs, new features and anything that needs
-  judgment, goes to the strongest general model the user's plans offer.
-- Bug hunts and bug fixes go to that same strong model, however small the bug looks.
-- Routine, clearly defined changes (change this function to do that, a small interface tweak, a
-  mechanical refactor) and research go to a smaller, cheaper model at a high effort, not to the
-  strong model at a low one.
-- Where quality matters above all, such as reviews of designs, documents that set standards, and
-  the final call when workers disagree, use the best model available.
-- A second opinion or a code review goes to a model from another maker, so its blind spots
-  differ from the author's.
+- Use the strongest general model on the user's plans for open-ended work. This includes finding
+  root causes, designing, adding features, and anything that needs judgment.
+- Use that same strong model to find and fix bugs, however small the bug looks.
+- For research and routine, clearly defined changes, use a smaller, cheaper model at high effort
+  rather than the strong model at low effort. Examples include a specific change to a function,
+  a small interface adjustment, or a mechanical refactor.
+- Use the best model available when quality matters above all. Examples include design reviews,
+  documents that set standards, and the final decision when workers disagree.
+- For a second opinion or a code review, use a model from another maker so its blind spots differ
+  from the author's.
 
 ## Effort
 
-- Run workers at a high effort by default. Lowering it to save time or cost usually costs more in
-  rework.
-- A low effort fits only mechanical one-off work, such as a lookup or a rename across files.
-- Use the maximum effort only when the user asks for it.
+- Use high effort by default. Lowering it to save time or money usually costs more in rework.
+- Reserve low effort for mechanical one-off tasks like a lookup or a rename across files.
+- Use maximum effort only when the user asks for it.
 
 ## Profiles
 
-When several workers share a setup (a model, an effort, standing instructions, their skills and
-servers), save it once as a profile and start them by its name.
+If several workers share a model, effort, standing instructions, skills, and servers, save the
+setup once as a profile. Start each worker by profile name.

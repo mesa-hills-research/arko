@@ -1,28 +1,22 @@
-//! Semantic code and docs search for Arko, built on upstream `arko_index`
-//! (local tree-sitter chunking, `.gitignore` respected) with Voyage embeddings
-//! (`voyage-code-4` for code, `voyage-4` for docs).
+//! Arko searches code and documentation with `arko_index`. It splits files
+//! locally with tree-sitter, respects `.gitignore`, and uses Voyage
+//! embeddings (`voyage-code-4` for code and `voyage-4` for docs). Arko
+//! supplies the data folder and Voyage key directly. This module doesn't
+//! read keys from the environment.
 //!
-//! This module is self-contained. Arko passes in its data folder and the Voyage
-//! key, and nothing here reads the process environment for keys.
+//! The engine opens [`Indexes`] for the session with `Indexes::open`. Agent
+//! tools share it through [`Indexes::tools`] (see [`TOOL_NAMES`]).
+//! Interactive sessions watch monitored indexes related to the workspace.
+//! The banner shows `indexes.summary()` and `/cost` includes embedding
+//! costs from [`Indexes::spent`]. [`Indexes::shutdown`] stops the
+//! background threads. The `arko index` commands use [`IndexCommand`] and
+//! [`run_command`].
 //!
-//! Entry points:
-//! - [`Indexes`] is one per Arko process (`Indexes::open`), shared by the agent
-//!   tools ([`Indexes::tools`], named in [`TOOL_NAMES`]). It watches monitored
-//!   indexes related to the workspace while Arko runs, counts embedding spend
-//!   ([`Indexes::spent`]) and stops its threads in [`Indexes::shutdown`].
-//! - [`IndexCommand`] + [`run_command`] are the `arko index ...` subcommands.
-//!
-//! Wiring (Arko's main.rs), in an interactive session, once the workspace and
-//! data folder are known, `let indexes = index::Indexes::open(&data_root,
-//! &workspace, voyage_key, !one_shot)?;`, add `indexes.tools()` to the agent's
-//! tools, show `indexes.summary()` in the banner and `indexes.spent()` in
-//! `/cost`, and `indexes.shutdown().await` before returning. `arko index ...`
-//! runs `index::run_command(cmd, &data_root, voyage_key).await`.
-//!
-//! For storage, `<data root>/indexes/<slug>-<kind>-<hash>/` holds `index.json` (the
-//! manifest), `state/` (the arko_index state) and the watcher state (`watch2/`
-//! for inotify on Linux, `watch/` for the polling watcher). Indexes are shared by
-//! all Arko processes, and the one that holds an index's watch lock keeps it current.
+//! Each index lives under `<data root>/indexes/<slug>-<kind>-<hash>/`. It
+//! contains the `index.json` manifest, `state/` for `arko_index`, and
+//! watcher state (`watch2/` for Linux inotify or `watch/` for polling). All
+//! Arko processes share the indexes. The one holding an index's watch lock
+//! keeps it current.
 
 mod census;
 #[cfg(feature = "tui")]

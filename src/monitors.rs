@@ -23,13 +23,13 @@ pub enum Wakes {
     For(u64),
 }
 
-/// The setting's name, as /settings, the web page and what Arko says of it
+/// The setting's name, as /settings, the web page, and what Arko says of it
 /// call it. An app that lists the setting uses it as the label, so every
 /// front end names it the same.
 pub const NAME: &str = "Monitor wakes";
 
 /// The command that sets it, which takes a time such as `30m`, `auto`,
-/// `always` or `off` ([`parse_wakes`] reads it, [`Wakes::command`] writes
+/// `always`, or `off` ([`parse_wakes`] reads it, [`Wakes::command`] writes
 /// it).
 pub const COMMAND: &str = "/monitor-wakes";
 
@@ -57,7 +57,7 @@ impl Wakes {
         }
     }
 
-    /// As `/monitor-wakes` takes it, such as `2h`, `30m`, `auto`, `always`
+    /// As `/monitor-wakes` takes it, such as `2h`, `30m`, `auto`, `always`,
     /// or `off`.
     pub fn shown(self) -> String {
         match self {
@@ -116,7 +116,7 @@ impl Wakes {
     }
 }
 
-/// What a session's settings hold, meaning a text such as `auto`, `2h` or `off`, or
+/// What a session's settings hold, meaning a text such as `auto`, `2h`, or `off`, or
 /// (in sessions saved before `auto`) a number of seconds, 0 for never, or
 /// null for always.
 #[derive(Deserialize)]
@@ -147,7 +147,7 @@ impl From<Wakes> for String {
 }
 
 /// Reads `text` as `/monitor-wakes` takes it, which is a whole number of
-/// seconds, minutes or hours (`90m`, `2h`) up to a day, `auto`, `always`, or
+/// seconds, minutes, or hours (`90m`, `2h`) up to a day, `auto`, `always`, or
 /// `off` (never).
 pub fn parse_wakes(text: &str) -> Result<Wakes, String> {
     let text = text.trim().to_ascii_lowercase();

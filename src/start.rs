@@ -54,7 +54,7 @@ pub(crate) fn background_after_for(options: &Options, saved: u64) -> u64 {
 }
 
 /// The tools a new session's agents are offered, as the options say, else
-/// as ARKO_TOOLS does (classic, both or code), else [`Tools::NEW_SESSION`].
+/// as ARKO_TOOLS does (classic, both, or code), else [`Tools::NEW_SESSION`].
 pub(crate) fn tools_for(options: &Options) -> Result<Tools, String> {
     if let Some(tools) = options.tools {
         return Ok(tools);
@@ -341,7 +341,7 @@ pub(crate) fn new_settings(
     };
     project_from_options(options, &mut settings);
     if settings.mode == crate::session::Mode::Chat {
-        // A chat has no tools, workers or project, and the user reads its
+        // A chat has no tools, workers, or project, and the user reads its
         // replies.
         settings.max_workers = 0;
         settings.text_replies = true;
@@ -366,7 +366,7 @@ pub(crate) fn new_settings(
 /// The shell a new session runs commands in on Windows, meaning --shell, else
 /// ARKO_SHELL, else PowerShell.
 /// Whether a new session's workers may run on models billed per token, as
-/// the options say, else as ARKO_WORKER_BILLING does (`plans`, `ask` or
+/// the options say, else as ARKO_WORKER_BILLING does (`plans`, `ask`, or
 /// `api`), else ask first.
 pub(crate) fn worker_billing_for(options: &Options) -> Result<WorkerBilling, String> {
     if let Some(billing) = options.worker_billing {

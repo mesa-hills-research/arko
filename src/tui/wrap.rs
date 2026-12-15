@@ -90,7 +90,7 @@ impl Wrapped {
     }
 
     /// A surface's edge drawn with `span`, with no text at all, so a copy, a
-    /// double click and a selection's highlight leave it out.
+    /// double click, and a selection's highlight leave it out.
     pub fn edge(span: Span<'static>) -> Self {
         Self {
             bare: true,

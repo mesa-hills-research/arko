@@ -1,63 +1,65 @@
 # ChatGPT logins
 
-Arko signs in to ChatGPT with a Codex `auth.json`. Several logins can take turns, and Arko uses
-them in order.
+Arko signs in to ChatGPT with a Codex `auth.json` file. If you provide several logins, Arko
+tries them in order.
 
 ## Setting them
 
-`ARKO_CODEX_AUTH` names the files, separated as `PATH` is (`:`, and `;` on Windows). One path
-works as it always did. Without it, Arko uses Codex's own login, `$CODEX_HOME/auth.json` or
-`~/.codex/auth.json`. `--codex-auth FILE` names one for a single session.
+Set `ARKO_CODEX_AUTH` to one or more file paths. Use the same separator as `PATH` (`:` on Unix
+and `;` on Windows). For a single session, use `--codex-auth FILE`. By default Arko uses the
+Codex login in `$CODEX_HOME/auth.json` or `~/.codex/auth.json`.
 
-While Arko runs, `/chatgpt` manages the list and saves it in `chatgpt-logins.json` in Arko's
-folder, which `ARKO_CODEX_AUTH` comes before. The file holds only the paths, and the tokens stay in
-Codex's `auth.json`, which Codex and Arko both refresh.
+Use `/chatgpt` during a session to manage the list. Arko saves the paths in
+`chatgpt-logins.json` in Arko's folder. `ARKO_CODEX_AUTH` takes precedence over this file.
+Tokens stay in the Codex `auth.json` files. Both Codex and Arko refresh them.
 
 | Command | What it does |
 |---|---|
-| `/chatgpt` | Lists the logins, which one serves and which are set aside. |
-| `/chatgpt add PATH` | Adds a file after the others. |
-| `/chatgpt remove N` | Removes login N, by its number or its path. |
+| `/chatgpt` | Lists the logins and shows which is active and which are set aside. |
+| `/chatgpt add PATH` | Appends a file to the list. |
+| `/chatgpt remove N` | Removes a login by number or path. |
 | `/chatgpt first N` | Puts login N first. |
 
-`/settings` shows the list. A change is used from the next request of the main agent and the
-workers. The web page lists the logins but changes nothing.
+`/settings` shows the list. Changes take effect on the next request from each agent, including
+workers. The list on the web page is read-only.
 
 ## Taking over
 
-Requests go to the first login. When the backend says it reached its usage limit, or its credits
-or quota ran out, Arko sets it aside and goes on with the next one at once. It comes back to the
-first after the reset. A login with credits left keeps serving on them. When every login is set
-aside, the agents wait for the earliest reset, as they do with one.
+Arko sends requests to the first login. If the backend reports that the login reached its usage
+limit or ran out of credits or quota, Arko sets it aside and immediately switches to the next
+one. It returns to the first after the reset. A login with credits left keeps serving requests
+on those credits. When every login is set aside, the agents wait for the earliest reset, just as
+they do with one login.
 
-A conversation goes on when another login takes over. Each login is sent only the reasoning it
-produced during the run, and the conversation keeps everything. Reasoning saved from an earlier run
-counts as the first login's, so a resumed conversation sends it to the first login, even when a
-second one produced it.
+Switching logins doesn't interrupt the conversation. Arko keeps all reasoning but sends each
+login only the reasoning it produced during the run. When you resume a conversation, Arko treats
+all reasoning from earlier runs as the first login's and sends it to that login, even if another
+one produced it.
 
 ## Credits and usage
 
-The status line, `/cost`, `worker_options` and the web page show the plan usage of the login that
-served last, with its credits when the backend reports them, and how many other logins are set aside.
+The status line, `/cost`, `worker_options`, and the web page show plan usage for the last login
+used. They also show its credits if the backend reports them and the number of other logins set
+aside.
 
-The full-screen status line names the plans when more than one was used. Credits have at most two
-decimals, and billed costs are split into `main` and `workers`. In `/settings`, turn on **API prices**
-to estimate plan-covered calls at API list prices.
+The full-screen status line names each plan if you've used more than one. It shows credits to at
+most two decimal places and splits billed costs into `main` and `workers`. Turn on **API
+prices** in `/settings` to estimate the cost of plan-covered calls at API list prices.
 
 ```text
 Claude 5h: 0% · 7d: 98% · ChatGPT 5h: 12% · 7d: 40% · credits: 12.50 · workers: $8.40
 ```
 
-`/cost`, `worker_options` and the web page keep the longer form.
+`/cost`, `worker_options`, and the web page keep the longer form.
 
 ```text
 ChatGPT plan 5 h 12%, 7 d 82%, credits left 12.50, 1 set aside
 ChatGPT plan 5 h 12%, 7 d 82%, unlimited credits
 ```
 
-It says "has credits" when the backend gives no amount, and nothing about credits when there are
-none. The Claude plan has no credits. It shows its extra usage instead when that is on, with the
-amounts when Claude Code gives them.
+Arko shows "has credits" if the backend reports credits without an amount. It omits credits if
+there are none. The Claude plan has no credits. Instead Arko shows extra usage if enabled and
+includes amounts when Claude Code reports them.
 
 ```text
 Claude plan 5 h 12%, 7 d 71%, extra usage $271.40 of $500.00
@@ -66,42 +68,45 @@ Claude plan 5 h 12%, 7 d 71%, extra usage on
 
 ## Context window
 
-On the ChatGPT login, Arko goes by each OpenAI model's context window in its copy of Codex's model
-catalog, 272k tokens on most models and 500k on GPT-6.2 Sol, GPT-6.1 Sol and GPT-6.1 Terra. The
-window is Arko's own, since requests don't carry one, and GPT-6 Astra took a request of 431,529
-input tokens on the ChatGPT login. `/context-window` raises a model's window as Codex's
-`model_context_window` does, up to the most the catalog allows, which is 872k on GPT-5.6 and GPT-6
-models. A larger size is held to that most. GPT-5.5 and models the catalog lacks keep their window.
+For ChatGPT logins, Arko uses the context window for each OpenAI model in its copy of the Codex
+model catalog. The catalog lists 272k tokens for most models and 500k for GPT-6.2 Sol, GPT-6.1
+Sol, and GPT-6.1 Terra. Arko applies the limit locally. Requests don't specify a window.
+
+Use `/context-window` to raise the limit as you would with `model_context_window` in Codex. Arko
+caps larger values at the catalog maximum (872k tokens for GPT-5.6 and GPT-6 models). The window
+stays fixed for GPT-5.5 and models missing from the catalog.
 
 | Command | What it does |
 |---|---|
-| `/context-window` | Lists the main agent's window and every window raised. |
-| `/context-window MODEL SIZE` | Sets MODEL's window, such as `/context-window gpt-6-astra 600k`. |
-| `/context-window SIZE` | Sets the main agent's. |
-| `/context-window MODEL max` | Sets the most MODEL takes. |
-| `/context-window MODEL default` | Goes back to the catalog's window. |
+| `/context-window` | Lists the main agent's window and all windows you've increased. |
+| `/context-window MODEL SIZE` | Sets the window for MODEL, for example `/context-window gpt-6-astra 600k`. |
+| `/context-window SIZE` | Sets the main agent's window. |
+| `/context-window MODEL max` | Uses the largest window available for MODEL. |
+| `/context-window MODEL default` | Restores the catalog's window. |
 
-The default handover size follows the window, 90% of it less 22k for the report and the step's
-results, so Astra hands over at 762,800 tokens with an 872k window. Agents on their model's default
-size go by it from their next step. `/handover-at` takes up to 95% of the window, and a size set
-with it stays. The overflow guard and the context shown go by the window too.
+The default handover size is 90% of the window minus 22k tokens for the report and the step's
+results. With an 872k window, Astra hands over at 762,800 tokens. Agents using the default size
+adjust on their next step. An explicit size set with `/handover-at` stays in effect. The command
+accepts up to 95% of the window. The overflow guard and context display also use the window.
 
-The windows are kept by model ID in `context-windows.json` in Arko's folder, for every session. The
-session you change one in uses it from its next request, and other open sessions when they open
-again. In the terminal, `/settings` has the main agent's window under Handover.
+Arko saves windows by model ID in `context-windows.json` in its folder. They apply to all
+sessions. The current session uses a change on its next request. Other open sessions use it when
+you reopen them. In the terminal, look under Handover in `/settings` for the main agent's
+window.
 
 ## When a file changes
 
-`codex login` can sign a file in to another account. Arko reads the file again before the next
-request, and once more when a request is rejected as revoked. The login then signs in as the
-account the file holds, and the rejected request is sent again. A file that can't be read, holds no
-login, or holds an account another login already has changes nothing, and the error shows as
-before.
+`codex login` can switch the account associated with a file. Arko rereads the file before the
+next request and again if a request fails because the login was revoked. Arko switches to the
+account in the file and retries the rejected request.
+
+If the file is unreadable, contains no login, or specifies an account already in use by another
+login, Arko keeps the current login and shows the original error.
 
 ## Daybreak
 
 Daybreak is OpenAI's broader access for authorized cybersecurity work on approved ChatGPT logins.
-`/daybreak` lists the default, the models with their own settings and the models that offer
+`/daybreak` lists the default, the models with their own settings, and the models that offer
 Daybreak on the current login. Offers can change and differ between logins.
 
 `/daybreak on` or `/daybreak off` sets the default (off at first). To set one OpenAI model, give
@@ -117,9 +122,9 @@ these commands ask for it there and use the standard treatment on Astra:
 setting stays with that model even if the short name changes. `/daybreak astra default` puts
 Astra back on the default.
 
-The main agent and each worker use their own model's setting. Each request names a program from
-the ones the login's catalog lists for that model, Daybreak Blue where offered (else Daybreak
-Red), or the standard treatment when off.
+The main agent and each worker use their own model's setting. Arko selects a program for each
+request from the model's entry in the login's catalog. When Daybreak is on, Arko prefers
+Daybreak Blue over Daybreak Red. When it's off, Arko requests standard treatment if available.
 
 | The catalog lists for the model | Daybreak on | Daybreak off |
 |---|---|---|
@@ -128,21 +133,24 @@ Red), or the standard treatment when off.
 | Daybreak only | Daybreak | No program |
 | nothing | No program, said once per model | No program |
 
-Arko keeps the settings in `daybreak.json` in its folder. A setting from an older version stays
-as the default. A change applies from the next request in this session and when other sessions
-open again.
+Arko stores the settings in `daybreak.json` in its folder. An older version's setting stays
+the default. A change takes effect on the next request in this session and when other sessions
+reopen.
 
-Arko reads the catalog when a session opens. A request or `/daybreak` reads it again if it's over
-five minutes old or a response says it changed. If the fetch fails or takes over five seconds,
-Arko treats the programs as unknown until the next try. It can still use an earlier catalog to
-ask for the standard treatment, but not for Daybreak.
+Arko reads the catalog when a session opens. On a request or `/daybreak`, Arko refreshes the
+catalog if it's over five minutes old or a response reports a change. If the fetch fails or
+takes more than five seconds, Arko treats the programs as unknown until the next attempt. It can
+still use an earlier catalog for standard treatment but not for Daybreak.
 
 ## In an app
 
-`arko::accounts` has `chatgpt_logins_in`, `add_chatgpt_login`, `remove_chatgpt_login` and
-`first_chatgpt_login` for the list of an Arko folder, `set_chatgpt_login` for a list of one, and
-`clear_chatgpt_login` for Codex's own. `login_changes` tells when a folder's list changes, and the
-sessions open on the folder in the same process use the change at once.
+Use `arko::accounts` to manage logins for an Arko folder:
 
-`remote::PlanStatus` holds each plan's usage as `windows`, `credits`, `set_aside` and `extra_usage`
-beside the `text` line.
+- Use `chatgpt_logins_in`, `add_chatgpt_login`, and `remove_chatgpt_login` to list, add, and
+  remove logins. `first_chatgpt_login` moves a login to the front of the list.
+- `set_chatgpt_login` sets a single login. `clear_chatgpt_login` restores the Codex default.
+- `login_changes` reports changes to the list. Open sessions using that folder in the same
+  process pick up changes immediately.
+
+`remote::PlanStatus` includes `windows`, `credits`, `set_aside`, and `extra_usage` for each plan
+alongside the `text` line.

@@ -1,14 +1,15 @@
-//! A watchdog for a loop that must keep turning, such as the full screen's,
-//! which its clock turns twice a second at least, or for the terminal,
-//! which must take what the full screen writes. A thread of its own,
-//! outside the async runtime, checks every second. When the loop hasn't
-//! turned, or a write hasn't ended, for [`STALL`], it logs once what the
-//! loop was doing (its stage), what its owner adds (who holds the feed's
-//! lock), and what each of the process's threads waits on. It logs again
-//! when the loop turns or the write ends. A turn costs an atomic store, and
-//! a stage an uncontended lock. It writes to the log file with a handle of
-//! its own, so a logger stuck with the rest of the process doesn't keep its
-//! lines out.
+//! The watchdog checks for stalled loops and terminal writes. For example,
+//! the full-screen clock should wake its loop at least twice per second. A
+//! dedicated thread outside the async runtime checks once per second.
+//!
+//! After [`STALL`] without a loop iteration or a write finishing, it logs
+//! the current stage, details from the owner (such as who holds the feed
+//! lock), and what each process thread is waiting for. It logs once per
+//! stall and again on recovery. A separate log file handle lets it write
+//! even if the normal logger stalls.
+//!
+//! Each iteration costs an atomic store. Updating the stage takes an
+//! uncontended lock.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

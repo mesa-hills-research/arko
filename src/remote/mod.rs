@@ -1,18 +1,16 @@
-//! The remote is a web page Arko serves (`--remote`, `/remote`) for
-//! following a session and taking part in it from a browser, such as a
-//! phone's.
+//! Use `--remote` or `/remote` to serve the session as a web page. From a
+//! browser you can follow the main agent's text, tool calls, result
+//! summaries, worker activity, handovers, errors, and session status. You
+//! can also answer questions, stop work, and send messages just as you
+//! would at the terminal prompt.
 //!
-//! The page shows the main agent's work as the terminal does (its text,
-//! calls, results in brief, the workers' activity, handovers and errors)
-//! and the session's status, and it sends messages (with the meaning a
-//! line typed at the prompt has), answers to the agent's questions and
-//! stops. The interface is small. A [`Feed`] takes the workflows' events
-//! (and what Arko says of the turns), and the [`Action`]s the page sends
-//! come out of a channel, which Arko reads as it reads the terminal.
+//! The [`Feed`] receives workflow events and turn updates. Arko reads
+//! [`Action`]s from the page over a channel in the same way it reads
+//! terminal input.
 //!
-//! Access needs a link Arko shows, whose code goes in its fragment, which
-//! browsers don't send. The page trades the code for a session cookie, once
-//! ([`Pairing`]). The page is served without TLS.
+//! Arko serves the page without TLS. The access link contains a one-time
+//! code in its URL fragment. Browsers omit the fragment from the initial
+//! request. The page exchanges the code for a session cookie ([`Pairing`]).
 
 #[cfg(test)]
 pub(crate) mod code_runs;
@@ -325,7 +323,7 @@ pub struct CacheStatus {
     /// session resumed after Arko closed has the time its latest finished
     /// request left, so the cache may have lapsed meanwhile. `None` for a
     /// new conversation, and for one whose cache the session can't vouch for
-    /// (another model, a handover or a compaction since).
+    /// (another model, a handover, or a compaction since).
     pub refreshed_at: Option<i64>,
     /// The conversation's input at its latest request, in tokens, which a
     /// miss writes to the cache again.
@@ -553,10 +551,10 @@ pub struct Models {
     pub workers_effort: String,
     /// The workers follow the main agent's model.
     pub workers_follow: bool,
-    /// The conversation has started, so `/model MODEL` starts a new
-    /// conversation on the model that carries this one over (a switch, which
-    /// a front end may ask before), and `/model worker` changes the workers
-    /// started from now on.
+    /// Whether a conversation has started. If so, `/model MODEL` hands it
+    /// over to a new conversation on the selected model. A front end can
+    /// ask for confirmation first. `/model worker` affects only new
+    /// workers.
     pub started: bool,
     /// The banner's rows for the main agent's model and the workers.
     pub banner_model: String,
@@ -799,7 +797,7 @@ impl Bind {
 }
 
 /// Reads `--remote`'s value, which is nothing (127.0.0.1), a port, an
-/// address or a host name, or an address (or name) and a port.
+/// address, or a host name, or an address (or name) and a port.
 pub fn parse_bind(text: &str) -> Result<Bind, String> {
     let text = text.trim();
     if text.is_empty() {
@@ -992,9 +990,8 @@ pub fn link_names(links: &[Link]) -> String {
     links::names(links)
 }
 
-/// `text` without its terminal escape sequences: its styles (colors and
-/// weights), cursor moves, window titles and links, and the other controls
-/// that start with `ESC`.
+/// Removes terminal escape sequences from `text`, including styles, cursor
+/// moves, window titles, links, and other `ESC` controls.
 pub fn plain(text: &str) -> String {
     let mut plain = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();

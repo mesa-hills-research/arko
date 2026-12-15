@@ -5,66 +5,76 @@
   </picture>
 </h1>
 
-Arko is a general-purpose agent for the terminal. It works in your project with a shell, background
-jobs and file tools, and it can start workers that run in parallel while it carries on, each in the
-working directory or in a git worktree of its own. It runs on Claude, OpenAI, Gemini and OpenRouter
-models, and on your Claude or Google AI plan through Claude Code or Antigravity.
+Arko is a general-purpose agent for the terminal. It uses a shell, background jobs, and file
+tools to work in your project. The main agent can start workers to run tasks in parallel while
+it continues its own work. Each worker runs in the working directory or in its own git worktree.
+
+Arko supports Claude, OpenAI, Gemini, and OpenRouter models. You can also use your Claude plan
+through Claude Code or your Google AI plan through Antigravity.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/mesa-hills-research/arko/master/docs/images/arko-demo-still.png">
   <img src="https://raw.githubusercontent.com/mesa-hills-research/arko/master/docs/images/arko-demo.gif" alt="Arko's lead agent runs a project's tests, starts three workers that fix the three failing modules in parallel, and reports all seven tests passing once their results come back." width="830">
 </picture>
 
-- A full-screen view of the session and its workers, a line prompt (`--repl`), or one prompt and
-  its reply (`-p`)
-- Saved sessions you can continue or resume, with handovers to a fresh conversation as the
-  context fills
-- Another model for the main agent mid-session (`/model`), in a new conversation that starts from
-  the old model's report and a brief of the old conversation, reads the rest as it needs, and keeps
-  the workers running
-- [Questions](docs/questions.md) from the agent, answered in a panel or in a message when you're ready
-- An [approval tray](docs/approvals.md) for what the agent needs your OK for, such as an MCP server,
-  a skill or a worker profile, answered all at once
-- Search indexes of code and docs (`arko index`), kept current while Arko runs
-- [Code mode](docs/code-mode.md) (`--tools both`), where the agent runs JavaScript that calls its
-  tools, in a process of its own with limits on its memory and time, and `--tools code`, where it
-  reaches its file tools, shell and index searches only that way
-- A [web page](docs/web-page.md) for following a session and taking part from a browser, such as
-  a phone's (`--remote`), which a device opens with a link that works once and you let it in
-- [Dictation](docs/dictation.md) into the message box (`/dictate`, Ctrl+R), recognized on your
-  computer
-- Any model on OpenRouter, from a list you can filter, with [routing settings](docs/openrouter.md)
-  for zero data retention, a region and the providers that serve it
-- A model and effort for each worker, which the agent chooses or takes from
-  [worker profiles](docs/worker-profiles.md) you write, and the skills and MCP servers each
-  worker gets ([docs](docs/worker-profiles.md#skills-and-mcp-servers-for-a-worker))
-- Workers that start workers of their own, down to a depth you set
-  ([docs](docs/worker-profiles.md#workers-that-start-workers))
-- Workers on your Claude and ChatGPT plans first, with your OK before one is billed per token,
-  and an optional daily API budget ([docs](docs/worker-profiles.md#worker-billing))
-- [Notes](docs/kept-notes.md) the main agent keeps for itself and its workers, which come back
-  after a handover or a compaction, or when a conversation is resumed
-- [MCP servers](docs/mcp.md) in Claude Code's `.mcp.json` format, reached through one tool so the
-  prompt cache holds, which the agent can add with your OK
-- [Skills](docs/skills.md) from `.agents/skills` or `.claude/skills`, for some models or for the
-  main agent only, which the agent can save with your OK, and three built in (prose for writing,
-  ui-taste for anything a user sees, and worker-choice for choosing a worker's model, effort and
-  billing)
-- What the agent saves in a project goes in a [`.arko` folder](docs/arko-folder.md) that git
-  ignores by default
-- Themes for the full-screen view, and your own in GPUI Kit's format
-- A library for apps with front ends of their own
+## Sessions
+
+- Run Arko in the full-screen view to follow the session and its workers. You can also use a
+  line prompt (`--repl`) or send one prompt and print the reply (`-p`).
+- Continue or resume a saved session. As the context fills, Arko hands the work over to a fresh
+  conversation.
+- Switch the main agent's model mid-session with `/model`. The new conversation starts with the
+  old model's report and a brief of the old conversation. The new model can read the rest as
+  needed. Workers keep running.
+- Answer the agent's [questions](docs/questions.md) in a panel or send a message when you're
+  ready. Use the [approval tray](docs/approvals.md) to respond to several requests at once,
+  including requests for MCP servers, skills, and worker profiles.
+- Join a session from a browser on your phone or another device with `--remote`. Open the [web
+  page](docs/web-page.md) with a one-time link, then approve the device.
+- [Dictate](docs/dictation.md) into the message box with `/dictate` or Ctrl+R. Speech
+  recognition runs on your computer.
+- Choose a theme for the full-screen view or supply your own in GPUI Kit's format.
+
+## Models and workers
+
+- Filter the list of all OpenRouter models and choose one. Use [routing
+  settings](docs/openrouter.md) to choose the region and providers that serve the model or to
+  require zero data retention.
+- The agent chooses a model and effort for each worker or uses your [worker
+  profiles](docs/worker-profiles.md). You can choose [which skills and MCP servers each worker
+  gets](docs/worker-profiles.md#skills-and-mcp-servers-for-a-worker).
+- [Workers can start other workers](docs/worker-profiles.md#workers-that-start-workers) up to a
+  depth you set.
+- Arko uses your Claude and ChatGPT plans first and asks before [billing a worker per
+  token](docs/worker-profiles.md#worker-billing). You can set a daily API budget.
+- The main agent can keep [notes](docs/kept-notes.md) for itself and its workers. Arko restores
+  them after a handover or compaction and when you resume a conversation.
+
+## Tools and skills
+
+- Index code and docs with `arko index`. Arko keeps the indexes up to date while it runs.
+- In [code mode](docs/code-mode.md) (`--tools both`), the agent can call its tools from
+  JavaScript. The code runs in a separate process with time and memory limits. With `--tools
+  code`, the agent can use file tools, the shell, and index searches only through JavaScript.
+- Configure [MCP servers](docs/mcp.md) in Claude Code's `.mcp.json` format or approve servers
+  the agent adds.
+- Load [skills](docs/skills.md) from `.agents/skills` or `.claude/skills`. You can restrict a
+  skill to certain models or to the main agent. The agent can save skills with your approval.
+- Arko includes three skills. `prose` covers writing, `ui-taste` covers anything a user sees,
+  and `worker-choice` covers each worker's model, effort, and billing.
+- The agent saves skills, MCP servers, and worker profiles for a project in a
+  [`.arko` folder](docs/arko-folder.md) that git ignores by default.
 
 ## Install
 
-Arko needs Rust 1.89 or later and a C compiler. Its package on crates.io is `arko-tui`, and the
-command it installs is `arko`.
+Arko needs Rust 1.89 or later and a C compiler. The `arko-tui` package on crates.io installs the
+`arko` command.
 
 ```bash
 cargo install arko-tui
 ```
 
-To build from source, clone the repository and install from the checkout.
+To install from source:
 
 ```bash
 git clone https://github.com/mesa-hills-research/arko.git
@@ -77,42 +87,49 @@ cargo install --path .
 ```bash
 arko                                 # start a session in the current directory
 arko -m sonnet                       # pick the model
-arko -p "List the TODOs in src/"     # send one message, print the reply and exit
+arko -p "List the TODOs in src/"     # send one message, print the reply, and exit
 arko -c                              # continue the last session here
 arko --remote 0.0.0.0                # also serve the web page to your network
 ```
 
-Arko picks a model from the credentials it finds. Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
-`GEMINI_API_KEY` or `OPENROUTER_API_KEY`, sign in to Codex for a ChatGPT login, or sign in to Claude
-Code for `cc:` models or [Antigravity](docs/antigravity.md) for `agy:` models. When the key for a
-model is missing, Arko asks for it on a setup screen and saves it in your system's keyring (see
-[API keys](docs/api-keys.md)). Semantic search in the indexes uses `VOYAGE_API_KEY`, and without it
-search is by keywords. A second ChatGPT login takes over when the first reaches its usage limit, and `/chatgpt` manages
-them (see [ChatGPT logins](docs/chatgpt-logins.md)).
+Arko serves the web page without TLS. Use `--remote 0.0.0.0` only on networks you trust.
 
-In a session, `/help` lists the keys and commands, and `/settings` holds the view, the theme, the
-web page, the API keys and the ChatGPT logins. `arko --help` describes every option and setting.
-Sessions are named by the first words of their first message, or by a model if you turn that on
-(see [session names](docs/session-names.md)).
+Arko chooses a model based on the credentials it finds. You can use an API key or sign in:
+
+- For [API keys](docs/api-keys.md), set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
+  or `OPENROUTER_API_KEY`. If a key is missing, Arko asks for it on the setup screen and saves
+  it in your system's keyring.
+- Sign in to Codex to use ChatGPT. Manage [ChatGPT logins](docs/chatgpt-logins.md) with
+  `/chatgpt`. A second login takes over when the first reaches its usage limit.
+- Sign in to Claude Code for `cc:` models or [Antigravity](docs/antigravity.md) for `agy:`
+  models.
+
+Set `VOYAGE_API_KEY` for semantic search. Without it, Arko searches the indexes by keyword.
+
+In a session, `/help` lists the keys and commands. Use `/settings` to manage the view, theme,
+web page, API keys, and ChatGPT logins. `arko --help` describes every option and setting.
+
+By default Arko uses the first words of your first message as the [session
+name](docs/session-names.md). You can have a model name sessions instead.
 
 ## Library
 
-An app opens a session and drives it with `arko::Engine`, or runs several side by side in one
-process with `arko::spawn`. The app shows the session's feed of items and sends the session the
-user's input. Apps build Arko with `default-features = false`, which leaves out the terminal's
-front ends, and add the `remote` feature for the web page. The library's name is `arko`.
+Use `arko::Engine` to open and drive a session or `arko::spawn` to run several sessions side by
+side in one process. Your app displays the session feed and sends user input to the session.
+
+The library is called `arko`. Set `default-features = false` to omit the terminal front ends.
+Enable `remote` to include the web page.
 
 ```toml
 [dependencies]
-arko-tui = { version = "0.26.0", default-features = false, features = ["remote"] }
+arko-tui = { version = "0.26.3", default-features = false, features = ["remote"] }
 ```
 
-`cargo doc --open` builds the API docs, and [moving to 0.22](docs/migrating-to-0.22.md) says what
-an app changes from 0.21 ([from 0.20](docs/migrating-to-0.21.md),
-[from 0.19](docs/migrating-to-0.20.md)). See
-[listing extensions and managing project approvals](docs/extensions.md),
-[approvals](docs/approvals.md), [worker profiles](docs/worker-profiles.md) and
-[skills](docs/skills.md) for settings pages.
+Run `cargo doc --open` to build the API docs. The migration guides cover upgrades [from 0.21 to
+0.22](docs/migrating-to-0.22.md), [from 0.20](docs/migrating-to-0.21.md), and [from
+0.19](docs/migrating-to-0.20.md). For settings pages, see [listing extensions and managing
+project approvals](docs/extensions.md), [approvals](docs/approvals.md), [worker
+profiles](docs/worker-profiles.md), and [skills](docs/skills.md).
 
 ## Tests
 
@@ -120,8 +137,8 @@ an app changes from 0.21 ([from 0.20](docs/migrating-to-0.21.md),
 cargo test
 ```
 
-The tests run against a mock model server, so they need no API keys.
-[CONTRIBUTING.md](CONTRIBUTING.md) shows how to build against a local checkout of arko_framework.
+The tests use a mock model server and need no API keys. See [CONTRIBUTING.md](CONTRIBUTING.md)
+to build against a local checkout of the `arko_framework` crates.
 
 ## License
 

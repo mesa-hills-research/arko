@@ -15,7 +15,7 @@ pub use crate::shell::{MAX_TIMEOUT_SECONDS as MAX_BACKGROUND_AFTER, parse_backgr
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Runs {
     /// The session, whether it's typed at the line prompt, in the
-    /// full-screen view or on the web page.
+    /// full-screen view, or on the web page.
     Session,
     /// The full-screen view itself, since it means nothing anywhere else.
     Screen,
@@ -392,14 +392,14 @@ pub fn find(text: &str) -> Option<&'static Command> {
         .find(|command| command.named(name) && (rest.is_empty() || !command.args.is_empty()))
 }
 
-/// What to tell the user when `text` (a message as typed, its leading
-/// spaces kept) reads as a command that isn't one, meaning one line that starts
-/// with a slash and a word (`/quiet`) that names no command, or names one
-/// that takes nothing after it (`/cost please`). It names the closest of
-/// `offered` (the commands where it was typed) when one is near, and how to
-/// send the line as a message instead, which a space before the slash does.
-/// A path (`/usr/bin is missing`), a lone slash and text of several lines
-/// are messages.
+/// Returns guidance for a single line that looks like a command but isn't
+/// one. Examples include an unknown slash command (`/quiet`) and a command
+/// that takes no arguments followed by extra text (`/cost please`).
+/// Suggests a close match from `offered` if available.
+///
+/// Keep leading spaces in `text`. A space before the slash sends the line
+/// as a message, as the guidance explains. Paths (`/usr/bin is missing`), a
+/// lone slash, and multiline text are also messages.
 pub fn unknown<'a>(text: &str, offered: impl IntoIterator<Item = &'a Command>) -> Option<String> {
     let text = text.trim_end();
     let rest = text.strip_prefix('/')?;
@@ -459,7 +459,7 @@ fn closest<'a>(word: &str, offered: impl IntoIterator<Item = &'a Command>) -> Op
         .map(|(_, name)| name.to_string())
 }
 
-/// How many letters to add, remove, change or swap with the next to turn
+/// How many letters to add, remove, change, or swap with the next to turn
 /// `a` into `b` (ASCII words), when that is at most `most`. Words whose
 /// lengths differ by more are refused before anything is counted, and the
 /// count keeps three rows of its table.
@@ -1011,7 +1011,7 @@ mod tests {
 
     /// A slash and a word that names no command is refused with the
     /// nearest command where it was typed, and a space first sends it.
-    /// Paths, a lone slash and longer texts are messages.
+    /// Paths, a lone slash, and longer texts are messages.
     #[test]
     fn a_word_after_a_slash_that_names_no_command_is_unknown() {
         let everywhere = || COMMANDS.iter();

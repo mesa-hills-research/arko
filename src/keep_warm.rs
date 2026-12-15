@@ -12,7 +12,7 @@
 //! for), and only the refreshes it sends count toward its limits. A refresh
 //! that fails ends it with a notice, and so does a provider that takes no
 //! refresh out of band, so it never adds a message to the conversation. When
-//! it ends, a notice says why, how many refreshes it sent and what they
+//! it ends, a notice says why, how many refreshes it sent, and what they
 //! cost.
 //!
 //! A session keeps what it chose and what its refreshes sent in its folder,
@@ -30,7 +30,7 @@ use crate::cache_timer::{self, dollars, token_count};
 use crate::lock;
 use crate::remote::{Level, plural};
 
-/// The setting's name, as /settings, the web page and what Arko says of it
+/// The setting's name, as /settings, the web page, and what Arko says of it
 /// call it.
 pub const NAME: &str = "Keep warm";
 
@@ -91,7 +91,7 @@ pub struct Status {
     pub next_at: Option<i64>,
     /// It waits for the user's next message before it refreshes, because the
     /// session can't tell how long ago the cache was used (Arko opened
-    /// again, the computer slept or its clock changed).
+    /// again, the computer slept, or its clock changed).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub waits: bool,
     /// The setting for every session turned it on ([`load`]). `false` where
@@ -103,11 +103,11 @@ pub struct Status {
 }
 
 /// Whether the main agent's prompt cache on `model`, as Arko configures it,
-/// refreshes out of band, meaning Anthropic's models, `cc:` models and OpenAI's.
+/// refreshes out of band, meaning Anthropic's models, `cc:` models, and OpenAI's.
 /// OpenRouter's Claude models think with an effort, which a capped refresh
 /// would change, and the others give no cache lifetime.
-// shortcut: mirrors arko_agents' rules for the configurations Arko makes,
-// until the framework says before a refresh whether it can.
+// Match arko_agents' rules for the configurations Arko creates. The
+// framework can't report refresh eligibility in advance.
 pub(crate) fn refreshes_out_of_band(model: &arko_ai::Model) -> bool {
     use arko_ai::Provider;
     matches!(
@@ -466,7 +466,7 @@ const SESSION_FILE: &str = "keep-warm-session.json";
 /// Keep-warm in a session, meaning what it chose and what its refreshes sent. A
 /// session keeps it in its folder, so it goes on as it was when the session
 /// opens again (a resume, a switch between Chat and Agent). When to refresh
-/// comes from it, the setting and the cache, each time the session's loop
+/// comes from it, the setting, and the cache, each time the session's loop
 /// asks.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -627,7 +627,7 @@ impl KeepWarm {
     }
 
     /// Whether `at` comes before it stops under `limits`. The status, the
-    /// loop's wake and each step all go by this one rule, so a refresh the
+    /// loop's wake, and each step all go by this one rule, so a refresh the
     /// status shows is one that goes.
     fn before_end(&self, limits: &Limits, at: Moment) -> bool {
         self.ends(limits).is_none_or(|end| !end.passed(at))
@@ -1466,7 +1466,7 @@ mod tests {
 
     /// While the two clocks disagree on how long ago the cache was used, by
     /// more than a couple of seconds, no one can tell its age, so nothing is
-    /// sent, meaning a wall clock set forward, a computer that slept and a wall clock
+    /// sent, meaning a wall clock set forward, a computer that slept, and a wall clock
     /// set back each pause keep-warm. While they agree, the refresh goes by
     /// the monotonic clock, and the loop sleeps by it.
     #[test]
@@ -1562,7 +1562,7 @@ mod tests {
         // No request yet, so nothing to keep warm.
         assert_eq!(wake(&kept, &limits, cached(None, Some(FIVE)), 0), None);
         kept.requested(t(0));
-        // Refreshes at 4:00, 8:00 and on to 56:00. The next would be at
+        // Refreshes at 4:00, 8:00, and on to 56:00. The next would be at
         // 60:00, the end of the hour, where it stops instead.
         let mut used = 0;
         let mut sent = 0;

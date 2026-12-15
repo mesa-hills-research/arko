@@ -16,7 +16,7 @@ pub const BUDGET: usize = 3000;
 #[derive(Default)]
 pub struct Store {
     /// The feed the items are of, as the stream's start names it. Item IDs,
-    /// turns and workers' names start over in another one (Arko started
+    /// turns, and workers' names start over in another one (Arko started
     /// again), so all the page keeps of them goes with it.
     pub feed: Option<u64>,
     pub items: Vec<ItemData>,

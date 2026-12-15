@@ -1,9 +1,9 @@
 //! Naming a session with a model. The first message is sent to the first
 //! way that works, in the background, so the turn never waits for it. A way
-//! that can't run, fails or stalls hands over to the next, and the first
+//! that can't run, fails, or stalls hands over to the next, and the first
 //! words stay the name when none works. The run belongs to the
 //! session ([`Naming`]). It goes on after the session closes, and editing
-//! the first message, deleting the session or turning a way off stops what
+//! the first message, deleting the session, or turning a way off stops what
 //! it would still do. Only quitting the app stops a request that is under
 //! way ([`stop_all`]).
 
@@ -64,7 +64,7 @@ pub(crate) trait Ask: Send + Sync {
 
 /// A name for a conversation that starts with `message`, from the first of
 /// the ways `enabled` lists that gives one, or `None` when none does. A way
-/// hands over to the next when it can't run, fails or gives no usable name,
+/// hands over to the next when it can't run, fails, or gives no usable name,
 /// and a way that stalls fails by itself ([`STALL`]). The list is read
 /// again before each way, and again by the way just before it sends, so a
 /// way turned off while an earlier one worked, or while this one prepared,

@@ -1,8 +1,8 @@
-//! Outside access is whether the agents may delete, move and overwrite paths
+//! Outside access is whether the agents may delete, move, and overwrite paths
 //! outside the working directory. The user turns it on and off while the
 //! session runs (`/outside on|off`, from the terminal or the web page, and
 //! `--allow-outside-workspace` when resuming). The command guard, the file
-//! tools' writes and the workers' workspaces follow it at once, and the
+//! tools' writes, and the workers' workspaces follow it at once, and the
 //! agents get a note (see [`note`]), since what they were told at the start
 //! no longer holds.
 //!

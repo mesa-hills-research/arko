@@ -1,30 +1,30 @@
-// The page's shift meter. It plays scripted sessions into the page in
-// Chromium's headless shell, a frame at a time, and records where every line
-// of text in the transcript stands on every frame, in device pixels. Every
-// word the session makes is a word no other has (w1, w2, …), so each line is
-// found again in the next frame by its first word that no other line has.
+// The shift meter replays scripted sessions in headless Chromium. It
+// records each transcript line's position in device pixels on every frame.
+// The script gives each word a unique ID (w1, w2, …) so the meter can find
+// the same line in the next frame by its first unique word.
 //
-// Following, the end is on the bottom edge, unless the whole transcript
-// shows from its start. A line may move up as what comes at the end pushes
-// it, and down only as every line does, by as much as the transcript got
-// shorter. Scrolled up, no line moves. A fold a follower opens grows as
-// output does: every line on its row and above goes up by what it grew, or
-// by less where what it opened goes on below the edge. A reader's fold
-// moves no line above it, up or down, but a fold closed leaves no blank
-// below the end where lines are hidden above: there every line goes down by
-// that blank, and the end comes to the bottom edge (or the start to the top
-// one). The sessions' reader now and then scrolls down to read a fold they
-// opened and closes it there. The moves the rules allow are the
-// reader's own (a scroll, End, the marker, sending, another view or width),
-// "Working…" and a note waiting at the end going down into the blank below
-// the end as what comes above them takes it, and a taller view bringing a
-// follower's lines down with its bottom edge, or giving back what a shorter
-// one hid while the reader read before going to the end (a phone's
-// keyboard). A panel opened and closed with nothing between puts every line
-// back on its pixel.
+// While following, keep the end at the bottom unless the whole transcript
+// fits from the top. New output pushes lines up. When the transcript
+// shrinks, all lines move down together by the amount it shrank. Opening a
+// fold moves the clicked row and earlier lines up by the height revealed,
+// less any part that extends below the screen.
+//
+// While reading earlier output, lines stay put. Opening a fold leaves
+// earlier lines in place. The script sometimes scrolls down to read the new
+// content before closing it. If closing leaves blank space below the end
+// with lines hidden above, move every line down together until the end
+// meets the bottom or the start reaches the top.
+//
+// Allow movement caused by scrolling, End, the marker, sending, or a change
+// of view or width. As output arrives above them, “Working…” and a pending
+// note can move down into blank space. When the viewport grows (for
+// example, after a phone keyboard closes), a following view moves with the
+// bottom edge. A reading view restores what the shorter viewport hid before
+// reaching the end. Opening and closing a panel with nothing in between
+// returns every line to its original pixel.
 //
 // Then it plays the pixel cases, each in a session of its own at ratios 1,
-// 1.25, 1.5 and 2, with the inputs' times set.
+// 1.25, 1.5, and 2, with the inputs' times set.
 //
 // Arko's `remote_page_shift` test runs it with the session's side, which
 // makes the feed's changes it asks for. Node 24 and its WebSocket are all it
@@ -166,7 +166,7 @@ class Agent {
     });
   }
 
-  /// A step for the session. A step about a worker, a question or an
+  /// A step for the session. A step about a worker, a question, or an
   /// approval names it in `id`, which the answer echoes, so that name is the
   /// request's own.
   ask(request) {
@@ -995,7 +995,7 @@ class Run {
     this.begin(null);
   }
 
-  /// The highest device pixel row of `before` at which a line changed, went
+  /// The highest device pixel row of `before` at which a line changed, went,
   /// or came between the two frames, inside the screen.
   changeAt(before, after) {
     // (Where the view scrolled, a line at an edge may only have come into
@@ -1291,13 +1291,13 @@ class Run {
   }
 
   /// Following starts, owing the lines shorter views hid while reading.
-  /// (End, the marker and sending owe more, `jumped`.)
+  /// (End, the marker, and sending owe more, `jumped`.)
   followsAgain() {
     if (!this.jumping) this.owed = this.hidden * this.size.dpr;
     this.hidden = 0;
   }
 
-  /// End, the marker or sending went to the end, owing all that shorter
+  /// End, the marker, or sending went to the end, owing all that shorter
   /// views took.
   jumped() {
     this.owed = Math.max(this.owed, this.shrunk * this.size.dpr);
@@ -1617,7 +1617,7 @@ class Run {
     return out;
   }
 
-  // ----- panels, the message box and the window -----
+  // ----- panels, the message box, and the window -----
 
   async panel(kind) {
     const pick = kind ?? this.rng.below(6);
@@ -1941,7 +1941,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // ----- the pixel cases -----
 
 // The cases of FOLLOWING.md's section 10, each from a session of its own in
-// a 1000×700 window, at pixel ratios 1, 1.25, 1.5 and 2. Deltas are in
+// a 1000×700 window, at pixel ratios 1, 1.25, 1.5, and 2. Deltas are in
 // device pixels, and the inputs that wait carry their own times, so nothing
 // sleeps.
 const RATIOS = [1, 1.25, 1.5, 2];
@@ -2284,11 +2284,10 @@ async function pixelCases(cdp, agent) {
     const got = excessBlank({ edgeRaw: 700, start, endRaw });
     if (got !== want) failures.push(`pixel case blank below the end: measured ${got}, not ${want}`);
   }
-  // The close rule's own case, on frames made up: every line on the
-  // clicked row and above it 30 device px lower and the end on the bottom
-  // edge passes, and so does a short transcript's start on the top row.
-  // Lines down by unequal pixels, up or not at all, blank left with lines
-  // hidden above, and the end below the edge fail.
+  // Check closing a fold with synthetic frames. Allow all lines at or above
+  // the click to move down 30 device pixels if the end meets the bottom or
+  // a short transcript starts at the top. Reject uneven, upward, or missing
+  // movement, gaps with hidden lines above, and an end below the viewport.
   count++;
   {
     const frame = (lines, end, start = false) => ({
@@ -3044,9 +3043,9 @@ async function pixelCases(cdp, agent) {
       }
       return null;
     };
-    // A follower opens and closes a call, a thought or one call in a
+    // A follower opens and closes a call, a thought, or one call in a
     // merged row. Both frames follow, and closing restores the same
-    // lines. A reader can open a fold, scroll to the end, go back a little
+    // lines. A reader can open a fold, scroll to the end, go back a little,
     // and close it while reading. A view that grows as the fold closes
     // also leaves the end at the bottom.
     const folds = {
@@ -3455,7 +3454,7 @@ async function pixelCases(cdp, agent) {
     // and Send stay above the keyboard, and in the field's list, as the
     // keyboard comes, as the page pans and as the keyboard grows. The
     // message box does once it has the focus. Once the keyboard goes, the
-    // panel, its list's scroll, the field and the transcript's lines are
+    // panel, its list's scroll, the field, and the transcript's lines are
     // where they were. With two questions, the field is the first's, in the
     // middle of the list.
     for (const [width, height, visual] of [[390, 844, 409], [320, 568, 300]]) {
@@ -3680,7 +3679,7 @@ async function pixelCases(cdp, agent) {
     }
     // A running command's Move to background, and a started job's Stop,
     // come into the room their line kept from the start. The line's words,
-    // its marker and its row's height with what it opens to stay as they
+    // its marker, and its row's height with what it opens to stay as they
     // were, and so does a note that waits below it. Each row is open first,
     // the command's of its own and the started job's in a Quiet row of two
     // calls (in Full, its own line).
@@ -3762,7 +3761,7 @@ async function pixelCases(cdp, agent) {
     // A wait for workers can move to the background too (its tool's mode is
     // Own), so its line keeps the room of Move to background from the start.
     // As the button comes, the line says the same words with the same
-    // marker, and its words, its spinner and the line itself stand where
+    // marker, and its words, its spinner, and the line itself stand where
     // they stood, on a phone and on a wider one.
     for (const view of ['quiet', 'full']) {
       for (const width of [320, 390]) {
@@ -3955,8 +3954,8 @@ async function pixelCases(cdp, agent) {
         return null;
       }, view);
     }
-    // A command that runs, a row below it the reader opened, and the command
-    // ends: nothing regroups or closes, and no line moves down.
+    // Finishing a command above an open row must not regroup calls, close
+    // rows, or move any line down.
     for (const view of ['quiet', 'full']) {
       await play(ratio, `touch: a call that runs ends while a row below it is open (${view})`, async (run) => {
         await run.metrics(390, 844);
@@ -4034,9 +4033,8 @@ async function pixelCases(cdp, agent) {
       const moved = Case.moved(before, after);
       return moved === 0 ? null : `lines moved (${Number.isNaN(moved) ? 'some, not all' : `all, ${moved} device px`}) as its first call started`;
     }, 'quiet');
-    // A long command's details show the whole command once: in Full, where
-    // a command is open from the start, and in a merged Quiet row whose
-    // member the reader opens.
+    // Show a long command in full exactly once. In Full it starts open. In
+    // a merged Quiet row the reader opens the individual call.
     for (const view of ['full', 'quiet']) {
       await play(ratio, `touch: a long command's details show the command once (${view})`, async (run) => {
         await run.metrics(390, 844);
@@ -4062,13 +4060,12 @@ async function pixelCases(cdp, agent) {
         return copies === 1 ? null : `the whole command shows ${copies} times`;
       }, view);
     }
-    // The composer stands where the next item of the last one's kind would,
-    // em box to em box (a line box less its half-leading): the gap under the
-    // last item, to the composer's divider, is the gap between two items of
-    // its kind, by their margins and line metrics, and the gap two such rows
-    // on the screen have. For a call that runs and ends, "Working…", text as
-    // it streams and the turn's line, and again after a fold above opens and
-    // closes.
+    // Match the gap above the composer divider to the gap between two rows
+    // of the last item’s kind. Measure between em boxes, excluding
+    // half-leading. Compare margins and line metrics with the gaps on
+    // screen. Check a running and finished call, “Working…”, streaming
+    // text, and a turn ending. Repeat after opening and closing a fold
+    // above.
     for (const view of ['quiet', 'full', 'messages']) {
       await play(ratio, `touch: the composer stands where the next item of the last one's kind would (${view})`, async (run) => {
         await run.metrics(390, 844);
@@ -4357,10 +4354,10 @@ async function pixelCases(cdp, agent) {
         return follows(back) && !back.marker ? null : `back: ${back.choice}${back.following ? ', following' : ''}, marker "${back.marker}", end ${back.end} against ${back.bottom}`;
       }, view);
     }
-    // A follower in Quiet on a phone, with nothing held: calls and their
-    // output, text, thinking, workers that start, work and end, the
-    // keyboard coming and going, and the views, some in the same frame as
-    // output. After every step the view follows and shows no marker.
+    // On a phone with nothing held, check that the view keeps following
+    // without a marker. Include calls and results, text, thinking, worker
+    // starts and completions, keyboard changes, and view switches. Some
+    // changes share a frame with new output.
     if (ratio === 2) for (const view of ['quiet', 'full']) await play(3, `touch: a follower in ${view} keeps following through calls, workers, the keyboard and the views`, async (run) => {
       await run.metrics(393, 659);
       await run.settle(null);
@@ -4651,9 +4648,9 @@ async function pixelCases(cdp, agent) {
   return { failures, count, skipped };
 }
 
-// A session with every kind of row: the user's messages and a note waiting,
-// text, a list and a code block, calls run and running, a thought, a notice,
-// a question answered, a worker's card and its report, and turns' lines.
+// Include every row type. Add messages, a pending note, text, a list, a
+// code block, running and completed calls, thinking, a notice, an answered
+// question, a worker card and report, and turn endings.
 async function spacedSession(run) {
   const call = async (tool, parameters, output, worker) => {
     const who = worker ? { worker } : {};

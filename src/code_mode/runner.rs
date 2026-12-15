@@ -1,9 +1,8 @@
-//! The code runner: this program started by Arko with [`RUNNER_ARGUMENT`],
-//! for one run of code. It writes [`MAGIC`], reads its [`Start`], sets its
-//! limits with the operating system, and runs the code on a thread of its
-//! own, sending the code's calls out and reading their answers in. It ends
-//! with a [`Done`], and at once when its input closes, since Arko is gone
-//! or has stopped the run.
+//! Arko starts this program with [`RUNNER_ARGUMENT`] for one execution. The
+//! runner writes [`MAGIC`], reads [`Start`], sets operating system limits,
+//! and executes the code on a separate thread. It sends tool calls to Arko
+//! and reads the replies. It ends with [`Done`] or exits immediately if
+//! Arko closes the input by exiting or stopping the run.
 
 use std::io::Write;
 use std::sync::mpsc;

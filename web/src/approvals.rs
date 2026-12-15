@@ -400,7 +400,7 @@ pub fn Tray(draft: RwSignal<String>, switch: RwSignal<MessageSwitch>) -> impl In
     }
 }
 
-/// A request's row, with its box (with several), and its kind, name, scope and
+/// A request's row, with its box (with several), and its kind, name, scope, and
 /// summary, which open its details.
 #[component]
 fn Row(request: ApprovalRequest, rows: Rows, several: Signal<bool>) -> impl IntoView {

@@ -43,12 +43,10 @@ fn in_app(mut menu: Vec<ModelGroup>, antigravity: bool) -> Vec<ModelGroup> {
     menu
 }
 
-/// How the model `name` (as `/model` takes it) is billed in the session of
-/// `models`, for a picker to show beside it, as `API, $5/$25` (per million
-/// input and output tokens) for a model billed per token, or `API` when its
-/// price isn't known. `None` for a model on one of the user's plans (a
-/// `cc:` model, an OpenAI model on the ChatGPT login), which needs no label
-/// beside the others.
+/// Returns the billing label for `name` in the session's model picker.
+/// `API, $5/$25` gives prices per million input and output tokens. `API`
+/// alone means the price is unknown. Returns `None` for a model covered by
+/// a plan or an unknown name.
 pub fn billing(models: &Models, name: &str) -> Option<String> {
     crate::billing::label(name, openai_auth(models))
 }
@@ -126,7 +124,7 @@ pub struct NewSessionModels {
 /// The models a new session in Arko's folder `root` can start on, checked
 /// as opening one checks them. That covers the keys (also those in the
 /// `.env` files of `workspace`, the session's folder, else the current
-/// directory), the ChatGPT login, Claude Code and Antigravity. `antigravity`
+/// directory), the ChatGPT login, Claude Code, and Antigravity. `antigravity`
 /// says whether the app runs `agy:` models (it sets
 /// [`Options::antigravity_helper`](crate::Options::antigravity_helper)).
 /// Without it there is no Antigravity group, and no `agy:` model is a
@@ -179,12 +177,12 @@ pub fn image_refusal(model: &str, mime: &str) -> Option<String> {
     })
 }
 
-/// Whether a session's long prompt cache ([`Options::cache_1h`](crate::Options::cache_1h))
-/// applies to the model `model` (as `/model` takes it), when the session
-/// reaches OpenAI models by `openai_auth`. It does to Claude models on an API
-/// key, on OpenRouter or in Claude Code (an hour, and Claude Code otherwise
-/// chooses its own, an hour on a Claude plan), and to OpenAI GPT-5.6 and
-/// later on an API key (12 hours). The other models have none to choose.
+/// Returns whether [`Options::cache_1h`](crate::Options::cache_1h) applies
+/// to `model` with the selected `openai_auth`. Claude supports a 1-hour
+/// cache on an API key, on OpenRouter, and in Claude Code. Otherwise Claude
+/// Code chooses the duration itself (1 hour on a Claude plan). OpenAI
+/// GPT-5.6 and later support a 12-hour cache on an API key. Other models
+/// have no selectable duration.
 pub fn takes_long_cache(model: &str, openai_auth: Option<crate::OpenAiAuth>) -> bool {
     providers::resolve_model(model)
         .is_ok_and(|model| providers::takes_long_cache(&model, openai_auth))

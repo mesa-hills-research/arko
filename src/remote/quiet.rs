@@ -1,42 +1,35 @@
-//! The Quiet view's rows, which say each call in a few words and merge
-//! neighbouring calls of a kind into one row ("Made 3 edits to app.rs",
-//! "Read 4 files in src/tui"), the same in every client.
+//! Quiet groups consecutive calls into rows like “Made 3 edits to app.rs”
+//! or “Read 4 files in src/tui”. All clients use the same rules.
 //!
-//! A run is the stretch of an agent's calls and thinking between two other
-//! things the view shows. Within a run a call joins the row before it when
-//! it is of the row's one kind, or when it reads or changes the one file
-//! every call of the row reads or changes ("Read app.rs and made 3 edits").
-//! A row holds calls that follow each other, so rows never reorder. A
-//! thinking between two calls of one row goes inside it, between them, and
-//! any other thinking is a step of its own, so everything shows where it
-//! happened. A call shows only once its row is known, and nothing that
-//! comes later moves it. Most calls' rows are known as they come. A long
-//! call (a command, a wait, an MCP call) that the row before it would take
-//! shows nowhere while it runs, for up to [`STAND`]: it joins that row as
-//! it ends ("Ran 4 commands (cargo)"), and calls of its kind beside it wait
-//! with it. Once it runs past that, or anything else comes after it, it
-//! stands on a row of its own ("Running cargo build") for good
-//! ([`Call::stood`]). A call that
-//! fails or goes on in the background stays in its row, which shows one ✗.
-//! A failure ends its row, so a call that comes after it starts a row of
-//! its own, and so does a row of one call that the reader opened, which
-//! keeps its form ([`Call::sealed`]). A test run and a call of another kind
-//! have rows of their own. The images a call's tool returned and the
-//! buttons of its job show under its row's line, in whatever row it is.
-//! Rows only grow at the end, and a row keeps its calls once anything shows
-//! after it ([`rows`]).
+//! A run consists of one agent's calls and thinking between two other
+//! visible items. Within a run, calls of the same kind can share a row.
+//! Reads and edits can also share a row if they all refer to one file
+//! (“Read app.rs and made 3 edits”). Test runs and unrelated calls get
+//! separate rows. Thinking between two calls in a row appears between them
+//! inside the row. Other thinking gets its own step.
 //!
-//! A row's words are whole. Each client cuts them to its width, and keeps
-//! what follows them whole ([`Words::news`], [`Words::note`]), so a cut
-//! line still says how the call went.
+//! Calls stay in order. Once a call appears, it never moves to another row.
+//! Most calls appear immediately. A command, wait, or MCP call that could
+//! join the last row waits up to [`STAND`] before appearing. Adjacent calls
+//! of the same kind wait with it. If it finishes in time it joins that row
+//! (“Ran 4 commands (cargo)”). If it runs longer or something else follows
+//! it, it gets a permanent row of its own (“Running cargo build”,
+//! [`Call::stood`]).
 //!
-//! An open row of one call shows the call's content right under its line
-//! ([`content`](super::content)), after its detail ([`Act::detail`]). An
-//! open row of several shows each call's Full line, which opens to the
-//! call's content in turn, and the thinking between them.
+//! Calls that fail or move to the background keep their places. A row shows
+//! one ✗ for a failure. A failure ends the row, as does opening a row with
+//! just one call ([`Call::sealed`]). Only the last row can grow ([`rows`]).
+//! Tool images and job buttons appear under the row's line.
 //!
-//! The web page compiles this file beside `protocol.rs` as a module of its
-//! own, so it depends on the standard library and that module alone.
+//! Clients truncate the row's text to fit but keep [`Words::news`] and
+//! [`Words::note`] intact so the outcome stays visible. Opening a single
+//! call shows its detail ([`Act::detail`]) followed by its
+//! [`content`](super::content). Opening a group shows the Full line for
+//! each call and any intervening thinking. Each line opens separately to
+//! show the call's content.
+//!
+//! The web page compiles this file alongside `protocol.rs`. It depends only
+//! on that module and the standard library.
 
 use std::collections::{HashMap, HashSet};
 
@@ -226,16 +219,14 @@ impl Words {
     }
 }
 
-/// The rows of `steps`, with the steps that show as they are. They follow
-/// from the items alone, each call's place and what is known of it when it
-/// comes (its kind, its target, whether it runs tests), and for a long call
-/// whether it runs and whether it stood ([`Call::stood`]), so every client,
-/// a reload and a restored session show the same rows. A row once shown
-/// never splits. A call joins the last row or starts a new one. A long call
-/// that the last row would take shows nowhere while it runs, until it ends
-/// and joins it or stands on its own, and a call of its kind beside it
-/// waits with it, so no call shows on one row and then moves to another. A
-/// row keeps its calls once anything else shows after it.
+/// Groups `steps` into Quiet rows and leaves other steps in place. Clients,
+/// reloads, and restored sessions use only the original call order, kind,
+/// target, and test status. For long calls they also use the running state
+/// and [`Call::stood`].
+///
+/// A long call that could join the last row waits until it finishes or
+/// earns a separate row. Adjacent calls of the same kind wait too. Rows
+/// never split, and only the last row can gain calls.
 pub fn rows(steps: &[Step]) -> Vec<Piece> {
     let mut out = Vec::new();
     let mut names = Names::default();
@@ -255,12 +246,13 @@ pub fn rows(steps: &[Step]) -> Vec<Piece> {
     out
 }
 
-/// The mark a call's line shows before its outcome, from how the call went
-/// (`status`), ✓ for one that went well ([`CallStatus::Ok`]), ✗ for one that
-/// failed, and none while it runs. A look at a job or a wait on it went well
-/// whatever became of the job, so its mark says what it found
-/// ([`Act::found`]), ✗ for a job that failed, none for one that asks for
-/// input or was stopped, and ✓ for one that runs or finished.
+/// Returns the status to display before the outcome. A successful call
+/// ([`CallStatus::Ok`]) gets ✓, a failed call gets ✗, and a running call
+/// gets no mark.
+///
+/// A successful job lookup or wait shows the job's state ([`Act::found`]).
+/// A failed job gets ✗, a running or finished job gets ✓, and a stopped job
+/// or one awaiting input gets no mark.
 pub fn mark(status: Option<CallStatus>, act: Option<&Act>) -> Option<CallStatus> {
     match (status?, act.and_then(|act| act.found)) {
         (CallStatus::Ok, Some(JobFound::Failed)) => Some(CallStatus::Failed),
@@ -283,11 +275,10 @@ pub fn ended(status: Option<CallStatus>, outcome: Option<&str>) -> Option<&str> 
     .filter(|outcome| !outcome.is_empty())
 }
 
-/// What an open call shows of what its line left out, each once. That is
-/// its `words` whole where the line cut them (and what it opens to doesn't
-/// hold them, [`holds_call`]), then its `outcome`'s words where the line
-/// left them out, alone where the line shows its words. Never its mark,
-/// which its line shows.
+/// Returns the text omitted from a call's line for display when opened.
+/// Supply the full `words` only if the line truncated them and the content
+/// doesn't repeat them ([`holds_call`]). Supply `outcome` only if omitted.
+/// The line already shows the mark.
 pub fn call_left_out(words: Option<&str>, outcome: Option<&str>) -> Option<String> {
     match (words, outcome) {
         (Some(words), Some(outcome)) => Some(format!("{words} · {outcome}")),
@@ -295,13 +286,11 @@ pub fn call_left_out(words: Option<&str>, outcome: Option<&str>) -> Option<Strin
     }
 }
 
-/// Whether what an open call shows under its line (`held`, its detail and
-/// its content) holds what its call as written (`line`) says past its verb
-/// and target, so the call as written would only say it again. That is the
-/// line from its first "“" or "$ " (a message, a task, a query, a command),
-/// else after its first word (a path), without the line's own marks of
-/// what it left out (its ellipsis, "(3 more lines)"). Spaces and line
-/// breaks count alike.
+/// Checks whether the details and content in `held` already show the
+/// substance of `line`. Compares from the first `“` or `$ ` that starts a
+/// word (a message, task, query, or command). Otherwise compares after the
+/// first word, as for a path. Ignores truncation markers like an ellipsis
+/// or “(3 more lines)” and treats line breaks like spaces.
 pub fn holds_call(line: &str, held: &[&str]) -> bool {
     let line = line.trim();
     // (Each where a word starts, so not one inside a path.)
@@ -395,11 +384,10 @@ pub struct Count {
     pub running: usize,
 }
 
-/// Each turn's count of calls in the Messages view, in order, from what the
-/// view makes of each item in the order shown. A thought leads only to a
-/// call of its own turn, so a turn that starts with nothing Messages shows
-/// (one Arko starts for news) still has its line after a turn that ended in
-/// a thought. Every client places the counts by it, so they agree.
+/// Counts calls per turn in Messages view in display order. Thinking can
+/// precede only a call in the same turn. If a turn ends in thinking and the
+/// next begins with no visible item (for example, a news turn), clients
+/// still give the new turn its own count line.
 pub fn counts(seen: impl IntoIterator<Item = Seen>) -> Vec<Count> {
     let mut counts: Vec<Count> = Vec::new();
     let mut by_turn: HashMap<Option<u64>, usize> = HashMap::new();
@@ -478,7 +466,7 @@ impl Member<'_> {
     }
 
     /// Whether it joins no row before it, as a call of another kind, a code
-    /// run and a test run don't, which is known as it comes, and a long call
+    /// run, and a test run don't, which is known as it comes, and a long call
     /// that stood ([`Call::stood`]).
     fn alone(&self) -> bool {
         self.alone_as_it_came() || (self.long() && self.call.stood)
@@ -1118,7 +1106,7 @@ fn file_words(calls: &[Member], now: bool) -> String {
 /// as its reports and its messages to that lead (the main agent, or the
 /// worker that started it). Each is a row of its own, a status and not a
 /// call, that opens to its words. The rest of the worker's, its text, its
-/// calls and its conversation with the user, is in its own view.
+/// calls, and its conversation with the user, is in its own view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WorkerRow {
     /// A report, the reply a run of the worker ended with.
@@ -1136,14 +1124,14 @@ pub enum Sending {
     Sent,
     /// It failed or was refused.
     Failed,
-    /// A stop, a compaction or the session's end cut its call short.
+    /// A stop, a compaction, or the session's end cut its call short.
     CutShort,
 }
 
 impl WorkerRow {
-    /// The row of a worker's item of `kind` in the view of `lead` (the
-    /// main agent's "main", or a worker's ID), whose worker it is, with its
-    /// `act`, `status` and `outcome` for a call, if it has one there.
+    /// Returns the row for a worker item in its lead's view, if visible.
+    /// `lead` is `main` or the ID of the worker that started it. For calls,
+    /// `act`, `status`, and `outcome` determine what the row shows.
     pub fn of(
         kind: Kind,
         act: Option<&Act>,
@@ -1189,14 +1177,14 @@ impl WorkerRow {
     }
 }
 
-/// Whether a call's `outcome` says a stop, a compaction or the session's
+/// Whether a call's `outcome` says a stop, a compaction, or the session's
 /// end cut it short, which isn't a failure.
 fn cut_short(outcome: Option<&str>) -> bool {
     matches!(outcome.map(str::trim), Some(STOPPED | HELD | INTERRUPTED))
 }
 
-/// Who a message is from and who it's for, as the user reads it: "r12 to
-/// main", "main to r12", "r3 to r12", and "r1 to you" for one to the user.
+/// Formats the sender and recipient as “r12 to main”, “main to r12”, “r3 to
+/// r12”, or “r1 to you” for a message to the user.
 pub fn mail_label(from: &str, to: &str) -> String {
     format!("{from} to {to}")
 }
@@ -1256,7 +1244,7 @@ fn program(command: &str) -> &str {
     file_name(word)
 }
 
-/// A call's words while it runs, once it ended and after "Couldn’t".
+/// A call's words while it runs, once it ended, and after "Couldn’t".
 struct Phrases {
     doing: String,
     done: String,
@@ -1441,7 +1429,7 @@ pub fn alone(act: &Act, status: CallStatus, outcome: Option<&str>) -> Words {
 
 /// What the calls of a code run that went well did, in one sentence, each
 /// kind in the order it first came ("Listed 1 folder and read 31 files").
-/// A file read, written or listed again counts once.
+/// A file read, written, or listed again counts once.
 pub fn called(acts: &[Act]) -> String {
     let mut kinds: Vec<ActKind> = Vec::new();
     for act in acts {
@@ -1618,21 +1606,18 @@ fn one(member: &Member) -> Words {
     }
 }
 
-// ----- How a row's line fits its width -----
+// Clients fit each row on one line using terminal columns or browser
+// pixels. Reserve space from the start for the marker, worker name, status
+// mark, elapsed time, spinner, and buttons as applicable.
 //
-// Every client draws a row's line on one line and cuts it by one rule, in
-// whatever unit it measures (the terminal's columns, the page's pixels).
-// What never gives way stays, meaning a marker, a worker's name, ✓ or ✗, how
-// long a call has run, the spinner and the buttons, each in the room its
-// state keeps for it from the start. How a row runs shows only in the room
-// its words leave ([`WORDS_KEEP_LIVE`]). A job's state while it runs gives
-// way while the words have under [`WORDS_KEEP_RUNNING`] columns. What
-// happened (a call's outcome, a row's news and note) gives way only when the
-// words would have under [`WORDS_KEEP`], since it says more than the rest of
-// what was done, such as a job's ID. Each part goes whole, the last first.
-// The words take what's left, cut where a word ends. A file's line keeps
-// its file's name in their place, and its folders give way before it. A row
-// opens to what its line as drawn left out.
+// Drop trailing parts whole, starting at the end. Live progress uses only
+// the space left by the words ([`WORDS_KEEP_LIVE`]). Hide the running job's
+// state if the words would have fewer than [`WORDS_KEEP_RUNNING`] columns.
+// Keep the outcome, news, and note down to [`WORDS_KEEP`] because they can
+// include details like a job ID.
+//
+// Fit the remaining words at word boundaries. For a file path, shorten the
+// folders before the filename. Opening the row reveals the omitted text.
 
 /// The columns a line's words keep before what happened gives way, enough
 /// to say what was done ("Waited for job…", "$ cargo build…"), or all of
@@ -1687,11 +1672,10 @@ pub struct Fit {
     pub parts: usize,
 }
 
-/// How a row's line fits `room`, from the width of its words, the width of
-/// what never gives way (`fixed`), and the parts after its words (`parts`),
-/// which give way the last first, each whole, once the words would have
-/// less than the part keeps them (or less than all of them where they're
-/// shorter).
+/// Fits a row into `room` after reserving the `fixed` width. Drops trailing
+/// `parts` one at a time from the end if keeping one would leave less than
+/// its required width for the words. Shorter text needs only its actual
+/// width.
 pub fn fit(words: usize, fixed: usize, parts: &[Part], room: usize) -> Fit {
     let after = |shown: usize| parts[..shown].iter().map(|part| part.width).sum::<usize>();
     let mut shown = parts.len();
@@ -1706,15 +1690,16 @@ pub fn fit(words: usize, fixed: usize, parts: &[Part], room: usize) -> Fit {
     }
 }
 
-/// How many of a line's words' `clusters` (its characters, each with its
-/// width) show in `room`, which leaves out the ellipsis after them. The cut
-/// falls where a word ends. A group in parentheses no wider than twice
-/// `long` ("(7 more lines)") shows whole or not at all, and a wider one (a
-/// long command's subshell) is cut at its words as any words are, though a
-/// short group inside it still goes whole. Only a word wider than `long` (a
-/// path, an ID, in the unit the widths are in) is cut inside, where the last
-/// word that ends keeps less than half the room, and then a space before it
-/// goes. So is a first word that doesn't fit, where nothing ends before it.
+/// Returns how many `clusters` fit in `room`, excluding the trailing
+/// ellipsis. Each cluster has a width. Prefer a word boundary. Keep
+/// parenthesized groups like “(7 more lines)” intact up to twice `long`.
+/// Wider groups can break at word boundaries, but short nested groups still
+/// stay together.
+///
+/// Cut inside the first word if it doesn't fit. Otherwise cut inside a word
+/// only if it's wider than `long` (for example, a path or ID) and stopping
+/// at the last whole word would use less than half the space. Drop any
+/// space before the cut.
 pub fn cut_at_word<S: AsRef<str>>(clusters: &[(S, usize)], room: usize, long: usize) -> usize {
     let space = |at: usize| clusters[at].0.as_ref().chars().all(char::is_whitespace);
     let group = whole_groups(clusters, long.saturating_mul(2));
@@ -1788,10 +1773,10 @@ fn whole_groups<S: AsRef<str>>(clusters: &[(S, usize)], widest: usize) -> Vec<Op
     group
 }
 
-/// Where a path's `folders` (characters with their widths, each folder
-/// ending in "/") start to show in `room`, cut where a folder starts so
-/// whole folders show after the "…/" that stands for the rest (which `room`
-/// leaves out). Their length when none fits.
+/// Returns the first index in `folders` that fits in `room`, starting at a
+/// folder boundary. Each character has a width and each folder ends in `/`.
+/// Reserve space for `…/` before passing `room`. Returns the length of
+/// `folders` if none fits.
 pub fn folders_from<S: AsRef<str>>(folders: &[(S, usize)], room: usize) -> usize {
     let mut used = 0;
     let mut from = folders.len();
@@ -1822,13 +1807,10 @@ pub struct FileFit {
     pub name: usize,
 }
 
-/// How a file tool's line fits `room`, from the widths of what never gives
-/// way (its verb, its ✓ or ✗ or how long it has run), its outcome's words,
-/// its folders, its file's name, and the "…/" that stands for folders left
-/// out (`elided`). The name keeps its room whole, after "…/" where it has
-/// folders, and the outcome's words show only beside that. Then the folders
-/// give way from their start, a folder at a time, and only then the name,
-/// at its end.
+/// Fits a file tool's line into `room`. Reserves the verb and the status
+/// mark or elapsed time. Shows the outcome only if the full filename still
+/// fits with `…/` (`elided`) for any folders. Drops whole folders from the
+/// start of the path before truncating the end of the filename.
 pub fn file_fit(
     fixed: usize,
     outcome: usize,
@@ -1860,7 +1842,7 @@ pub fn file_fit(
 }
 
 /// A call as `render` makes its item and its result's block from its tool,
-/// parameters and result, and what its Quiet row says and opens to. The
+/// parameters, and result, and what its Quiet row says and opens to. The
 /// clients' tests share them ([`fixtures`]).
 #[cfg(test)]
 pub(crate) struct Fixture {
@@ -3081,7 +3063,7 @@ mod tests {
     }
 
     /// Test runs and calls of another kind have rows of their own. A call
-    /// that failed, stopped or went on in the background says so, in the
+    /// that failed, stopped, or went on in the background says so, in the
     /// row it joined.
     #[test]
     fn what_stands_alone() {
@@ -3275,8 +3257,8 @@ mod tests {
         assert_eq!(said(&beside[4]), ["Ran 3 commands (ls, rg, sed)"]);
     }
 
-    /// No row splits, goes or takes another's calls as calls start, run,
-    /// end, fail, go on in the background, end out of order or stand.
+    /// No row splits, goes, or takes another's calls as calls start, run,
+    /// end, fail, go on in the background, end out of order, or stand.
     #[test]
     fn rows_only_grow_at_the_end() {
         fn call(id: u64, act: &Act, status: CallStatus) -> Step<'_> {
@@ -3414,10 +3396,10 @@ mod tests {
         ];
         assert_rows_only_grow(&stood);
         assert_eq!(members(&stood[2]), [vec![0], vec![1, 2, 3]]);
-        // A thinking or a note that came below it while it ran made it
-        // stand (the feed marks it so), which keeps it where it is once it
-        // ended, also once the note is read (by the ID it waited as). One
-        // that came after it ended doesn't.
+        // Thinking or a note that arrives while a call runs gives the call
+        // its own row. The feed records that decision, so the row stays
+        // after completion and after the agent reads the note (using its
+        // original ID). Later arrivals don't change the row.
         for (later, stood, rows) in [
             (Step::Thinking(3), true, ["q1", "q2", "s2"].as_slice()),
             (Step::Aside(3), true, &["q1", "q2", "s2"]),
@@ -3689,7 +3671,7 @@ mod tests {
         // A word that fits the room the words keep is never cut inside, even
         // where the word before it keeps less than half the room.
         assert_eq!(cut("Started migrate in a terminal", 14), "Started");
-        // A wider one is, a path, an ID or a long word.
+        // A wider one is, a path, an ID, or a long word.
         assert_eq!(
             cut("Ran ./target/debug/arko-tui-something", 30),
             "Ran ./target/debug/arko-tui-so"

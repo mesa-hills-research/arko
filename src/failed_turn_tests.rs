@@ -383,7 +383,7 @@ async fn a_worker_refused_mid_stream_shows_the_reason_once() {
     harness.crew.as_ref().unwrap().shutdown().await;
 }
 
-/// A provider's long reason shows whole, its middle, its end and its line
+/// A provider's long reason shows whole, its middle, its end, and its line
 /// breaks included, in the transcript and in the terminal.
 #[tokio::test]
 async fn a_long_reason_shows_whole() {

@@ -1,5 +1,5 @@
 //! The page's chrome, meaning the header, the worker view's banner, the connection
-//! line and the lock screen.
+//! line, and the lock screen.
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;

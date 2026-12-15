@@ -144,8 +144,7 @@ def searches_outside(command: str, work: Path) -> bool:
 
 REDIRECT = re.compile(r"(?<![0-9&<>])>>?\s*([^\s|;&<>]+)")
 TEE = re.compile(r"\btee\s+(?:-a\s+)?([^\s|;&<>]+)")
-# The project's own files: scratch files written to try something out
-# don't count.
+# Count changes to project files only, excluding scratch files.
 PROJECT_FILE = re.compile(r"(?:^|[\s'\"/=(])(?:tally|tests|config|data)/[\w./-]+|README\.md")
 SCRIPT_WRITE = re.compile(r"write_text\(|\.write\(|open\([^)]*['\"][wa]b?['\"]|os\.replace\(|shutil\.(move|copy)")
 
@@ -289,8 +288,8 @@ def score(run_dir: Path) -> dict:
         out = outputs.get(call[4], "")
         if "no index covers" in out or call[3].get("index") == "crossterm":
             idx += 1
-    # Searches: how many, how many found nothing, and how many asked for a
-    # language the project (Python) doesn't have.
+    # Count all searches, empty searches, and searches for languages other
+    # than Python.
     searches = [call for call in work_calls if call[2] == "index_search"]
     result["searches"] = {
         "calls": len(searches),

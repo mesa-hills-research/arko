@@ -1,23 +1,19 @@
-//! What a session remembers of its prompt cache between runs of Arko, so a
-//! resumed session counts down the time the cache has left (or says it
-//! expired) from the clock on the wall, not from when Arko started.
+//! Arko stores prompt cache information per main agent run in
+//! `prompt-cache.json` in the session folder. On resume the countdown uses
+//! elapsed wall time, including the time Arko wasn't running. It can show
+//! an expired cache immediately.
 //!
-//! The cache belongs to a conversation, so the record is kept for each main
-//! agent run (`prompt-cache.json` in the session's folder). It holds which model made
-//! the request, when it went out (Unix milliseconds, since Arko was gone
-//! meanwhile), how long the provider keeps the cache from then, and what it
-//! read and wrote. It is written as each of the main agent's requests ends
-//! and when the cache is kept warm, never while a request is still running,
-//! so a request that was running when Arko stopped counts from the last one
-//! that finished. That can only say the cache will lapse sooner than it
-//! does, never later. A session saved before the record existed has none,
-//! and an older Arko that resumes a session with one ignores it.
+//! The record includes the model, request start time in Unix milliseconds,
+//! cache lifetime from that point, and cache reads and writes. Arko updates
+//! it after each completed request and on keep-warm refreshes. An
+//! interrupted request leaves the previous record intact. This can
+//! underestimate the remaining lifetime but can't overestimate it. Older
+//! sessions lack the record. Older versions of Arko ignore it.
 //!
-//! What a record may not claim is checked as the session opens (see
-//! [`restore`]). The model must be the one that made the request, and the
-//! cache lifetime the one it was made with. A request in the conversation
-//! the session is in now is also needed, since a handover, a compaction
-//! and a cut-back start a conversation the cache doesn't hold.
+//! On resume, [`restore`] checks that the model and cache lifetime match
+//! the request. The current conversation must also have a request of its
+//! own. A handover, compaction, or cut-back starts a conversation outside
+//! the previous cache.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -73,7 +69,7 @@ pub(crate) struct Memory {
 }
 
 impl Memory {
-    /// The record in the session's folder `dir`. One that is missing, damaged
+    /// The record in the session's folder `dir`. One that is missing, damaged,
     /// or of another format is an empty one, so the session starts without a
     /// cache status, as before the record existed.
     pub(crate) fn open(dir: &Path) -> Self {
@@ -203,7 +199,7 @@ impl crate::Harness {
     /// Shows the prompt cache of the conversation now current as the
     /// session's record has it (none for a new conversation). `measured` is
     /// whether the conversation has a request in its current context, which
-    /// a handover, a compaction or a cut-back leaves it without until the
+    /// a handover, a compaction, or a cut-back leaves it without until the
     /// next one. Called as a session opens and as `/resume` changes the
     /// conversation.
     pub(crate) fn restore_cache(&self, measured: bool) {

@@ -1,8 +1,6 @@
-//! A session played into a feed from a script of the calls an agent makes
-//! and what their tools return, for renderings of the transcript's views
-//! from the code that draws them (the ignored `renderings` tests, with
-//! `ARKO_SCENARIO` naming the script and `ARKO_RENDERINGS` the folder they
-//! go in).
+//! Replays scripted calls and tool results into a feed so the ignored
+//! `renderings` tests can draw each transcript view. Set `ARKO_SCENARIO` to
+//! the script and `ARKO_RENDERINGS` to the output folder.
 
 use std::collections::HashMap;
 

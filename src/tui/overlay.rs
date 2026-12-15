@@ -378,7 +378,7 @@ const QUIT_JOBS: usize = 5;
 
 /// The popup that asks before Arko quits with background jobs running, saying what
 /// stops (the jobs as the session reads them now, and the workers, which a
-/// resumed session continues), Yes, No and the box.
+/// resumed session continues), Yes, No, and the box.
 fn quit(frame: &mut Frame, app: &App, area: Rect, choice: usize, dont_ask: bool) {
     let theme = &app.theme;
     let width = 60.min(area.width.saturating_sub(4)).max(20);
@@ -1381,7 +1381,7 @@ fn page(frame: &mut Frame, app: &App, area: Rect, link: usize, since: Instant) {
             let qr = (glyphs::symbols() != glyphs::Symbols::Ascii)
                 .then(|| remote::qr_lines(&shown.url))
                 .flatten();
-            // The code, the link and what it is, in its borders.
+            // The code, the link, and what it is, in its borders.
             let room = area.height.saturating_sub(4) as usize;
             let mut code_shown = false;
             match qr {

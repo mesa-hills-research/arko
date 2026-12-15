@@ -1,15 +1,12 @@
-//! The session as its clients show it (the web page, and the terminal's
-//! full-screen view), as a bounded history of items and the updates that
-//! follow it, made from the workflows' events and from what Arko says of
-//! the turns (the user's messages, the agent's questions and replies,
-//! stops and failures).
+//! The feed gives clients a bounded session history followed by updates. It
+//! combines workflow events with user messages, agent questions and
+//! replies, stops, and failures. Clients build their own views from this
+//! data.
 //!
-//! Every item says whose it is (`agent`, meaning the main agent or a worker's ID
-//! such as `r1`) and in which of the main agent's turns it came (`turn`).
-//! A worker's own items are its transcript, and the main transcript gets a
-//! placeholder (`worker_line`) where a worker started, and a
-//! [`WorkerSummary`] per worker says how it is doing. The feed doesn't
-//! know about views. Each client makes its views from these.
+//! Each item records its `agent` (the main agent or a worker ID like `r1`)
+//! and the main agent's `turn`. A worker's items form its transcript. The
+//! main transcript gets a `worker_line` placeholder where the worker
+//! started. Each [`WorkerSummary`] tracks one worker's progress.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
@@ -118,10 +115,10 @@ pub struct Item {
     /// starts a Quiet row of its own instead of joining the failed one's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended: Option<u64>,
-    /// A long call that ran past [`STAND`](super::quiet::STAND), or that
-    /// anything else of its agent came after while it ran, which stands on
-    /// a Quiet row of its own instead of joining the row before it
-    /// ([`Call::stood`](super::quiet::Call::stood)).
+    /// Whether the call has its own Quiet row
+    /// ([`Call::stood`](super::quiet::Call::stood)). A long call gets one
+    /// if it runs past [`STAND`](super::quiet::STAND) or another item from
+    /// the same agent arrives while it runs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stood: bool,
     /// How long a thought took, in milliseconds, from its first words until
@@ -134,7 +131,7 @@ pub struct Item {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub act: Option<Act>,
     /// For a `start_agent` call that started its worker at once, the
-    /// worker's ID. A worker that waits for a place, a refused start and a
+    /// worker's ID. A worker that waits for a place, a refused start, and a
     /// call without its result yet have none. The page's quiet view leaves
     /// out the calls that have it, because the worker's own line stands for
     /// them.
@@ -227,14 +224,14 @@ pub struct Item {
     /// show it muted, after the other items of its conversation, because
     /// the agent's output goes on above it. Once the agent reads it, the
     /// item goes ([`Update::Remove`]) and comes again where the agent read
-    /// it ([`Update::Item`]), with a new `id`, this unset and the old one in
+    /// it ([`Update::Item`]), with a new `id`, this unset, and the old one in
     /// `waited_as`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pending: bool,
-    /// For a note the agent read after it waited, the `id` it had while it
-    /// waited. Clients place it in time by that ID, so a long call it stood
-    /// below as it ended keeps its Quiet row once the note is read, and its
-    /// row keeps the room of its "pending" tag.
+    /// The original `id` of a note the agent has since read. Clients use it
+    /// to preserve the note's position and reserve room for its pending
+    /// tag. A long call above it keeps its Quiet row even after the agent
+    /// reads the note.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waited_as: Option<u64>,
     /// Whether it is the line that opens a turn Arko started without a
@@ -243,11 +240,10 @@ pub struct Item {
     /// notices, which say how the turn goes.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub opens_turn: bool,
-    /// For a line that opens a turn for the workers' news, what it says
-    /// beyond the news the transcript shows as the workers' own rows, for a
-    /// client that draws those rows, and empty when they say it all. None
-    /// when no row says any of it (and in a reopened session, which has no
-    /// such rows), so a client shows `text`.
+    /// Text to show when worker news starts a turn and the client already
+    /// displays some of that news in worker rows. Empty if those rows cover
+    /// all the news. Use `text` when this is `None` (no matching rows,
+    /// including in reopened sessions).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub beside_rows: Option<String>,
     /// A question card's questions (`Kind::Question`), each with its id
@@ -375,7 +371,7 @@ impl Item {
     }
 
     /// How a call ended, or how the job it started went on, meaning its status,
-    /// its outcome's words and what its act learns, together, so that what
+    /// its outcome's words, and what its act learns, together, so that what
     /// its row says agrees with its line in every view. `next` is the ID the
     /// next item gets, which a failure keeps ([`Item::ended`]).
     pub(crate) fn settle(
@@ -914,7 +910,7 @@ pub enum Update {
     /// [`Snapshot::workers`], which may be up to a quarter of a second newer
     /// than the latest of these until the next one comes.
     Worker(WorkerSummary),
-    /// The worker `id` ended as `outcome` (finished, failed or stopped).
+    /// The worker `id` ended as `outcome` (finished, failed, or stopped).
     /// Its [`Update::Worker`] with that state, its `report` or `error`
     /// comes right before, and before it in a merged batch. Edge, of the
     /// state in [`Snapshot::workers`].
@@ -932,7 +928,7 @@ pub enum Update {
     /// read, which comes again where it read it. State, in
     /// [`Snapshot::items`].
     Remove { id: u64 },
-    /// The whole summary of a background job that started, changed or
+    /// The whole summary of a background job that started, changed, or
     /// ended. State, in [`Snapshot::jobs`]. Past [`ENDED_JOBS`] ended, the
     /// feed drops the ended job that started first, without an update.
     Job(JobSummary),
@@ -968,10 +964,10 @@ impl Batches {
     }
 }
 
-/// A broadcast client's updates, from [`Feed::follow`]. The broadcast keeps
-/// a few thousand, and a client that falls further behind gets a new
-/// snapshot to start over from in place of those it missed, whether it
-/// waits for the next update or takes those that wait.
+/// Updates from [`Feed::follow`] for one subscriber. The broadcast retains
+/// a few thousand updates. A client that falls further behind gets a fresh
+/// snapshot instead of the missed updates, whether it waits for the next
+/// one or reads the pending batch.
 pub struct Following {
     feed: Feed,
     updates: broadcast::Receiver<Update>,
@@ -1025,15 +1021,14 @@ impl Following {
     }
 }
 
-/// `updates`, merged into fewer that leave a client where they all would.
-/// Text appended to an item goes into the item when it came in the same
-/// batch (or into the batch's one append to it), an item's change replaces
-/// what the batch had of it (it is the whole item), a worker's or a job's
-/// summary only its last, in the place of its first (but the one a worker
-/// ended with stays), and the activity is told once.
+/// Merges `updates` without changing the resulting client state. Appends go
+/// into the item if it's in this batch or into one combined append. A full
+/// item update replaces earlier versions. For each worker or job, the last
+/// summary takes the place of the first. The worker's final summary stays.
+/// The batch reports activity once.
 pub fn merged(updates: Vec<Update>) -> Vec<Update> {
     let mut out: Vec<Option<Update>> = Vec::with_capacity(updates.len());
-    // Where the batch has each item, whether created, changed or appended to.
+    // Where the batch has each item, whether created, changed, or appended to.
     let mut whole: HashMap<u64, usize> = HashMap::new();
     let mut appended: HashMap<u64, usize> = HashMap::new();
     let mut workers: HashMap<String, usize> = HashMap::new();
@@ -1150,12 +1145,10 @@ pub fn merged(updates: Vec<Update>) -> Vec<Update> {
     out.into_iter().flatten().collect()
 }
 
-/// The history, the workers and the activity at one moment.
-///
-/// It holds what the feed keeps. The oldest items, the oldest items' whole
-/// outputs and the ended jobs that started first go, without an update, to
-/// keep it within a budget, so a client that followed every update may hold
-/// more than a snapshot does.
+/// Session history, workers, and activity at one point in time. To stay
+/// within its budget, the feed drops the oldest items, their full outputs,
+/// and the earliest started jobs that have ended. Clients receive no
+/// updates about these removals, so they may retain more than the snapshot.
 #[derive(Debug, Clone, Default)]
 pub struct Snapshot {
     /// The main agent's items and the workers', in order (by `id`).
@@ -1345,7 +1338,7 @@ impl ManualClock {
 struct Lane {
     items: VecDeque<Item>,
     bytes: usize,
-    /// The bytes of the items' whole outputs, calls' parameters and
+    /// The bytes of the items' whole outputs, calls' parameters, and
     /// results ([`Item::kept_size`]).
     wholes: usize,
 }
@@ -1391,7 +1384,7 @@ impl Lane {
         self.keep_wholes(budget);
     }
 
-    /// The items' whole outputs, calls' parameters and results within
+    /// The items' whole outputs, calls' parameters, and results within
     /// the budget, and the oldest go first.
     fn keep_wholes(&mut self, budget: Budget) {
         for item in self.items.iter_mut() {
@@ -1579,8 +1572,8 @@ struct State {
     failures: HashMap<String, Failure>,
     /// Each agent's run's failure (a turn's, a worker's), once a row says
     /// it. Nothing that arrives after it, until the agent's next run starts,
-    /// changes it or shows its error again, whether a request, a retry, an
-    /// error or a replay of them, since a run's events can come after its
+    /// changes it, or shows its error again, whether a request, a retry, an
+    /// error, or a replay of them, since a run's events can come after its
     /// end ([`State::told`]).
     outcomes: HashMap<String, Failure>,
     /// How many updates have gone out ([`Feed::publish`]).
@@ -1923,7 +1916,7 @@ impl Feed {
         )
     }
 
-    /// The history, the workers and the activity now, and the updates
+    /// The history, the workers, and the activity now, and the updates
     /// from then on. The broadcast drops what a client leaves unread too
     /// long, so a client that keeps what the updates hold follows the feed
     /// instead ([`follow`](Self::follow)), which starts it over then. This
@@ -1933,7 +1926,7 @@ impl Feed {
         (self.snapshot(&state), self.inner.updates.subscribe())
     }
 
-    /// The history, the workers and the activity now, and the updates from
+    /// The history, the workers, and the activity now, and the updates from
     /// then on, through the broadcast. A client that falls behind gets a new
     /// snapshot in place of what it missed ([`Received::Reset`]).
     pub fn follow(&self) -> (Snapshot, Following) {
@@ -1945,7 +1938,7 @@ impl Feed {
         (snapshot, following)
     }
 
-    /// The history, the workers and the activity now, and from then on
+    /// The history, the workers, and the activity now, and from then on
     /// every update, in batches. It's for a client in this process, which
     /// reads them when it can (an app, once per frame). Unlike
     /// [`subscribe`](Self::subscribe), it never misses one, however far
@@ -1964,7 +1957,7 @@ impl Feed {
     }
 
     /// Calls `read` with the main transcript's items (the user's, the main
-    /// agent's and Arko's), the newest first, then with the workers' items,
+    /// agent's, and Arko's), the newest first, then with the workers' items,
     /// the newest first, until it returns false or none are left. The feed
     /// is locked meanwhile, so `read` should be quick.
     pub fn read_newest_main_first(&self, mut read: impl FnMut(&Item) -> bool) {
@@ -4285,7 +4278,7 @@ impl Feed {
     }
 
     /// Sets the current conversation's question `id` to `state`, as an
-    /// answer, a dismissal or the agent's closing does. Its card and the
+    /// answer, a dismissal, or the agent's closing does. Its card and the
     /// activity follow. For an app's tests.
     #[doc(hidden)]
     pub fn set_question_state(&self, id: &str, state: crate::questions::QuestionState) {
@@ -4596,7 +4589,7 @@ impl Feed {
     /// The worker `id` with `task` changed (from the workflow's subagent
     /// events). Its summary follows, the main transcript gets its
     /// placeholder when it starts in a new turn, and its own transcript
-    /// ends with its report, error or stop.
+    /// ends with its report, error, or stop.
     pub fn worker(&self, id: &str, task: &str, change: WorkerChange<'_>) {
         let mut state = self.lock();
         self.known_worker(&mut state, id);
@@ -4799,7 +4792,7 @@ impl Feed {
     }
 
     /// Tells the feed what the worker `id` started with (its model, effort,
-    /// profile, depth and whether it may start workers) and, when the session
+    /// profile, depth, and whether it may start workers) and, when the session
     /// knows, what it has cost. The summary goes out when something changed,
     /// and so do those of the workers it started and the ones that started it
     /// when their family's cost changed. The worker's parent is the one
@@ -5497,7 +5490,7 @@ mod tests {
 
     /// A monitor's call says it is monitoring, and its line follows the
     /// monitor, meaning its alerts, then how it ended. The monitor's summary says
-    /// what it watches, its alerts and its end.
+    /// what it watches, its alerts, and its end.
     #[test]
     fn a_monitors_line_follows_its_monitor() {
         let feed = Feed::new("main");
@@ -6006,7 +5999,7 @@ mod tests {
         ));
     }
 
-    /// A worker's summary says what it started with, who started it and what
+    /// A worker's summary says what it started with, who started it, and what
     /// its model calls cost. The cost adds up from the worker's events, a
     /// call a plan covered counting at its list price only, and a resumed
     /// session sets it from the saved runs.
@@ -6816,12 +6809,12 @@ mod tests {
 
     /// A conversation says the same live and once restored from its saved
     /// messages through `all_items`. Live, the feed gets the calls'
-    /// events, the agent's text and the worker's start and end, and restored,
-    /// the same calls, text and the worker's report as mail. A wait that names
+    /// events, the agent's text, and the worker's start and end, and restored,
+    /// the same calls, text, and the worker's report as mail. A wait that names
     /// no runs after its worker finished is among them. The comparison covers
     /// the main transcript's calls (their acts and bodies), their result
     /// blocks, the user's and the agent's text, and the Quiet rows they make as
-    /// the clients place them (each row's calls, words, projection and whether
+    /// the clients place them (each row's calls, words, projection, and whether
     /// it opens, and where text ends a run). It leaves out thinking, which
     /// history doesn't rebuild, the workers' lines, which `all_items` leaves
     /// out by design, and Arko's notices, which the session adds live, not the
@@ -6896,9 +6889,9 @@ mod tests {
                 serde_json::json!({"to": "r1", "message": "Thanks."}),
                 "Sent.",
             ),
-            // Waits on a job: its output, then the same output at a later
-            // revision (an input it was given), and after a look that got
-            // more, that same output again.
+            // The job returns the same output after input changes its
+            // revision. A lookup then gets more output, and the next wait
+            // repeats it.
             (
                 "terminal_control",
                 serde_json::json!({"action": "wait", "job_id": JOB, "revision": 1}),
@@ -7020,9 +7013,8 @@ mod tests {
         );
         assert!(live.iter().any(|item| item.kind == Kind::Result));
         assert!(live.iter().any(|item| item.kind == Kind::Text));
-        // The Quiet rows, as the clients place them: each call with its
-        // results, and anything else ending a run. Items go by their place,
-        // since their IDs differ.
+        // Group each call with its results as in Quiet. Other items end the
+        // run. Compare positions because the item IDs differ.
         let rows = |items: &[Item]| -> Vec<String> {
             let mut shown: Vec<(usize, Vec<usize>)> = Vec::new();
             for (at, item) in items.iter().enumerate() {
@@ -9262,7 +9254,7 @@ mod tests {
     /// A message the lead or a worker sends a worker shows in that
     /// worker's transcript once it is sent, with who sent it. One to the
     /// lead is only its call's line. A finished worker's report, the
-    /// message that continues it and its new work come in that order.
+    /// message that continues it, and its new work come in that order.
     #[test]
     fn messages_reach_the_workers_that_get_them() {
         let feed = Feed::new("main");
@@ -9737,7 +9729,7 @@ mod tests {
     /// moment, which then applies the updates after it, ends where a client
     /// made from that moment's snapshot does, within what the feed keeps.
     /// So does a client that followed every update from the start, and a
-    /// batched client whatever its batches. The items, jobs and activity
+    /// batched client whatever its batches. The items, jobs, and activity
     /// match at once, and the workers' summaries once the feed holds none
     /// back. Each snapshot counts the updates sent before it. The activity
     /// is read as each update comes, as clients read it, so a change of it

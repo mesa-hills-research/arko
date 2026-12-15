@@ -622,7 +622,7 @@ pub fn is_session_id(id: &str) -> bool {
         )
 }
 
-/// Who has a session open, with the app, its process and machine, and since
+/// Who has a session open, with the app, its process, and machine, and since
 /// when.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Holder {
@@ -1348,7 +1348,7 @@ mod tests {
     }
 
     /// fin's data folder (Arko's name before) becomes Arko's once, with its
-    /// sessions, keys and indexes, and the sessions list and open from it.
+    /// sessions, keys, and indexes, and the sessions list and open from it.
     #[test]
     fn fins_data_folder_moves_to_arkos_once() {
         let data = tempfile::tempdir().unwrap();

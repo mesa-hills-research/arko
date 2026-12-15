@@ -91,7 +91,7 @@ enum Message {
     Finish,
 }
 
-/// What a dictation's handle, its microphone and the service's thread share.
+/// What a dictation's handle, its microphone, and the service's thread share.
 #[derive(Default)]
 struct Intake {
     cancelled: AtomicBool,
@@ -641,7 +641,7 @@ fn wait_for(next_pass: Option<Instant>, now: Instant) -> Duration {
 }
 
 /// Takes the audio, running passes as Telmo's `Stream` does, until the
-/// dictation finishes, fails or is cancelled. The passes use the list
+/// dictation finishes, fails, or is cancelled. The passes use the list
 /// `base`, with the words that come if the settings favour the session's
 /// words (`session_words`), and the paths that come if `base` writes
 /// spoken symbols.

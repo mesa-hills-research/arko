@@ -1,6 +1,5 @@
-//! Code runs as the feed gets them, one in each state a run's row can be
-//! in, with the conversation a session saves of them, for the tests of the
-//! feed, the reopened session, the terminal and the page.
+//! Sample code runs and their saved conversation. Feed, resume, terminal,
+//! and web tests use one run for each possible row state.
 
 use std::collections::HashMap;
 
@@ -213,7 +212,7 @@ impl Run {
     }
 
     /// Sends `feed` the run's events as the main agent's, its call, its
-    /// code's calls and how it ended.
+    /// code's calls, and how it ended.
     pub(crate) fn send(&self, feed: &Feed) {
         let send = |event: AgentEvent| feed.event(&workflow_event(event), None);
         send(AgentEvent::ToolCallFormatted {
@@ -578,9 +577,9 @@ mod tests {
         assert_eq!(worker.tool_calls, 1);
     }
 
-    /// Serves the runs on the page, for screenshots, until it's stopped:
+    /// Serves the code runs for screenshots until stopped.
     /// `CODE_RUNS_URL=FILE cargo test --lib serve_code_runs -- --ignored`
-    /// writes the page's address in FILE.
+    /// writes the page address to FILE.
     #[cfg(feature = "remote")]
     #[tokio::test]
     #[ignore]
@@ -642,7 +641,7 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
     }
 
-    /// A reopened session shows each run's row, its code and its result as
+    /// A reopened session shows each run's row, its code, and its result as
     /// the live one did. What the code's calls did is live only.
     #[test]
     fn a_reopened_session_shows_a_runs_row_code_and_result_as_it_did_live() {

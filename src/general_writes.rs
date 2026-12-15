@@ -1,18 +1,18 @@
-//! The file tools' writes into a general folder's `.arko` folder wait for
-//! the user's approval. A general folder, such as the home folder, isn't a
-//! project ([`arko_dir::general`](crate::arko_dir::general)), and what its
-//! `.arko` holds (skills, worker profiles, MCP servers) reaches every
-//! session started there, so an agent's `write_file`, `edit_file` or
-//! `apply_diff` there asks first, as Arko's own saves there do.
+//! Changes in a general folder's `.arko` directory can affect every session
+//! started there. Examples include skills, worker profiles, and MCP servers
+//! under the home folder ([`arko_dir::general`](crate::arko_dir::general)).
+//! As with Arko's own saves, `write_file`, `edit_file`, and `apply_diff`
+//! need approval there.
 //!
-//! [`guard`] wraps each of the three tools in a [`Guarded`] tool of the same
-//! name and definition, which the session registers over the built-in one
-//! for the main agent and the workers. A call reached from `run_code` goes
-//! through the same tool. A call whose path, as written or by its real
-//! path, is in such a folder's `.arko` puts a card in the approval tray and
-//! waits. An approved call writes the file the card showed, by its real
-//! path, and one whose path leads elsewhere by then is refused. Every other
-//! call goes straight to the tool. Commands the shell runs aren't covered.
+//! [`guard`] wraps these tools in [`Guarded`] without changing their names
+//! or definitions. The session registers the wrappers for the main agent
+//! and workers. Calls from `run_code` use the same wrappers. Shell commands
+//! aren't covered.
+//!
+//! If the supplied path or its real path falls under that `.arko`
+//! directory, the call waits for approval in the tray. An approved call
+//! writes to the real path shown on the card. Arko refuses the write if the
+//! path now points elsewhere. Other calls go directly to the tool.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -32,7 +32,7 @@ use crate::arko_dir::general;
 /// The most of a write's text or an edit's lines a card shows, in bytes.
 const MAX_SHOWN: usize = 32 * 1024;
 
-/// `write_file`, `edit_file` and `apply_diff`, each asking `approvals`
+/// `write_file`, `edit_file`, and `apply_diff`, each asking `approvals`
 /// before it writes into a general folder's `.arko`.
 pub(crate) fn guard(approvals: &Approvals) -> Vec<Arc<dyn Tool>> {
     let tools: [Arc<dyn Tool>; 3] = [

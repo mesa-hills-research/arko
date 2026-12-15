@@ -1,26 +1,23 @@
-//! The providers Arko runs its agents on, and how models are named.
+//! A registry ID like `claude-opus-5-5`, `gpt-6.2-sol`, or
+//! `gemini-4-carbon` selects a model at its own provider. Aliases like
+//! `opus`, `sol`, and `gemini` work the same way. Claude and Gemini use
+//! their providers' API keys. OpenAI uses a ChatGPT login or an OpenAI API
+//! key. Each session saves one [`OpenAiAuth`] setting for all OpenAI
+//! models.
 //!
-//! A model ID from arko's registry (`claude-opus-5-5`, `gpt-6.2-sol`,
-//! `gemini-4-carbon`) or an alias (`opus`, `sol`, `gemini`) names a
-//! model at its own provider, meaning Claude models with an Anthropic API key,
-//! OpenAI models with a ChatGPT login or an OpenAI API key, Gemini models
-//! with a Google Gemini API key. Two prefixes name the other routes:
-//! `openrouter:<slug>` any model OpenRouter serves
-//! (`openrouter:anthropic/claude-opus-5.5`), on an OpenRouter key, and
-//! `cc:<model>` a Claude model run in the user's Claude Code CLI, on their
-//! Claude plan (`cc:opus`, `cc:fable`). `agy:<model>` runs in the Antigravity
-//! CLI on the user's Google AI plan (`agy:neon`).
+//! IDs are unique across providers. Use a prefix to run a model through
+//! another account:
 //!
-//! Plain names stay as they were. A registry ID names one model at one
-//! provider (IDs are unique across the registry). A prefix appears only
-//! where the same model can be reached another way, and it says which
-//! account pays. A session saves the name in this form
-//! (`ModelSettings::model`), so it reads the same in `session.json`, in
-//! `arko --sessions` and on the command line.
+//! - `openrouter:<slug>` uses an OpenRouter key for any model OpenRouter
+//!   serves (for example, `openrouter:anthropic/claude-opus-5.5`).
+//! - `cc:<model>` runs Claude in the Claude Code CLI on the user's Claude
+//!   plan (`cc:opus`, `cc:fable`).
+//! - `agy:<model>` runs the Antigravity CLI on the user's Google AI plan
+//!   (`agy:neon`).
 //!
-//! OpenAI models are the exception. arko's client holds one OpenAI client,
-//! so a session reaches them all one way, its [`OpenAiAuth`], saved with
-//! the session.
+//! Arko saves the model name with any prefix in `ModelSettings::model`. The
+//! same name works in `session.json`, `arko --sessions`, and on the command
+//! line.
 
 use std::path::{Path, PathBuf};
 
@@ -86,7 +83,7 @@ pub const ALIASES: [(&str, &str); 15] = [
 /// each model OpenRouter also serves, written by hand from OpenRouter's
 /// model list (checked on 2026-12-11). A slug names its model only by
 /// equality, after one of [`OPENROUTER_ROUTING_SUFFIXES`] comes off (see
-/// [`openrouter_equivalent`]), so a "-v2" variant, a fine-tune or another
+/// [`openrouter_equivalent`]), so a "-v2" variant, a fine-tune, or another
 /// publisher's model is none of these. Nothing fills it from OpenRouter's
 /// list, since that would need the guessing the table is there to avoid.
 ///
@@ -202,13 +199,13 @@ pub fn openrouter_equivalent(slug: &str) -> Option<&'static str> {
 /// slug.
 pub const OPENROUTER_ROUTING_SUFFIXES: [&str; 3] = [":floor", ":nitro", ":free"];
 
-/// The handover size of a model whose input limit Arko can't tell (an
-/// OpenRouter model when its catalog can't be read), which is 80% of 128k, the
-/// smallest context window common among the models OpenRouter serves.
+/// Handover threshold when the input limit is unknown, as when the
+/// OpenRouter catalog is unavailable. Uses 80% of 128k, the smallest common
+/// context window on OpenRouter.
 pub const UNKNOWN_LIMIT_HANDOVER: usize = 100_000;
 
 /// The model `name` names, a registry ID or alias, `openrouter:<slug>`,
-/// `cc:<model>` or `agy:<model>`.
+/// `cc:<model>`, or `agy:<model>`.
 pub fn resolve_model(name: &str) -> Result<Model, String> {
     let name = name.trim();
     if let Some(slug) = strip_prefix(name, OPENROUTER) {
@@ -382,12 +379,13 @@ pub fn is_claude_slug(slug: &str) -> bool {
     slug.trim_start_matches('~').starts_with("anthropic/")
 }
 
-/// Whether `model` has a longer prompt cache to choose (the session's long
-/// cache, and a worker's `cache`). Claude models on an API key, on
-/// OpenRouter or in Claude Code keep it an hour instead of 5 minutes, and
-/// OpenAI GPT-5.6 and later on an API key 12 hours instead of 30 minutes.
-/// Claude Code chooses its own when none is asked for, an hour on a Claude
-/// plan. The ChatGPT login keeps its own 30-minute cache.
+/// Returns whether a session or worker can request a longer prompt cache.
+///
+/// - Claude models on an API key, on OpenRouter, or in Claude Code offer
+///   an hour instead of 5 minutes. Without an explicit choice, Claude Code
+///   picks the duration (an hour on a Claude plan).
+/// - OpenAI GPT-5.6 and later offer 12 hours instead of 30 minutes with
+///   an API key. ChatGPT logins always use 30 minutes.
 pub fn takes_long_cache(model: &Model, openai_auth: Option<OpenAiAuth>) -> bool {
     match model.provider {
         Provider::Anthropic | Provider::ClaudeCode => true,
@@ -399,8 +397,8 @@ pub fn takes_long_cache(model: &Model, openai_auth: Option<OpenAiAuth>) -> bool 
     }
 }
 
-/// The shorter and the longer prompt cache of a model that takes a choice
-/// ([`takes_long_cache`]), as Arko's words name them.
+/// Labels for prompt cache durations on models that offer a choice
+/// ([`takes_long_cache`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CacheChoice {
     /// "5m" or "30m".
@@ -411,14 +409,13 @@ pub struct CacheChoice {
     pub short_words: &'static str,
     /// "an hour" or "12 hours".
     pub long_words: &'static str,
-    /// What a long cache's write costs, "twice" or "2.5 times" the input
-    /// price (a short one's is 1.25 times on both).
+    /// The cost of a long cache write ("twice" or "2.5 times" the input
+    /// price). Short cache writes cost 1.25 times the input price on both.
     pub long_write: &'static str,
 }
 
 impl CacheChoice {
-    /// `model`'s caches, OpenAI's for OpenAI models and Claude's for the
-    /// others.
+    /// Returns OpenAI's labels for OpenAI models and Claude's for the rest.
     pub fn of(model: &Model) -> Self {
         if model.provider == Provider::OpenAI {
             CacheChoice {
@@ -440,9 +437,8 @@ impl CacheChoice {
     }
 }
 
-/// Asks for the shorter prompt cache outright where leaving it out gives a
-/// longer one, which is in Claude Code (it otherwise chooses its own). The
-/// other models have it when none is asked for.
+/// Requests the short cache explicitly in Claude Code because its default
+/// can be longer. Other models default to the short cache.
 pub fn ask_short_cache(model: &Model, generation: &mut GenerationConfig) {
     if model.provider == Provider::ClaudeCode {
         generation.long_prompt_cache = Some(false);
@@ -454,15 +450,16 @@ pub fn ask_short_cache(model: &Model, generation: &mut GenerationConfig) {
 /// sends the request again without them, and no request asks again.
 pub const THINKING_REFUSED: &str = "OpenAI gives reasoning summaries only to verified organizations, and this one isn't verified, so the agents' thinking isn't shown and Arko stops asking for it. Verifying the organization in OpenAI's settings turns it on for new sessions.";
 
-/// The generation settings of an agent on `model`, meaning its reasoning at
-/// `effort`, fast mode where the provider has it, and the long prompt cache
-/// with `long_cache` (which the caller asks for where [`takes_long_cache`]).
-/// With `thinking_text`, the model is asked for the text of its thinking
-/// where it needs asking, for the views to show, meaning Claude by API key for its
-/// summarized thinking (Claude Code passes it on by itself), OpenAI and
-/// OpenRouter for reasoning summaries, Gemini for its thoughts. An OpenAI
-/// organization that isn't verified for summaries refuses them, and the
-/// framework then asks without them ([`THINKING_REFUSED`]).
+/// Builds generation settings for `model` at the requested reasoning
+/// `effort`. Enables fast mode where supported. Set `long_cache` for models
+/// that support it ([`takes_long_cache`]).
+///
+/// Set `thinking_text` to request reasoning summaries for display. Claude
+/// on an API key returns summarized thinking. Claude Code passes it through
+/// automatically. Gemini supplies thoughts, and OpenAI and OpenRouter
+/// supply reasoning summaries. If an OpenAI organization lacks verification
+/// for summaries, the framework retries without them
+/// ([`THINKING_REFUSED`]).
 pub fn generation(
     model: &Model,
     effort: Effort,
@@ -546,10 +543,10 @@ pub fn generation(
     Ok(generation)
 }
 
-/// The model settings an agent's configuration `config` runs, as `/model`
-/// names them, meaning its model, the effort its reasoning was set up with (the
-/// first `generation` gives the same reasoning for, else `fallback`), its
-/// fast mode, long cache and handover size.
+/// Returns the `/model` settings from `config` (model, effort, fast mode,
+/// long cache, and handover size). Uses the Antigravity thought level or
+/// the first effort that produces the configured reasoning settings with
+/// `generation`. Uses `fallback` if neither yields an effort.
 pub fn settings_of(config: &arko_agents::AgentConfig, fallback: Effort) -> ModelSettings {
     let model = &config.llm_config.model;
     let generation = &config.llm_config.generation_config;
@@ -591,7 +588,7 @@ fn generation_of(model: &Model, effort: Effort, thinking_text: bool) -> Option<G
     generation(model, effort, false, false, thinking_text).ok()
 }
 
-/// Gemini thinks at low, medium or high, and Gemini 4 Neon and Hydrogen also
+/// Gemini thinks at low, medium, or high, and Gemini 4 Neon and Hydrogen also
 /// at xhigh. Higher efforts are the highest level the model takes, and Gemini
 /// 3 Pro, which has no medium, thinks high at medium.
 fn gemini_level(model: &Model, effort: Effort) -> GeminiThinkingLevel {
@@ -655,18 +652,18 @@ impl OpenAiAuth {
 }
 
 /// Whether there is a ChatGPT login, meaning a Codex auth.json (`--codex-auth`,
-/// ARKO_CODEX_AUTH or Codex's own) or the OPENAI_OAUTH_* variables.
+/// ARKO_CODEX_AUTH, or Codex's own) or the OPENAI_OAUTH_* variables.
 pub fn has_chatgpt_login(codex_auth: Option<&Path>) -> bool {
     credentials::codex_auth(codex_auth).is_some()
         || credentials::var("OPENAI_OAUTH_ACCESS_TOKEN").is_some()
         || CodexAuthFile::default_path().is_some_and(|path| path.is_file())
 }
 
-/// How a new session reaches OpenAI models, meaning `flag`, else ARKO_OPENAI_AUTH,
-/// else the ChatGPT login when there is one, else an OpenAI API key when
-/// there is one, else the ChatGPT login (which the setup screen asks for).
-/// The second value says whether both were there, so the choice is worth
-/// saying.
+/// Selects OpenAI authentication for a new session. `flag` takes precedence
+/// over `ARKO_OPENAI_AUTH`. Otherwise prefer an existing ChatGPT login over
+/// an API key. If neither is available, ask for a ChatGPT login during
+/// setup. The second value is true only when Arko chose automatically
+/// between two available credentials.
 pub fn choose_openai_auth(
     flag: Option<OpenAiAuth>,
     codex_auth: Option<&Path>,
@@ -701,14 +698,14 @@ pub struct DefaultModels {
     pub reason: Option<String>,
 }
 
-/// The models of a new session without `--model`, meaning those of the last
-/// session started (its main model, and its workers' when they differed)
-/// while their credentials are still there, else the first model the
-/// credentials allow ([`model_by_credentials`]). When the last model's
-/// credential is gone and there is no other, it is still the default, so
-/// the setup screen asks for exactly that credential. `None` without
-/// either. Without `antigravity` (the app sets no
-/// `Options::antigravity_helper`), `agy:` models are never the default.
+/// Selects models for a new session without `--model`. Reuses the last
+/// session's main model and any distinct worker models if credentials are
+/// still available. Otherwise tries [`model_by_credentials`].
+///
+/// If no credentials remain, Arko keeps the previous default so setup can
+/// ask for the missing credential. Returns `None` without a previous model
+/// or credentials. Apps must enable `antigravity` with
+/// `Options::antigravity_helper` for an `agy:` model to be the default.
 pub fn default_models(
     codex_auth: Option<&Path>,
     root: &Path,
@@ -807,14 +804,18 @@ fn choose_default(
     }
 }
 
-/// The first model the credentials there are allow, and why, meaning Claude Opus
-/// 5.5 in Claude Code when `claude` is installed and signed in (the Claude
-/// plan comes before a key billed per token), else Opus with an Anthropic
-/// API key, else GPT-6.2 Sol with a ChatGPT login, else Opus on OpenRouter,
-/// Sol on an OpenAI API key, or Gemini 4 Carbon on a Gemini key, else Opus
-/// in a Claude Code that isn't signed in yet (the setup screen helps sign
-/// it in), and `None` without any. An `agy:` model counts only in an app
-/// that runs them (`antigravity`).
+/// Returns the first available model and the reason for choosing it.
+/// Returns `None` if none of these apply:
+///
+/// 1. Claude Opus 5.5 in Claude Code if signed in on a Claude plan
+/// 2. Opus with an Anthropic API key
+/// 3. GPT-6.2 Sol with a ChatGPT login
+/// 4. Opus on OpenRouter
+/// 5. Sol with an OpenAI API key
+/// 6. Gemini 4 Carbon with a Gemini key
+/// 7. An `agy:` model if signed in and the app enables `antigravity`
+/// 8. Opus in Claude Code if installed but signed out (setup helps the user
+///    sign in)
 pub fn model_by_credentials(
     codex_auth: Option<&Path>,
     antigravity: bool,
@@ -1110,7 +1111,7 @@ pub fn explain_error(message: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// The models `/model` offers, by the way they are reached, meaning Claude Code,
-/// the Anthropic API, OpenAI, Gemini and OpenRouter, the ways that can be
+/// the Anthropic API, OpenAI, Gemini, and OpenRouter, the ways that can be
 /// used first. `needs` says what a model (a way's first) needs that isn't
 /// there, and `openai_auth` how OpenAI models are reached. `current` (the
 /// agents' models now) are listed in their group when the list leaves
@@ -1532,14 +1533,15 @@ fn client_with(
     Ok(client)
 }
 
-/// Checks a new session's OpenRouter models against OpenRouter's list of
-/// models that take tool calls and that the OpenRouter settings in Arko's
-/// folder `root` allow (read without the API key, and fetched only when the
-/// list in memory is old). The slug is on it, and, unless `--handover-at` was
-/// given (`explicit_handover`), the handover is sized from its context
-/// window. `local` is a server standing in for OpenRouter (tests). Returns
-/// what to tell the user. Without the list (offline), the session starts
-/// unchecked, handing over at [`UNKNOWN_LIMIT_HANDOVER`].
+/// Checks each OpenRouter slug in a new session against the models that
+/// support tool calls and match the settings in `root`. Fetches the list
+/// without an API key only when the in-memory copy is stale. `local`
+/// substitutes a test server for OpenRouter.
+///
+/// Unless `--handover-at` set `explicit_handover`, Arko uses each model's
+/// context window to set the handover threshold. If the list is
+/// unavailable, the session starts without validation and uses
+/// [`UNKNOWN_LIMIT_HANDOVER`]. Returns a message for the user.
 pub async fn check_openrouter(
     settings: &mut Settings,
     explicit_handover: bool,
@@ -1706,7 +1708,7 @@ fn extra_usage_text(extra: &arko_ai::ExtraUsage) -> Option<String> {
 
 /// A Claude account's extra usage, as the full-screen view's status line
 /// says it, as "extra usage: $271.40 of $500.00", "extra usage: $271.40 used",
-/// "extra usage in use" or "extra usage on". `None` when it isn't on.
+/// "extra usage in use", or "extra usage on". `None` when it isn't on.
 // Only the full-screen view says it, so a build without it leaves it unused.
 #[cfg_attr(not(feature = "tui"), allow(dead_code))]
 pub fn extra_usage_figure(extra: &arko_ai::ExtraUsage) -> Option<String> {
@@ -1825,11 +1827,10 @@ pub fn plan_name(plan: Option<SubscriptionPlan>) -> &'static str {
     }
 }
 
-/// The plan that pays for `model`'s calls when the session reaches OpenAI
-/// models by `openai_auth`, as `/cost` names it, meaning the Claude plan for `cc:`
-/// models, the ChatGPT plan for OpenAI models on the ChatGPT login. `None`
-/// for a model billed per token (an API key, Gemini, OpenRouter), and for an
-/// OpenAI model the session doesn't reach.
+/// Returns the plan name shown by `/cost` for `model`. Claude Code uses a
+/// Claude plan, Antigravity a Google AI plan, and OpenAI a ChatGPT plan if
+/// `openai_auth` selects that login. Returns `None` for per-token billing
+/// or an OpenAI model the session can't reach.
 pub fn plan_of(model: &Model, openai_auth: Option<OpenAiAuth>) -> Option<&'static str> {
     match model.provider {
         Provider::ClaudeCode => Some(plan_name(Some(SubscriptionPlan::ClaudeCode))),
@@ -1858,11 +1859,10 @@ pub(crate) fn at_api_prices(usage: &UsageInfo, billed: f64) -> f64 {
 /// models by now (a run saved on the ChatGPT login stays the ChatGPT plan's
 /// after the session moved to an API key). `None` for calls billed per
 /// token.
-// shortcut: a run billed partly on a plan and partly per token reads as all
-// the plan's, since its tokens can't be told apart. Arko can't make such a
-// run on a plan's provider today (Claude Code bills every call to the plan,
-// and a session reaches OpenAI by one login or one key), so a split by
-// tokens would need the run's calls one by one.
+// Attribute mixed billing to the plan here. Totals don't separate plan and
+// API tokens, so splitting the cost would require individual calls. Current
+// sessions can't mix them on one plan provider. Claude Code bills the plan,
+// and OpenAI uses one login or API key per session.
 fn plan_that_paid(model: &Model, billing: BillingKind) -> Option<&'static str> {
     if !matches!(billing, BillingKind::Subscription | BillingKind::Mixed) {
         return None;
@@ -2009,8 +2009,8 @@ pub fn main_run_costs(workflow: &arko_workflows::Workflow) -> Vec<RunCost> {
 /// ends the news its lead gets. It is worded as `/cost` words the workers'
 /// share, with a plan named when it covered the calls (`provider` is the
 /// run's model's). `None` when no call reported tokens.
-// shortcut: a run whose calls mixed billing kinds reads as billed per token,
-// which no run of Arko's can be today.
+// Count mixed billing as per-token billing here. Arko can't currently
+// produce a run with mixed billing.
 pub(crate) fn run_usage_line(
     handle: &str,
     usage: &UsageInfo,
@@ -2051,7 +2051,7 @@ pub(crate) fn run_usage_line(
 }
 
 /// `/cost` says what the session was billed, and, for what ran on a plan, what
-/// it would have cost at API prices and the plan's usage windows. The main
+/// it would have cost at API prices, and the plan's usage windows. The main
 /// agent and the workers are told apart when they were paid for
 /// differently (one on a plan, the other per token).
 #[cfg(test)]
@@ -2279,7 +2279,7 @@ pub fn cost_lines(
 
 /// A plan's usage windows as a sentence, such as "95% of the Claude plan's
 /// week used", "12% of the Claude plan's 5 hours used and 3% of its week
-/// used", with its credits, extra usage and set-aside logins after them.
+/// used", with its credits, extra usage, and set-aside logins after them.
 fn plan_used_words(status: &crate::remote::PlanStatus) -> String {
     if status.plan == plan_name(Some(SubscriptionPlan::Antigravity)) {
         let mut groups: Vec<(&str, Vec<(f64, &str)>)> = Vec::new();
@@ -2356,7 +2356,7 @@ fn window_words(label: &str) -> String {
 }
 
 /// How the session's model client reaches OpenAI models now, one value that
-/// the keys, the workers' setups, their handover sizes and their billing all
+/// the keys, the workers' setups, their handover sizes, and their billing all
 /// share. `None` when the client doesn't reach them. A key added or removed
 /// while Arko runs changes it for all of them ([`crate::keys::Keys::apply`]).
 /// It is an atomic, so reading it under another lock takes no second one.
@@ -2470,12 +2470,11 @@ pub(crate) fn refresh_price(
     (cached as f64 * read + written as f64 * write + output as f64 * output_rate) / 1e6
 }
 
-/// What writing the conversation's `tokens` to the prompt cache, and reading
-/// them from it, cost on `model` now, per million tokens, at the prices in
-/// effect today, the long-context rates above their threshold, the fast
-/// mode's price when `fast`, and the long cache's write price (Claude's
-/// hour, OpenAI's 12 hours) when `long_cache`.
-/// Writes cost input where the provider charges nothing extra for them.
+/// Returns current prompt cache write and read prices per million tokens
+/// for a conversation of `tokens` tokens. Applies long-context rates above
+/// the threshold and fast-mode prices when `fast` is set. `long_cache`
+/// selects the 1-hour Claude or 12-hour OpenAI write rate. Writes cost the
+/// input price unless the provider charges extra.
 pub fn cache_prices(model: &Model, tokens: usize, fast: bool, long_cache: bool) -> (f64, f64) {
     let pricing = model.pricing.at(std::time::SystemTime::now());
     let long = pricing
@@ -2549,7 +2548,7 @@ mod tests {
 
     /// The long cache is Claude's hour on every Claude route, and OpenAI's
     /// 12 hours on GPT-5.6 and later with an API key. The ChatGPT login,
-    /// earlier OpenAI models and the other providers have none to choose.
+    /// earlier OpenAI models, and the other providers have none to choose.
     #[test]
     fn the_long_cache_is_each_routes_own() {
         use OpenAiAuth::{ApiKey, ChatGpt};
@@ -3966,7 +3965,7 @@ mod tests {
     }
 
     /// A plan's usage is a sentence, with its windows by length, and its
-    /// credits, extra usage and logins set aside after them.
+    /// credits, extra usage, and logins set aside after them.
     #[test]
     fn a_plans_usage_reads_as_a_sentence() {
         let used =
@@ -4005,7 +4004,7 @@ mod tests {
         );
     }
 
-    /// `/cost` on a plan shows what was billed, the API price and the
+    /// `/cost` on a plan shows what was billed, the API price, and the
     /// plan's windows, per token what was billed, and mixed each part.
     #[test]
     fn the_cost_shows_api_prices_and_plan_usage_where_a_plan_pays() {
@@ -4592,7 +4591,7 @@ mod tests {
 
     /// A tabled slug, also with a routing suffix, is its model, and anything
     /// that only looks like one is none, meaning other versions and variants,
-    /// suffixes other than the routing ones, other publishers, fine-tunes
+    /// suffixes other than the routing ones, other publishers, fine-tunes,
     /// and other cases.
     #[test]
     fn only_a_tabled_slug_is_its_model() {

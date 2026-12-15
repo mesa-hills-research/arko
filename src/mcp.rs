@@ -1,32 +1,30 @@
-//! MCP servers are programs that give the agents more tools over the Model
-//! Context Protocol. Arko starts the servers set up in the files
-//! `--mcp-config` names, in the project's `.arko/mcp.json` and `.mcp.json`
-//! (once the user approves them) and in `mcp.json` in Arko's folder. The
-//! agents reach them through one tool, `mcp` ([`McpBridgeTool`]), whose
-//! definition stays the same while servers start, stop, come and go, so the
-//! prompt cache holds. A conversation (or worker) saved when each MCP tool
-//! was a tool of its own (`mcp__<server>__<tool>`) keeps those, called
-//! through the same hub, which checks that its run may reach the server as
-//! `mcp` does. Each open agent session runs its own copy of each server and stops
-//! it when the session closes, except a server marked `"shared": true`,
-//! which sessions open at the same time share. Chat sessions run none.
+//! MCP servers provide tools over the Model Context Protocol. Arko reads
+//! files named by `--mcp-config`, the project's `.arko/mcp.json` and
+//! `.mcp.json`, and `mcp.json` in Arko's folder. Project files can start
+//! programs when Arko opens there, so they require approval. Arko saves the
+//! decision in `mcp-approvals.json` in its folder until the file's servers
+//! change.
 //!
-//! A file is in Claude Code's format, servers by name:
-//! `{"mcpServers": {"github": {"command": "npx", "args": ["-y", "..."], "env": {"TOKEN": "${GITHUB_TOKEN}"}}}}`,
-//! or in arko's, a list of servers that have a `name`. `${VAR}` and
-//! `${VAR:-default}` in a command, its arguments and its environment are
-//! taken from Arko's environment. Servers talk over standard input and
-//! output. HTTP servers (`url`, or a `type` other than `stdio`) and servers
-//! marked `"disabled": true` are skipped. Arko reads two fields of its own
-//! in any file, `workers` (false keeps a server to the main agent) and
-//! `shared`.
+//! Agents call one `mcp` tool ([`McpBridgeTool`]). Its definition stays the
+//! same as servers change so the prompt cache remains valid. Older
+//! conversations and workers keep individual tools named
+//! `mcp__<server>__<tool>`. These use the same hub and per-run permission
+//! checks. The main agent's `add` action ([`changes`]) requests approval,
+//! writes the entry, and records approval for the file.
 //!
-//! A project's `.arko/mcp.json` and `.mcp.json` would run programs as soon
-//! as Arko starts in its folder, so Arko asks before starting them, and
-//! remembers the answer (in `mcp-approvals.json` in its folder) until the
-//! file's servers change. The main agent adds servers with the action
-//! `add` ([`changes`]), which asks the user, writes the entry and remembers
-//! the file as approved.
+//! Agent sessions start and stop their own servers. Concurrent sessions
+//! share servers marked `"shared": true`. Chat sessions start none.
+//!
+//! Arko accepts Claude Code's `mcpServers` object keyed by name
+//! (`{"mcpServers": {"github": {"command": "npx", "args": ["-y", "..."],
+//! "env": {"TOKEN": "${GITHUB_TOKEN}"}}}}`) or a list of servers with a
+//! `name` field. Arko expands `${VAR}` and `${VAR:-default}` from its
+//! environment in commands, arguments, and environment values.
+//!
+//! Servers communicate over standard input and output. Arko skips entries
+//! with `url`, a `type` other than `stdio`, or `"disabled": true`. Both
+//! formats support `shared` and `workers`. Set `workers` to false to
+//! restrict a server to the main agent.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};

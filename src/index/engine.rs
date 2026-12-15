@@ -1,23 +1,24 @@
-//! [`Indexes`] covers Arko's indexes in one process. It finds them (the folders under
-//! `<data root>/indexes/`), creates, builds, embeds and searches them, keeps the
-//! monitored ones current with watcher threads, and counts what embedding costs.
+//! [`Indexes`] finds indexes under `<data root>/indexes/`, creates and
+//! builds them, embeds their chunks, and searches them. It tracks embedding
+//! costs and keeps monitored indexes current.
 //!
-//! Everything here blocks (arko_index works on files and calls the embedder
-//! synchronously), so async callers go through `spawn_blocking`, background work
-//! runs on its own `std::thread`s, which [`Indexes::shutdown`] stops and joins.
+//! File and embedding operations block. Async callers use `spawn_blocking`.
+//! Background tasks use dedicated threads that [`Indexes::shutdown`] stops
+//! and joins.
 //!
-//! Freshness:
-//! - A monitored index this process watches is rebuilt in the background once
-//!   its tree has been quiet for [`Timing::quiet`] (2 s), at most every
-//!   [`Timing::min_interval`] (30 s). The chunks that changed are embedded next.
-//!   A search that finds changes not yet built rebuilds first when the last build
-//!   took at most [`Timing::sync_rebuild_max`] (5 s). Otherwise it notes them.
-//! - Any other index (Arko's one-shot `-p` mode, an index of another tree, or one
-//!   not monitored) is reconciled when first searched (and again after
-//!   [`Timing::reconcile_interval`]). Its watcher state is opened, which finds
-//!   what changed since it was last acknowledged, and the index is rebuilt when
-//!   anything did. An index another Arko process watches is left to it (a
-//!   monitoring Arko takes over once the other stops).
+//! For indexes watched here, a background rebuild starts after
+//! [`Timing::quiet`] (2 s) without changes. Rebuilds run at most once per
+//! [`Timing::min_interval`] (30 s). Changed chunks are then embedded. If a
+//! search finds pending changes and the last build took at most
+//! [`Timing::sync_rebuild_max`] (5 s), it rebuilds first. Otherwise it
+//! reports the pending changes.
+//!
+//! For other indexes, including one-shot `-p` searches, the first search
+//! checks watcher state for changes since the last acknowledgment. It
+//! rebuilds if needed and checks again after
+//! [`Timing::reconcile_interval`]. If another Arko process watches the
+//! index, it handles updates until it stops. A monitoring process can then
+//! take over.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -358,15 +359,16 @@ enum RecordMode {
     None,
     /// Record tokens and cost spent without touching `cap_reached`.
     SpendOnly,
-    /// Record tokens, cost, `cap_reached` and `embed_error`.
+    /// Record tokens, cost, `cap_reached`, and `embed_error`.
     Full,
 }
 
 /// Which indexes `status_for` reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusScope<'a> {
-    /// Indexes visible to an agent: covering or inside `cwd`, created by
-    /// `session`, and worktree indexes under visible main indexes.
+    /// Indexes that cover `cwd`, lie inside it, or were created by
+    /// `session`. Worktree indexes are visible when their main indexes are
+    /// visible.
     Visible { session: Option<&'a str> },
     /// Every index on disk (including unreadable manifests).
     All,
@@ -408,7 +410,7 @@ pub struct Known {
     /// The indexed directory (canonical).
     pub root: PathBuf,
     /// Where it lies from the working directory, when it is the working
-    /// directory, holds it or lies in it.
+    /// directory, holds it, or lies in it.
     pub place: Option<&'static str>,
 }
 
@@ -435,7 +437,7 @@ impl ModeArg {
 #[derive(Clone, Debug)]
 pub struct SearchArgs {
     pub query: String,
-    /// An index name, id or root path. None means every index of the directory.
+    /// An index name, id, or root path. None means every index of the directory.
     pub index: Option<String>,
     /// None means hybrid where the index has vectors and a key is set, else
     /// lexical. Only `Lexical` asked for is an exact search (see
@@ -512,7 +514,7 @@ pub struct SearchOutput {
     pub after: Option<String>,
     /// The page that follows an exact search's, when the list goes on.
     pub next: Option<NextPage>,
-    /// Each index searched, meaning its name, kind and the mode used.
+    /// Each index searched, meaning its name, kind, and the mode used.
     pub searched: Vec<(String, Kind, Mode)>,
     pub notes: Vec<String>,
     /// Tokens billed for query embeddings.
@@ -669,7 +671,8 @@ pub struct Indexes {
     entries: Mutex<HashMap<String, Arc<Entry>>>,
     spent: Mutex<(u64, f64)>,
     stopping: AtomicBool,
-    /// Throttle cache for per-index `last_search.json` writes: id -> (day, written_at).
+    /// Maps each index ID to `(day, written_at)` to throttle
+    /// `last_search.json` writes.
     last_search_cache: Mutex<HashMap<String, (u64, DateTime<Utc>)>>,
     /// Test-only active-day override (0 reads/updates `usage.json` normally).
     #[cfg(test)]
@@ -802,10 +805,10 @@ impl Indexes {
         lock(&self.last_search_cache).insert(id, (day, now));
     }
 
-    /// Whether this Arko process should keep a watcher running on `manifest`:
-    /// only when monitoring is enabled for both the process and the index,
-    /// never for worktree indexes or deleted folders, and only for indexes
-    /// covering `self.workspace` or kept indexes inside `self.workspace`.
+    /// Returns whether to watch this index. Both the process and the index
+    /// must enable monitoring. The index must cover `self.workspace` or be
+    /// a kept index inside it. Excludes worktree indexes and deleted
+    /// folders.
     pub(crate) fn should_watch(&self, manifest: &Manifest, lifetime: &Lifetime) -> bool {
         if !self.monitor || !manifest.monitor || lifetime.is_worktree() {
             return false;
@@ -914,7 +917,7 @@ impl Indexes {
         let mut report = SweepReport::default();
         let active_day = self.active_day();
         let all = self.all();
-        // Pass 1: persist migrated lifetimes for legacy manifests.
+        // Persist migrated lifetimes before applying removal rules.
         for found in &all {
             if found.manifest.lifetime.is_some() {
                 continue;
@@ -940,7 +943,7 @@ impl Indexes {
                 report.migrated += 1;
             }
         }
-        // Pass 2: apply removal rules on freshly read manifests.
+        // Reread manifests so removal uses the new lifetimes.
         let all = self.all();
         enum Reason {
             Deleted,
@@ -1110,7 +1113,7 @@ impl Indexes {
     }
 
     /// Sets the Voyage key (none means lexical indexes and search only) for what
-    /// starts from now on, meaning searches, builds and embedding runs. With a key,
+    /// starts from now on, meaning searches, builds, and embedding runs. With a key,
     /// the watched indexes that lack vectors start embedding, as when their
     /// watchers started.
     pub fn set_voyage_key(self: &Arc<Self>, key: Option<String>) {
@@ -1133,8 +1136,8 @@ impl Indexes {
         }
     }
 
-    /// One line for Arko's banner: names kept indexes of the workspace and
-    /// counts any temporary or worktree ones. None when there are none.
+    /// Returns a banner line naming kept workspace indexes and counting
+    /// temporary and worktree indexes. Returns `None` if there are none.
     pub fn summary(&self) -> Option<String> {
         let all = self.all();
         let related = self.workspace_direct(&all);
@@ -1327,10 +1330,12 @@ impl Indexes {
         Self::migrated_lifetime(found, &all).0
     }
 
-    /// Classifies a legacy manifest (one with `lifetime: None`):
-    /// - linked git worktree whose main checkout is indexed -> `Worktree { main }`
-    /// - otherwise embedded (`embed` enabled or dense vectors present) -> `Keep`
-    /// - otherwise lexical-only -> `Days(30)`
+    /// Infers a lifetime for legacy manifests with `lifetime: None`.
+    ///
+    /// - Use `Worktree { main }` for a linked Git worktree with an indexed
+    ///   main checkout.
+    /// - Otherwise use `Keep` if `embed` is enabled or dense vectors exist.
+    /// - Use `Days(30)` for the remaining lexical-only indexes.
     pub(crate) fn migrated_lifetime(found: &Found, all: &[Found]) -> (Lifetime, Option<String>) {
         if let Some(wt) = worktree_of(&found.manifest.root)
             && let Some(main) =
@@ -1445,12 +1450,13 @@ impl Indexes {
         primary
     }
 
-    /// Every readable non-worktree index, for the agents' instructions, ordered:
-    /// covering cwd first, then kept ones (by name), then temporary ones by
-    /// most recent search, with workspace-scoped ones before outside ones.
-    /// Worktree indexes are never listed. When `workspace` is inside a linked
-    /// git worktree with no direct non-worktree index covering it, falls back
-    /// to recognizing its main repository's index as covering it.
+    /// Lists readable non-worktree indexes for agent instructions.
+    /// Workspace indexes precede outside indexes. Lists indexes covering
+    /// the working directory first, then kept indexes by name, then
+    /// temporary indexes by most recent search.
+    ///
+    /// In a linked Git worktree with no direct coverage, treats the main
+    /// repository's index as covering `workspace`.
     pub fn known(&self, workspace: &Path) -> Vec<Known> {
         let workspace = canonicalize_best_effort(workspace);
         let all = self.all();
@@ -1710,7 +1716,7 @@ impl Indexes {
             .unwrap_or_default()
     }
 
-    /// Loads, changes and saves a manifest (nothing when it can't be read).
+    /// Loads, changes, and saves a manifest (nothing when it can't be read).
     fn update_manifest(
         &self,
         layout: &Layout,
@@ -2471,9 +2477,9 @@ impl Indexes {
             Ok(None) => {}
             Err(error) => notes.push(format!("Couldn't check {name} for changes ({error})")),
         }
-        // Only restart watching for indexes that belong in this process's
-        // watch scope (covering cwd, or kept inside cwd; never worktrees or
-        // temporary/outside indexes).
+        // Restart only watchers in scope. This excludes worktree indexes,
+        // outside indexes, and temporary indexes nested under the
+        // workspace.
         let lifetime = self.effective_lifetime_of(&Found {
             layout: entry.layout.clone(),
             manifest: manifest.clone(),
@@ -2483,10 +2489,10 @@ impl Indexes {
         }
     }
 
-    /// Locates or automatically creates a per-worktree index derived from `main`.
-    /// Inherits `main`'s kind, rules, embed setting, model and token cap; never
-    /// watched; borrows cached vectors from `main` (and siblings) on build so
-    /// unchanged chunks immediately have dense vectors.
+    /// Finds or creates the worktree index. It inherits the kind, rules,
+    /// embedding setting, model, and token cap from `main` but has no
+    /// watcher. Builds reuse cached vectors from `main` and sibling indexes
+    /// for unchanged chunks.
     #[allow(clippy::too_many_arguments)]
     fn ensure_worktree_index(
         self: &Arc<Self>,
@@ -2727,7 +2733,7 @@ impl Indexes {
             return self.resolve(name, cwd).map(|found| vec![found]);
         }
 
-        // No index named: check if `place` is inside a linked git worktree.
+        // Without a named index, first check for a linked Git worktree.
         if let Some(wt) = worktree_of(place) {
             let mut targets = Vec::new();
             let mut seen_ids = HashSet::new();
@@ -2765,7 +2771,8 @@ impl Indexes {
             return Err(self.no_index_message(place));
         }
 
-        // Not inside a worktree: direct non-worktree indexes covering or inside `place`.
+        // Outside a worktree, use non-worktree indexes that cover `place`
+        // or lie inside it.
         let direct: Vec<Found> = all
             .iter()
             .filter(|found| {
@@ -4020,8 +4027,8 @@ fn page_of(mut matches: Vec<Hit>, after: Option<&Cursor>, limit: usize) -> Page 
     }
 }
 
-/// Where the page of `matches` that starts at `start` ends: `limit` further
-/// on, and past the results at the place that ends it.
+/// Returns the end of the page starting at `start`. Extends the page beyond
+/// `limit` if necessary to include all matches at the last position.
 fn page_end(matches: &[Hit], start: usize, limit: usize) -> usize {
     let mut end = start.saturating_add(limit).min(matches.len());
     while end > start && end < matches.len() && matches[end].place() == matches[end - 1].place() {

@@ -1,18 +1,14 @@
-//! A finished worker's prompt cache, and what continuing it costs.
+//! Continuing a worker resends the whole conversation. Cached input costs
+//! about a tenth of the normal price. After expiry the provider processes
+//! the input at full price and caches it again. Claude cache writes cost
+//! 1.25 times the input rate for 5 minutes or twice the rate for 1 hour.
 //!
-//! Continuing a worker sends its whole conversation again. While its prompt
-//! cache lasts, that is read from the cache at about a tenth of the input
-//! price. Once the cache has expired, the conversation is read again at the
-//! full input price and written to the cache again, which on Claude costs
-//! more than the input price (1.25 times for the 5-minute cache, twice for
-//! the hour). The agents, and the user, are asked before continuing a
-//! worker whose cache expired, when its conversation is large enough for
-//! that to matter ([`CONFIRM_TOKENS`]).
-//!
-//! The cache lasts from the run's latest model request, which the run's
-//! task records with its input (`TaskInfo::latest_request`). So a session
-//! that resumes knows each worker's cache at once. A worker an older Arko
-//! saved has no record, so continuing it asks first ([`WorkerCacheState`]).
+//! Arko asks agents and users for confirmation before continuing a worker
+//! if its cache expired and the conversation is large enough
+//! ([`CONFIRM_TOKENS`]). Cache lifetime starts at the last model request.
+//! Arko records that request and its input in `TaskInfo::latest_request` so
+//! it can check the cache immediately on resume. Older workers lack that
+//! record, so Arko asks first ([`WorkerCacheState`]).
 
 use std::time::Duration;
 

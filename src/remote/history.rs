@@ -1,7 +1,7 @@
 //! A resumed session's conversation as the feed's items, so that its
 //! clients start with what was said before (the full-screen view starts on
 //! an empty screen). They are the user's messages and the notes they typed
-//! during turns, the agent's text, calls (with their outcomes), questions
+//! during turns, the agent's text, calls (with their outcomes), questions,
 //! and replies.
 
 use std::collections::HashMap;
@@ -20,28 +20,26 @@ const MESSAGES: usize = 600;
 /// The message that kept the prompt cache warm, as Arko worded it before.
 const EARLIER_REFRESH_MESSAGE: &str = "(Arko: this message only keeps the prompt cache warm. Reply with \"Acknowledged\" and nothing else.)";
 
-/// The items of `messages` (a conversation of the main agent), numbered
-/// from 1 (a result's `call` names its call by that number), each with
-/// the turn it came in, from 1. A turn begins at each new prompt, including
-/// the context update that reopens a stopped run and what the user typed
-/// during a turn, sent in a turn of its own.
-/// In-turn context updates and answers to questions keep the same turn.
-/// Recovery after a crash adds no saved message, so it keeps the interrupted
-/// turn's number here. With
-/// `text_replies` (the agent ends its turns with a reply in plain text), a
-/// response of text alone is a reply, unless the user's answer to a
-/// question follows it (Claude Code ends its turn after `ask_user`). A
-/// turn Arko started for news may end without a reply, with an empty
-/// response, one Claude Code doesn't save, or `complete_task` with an empty
-/// summary. It shows no reply, and the next prompt begins a turn all the
-/// same.
+/// Reconstructs feed items from the main agent's `messages`. Items and
+/// turns each start at 1. A result's `call` refers to the item number of
+/// the corresponding tool call.
 ///
-/// The images of the user's messages and of tool results go to `images`,
-/// and their items show them.
+/// Each prompt starts a turn. This includes a context update that reopens a
+/// stopped run and text typed during a turn but sent in a separate turn.
+/// In-turn context updates and answers keep the current turn number. Crash
+/// recovery adds no saved message, so it also keeps the interrupted turn's
+/// number.
 ///
-/// A call that started a worker is followed by the worker's line, as in a
-/// live session. The feed keeps it for a worker the session still has and
-/// leaves it out otherwise ([`Feed::restore`](super::Feed::restore)).
+/// With `text_replies`, a text-only response counts as a reply unless a
+/// user's answer follows it. Claude Code ends its turn after `ask_user`. A
+/// turn Arko starts for news can end with an empty response, an unsaved
+/// Claude Code response, or `complete_task` with an empty summary. It shows
+/// no reply, but the next prompt still starts a turn.
+///
+/// Stores images from user messages and tool results in `images` for
+/// display with their items. A worker's line follows the call that started
+/// it, as in a live session. [`Feed::restore`](super::Feed::restore) keeps
+/// the line only if the worker is still in the session.
 pub fn items(messages: &[Message], text_replies: bool, images: &Images) -> Vec<Item> {
     items_from(
         messages,
@@ -1456,7 +1454,7 @@ mod tests {
             Message::new_assistant("Recovered."),
         ];
         let items = items(&messages, true, &Images::default());
-        // Text, delivery, message index and turn.
+        // Text, delivery, message index, and turn.
         type Shown<'a> = (&'a str, Option<Delivery>, Option<usize>, Option<u64>);
         let users: Vec<Shown> = items
             .iter()
@@ -1574,7 +1572,7 @@ mod tests {
         );
     }
 
-    /// The line of a turn Arko started names the workers, jobs and monitors
+    /// The line of a turn Arko started names the workers, jobs, and monitors
     /// its news is from, as the live transcript did. A job is named by the
     /// call that started it or moved to it.
     #[test]

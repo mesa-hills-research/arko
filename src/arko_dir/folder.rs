@@ -3,7 +3,7 @@
 //! [`Folder::base`] opens a folder the user chose, such as the project or
 //! Arko's folder, and follows links on the way there. Each folder below it
 //! is opened by [`Folder::open`], which refuses a link, and everything
-//! inside is made, read, renamed and deleted by name relative to the opened
+//! inside is made, read, renamed, and deleted by name relative to the opened
 //! folder. On Unix the folder is held open, so a folder above it that is
 //! swapped for a link after the check changes nothing. Elsewhere each step
 //! checks the path again, which leaves a short window in which a folder

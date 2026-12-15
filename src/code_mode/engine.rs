@@ -1,7 +1,7 @@
 //! The interface between the host loop and a JavaScript engine. One file
 //! implements it ([`super::sandbolt`], the only one that names the
 //! engine), and another engine replaces that file and passes the engine
-//! tests. Strings, numbers and booleans are the only values that cross it.
+//! tests. Strings, numbers, and booleans are the only values that cross it.
 
 /// What an interpreter is started with, set before any code runs.
 #[derive(Debug, Clone, Copy)]
@@ -20,7 +20,7 @@ pub struct Frame {
     pub line: u32,
 }
 
-/// Why a script, a call into it or its jobs ended early.
+/// Why a script, a call into it, or its jobs ended early.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineError {
     /// It threw. `message` is the error as the engine writes it (its name

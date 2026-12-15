@@ -32,7 +32,7 @@ use crate::ui::Input;
 /// message answers), "demo:questions" (three numbered questions with choices),
 /// "demo:approval" (two worker profiles to approve), "demo:image" (a file read
 /// that shows a large image), "demo:table" (a reply with a narrow table, a
-/// wide one and one with long cells), "demo:long" (3,500 calls, to reach the
+/// wide one, and one with long cells), "demo:long" (3,500 calls, to reach the
 /// history's limit, and "demo:long 500" gives 500), anything else (a short turn).
 /// With `ARKO_DEMO_ITEMS`, an earlier message sends an image too.
 /// Lines added to the file `ARKO_DEMO_INPUT` are typed at the terminal.
@@ -574,7 +574,7 @@ fn demo_png(width: u32, height: u32) -> Vec<u8> {
     png
 }
 
-/// `count` items of earlier turns, each a message, some calls, a result and
+/// `count` items of earlier turns, each a message, some calls, a result, and
 /// a reply, for a long transcript.
 fn earlier_turns(count: usize) -> Vec<remote::Item> {
     use remote::{CallStatus, Delivery, Item, Kind, Source};

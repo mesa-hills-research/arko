@@ -1,18 +1,15 @@
-//! The full-screen view, Arko's front end when standard input and output
-//! are a terminal (`--repl` keeps the line prompt). It is a client of the
-//! session as the web page is. It shows the [`Feed`](remote::Feed) and the
-//! [`Meter`](remote::Meter)'s figures, and what the user types reaches the
-//! session as a line typed at the prompt does (the terminal's own input,
-//! so `/exit` and `/remote` work here and the feed says it came from the
-//! terminal).
+//! Arko uses the full-screen view when standard input and output are
+//! terminals. Use `--repl` for the line prompt. Both accept terminal input,
+//! so `/exit` and `/remote` work in either view and the feed identifies
+//! messages as coming from the terminal.
 //!
-//! Four rules shape it. The transcript is what the user is there for, and
-//! everything else is small and quiet. Nothing moves under the reader.
-//! What is unusual shows, not what is normal. The keys are those of
-//! chat apps, pagers and readline.
+//! Like the web page, this client displays the [`Feed`](remote::Feed) and
+//! figures from the [`Meter`](remote::Meter). Keep controls small, preserve
+//! the reader's position, and draw attention to unusual states. Key
+//! bindings follow chat apps, pagers, and readline.
 //!
-//! termelon has the terminal while the view runs. Its threads read and
-//! write it, and its writer sends the terminal everything.
+//! `termelon` owns the terminal while the view is active. Its threads
+//! handle input and output. Send all output through its writer.
 
 // While it has the terminal, only termelon's writer writes to it (clippy.toml).
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_macros))]
@@ -297,8 +294,8 @@ impl Screen {
 }
 
 /// The terminal made the view's, namely raw mode, the alternate screen, the
-/// mouse (buttons, the wheel and drags, not every motion, which would wake
-/// the view at every move), pastes and focus reported, and Shift+Enter told
+/// mouse (buttons, the wheel, and drags, not every motion, which would wake
+/// the view at every move), pastes, and focus reported, and Shift+Enter told
 /// apart from Enter where the terminal can (the kitty keyboard protocol).
 /// From then on termelon's writer sends it everything, and on Windows a
 /// console control event gives it back. When it fails, the terminal is as it
@@ -308,7 +305,7 @@ fn open() -> termelon::Result<Terminal> {
     // (The view's own hook gives the terminal back, by its rules.)
     let terminal = Terminal::open(Options::default().panic_hook(false))?;
     *crate::lock(&TERMINAL) = Some(terminal.restore_handle());
-    // Ctrl+Break, the console window closing, logoff and shutdown give the
+    // Ctrl+Break, the console window closing, logoff, and shutdown give the
     // console back before Windows ends Arko.
     #[cfg(windows)]
     if let Err(error) = terminal.restore_on_console_events() {
@@ -409,7 +406,7 @@ pub(crate) fn take_terminal() -> termelon::Result<impl Sized> {
 /// What a test's terminal answers the view's question number `asked` with.
 /// Its background is #300a24, its default, or set over a black default with
 /// `over_default`. The first question is the one at open (the kitty keyboard
-/// protocol, the background and the device's attributes, which end each
+/// protocol, the background, and the device's attributes, which end each
 /// question). The next is the first background's, the background after a
 /// reset.
 #[cfg(all(test, target_os = "linux"))]
@@ -472,7 +469,7 @@ fn types(event: &Event) -> bool {
     }
 }
 
-/// The view's loop over terminal events, the feed's updates and the clock,
+/// The view's loop over terminal events, the feed's updates, and the clock,
 /// until `stop`. What it starts for the session runs on the session's
 /// runtime (`session`). Then it gives the terminal back, with the last reply
 /// after it.
@@ -495,7 +492,7 @@ async fn run(
     // Something changed, drawn at the next frame. Keys draw at once.
     let mut dirty = false;
     let mut draw_now = true;
-    // The animation's clock moved the spinner, the highlight and the status
+    // The animation's clock moved the spinner, the highlight, and the status
     // line's timer, which a frame draws alone while nothing else changed.
     let mut ticked = false;
     let mut title = String::new();
@@ -931,7 +928,7 @@ fn take_updates(
 /// before it said), for the view's loop.
 type Verdicts = mpsc::UnboundedSender<(Sending, Option<crate::Verdict>)>;
 
-/// A stop, a quit or a move to the background, which puts nothing back.
+/// A stop, a quit, or a move to the background, which puts nothing back.
 fn control(input: Input) -> Sending {
     Sending {
         input,
@@ -1441,9 +1438,9 @@ mod tests {
     #[cfg(target_os = "linux")]
     const FOLLOWING: &str = "ARKO_TEST_BACKGROUND";
 
-    /// The themes a user goes through, with `each` after each, as a frame:
-    /// the default, the one the picker previews, the default again as Esc
-    /// cancels the preview, `terminal`, and the default once more.
+    /// Calls `each` with a frame for each theme in sequence. Start with the
+    /// default, preview another theme, cancel with Esc to restore the
+    /// default, switch to `terminal`, and return to the default.
     #[cfg(target_os = "linux")]
     fn through_the_themes(app: &mut App, mut each: impl FnMut(&mut App)) {
         let press = |app: &mut App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE));
@@ -1538,7 +1535,7 @@ mod tests {
         }
     }
 
-    /// A new terminal of 80x24, its master side and its slave side.
+    /// A new terminal of 80x24, its master side, and its slave side.
     #[cfg(target_os = "linux")]
     fn a_pty() -> (std::fs::File, std::os::fd::OwnedFd) {
         use std::os::fd::{FromRawFd, OwnedFd};
@@ -1617,7 +1614,7 @@ mod tests {
 
     /// Runs the test `test` alone, with the variable `var` set, in a
     /// terminal of its own that answers its question number `n` with
-    /// `answer(n)`, and calls `step` with what it wrote so far, its process
+    /// `answer(n)`, and calls `step` with what it wrote so far, its process,
     /// and the terminal's side, to type in, at each turn, until it ends.
     /// Returns what it wrote, and whether it succeeded.
     #[cfg(target_os = "linux")]

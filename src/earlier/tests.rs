@@ -116,7 +116,7 @@ fn long_talk(turns: usize) -> Talk {
 }
 
 /// [`long_talk`], with `extra(n)` added to turn n's message, command
-/// output and reply.
+/// output, and reply.
 fn long_talk_with(turns: usize, extra: impl Fn(usize) -> [&'static str; 3]) -> Talk {
     let mut talk = Talk::new();
     for n in 1..=turns {

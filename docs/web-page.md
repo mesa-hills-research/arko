@@ -1,16 +1,15 @@
 # The web page
 
-`--remote` (or `/remote` during a session) serves a web page for following the session and taking
-part in it from a browser, such as a phone's. A device opens the page with a link Arko shows, and
-you let it in.
+Use `--remote` or `/remote` during a session to follow it and take part from a browser on your
+phone or another device. Open the link Arko shows and approve the device.
 
 ## Opening the page on a device
 
-1. Show the link. `/remote` prints it at the line prompt, with a QR code for a link other devices
-   can open, and opens the Web page window in the full-screen view. An app shows it in its own
-   panel.
-2. Open the link on the device, or scan the QR code.
-3. Let the device in. The page says "Allow this device in Arko." and Arko asks.
+1. Run `/remote`. In the full-screen view it opens the Web page window. At the line prompt it
+   prints the link and a QR code for a link other devices can open. An app shows the link in its
+   own panel.
+2. Open the link on the device or scan the QR code.
+3. The page says "Allow this device in Arko." Approve the request in Arko.
 
 | Where | How you answer |
 |---|---|
@@ -20,28 +19,27 @@ you let it in.
 | A page already let in | A card above the message box, with Allow and Deny |
 | An app | Its own card, with Allow and Deny |
 
-So at the computer, pairing a phone is `/remote`, a scan, and Enter. A request names the browser,
-what it runs on and where it came from, such as "Safari on iPhone (192.168.1.23) asks to open the
-web page". The address is "this computer" for a browser here, and for one that reaches the page
-through an SSH tunnel or a proxy such as Tailscale Serve. Turn away a request you didn't expect.
+To pair a phone from the full-screen view, run `/remote`, scan the code, and press Enter. Each
+request identifies the browser, platform, and source, for example "Safari on iPhone
+(192.168.1.23) asks to open the web page". Arko shows "this computer" for a local browser or a
+connection through an SSH tunnel or a proxy like Tailscale Serve. Deny unexpected requests.
 
-A device you allow can follow the session and act in it, as you can at the terminal. The transcript
-says when a device is let in.
+An approved device can follow the session and act in it just as you can at the terminal. The
+transcript records when you let a device in.
 
 ## How long things last
 
 | What | How long |
 |---|---|
-| A link | Works once, for 10 minutes. Showing the links again, a link being used and a link expiring each make a new one |
-| A request | 10 minutes. With no answer by then, the device is turned away |
-| A device let in | 12 hours after it last opened the page, and 7 days at most, until Arko stops |
+| A link | Works once within 10 minutes. Arko generates a new link when you show the links again or a link is used or expires |
+| A request | Arko denies unanswered requests after 10 minutes |
+| An approved device | 12 hours after it last opened the page, up to 7 days, or until Arko stops |
 
-Nothing that lets a device in is written to disk. The link's code lives only in Arko's memory, so
-it can't be read from a file, and the devices let in are kept in memory too. After Arko starts
-again, each device opens a new link and is let in again.
+Arko keeps link codes and device approvals only in memory. Nothing on disk grants access. After
+a restart, each device needs a new link and fresh approval.
 
-`/remote off` stops the page and ends every device's session. `/remote new-key` ends the links and
-the sessions and keeps the page served.
+`/remote off` stops serving the page and ends all device sessions. `/remote new-key` invalidates
+the links and ends all device sessions but keeps serving the page.
 
 ## The network
 
@@ -52,10 +50,9 @@ tunnel (`ssh -L 8765:127.0.0.1:8765 HOST`, then open the link on your side) or T
 
 ## What the agents can't reach
 
-The agents' commands run as you, so they can read your files. That's why nothing on disk lets a
-device in, why the links stay out of the transcript, the logs and the agents' environment, and why
-a device that has a link still waits for you. A link that leaks shows up as a request you didn't
-expect.
+The agents' commands run as you and can read your files. For that reason Arko keeps access
+codes off disk, excludes links from the transcript, logs, and agents' environment, and requires
+your approval even when a device has a link. A leaked link shows up as an unexpected request.
 
 These stay open, since only a sandbox for the agents' commands would close them:
 
@@ -63,5 +60,5 @@ These stay open, since only a sandbox for the agents' commands would close them:
   `cookies.sqlite` is, holds the cookie of a device let in.
 - Where `kernel.yama.ptrace_scope` is 0, a program running as you can read Arko's memory, the
   link's code included.
-- A program running as you can type into the terminal Arko runs in, through tmux, xdotool, uinput or
+- A program running as you can type into the terminal Arko runs in, through tmux, xdotool, uinput, or
   another way the system offers, as if you typed.

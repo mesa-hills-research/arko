@@ -46,7 +46,7 @@ impl Drawn {
 pub struct Snapshot {
     /// The frame, for `screen.txt` ([`screen_text`]).
     pub screen: String,
-    /// The frame with its colours, attributes and cursor, for
+    /// The frame with its colours, attributes, and cursor, for
     /// `screen.styled`, in the screen goldens' format.
     pub styled: String,
     pub meta: Meta,
@@ -65,9 +65,9 @@ pub struct Meta {
     pub executable_modified: Option<DateTime<Local>>,
     pub terminal: Terminal,
     pub theme: String,
-    /// `Full`, `Quiet` or `Messages`.
+    /// `Full`, `Quiet`, or `Messages`.
     pub view: String,
-    /// The menu, picker or other overlay open over the transcript.
+    /// The menu, picker, or other overlay open over the transcript.
     pub overlay: Option<&'static str>,
     /// The command menu shows above the input box.
     pub command_menu: bool,
@@ -106,7 +106,7 @@ pub struct ScreenCursor {
     pub column: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub row: Option<u16>,
-    /// `default` (the user's own), `block`, `underline` or `bar`.
+    /// `default` (the user's own), `block`, `underline`, or `bar`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shape: Option<&'static str>,
 }
@@ -374,7 +374,7 @@ mod tests {
     }
 
     /// Ctrl+S saves the frame on the screen with the help open over it, and
-    /// leaves the help, the box and the next frame as they were.
+    /// leaves the help, the box, and the next frame as they were.
     #[test]
     fn ctrl_s_saves_the_frame_on_the_screen_and_changes_nothing() {
         let mut app = app();

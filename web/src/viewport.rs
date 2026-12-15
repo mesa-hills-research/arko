@@ -1,18 +1,14 @@
-//! The page's height while a phone's keyboard is up. Safari keeps the
-//! layout viewport, and with it `100dvh`, at the whole screen behind its
-//! keyboard, and shrinks only the visual viewport, which a scroll can then
-//! pan over the empty page under the message box. So while a keyboard is
-//! up the page takes the visual viewport's height and place, and the box
-//! sits on the keyboard. Where the browser makes the page shorter for its
-//! keyboard (`interactive-widget=resizes-content`), the two viewports agree
-//! and nothing changes.
+//! Safari keeps the layout viewport and `100dvh` at full height behind the
+//! phone keyboard. Only the visual viewport shrinks, so scrolling can
+//! expose empty space below the message box. While the keyboard is visible,
+//! use the visual viewport's height and position to keep the box just above
+//! it. Browsers that resize the page (`interactive-widget=resizes-content`)
+//! already report matching viewports.
 //!
-//! What sizes itself by the screen's height takes the page's instead
-//! (`--page-height` in app.css), so the answer panel and the other boxes
-//! over the message box fit the page above the keyboard. The field the
-//! keyboard is for stays in sight as the page shrinks, in a box that
-//! scrolls, such as the panel's list of questions, and those boxes go back
-//! to where they stood once the keyboard goes.
+//! Size the answer panel and other overlays using `--page-height` in
+//! app.css so they fit above the keyboard. Scroll containers like the
+//! question list keep the focused field visible as the page shrinks.
+//! Restore their positions when the keyboard closes.
 
 use std::cell::RefCell;
 
@@ -78,7 +74,7 @@ fn scrolled(field: &web_sys::Element) -> Vec<(web_sys::Element, f64)> {
 }
 
 /// Sizes the page to the visual viewport while a keyboard is up
-/// (`--app-height`, `--app-top` and the root's `keyboard` class), and gives
+/// (`--app-height`, `--app-top`, and the root's `keyboard` class), and gives
 /// it back once the keyboard goes.
 fn fit() {
     let (Some(viewport), Some(root)) = (window().visual_viewport(), document().document_element())

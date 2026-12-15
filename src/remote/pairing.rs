@@ -7,7 +7,7 @@
 //! way to a new one, and showing the links makes a new one too.
 //!
 //! The cookie waits until the user lets the device in, at the terminal, in
-//! the app or on a device let in before ([`Pairing::answer`]). Every front
+//! the app, or on a device let in before ([`Pairing::answer`]). Every front
 //! end shows the devices waiting ([`Pairing::requests`]). A waiting cookie
 //! gets nothing else, so a link that leaked lets no one in by itself, and
 //! after [`WAIT_LIFETIME`] without an answer, the device is turned away.
@@ -156,11 +156,11 @@ pub(crate) enum Standing {
     In,
     /// Its device waits for the user's answer.
     Waiting,
-    /// Neither, as a cookie that was turned away, ended or never was.
+    /// Neither, as a cookie that was turned away, ended, or never was.
     Out,
 }
 
-/// The link's code, the devices waiting and the sessions let in, which move
+/// The link's code, the devices waiting, and the sessions let in, which move
 /// from one to the next together, under one lock.
 #[derive(Default)]
 struct State {
@@ -194,7 +194,7 @@ impl State {
     }
 }
 
-/// The session's link code, the devices waiting and the page's sessions,
+/// The session's link code, the devices waiting, and the page's sessions,
 /// which every server of the session's page shares (the old and the new
 /// one, while the page moves to another port).
 pub struct Pairing {
@@ -391,7 +391,7 @@ impl Pairing {
     /// Lets in the device of request `id` when `allow`, else turns it away.
     /// Returns the request, or `None` when no device waits by that number
     /// (it was answered, or waited too long). Who answers is the user, at the
-    /// terminal, in the app or on a device let in before, never the device
+    /// terminal, in the app, or on a device let in before, never the device
     /// itself.
     pub fn answer(&self, id: u64, allow: bool) -> Option<DeviceRequest> {
         self.answer_at(id, allow, Instant::now())
@@ -482,7 +482,7 @@ impl Pairing {
         lock(&self.state).add(hash, now);
     }
 
-    /// Ends every session, the link's code and the devices' waits.
+    /// Ends every session, the link's code, and the devices' waits.
     pub fn forget(&self) {
         {
             let mut state = lock(&self.state);
@@ -569,9 +569,9 @@ pub(crate) fn device_name(agent: &str) -> String {
     }
 }
 
-/// Where a request came from, as the user is told it: its address, or
-/// "this computer" for a loopback one (a browser here, an SSH tunnel's or a
-/// proxy's).
+/// Returns the request's source address for display. Loopback requests
+/// appear as “this computer”, including requests from a local browser, SSH
+/// tunnel, or proxy.
 fn place(ip: IpAddr) -> String {
     let ip = match ip {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),

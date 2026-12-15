@@ -1,8 +1,7 @@
-//! Lexical search as an exact search of names and words. arko_index finds the
-//! chunks that hold any word of the query (its candidates, by the words it
-//! splits text into, identifier parts included), and a match is a candidate
-//! whose text, as the file is now, holds the query as written. A result shows
-//! the lines where the query starts.
+//! Lexical search finds the exact query in the current file. First
+//! `arko_index` finds chunks containing any query word, including
+//! identifier parts. Arko checks the original query against the current
+//! text of each candidate and shows the lines where a match starts.
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -29,20 +28,20 @@ pub struct Lines {
 /// in PowerShell, which reads the curly single quotes as the straight one.
 pub(crate) const SINGLE_QUOTES: [char; 5] = ['\'', '\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}'];
 
-/// Where a page of an exact search starts, meaning the place of the last
-/// result of the page before, as the note of a cut list gives it
-/// (`src/a.rs:804:5`). The results are in the order of their places, so a
-/// page is the results whose places come after the cursor's.
+/// A cursor identifies the last match on the previous page of an exact
+/// search. The notice after a truncated list gives its location (for
+/// example, `src/a.rs:804:5`). Results are in location order. The next page
+/// starts strictly after the cursor.
 ///
-/// Any path survives being written and read back. A cursor writes `%`, `"`,
-/// each of [`SINGLE_QUOTES`], a control character, and a space at the start
-/// of the path, as `%` and two hex digits for each byte. It never starts or
-/// ends in a space or a quote (it ends in a number), so a cursor passed on as
-/// a parameter, or between quotes, keeps its path as it was.
+/// To preserve the path, encode `%`, `"`, each character in
+/// [`SINGLE_QUOTES`], control characters, and a leading space as `%` plus
+/// two hex digits per byte. The cursor never begins with a space or quote
+/// and always ends in a number. Passing it as a parameter or in quotes
+/// preserves the path.
 ///
-/// Invariant: a cursor holds no quote delimiter of POSIX sh or PowerShell, so
-/// the word a command suggests for it, in single quotes, holds no delimiter
-/// other than its own wrapping quotes, and no path can end that word early.
+/// The cursor must contain no POSIX sh or PowerShell quote delimiters. A
+/// suggested command can then put it in single quotes without letting any
+/// path close the quoted argument early.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cursor {
     /// The file as results show it.
@@ -442,8 +441,8 @@ mod tests {
         assert_eq!(shown_line.chars().count(), LINE_WIDTH);
     }
 
-    /// A long line that the chunker splits into many chunks: each chunk's
-    /// result shows the window around its own first match.
+    /// Checks that each chunk of a long line shows the context around its
+    /// own first match.
     #[test]
     fn a_long_line_split_into_chunks_shows_each_chunks_match() {
         let text = format!("let calls = [{}];\n", "fetch_widget(1), ".repeat(16_000));
@@ -492,7 +491,7 @@ mod tests {
     #[test]
     fn long_lines_are_cut_around_the_match_on_characters() {
         let width = |line: &str| line.chars().count();
-        // The match in the middle, near the start and at the end.
+        // The match in the middle, near the start, and at the end.
         let text = format!(
             "// {}needle {}\n    needle {}\n{} needle\n",
             "é".repeat(200),

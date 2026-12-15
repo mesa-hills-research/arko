@@ -83,7 +83,7 @@ async fn keeping(bodies: &Arc<Mutex<Vec<String>>>, held: Option<Arc<Notify>>) ->
     .await
 }
 
-/// A page's message with an image, a short text and a video starts a turn
+/// A page's message with an image, a short text, and a video starts a turn
 /// in which the model reads the attachments block (the text whole in it),
 /// the image and then what the user typed. The transcript shows only what
 /// they typed, with the image. A command with files is refused, and so is
@@ -442,7 +442,7 @@ async fn ask<T>(
 }
 
 /// A turn whose message carried files keeps its place in the conversation,
-/// so it can be sent again, edited and branched from, live and once
+/// so it can be sent again, edited, and branched from, live and once
 /// restored. Sent again, the model reads it as it did, its files' block and
 /// image too. Edited, its files stay as files the agent reads where they
 /// are, and the image goes no more. A message of files alone can be sent
@@ -574,8 +574,8 @@ async fn a_turn_with_files_can_be_sent_again_and_edited() {
     assert_eq!(harness.message_at(live.id, "sent again"), Ok(index));
 }
 
-/// Notes with images restore each with its own, as they showed live: two
-/// the agent didn't read, which went in a turn of their own.
+/// Restore two unread notes that went into their own turn. Each should show
+/// the same images it had in the live session.
 #[tokio::test]
 async fn notes_restore_with_their_own_images() {
     let bodies: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -623,7 +623,7 @@ async fn notes_restore_with_their_own_images() {
     assert_eq!(shown_notes(&restored), shown_notes(&harness.feed.subscribe().0.items));
 }
 
-/// The user's items of `items`, their words, files and images.
+/// The user's items of `items`, their words, files, and images.
 fn shown_notes(items: &[crate::remote::Item]) -> Vec<(String, Vec<String>, Vec<String>)> {
     items
         .iter()
@@ -657,10 +657,9 @@ fn image_block(name: &str) -> String {
     )
 }
 
-/// Restored, each note keeps the images it went with: notes the agent read
-/// in an update (an app's image without a block too, and a note of images
-/// alone that shows none), and notes it didn't, before a message with its
-/// own image.
+/// Each restored note keeps its own images. Check notes the agent read in
+/// an update and unread notes before a message with its own image. Include
+/// an app image with no block and an image-only note that shows none.
 #[test]
 fn restored_notes_keep_their_own_images() {
     let note = |n: usize, text: &str, line: &str| {
@@ -937,12 +936,13 @@ fn an_image_only_note_at_the_end_keeps_its_image() {
     );
 }
 
-/// A message is read from its start and its files' block whole, so framing
-/// a file holds is the file's own: in a plain message, after Arko's label,
-/// in a message Arko composed with unread notes, and before a handover's
-/// report. The notes' images are those their lines say. In a section an
-/// older Arko composed, which said no counts, a note owns as many as its
-/// block says went as images, and a line like a count is the user's.
+/// Checks that a message parses from the start and consumes the complete
+/// attachments block. Delimiters inside a file belong to that file, whether
+/// the message is plain, labeled, combined with unread notes, or followed
+/// by a handover report.
+///
+/// A note gets the image count on its line. Older sections lack counts, so
+/// use the block's image count and treat any count-like line as user text.
 #[test]
 fn a_message_reads_the_same_whatever_its_files_hold() {
     use crate::remote::{as_sent, notes_images, own_words, shown_words};

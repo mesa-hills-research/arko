@@ -634,8 +634,8 @@ const PING_TOKENS: usize = 64;
 /// it, so it's an estimate, the larger of the cap and the most an earlier
 /// refresh wrote. `None` where Arko has no price for the model, or nothing
 /// was sent yet.
-// shortcut: priced here, before the refresh, from what the status knows,
-// until arko_workflows' refresh quotes its own price first.
+// Estimate the price from the current status because arko_workflows doesn’t
+// quote it before refreshing.
 pub(crate) fn refresh_quote(
     stats: &crate::ui::Stats,
     route: &crate::keep_warm::Route,
@@ -705,7 +705,7 @@ mod tests {
     }
 
     /// Reads of the status from several threads at once, as the full
-    /// screen's clock, the status's publisher and the web page make them,
+    /// screen's clock, the status's publisher, and the web page make them,
     /// all end. A read takes one of the gauges' locks at a time, so no two
     /// reads can each hold a lock the other waits for.
     #[test]

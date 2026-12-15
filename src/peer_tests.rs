@@ -365,10 +365,9 @@ async fn an_end_the_resume_settles_again_is_told_again() {
     harness.crew.as_ref().unwrap().shutdown().await;
 }
 
-/// What a worker whose monitor ran does, in a session that Arko closes:
-/// it starts the monitor, then waits for mail (when `waits`) or stays on
-/// its request. Its first request after the session resumes waits a second
-/// for mail, and it stays on the others.
+/// Starts a monitor before Arko closes the session. The worker waits for
+/// mail if `waits` is set or stays on its request otherwise. After resume,
+/// the first request waits one second for mail. Later requests stay open.
 #[cfg(unix)]
 async fn monitoring_worker(seen: Seen, waits: bool) -> ModelServer {
     ModelServer::start(Arc::new(move |index, body: String| {

@@ -1,12 +1,10 @@
-//! The highlighting of the code blocks in the transcript's Markdown, for the
-//! web page, which has no grammars of its own. A block is parsed with its
-//! language's grammar (Mesquite's, as arko_index has them) and its spans come
-//! from the highlight query GPUI Kit's code blocks use (in `highlight/`), so
-//! code reads on the page as in the apps. The page paints the spans in the
-//! theme's syntax colors.
+//! Arko highlights Markdown code blocks for the web page on the server. The
+//! page has no grammars of its own. The server uses Mesquite grammars from
+//! `arko_index` and the same highlight queries as GPUI Kit (`highlight/`).
+//! The page draws the spans in the theme's syntax colors.
 //!
-//! The blocks are found with the page's own Markdown parser, so both see the
-//! same code, and the page finds a block's spans by its code's hash.
+//! The server and page use the same Markdown parser to identify blocks. The
+//! page finds spans by the hash of the code.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -19,7 +17,7 @@ use super::content;
 use super::feed::{ContentKind, Item, Kind};
 use super::protocol::{CodeSpans, HIGHLIGHT_NAMES, code_hash};
 
-/// A language, meaning the names a fence gives it, its grammar and its highlight
+/// A language, meaning the names a fence gives it, its grammar, and its highlight
 /// query.
 struct Grammar {
     names: &'static [&'static str],

@@ -30,7 +30,7 @@ fn general<'a>(places: &Places, dirs: &[&'a str]) -> Vec<&'a str> {
         .collect()
 }
 
-/// Linux has `/`, the roots of mounted drives and the folders that hold
+/// Linux has `/`, the roots of mounted drives, and the folders that hold
 /// them, `/home` and the home folder, the XDG user dirs under their own
 /// names (a German desktop's here), the usual English three whether the
 /// lookup gives them or not, and the temp folders. Case counts, and a
@@ -215,7 +215,7 @@ fn macos_takes_its_volumes_and_ignores_case() {
 
 /// Windows has every drive's root and a share's, `Users` on any drive and
 /// the profile folder, the Known Folders (here moved into OneDrive),
-/// OneDrive's root and the temp folder. Case doesn't count, `/` is `\`,
+/// OneDrive's root, and the temp folder. Case doesn't count, `/` is `\`,
 /// and a path taken as written (`\\?\`) is the same folder.
 #[test]
 fn windows_takes_every_drive_known_folders_and_onedrive() {
@@ -265,7 +265,7 @@ fn windows_takes_every_drive_known_folders_and_onedrive() {
     assert_eq!(general(&places, &all), general_dirs);
 }
 
-/// With no home folder, the roots, the standard folders and the temp folder
+/// With no home folder, the roots, the standard folders, and the temp folder
 /// are still general.
 #[test]
 fn a_system_without_a_home_folder_has_the_others() {

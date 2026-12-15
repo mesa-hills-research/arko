@@ -9,7 +9,7 @@ use crate::mock_model::{ModelServer, complete, tool_call, with_input};
 /// The requests the model got, as (the agent run that sent it, its body).
 type Seen = Arc<Mutex<Vec<(String, String)>>>;
 
-/// The agent run that sent a request, either `r1`, `r2` or `main`.
+/// The agent run that sent a request, either `r1`, `r2`, or `main`.
 fn sender(body: &str) -> String {
     let marker = "You are agent run ";
     match body.find(marker) {
@@ -60,7 +60,7 @@ fn last_output(body: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The main agent's mock, which starts, lists or messages workers as the user's
+/// The main agent's mock, which starts, lists, or messages workers as the user's
 /// message says, and ends its turn when a call's result comes back.
 fn lead(body: &str, step: &str) -> String {
     let (user, answers) = last_user(body);
@@ -184,7 +184,7 @@ async fn expire(harness: &Harness, workers: &[&str]) {
 /// The main agent's `message_agent` to a finished worker whose cache expired
 /// and whose conversation is past the threshold is refused with what
 /// continuing costs, and the same call with `confirm_uncached` continues it.
-/// A warm cache, a small conversation and a running worker get the message
+/// A warm cache, a small conversation, and a running worker get the message
 /// at once, and `list_agents` says each worker's cache.
 #[tokio::test]
 async fn message_agent_asks_before_continuing_a_large_worker_whose_cache_expired() {

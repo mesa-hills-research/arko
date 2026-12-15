@@ -1,44 +1,44 @@
-//! The files the web page uploads before it sends them with a message. Each
-//! is written to `.<id>.part` in the project's `.arko/attachments` folder as
-//! its bytes come, and renamed to its own name, never over another file,
-//! once whole. A message then claims the uploads it names, and they become
-//! its files once it goes ([`crate::attachments`]). Uploads that are never
-//! sent are removed.
+//! The web page uploads files before sending a message. Arko streams each
+//! file into `.<id>.part` under the project's `.arko/attachments` folder.
+//! When complete, it renames the file without overwriting another file. A
+//! message claims the uploads it names. Once sent, they become its
+//! attachments ([`crate::attachments`]). Arko removes unsent uploads.
 //!
-//! The table is the one owner of every upload. An upload is Reserved (its
-//! slot and its bytes held against the limits), then Receiving, then
-//! Complete, then Claimed by a message, and leaves the table once sent. One
-//! that is removed is Deleting until a task of its own has waited for its
-//! writes and deleted its files, and only then leaves the table, so a
-//! caller that stops waiting leaves nothing behind. One whose files
-//! couldn't be deleted stays Undeleted, for the next removal to try again.
-//! Once the server begins to stop, no upload is admitted, and a claim
-//! released is removed, since no page can send it again. Every change of
-//! state happens under the table's lock, in a statement of its own, and no
-//! disk work happens under it.
+//! The upload table owns each upload until the message goes out. State
+//! changes take the table lock in a separate statement. Disk operations run
+//! outside that lock.
 //!
-//! The disk's free space is read under the uploads' disk budget, and the
-//! decision made on it is made under the budget too. An upload is admitted
-//! when the space left keeps the floor after the bytes every upload still
-//! needs, and a write when it keeps the floor after the bytes other writes
-//! have on their way. The budget is this server's, so another Arko writing
-//! to the same disk at once can take it below the floor by a write or so.
+//! - Reserved counts the slot and bytes against the limits. Uploads
+//!   progress through Receiving, Complete, and Claimed before leaving the
+//!   table.
+//! - Deleting keeps the entry while a separate task waits for pending
+//!   writes and removes the files. Cleanup continues even if the caller
+//!   stops waiting. If deletion fails, the entry stays Undeleted for a
+//!   later retry.
+//! - During shutdown the server refuses new uploads and removes released
+//!   claims because the page can no longer send them.
 //!
-//! What an upload holds is the length of its part file. A request that
-//! resumes says where it starts (the `Upload-Offset` header) and is refused
-//! unless that is the length. The newest request for an upload wins, because
-//! a phone's dropped connection can stay half open here after the phone has
-//! tried again, and a request ends after [`STALL`] without bytes.
+//! Arko holds the disk budget lock while checking free space and deciding
+//! whether to proceed. A new upload must leave the minimum free space after
+//! accounting for all uploads' remaining bytes. A write must leave that
+//! space after accounting for other pending writes. Each server has its own
+//! budget. Concurrent writes by another Arko process on the same disk can
+//! bring free space below the minimum by roughly one write.
 //!
-//! The part file stays in its upload's writer slot for good. A request takes
-//! the slot's gate, and each disk step runs on the runtime's blocking pool
-//! holding the gate, so a request cancelled mid-step leaves the step to
-//! finish, the file in its slot and the gate shut until the disk is done.
-//! The step that completes an upload also records it as Complete, and the
-//! part file stays open until it has its name, so a step that fails leaves
-//! the upload to complete again. The gate is taken before the budget, and
-//! either before the table's lock. The table's lock is never held while
-//! either is awaited (a sweep only tries a gate), so none waits on another.
+//! When resuming an upload, `Upload-Offset` must match the current part
+//! file length. The newest request takes precedence because the server may
+//! still see an open connection after a phone disconnects and retries. A
+//! request ends if no bytes arrive for [`STALL`].
+//!
+//! The writer slot holds the part file. Each request takes the slot's gate.
+//! Disk steps run on the runtime's blocking pool and hold the gate until
+//! they finish, even if the request is cancelled. The final step keeps the
+//! file open through the rename and marks the upload Complete. After a
+//! failure the upload can retry completion.
+//!
+//! Acquire the gate before the disk budget lock and both before the table
+//! lock. Never wait for either while holding the table lock. A sweep only
+//! tries to acquire the gate.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -981,7 +981,7 @@ impl Upload {
     }
 
     /// Renames the whole part file to the upload's name, or the first
-    /// numbered one no file has, with its type, its kind and a text's
+    /// numbered one no file has, with its type, its kind, and a text's
     /// lines. Blocks.
     fn save(&self) -> std::io::Result<(FileRef, Kind)> {
         let (kind, mime, lines) = self.kind()?;
@@ -1046,7 +1046,7 @@ fn slot_length(slot: &mut Option<File>) -> std::io::Result<u64> {
 
 /// The file `file` of `upload` as a message sends it, with its bytes when
 /// they may go to the model, read from one handle opened without following
-/// a link. A file whose length, kind or type is no longer what was recorded
+/// a link. A file whose length, kind, or type is no longer what was recorded
 /// (an agent may edit it) isn't sent, and no more than its recorded length
 /// is read. Blocks.
 fn read_for_send(upload: &Upload, file: FileRef, kind: Kind) -> Result<Attached, String> {
@@ -1877,9 +1877,9 @@ pub(super) mod tests {
         assert!(taken.iter().all(|attached| attached.file.path.is_file()));
     }
 
-    /// A file changed after it was uploaded (an agent may edit it) isn't
-    /// read past the size it was saved with, nor sent as what it was: the
-    /// message is refused, and the upload waits to be sent again.
+    /// Checks that a file changed after upload cannot be read past its
+    /// saved size or sent as the original. Arko refuses the message and
+    /// leaves the upload available for another attempt.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_file_changed_since_its_upload_isnt_sent() {
         let temp = tempfile::tempdir().unwrap();

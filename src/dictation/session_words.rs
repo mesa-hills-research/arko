@@ -1,21 +1,20 @@
-//! The words a dictation favours, meaning those of its session that a speech model
-//! would otherwise misspell, such as identifiers, file names, project names
-//! and the session's models. Every front end gives a recording its list
-//! with [`favour_session_words`], which builds it ([`favoured_words`])
-//! on a thread of its own, so they all favour the same words.
+//! Dictation favors words a speech model might misspell, including
+//! identifiers, filenames, project names, and model names. All front ends
+//! call [`favour_session_words`] to build the same list on a separate
+//! thread ([`favoured_words`]).
 //!
-//! Building it reads a bounded part of everything, meaning the newest part of the
-//! transcript (the main transcript's before the workers'), the listings of
-//! the workspace and of the skill and profile folders, and small manifests.
+//! Arko reads a limited sample of each source. It checks recent transcript
+//! entries (main agent before workers), listings of the workspace and skill
+//! and profile folders, and small manifests.
 //!
-//! Every list also starts with Arko's own names ([`OWN_NAMES`]) and holds the
-//! words learned across sessions, which are the user's earlier messages
-//! (`history.txt`) and any words an app gives
-//! ([`favour_session_words_with`]), shared with the session's by turns.
+//! Each list starts with Arko's own names ([`OWN_NAMES`]). Session words
+//! alternate with words learned across sessions from earlier user messages
+//! (`history.txt`) and any words the app supplies
+//! ([`favour_session_words_with`]).
 //!
-//! Words that can't be said, such as keys, tokens, hashes and IDs, are
-//! always left out. With the `leave_out_secrets` setting, so are the values
-//! that context marks as secret ([`secrets`]).
+//! Arko always excludes keys, tokens, hashes, and IDs that can't be spoken.
+//! With `leave_out_secrets`, it also excludes values identified as secrets
+//! by their context ([`secrets`]).
 
 mod secrets;
 
@@ -209,12 +208,12 @@ pub(super) fn merge(session: Vec<SessionWord>, learned: Vec<SessionWord>) -> Vec
 /// most [`MAX_WORDS`], with the dictation `settings` (whether to leave out
 /// secrets). They come from three places.
 ///
-/// - The transcript's identifiers, file names and names, by their shape. A
+/// - The transcript's identifiers, file names, and names, by their shape. A
 ///   recent or repeated mention counts more, and the main transcript (the
 ///   user's and the main agent's) comes before the workers'.
 /// - The workspace's folder name, the package names in its manifests, and
 ///   its top-level files and folders.
-/// - The session's models, skills and worker profiles, and the tools its
+/// - The session's models, skills, and worker profiles, and the tools its
 ///   agents called.
 pub fn session_words(feed: &Feed, details: &Details, settings: &Settings) -> Vec<SessionWord> {
     let facts = details.session();
@@ -301,7 +300,7 @@ impl Tail {
 }
 
 /// The text of `item` that's read, and where it's from. Command output,
-/// Arko's notices, the agents' thinking and the code a call writes aren't
+/// Arko's notices, the agents' thinking, and the code a call writes aren't
 /// read.
 fn readable(item: &Item) -> Option<(&str, Context)> {
     let task = matches!(
@@ -416,7 +415,7 @@ struct Entry {
     /// It's in the list whatever its mentions say, as code by its shape or
     /// a name the workspace or the session gives.
     sure: bool,
-    /// It came in code (between backticks, in a path or a call), which
+    /// It came in code (between backticks, in a path, or a call), which
     /// makes words joined by hyphens code (keep-warm) rather than English
     /// (five-minute).
     in_code: bool,
@@ -494,10 +493,10 @@ impl<'a> Scores<'a> {
         }
     }
 
-    /// A run of letters, digits and `_-./`, `alone` between backticks. A
+    /// A run of letters, digits, and `_-./`, `alone` between backticks. A
     /// path counts by its file and folder names, since a path said aloud is
     /// those with "slash" between, and a dotted name by its parts
-    /// (`self.stats`) unless it's a file name, a domain or a version.
+    /// (`self.stats`) unless it's a file name, a domain, or a version.
     fn run(&mut self, run: &'a str, in_code: bool, opens: bool, weight: f64, alone: bool) {
         let run = trimmed(run);
         let in_path = run.contains('/');
@@ -594,7 +593,7 @@ impl<'a> Scores<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Shape {
     /// A word with digits (gpt-6, r56), snake_case, a file name
-    /// (Cargo.toml), CamelCase or camelCase (iOS too), or ALL-CAPS.
+    /// (Cargo.toml), CamelCase, or camelCase (iOS too), or ALL-CAPS.
     Code,
     /// Lowercase words joined by hyphens, which may be code (keep-warm) or
     /// English (five-minute).
@@ -725,7 +724,7 @@ fn sayable(word: &str) -> bool {
 }
 
 /// Whether `word` holds a part (between characters other than letters and
-/// digits) that can't be said, being a key, a token, a hash, a UUID or an
+/// digits) that can't be said, being a key, a token, a hash, a UUID, or an
 /// ID rather than a name, meaning one of 32 characters or more, letters and digits
 /// at random (16 or more, hexadecimal of 7 or more, or switching between
 /// letters and digits three times in 8 or more), a number of 6 digits or
@@ -750,7 +749,7 @@ fn hard_to_say(word: &str) -> bool {
 }
 
 /// The words a CamelCase or camelCase part holds. `XMLHttpRequest` holds
-/// `XML`, `Http` and `Request`, and `Win32Error` `Win32` and `Error`.
+/// `XML`, `Http`, and `Request`, and `Win32Error` `Win32` and `Error`.
 fn camel_words(part: &str) -> Vec<&str> {
     let chars: Vec<(usize, char)> = part.char_indices().collect();
     let mut starts = vec![0];
@@ -811,8 +810,8 @@ fn trimmed(word: &str) -> &str {
 
 /// The workspace's folder name and the package names its manifests give
 /// (Cargo.toml, package.json, pyproject.toml, go.mod).
-// shortcut: the top-level manifests only, not a Cargo workspace's members,
-// read them too if members' names turn out to be said.
+// Read only top-level manifests. Cargo workspace member names may need
+// their own manifests if users dictate them.
 fn project_names(workspace: &Path) -> Vec<String> {
     let read = |file: &str| read_small(&workspace.join(file));
     let mut names: Vec<String> = workspace
@@ -842,8 +841,8 @@ fn project_names(workspace: &Path) -> Vec<String> {
 /// The text of `path` when it's a regular file of at most
 /// [`SMALL_FILE_BYTES`], opened without following a symbolic link or
 /// waiting on a FIFO.
-// shortcut: elsewhere than on Unix a link is followed. Open it without
-// following there too if a manifest turns out to be one.
+// Only Unix avoids following links here. Other platforms still need that
+// check for manifests reached through links.
 fn read_small(path: &Path) -> Option<String> {
     use std::io::Read;
     let mut options = std::fs::OpenOptions::new();
@@ -895,8 +894,8 @@ fn listed(folder: &Path) -> Vec<std::fs::DirEntry> {
 
 /// The names of the workspace's top-level files and folders, leaving out
 /// hidden ones and those its `.gitignore` leaves out (build output).
-// shortcut: the workspace's own .gitignore, not those above it or git's
-// other ignore files. Read those too if their entries turn out to show.
+// Only the workspace's own .gitignore applies. Parent rules and other Git
+// ignore files can still leave unwanted entries in the list.
 fn top_level_names(workspace: &Path) -> Vec<String> {
     let mut rules = ignore::gitignore::GitignoreBuilder::new(workspace);
     for line in read_small(&workspace.join(".gitignore"))
@@ -923,8 +922,8 @@ fn top_level_names(workspace: &Path) -> Vec<String> {
 /// The names of the skills in `folders` and of the built-in ones `builtin`
 /// gives, without reading the skills, meaning each folder's subfolders that hold a
 /// `SKILL.md`, by name.
-// shortcut: a skill goes by its folder's name here, though its SKILL.md may
-// name it otherwise. Read the names once arko_agents can list skills
+// Use the folder name even when SKILL.md specifies a different name.
+// Reading the declared names would require arko_agents to list skills
 // without loading them.
 fn skill_names(folders: &[PathBuf], builtin: &BuiltinSkills) -> Vec<String> {
     let mut names: Vec<String> = builtin
@@ -1230,7 +1229,7 @@ mod tests {
              Commit e4d3e79 of session 20261029-184736-7e8f took 10ms on the 2nd \
              run, at 4K and 1e-9, e.g. with x2 and MB.",
         );
-        // "Ask", "Then", "Press" and "Commit" start sentences, and "Stop" is
+        // "Ask", "Then", "Press", and "Commit" start sentences, and "Stop" is
         // more often lowercase.
         assert_eq!(found, ["Granite", "Telmo", "x2"]);
     }
@@ -1314,7 +1313,7 @@ mod tests {
         assert!(words.iter().all(|word| word.code));
     }
 
-    /// Keys, tokens, hashes and IDs can't be said, and names and
+    /// Keys, tokens, hashes, and IDs can't be said, and names and
     /// identifiers can, however unusual.
     #[test]
     fn what_cant_be_said_is_left_out() {
@@ -1376,7 +1375,7 @@ mod tests {
     }
 
     /// Values that context marks as secret count unless `leave_out_secrets`
-    /// is on, in prose, in a call's line and in a shell command, and the
+    /// is on, in prose, in a call's line, and in a shell command, and the
     /// names next to them count either way.
     #[test]
     fn marked_secrets_are_left_out_only_when_asked() {
@@ -1530,7 +1529,7 @@ mod tests {
     }
 
     /// A manifest is read only when it's a small regular file. A link isn't
-    /// followed, a FIFO isn't waited on and a large file isn't read.
+    /// followed, a FIFO isn't waited on, and a large file isn't read.
     #[cfg(unix)]
     #[test]
     fn manifests_are_read_only_when_small_and_regular() {

@@ -1,27 +1,24 @@
-//! The main agent's questions in a session, put to the user, answered in
-//! an answer panel or in a message, dismissed, and the notes that tell the
-//! agent. See [`crate::questions`].
+//! The user can answer the main agent's questions in the answer panel or by
+//! attaching them to a message. The user can also dismiss them. See
+//! [`crate::questions`].
 //!
-//! What the user says about the agent's questions reaches the agent one
-//! way only, as one note for its conversation's run. Each answer, dismissal
-//! or message that answers questions changes the questions' states and
-//! keeps that note in the session's `questions.json`, with an id of its
-//! own, in one step. The note is then posted as a workflow note for that
-//! run alone (`Note::for_run`), whose number the session records, and it
-//! leaves once the workflow counts the run as given it (`notes_given`),
-//! which the workflow saves itself. A wait for the answer gets only
-//! [`WAIT_ANSWERED`], and the note follows. A wait that comes after the
-//! agent read the note (Claude Code waits only once the turn that asked
-//! ends) is told the answer reached it already. An idle conversation starts a
-//! turn for it, a working one takes it at its next step, and a stopped one
-//! when it goes on. Arko posts any kept note not posted yet, or lost with a
-//! crash, as the session opens.
+//! Each response updates the questions and saves one note with a unique ID
+//! in `questions.json` in a single step. Arko posts it only to the
+//! conversation's run (`Note::for_run`) and records the workflow note
+//! number. It removes the saved note once the workflow records delivery in
+//! `notes_given`. On startup Arko posts any unposted notes and restores any
+//! lost in a crash.
 //!
-//! Only the answer panel answers, or a message the user sent with questions
-//! attached. Any other message is an ordinary one, and a wait ends for it
-//! with [`WAIT_MESSAGE`] (see [`Harness::wake_waits`]), so it reaches the
-//! agent at once and the questions stay open. At the line prompt, which has
-//! no answer panel, the next line answers the questions waited for
+//! A wait receives only [`WAIT_ANSWERED`]. The answer arrives in the note.
+//! If the agent already read it before waiting, the wait reports that
+//! delivery instead. Claude Code waits only after the turn that asked the
+//! question ends. A note starts a turn in an idle conversation, reaches a
+//! working agent at the next step, or waits for a stopped agent to resume.
+//!
+//! A message without attached questions ends the wait with [`WAIT_MESSAGE`]
+//! ([`Harness::wake_waits`]). The message reaches the agent immediately and
+//! the questions stay open. At the line prompt there's no panel. The next
+//! line answers the questions the agent is waiting for
 //! ([`Harness::line_answers`]).
 
 use arko_agents::questions::{self as notes, Answers, QuestionAnswer};

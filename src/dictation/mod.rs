@@ -43,7 +43,7 @@ pub use session_words::{
 /// it's recognized, then `Done` (or `Failed` at any point).
 #[derive(Debug, Clone, PartialEq)]
 pub enum DictationEvent {
-    /// The model is being made ready, by being downloaded, packed or loaded.
+    /// The model is being made ready, by being downloaded, packed, or loaded.
     Preparing(Preparing),
     /// The model is ready and the audio is taken from now on.
     Listening,

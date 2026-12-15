@@ -952,7 +952,7 @@ fn LinkCard(link: LinkData) -> impl IntoView {
 }
 
 /// Arko's QR code, kept only if it is shapes alone, with no scripts, handlers,
-/// links or styles, whatever the text says.
+/// links, or styles, whatever the text says.
 fn safe_svg(source: &str) -> Option<String> {
     let source = source.trim();
     if !source.starts_with("<svg") {

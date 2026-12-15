@@ -1,19 +1,19 @@
-//! The session settings for who chooses the workers' models, how deep
-//! workers go, how many failed requests stop a worker, how many messages
-//! linked workers send each other and whether the agent that started a
-//! worker gets a copy of the user's messages to it, with the words and
-//! commands every front end uses for them (`/worker-models`,
-//! `/worker-depth`, `/worker-retry-cap`, `/peer-messages`,
-//! `/message-copies`, and the flags `--worker-models`, `--worker-depth`,
-//! `--worker-retry-cap`, `--message-copies`). The
-//! terminal's settings, the web page and an app's settings page name and set
-//! them alike.
+//! The terminal, web page, and app settings share these worker controls:
+//!
+//! - `/worker-models` or `--worker-models` sets who chooses the model.
+//! - `/worker-depth` or `--worker-depth` limits how deeply workers can
+//!   nest.
+//! - `/worker-retry-cap` or `--worker-retry-cap` limits how many failed
+//!   requests a worker can make before it stops.
+//! - `/peer-messages` limits messages between linked workers.
+//! - `/message-copies` or `--message-copies` controls whether the agent
+//!   that started a worker gets copies of user messages to that worker.
 
 pub use crate::agents::ModelChoice;
 /// Whether workers may run on models billed per token (`/worker-billing`,
 /// `--worker-billing`, `ARKO_WORKER_BILLING`), and the daily API budget
 /// (`/api-budget`, `--api-budget`, `ARKO_API_BUDGET`), with their names,
-/// commands and sentences.
+/// commands, and sentences.
 pub use crate::billing::{
     ABOUT as BILLING_ABOUT, BUDGET_COMMAND, BUDGET_NAME, COMMAND as BILLING_COMMAND,
     DEFAULT_BUDGET, NAME as BILLING_NAME, WorkerBilling, budget_about, budget_command,
@@ -31,7 +31,7 @@ pub const MODELS_ABOUT: &str = "Who picks a worker's model.";
 /// What happens to a worker already started when the setting changes.
 pub const MODELS_APPLIES: &str = "A change applies to the next worker started.";
 
-/// The command that sets it. It takes `agent`, `profiles` or `session`
+/// The command that sets it. It takes `agent`, `profiles`, or `session`
 /// ([`ModelChoice::command`] writes it, [`ModelChoice::parse`] reads the
 /// word).
 pub const MODELS_COMMAND: &str = "/worker-models";
@@ -47,7 +47,7 @@ pub const DEPTH_COMMAND: &str = "/worker-depth";
 /// a worker.
 pub const RETRY_CAP_NAME: &str = "Worker retry cap";
 
-/// The command that sets it, which takes `off`, `on` or a number from 1
+/// The command that sets it, which takes `off`, `on`, or a number from 1
 /// ([`parse_retry_cap`] reads it, [`retry_cap_command`] writes it).
 pub const RETRY_CAP_COMMAND: &str = "/worker-retry-cap";
 
@@ -168,9 +168,9 @@ pub fn parse_retry_cap(text: &str) -> Result<Option<u32>, String> {
     }
 }
 
-/// A model as the terminal writes it in as few characters as still name it,
-/// such as `sol` or `cc:opus`, from its ID as [`WorkerSummary::model`] has
-/// it (`gpt-6.1-sol`, `cc:claude-opus-5-5`).
+/// Returns a short model name for display in the terminal. For example,
+/// `gpt-6.2-sol` and `cc:claude-opus-5-5` in [`WorkerSummary::model`]
+/// appear as `sol` and `cc:opus`.
 ///
 /// [`WorkerSummary::model`]: crate::WorkerSummary
 pub use crate::providers::short_model_name;
@@ -190,9 +190,9 @@ pub fn depth_about() -> &'static str {
     "How many levels of workers there can be, from 1 to 4. With 1 only the main agent starts workers. With more, a worker can start workers of its own when the agent that starts it says so, down to that level."
 }
 
-/// What a worker depth of `depth` means for the session now, with `choice`
-/// as the workers' models are chosen, as a sentence to follow "Worker depth
-/// is 2." No worker starts workers when every one runs the session's model.
+/// Explains how `depth` applies under the current model `choice`. The
+/// sentence follows “Worker depth is 2.” Workers cannot start other workers
+/// when all use the session model.
 pub fn depth_effect(depth: u32, choice: ModelChoice) -> String {
     if depth <= 1 {
         "Only the main agent starts workers.".to_string()

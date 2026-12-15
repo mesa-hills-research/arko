@@ -1,16 +1,14 @@
-//! The prompt cache's timer in the status line, "cache 3:12" while the
-//! agent waits for the user and the provider says how long the cache keeps
-//! the conversation, in the warning colour for its last minute, then "cache
-//! expired". While keep-warm will refresh the cache before it lapses, it
-//! says so instead ("cache warm until 07:00"), without the warning. It is
-//! hidden while the agent's requests run (each one refreshes the cache), in
-//! a worker's view (the figures are the worker's) and where the lifetime is
-//! not known. The words are
-//! [`cache_timer`](crate::cache_timer)'s, which the web page and apps use.
+//! While the agent waits for the user, the status line counts down the
+//! remaining prompt cache lifetime (“cache 3:12”). It uses the warning
+//! color for the final minute, then shows “cache expired”. If keep-warm
+//! will refresh the cache in time, it shows “cache warm until 07:00”
+//! instead, without a warning.
 //!
-//! The terminal view has no notifications to send, so the warning colour
-//! is what it does of Arko Studio's reminders five minutes and one minute
-//! before the cache lapses.
+//! Hide the timer during model requests (each refreshes the cache), in
+//! worker views, and when the cache lifetime is unknown. The terminal
+//! shares [`cache_timer`](crate::cache_timer) text with the web page and
+//! apps. It uses color instead of Studio's notifications five minutes and
+//! one minute before expiry.
 
 use super::app::App;
 use crate::cache_timer::{self, CacheTimer};

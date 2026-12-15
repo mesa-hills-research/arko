@@ -111,7 +111,7 @@ fn is_tailscale(ip: IpAddr) -> bool {
     }
 }
 
-/// A VPN tunnel's name, such as WireGuard (`wg0`, `wg0-mullvad`), TUN and TAP
+/// A VPN tunnel's name, such as WireGuard (`wg0`, `wg0-mullvad`), TUN, and TAP
 /// devices (`tun0`, macOS's `utun3`), PPP, or a VPN's own name, as on
 /// Windows.
 fn is_tunnel(name: &str) -> bool {

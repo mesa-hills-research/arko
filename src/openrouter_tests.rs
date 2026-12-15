@@ -592,7 +592,7 @@ fn heartbeat() -> (
 
 /// `/openrouter` waits for the settings' lock away from the session's tasks.
 /// While another process holds it, the session goes on (a heartbeat keeps
-/// beating), and the change is made, installed and said once it lets go.
+/// beating), and the change is made, installed, and said once it lets go.
 #[tokio::test]
 async fn the_openrouter_command_waits_for_the_lock_without_holding_up_the_session() {
     let temp = tempfile::tempdir().unwrap();

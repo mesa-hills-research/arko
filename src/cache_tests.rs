@@ -151,7 +151,7 @@ async fn a_resumed_session_counts_its_cache_from_the_wall_clock() {
 
 /// A record from a clock that was ahead (its request dated after now) counts
 /// from now, never more than the lifetime left. One of another model, an
-/// unreadable one and a session saved before it existed show no time.
+/// unreadable one, and a session saved before it existed show no time.
 #[tokio::test]
 async fn a_record_that_cannot_be_trusted_shows_no_time() {
     let temp = tempfile::tempdir().unwrap();

@@ -1,5 +1,5 @@
 //! What the workers linked with a worker (its peers, which it may message)
-//! hear when it finishes, fails or is stopped, so that one waiting for it
+//! hear when it finishes, fails, or is stopped, so that one waiting for it
 //! goes on. Each peer gets a note for its run alone. A running peer reads it
 //! at its next step, and its `wait_for_agents` returns at once. A peer that
 //! isn't running reads it when it runs again, since a note wakes no one. A
@@ -92,16 +92,15 @@ fn ending(record: &SubagentRecord) -> Option<SubagentEventKind> {
 }
 
 /// The note's key for `peer` about the end `ended` records, made of the
-/// run, how it ended and when (its record's `since`, which a checkpoint keeps
+/// run, how it ended, and when (its record's `since`, which a checkpoint keeps
 /// as it is). Its event and the check after a resume ([`tell_of_ended`]) make
 /// the same key, so the note is posted once, and a later end, even one just
 /// like it, makes another.
-// shortcut: a record the checkpoint saved running whose result says it ended
-// is settled again as the workflow is built, with a fresh `since`. When that
-// result is an end its peers were told of (Arko died just after the run was
-// continued), they're told again. Telling ends apart by their words would
-// lose a new end that reads like an old one. An end generation that
-// arko_workflows keeps would make the key exact.
+// A checkpoint can show a running worker whose result says it ended.
+// Restoring the workflow marks it finished again with a new `since`. If
+// Arko exited just after continuing the worker, peers may hear about the
+// same finish twice. Comparing messages would hide distinct finishes with
+// identical text. A generation from arko_workflows would distinguish them.
 fn key(ended: &SubagentRecord, peer: Uuid) -> Uuid {
     let since = ended
         .since
@@ -188,7 +187,7 @@ mod tests {
 
     /// A worker's peers are the runs of its lead it is linked with, either
     /// way round, or all of them with `all`, and never itself, another
-    /// lead's run or a closed one.
+    /// lead's run, or a closed one.
     #[test]
     fn the_peers_are_the_runs_linked_with_it() {
         let lead = Uuid::new_v4();

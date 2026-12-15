@@ -1,28 +1,27 @@
-//! Skills are instructions for particular kinds of work, each a folder with a
-//! `SKILL.md` (a name and description in YAML front matter, then the
-//! instructions) and the files it uses. The agents see each skill's name
-//! and description, and load a skill with arko_agents' `load_skill` when a
-//! task calls for it. One marked `auto_load: true` is always in their
-//! instructions.
+//! A skill gives agents instructions for a particular task. Its folder
+//! contains `SKILL.md` and supporting files. The Markdown file starts with
+//! a name and description in YAML front matter, followed by the
+//! instructions. Agents see the name and description and call `load_skill`
+//! from `arko_agents` when needed. With `auto_load: true`, the instructions
+//! are always present.
 //!
-//! Arko reads skills from the project's `.agents/skills`, `.claude/skills`,
-//! `.skills` and `.arko/skills`, then from `skills` in Arko's folder,
-//! `~/.agents/skills` and `~/.claude/skills`. The two folders agents save
-//! skills in, the project's `.arko/skills` and Arko's `skills`, are read
-//! whether or not they exist yet, and the others when they exist as the
-//! session starts. Skills are read again at the start of each turn, and
-//! `load_skill` reads them at each call, so a skill saved or edited takes
-//! effect at once, and a new one is listed from the next conversation.
-//! After those come Arko's built-in skills (see
-//! [`builtin_skills`](crate::builtin_skills)), which a skill of the same
-//! name in the folders replaces.
+//! Arko searches the project's `.agents/skills`, `.claude/skills`,
+//! `.skills`, and `.arko/skills` in that order. It then checks `skills` in
+//! Arko's folder, `~/.agents/skills`, and `~/.claude/skills`. Built-in
+//! skills come last ([`builtin_skills`](crate::builtin_skills)). A matching
+//! name on disk overrides a built-in skill.
 //!
-//! A skill's `models` lists the models whose agents see it in their skill
-//! list. Each agent gets the names its own model goes by ([`model_names`]), meaning
-//! its registry ID and alias, `cc:` names in Claude Code, and its
-//! `openrouter:` slug, which gets the plain names too when
-//! [`OPENROUTER_EQUIVALENTS`](crate::providers::OPENROUTER_EQUIVALENTS)
-//! has it.
+//! At session startup Arko includes existing skill folders and both places
+//! agents can save skills, even if those don't exist yet (the project's
+//! `.arko/skills` and Arko's `skills`). It reads skills at the start of
+//! each turn and on every `load_skill` call. Changes apply immediately. New
+//! skills appear in the list from the next conversation.
+//!
+//! A skill's `models` list determines which agents see it. Arko matches
+//! each agent's model names ([`model_names`]), including its registry ID,
+//! alias, Claude Code `cc:` names, and OpenRouter slug. An `openrouter:`
+//! model also gets the plain names if listed in
+//! [`OPENROUTER_EQUIVALENTS`](crate::providers::OPENROUTER_EQUIVALENTS).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -441,7 +440,7 @@ mod tests {
         arko_agents::skill::models_match(patterns, &names(model))
     }
 
-    /// For every row of the table, the model's ID, its alias and the full
+    /// For every row of the table, the model's ID, its alias, and the full
     /// slug each list a skill for `openrouter:<slug>`. A lookalike slug has
     /// only its own name, so the short names and plain patterns list nothing
     /// for it, and a pattern on the full slug does.
@@ -476,8 +475,8 @@ mod tests {
             assert!(lists(&["haiku"], &model), "{model}");
             assert!(lists(&["claude-haiku-*"], &model), "{model}");
         }
-        // The kinds of the table in DESIGN, meaning a family by its pattern, and
-        // Claude Code only by a cc: pattern.
+        // A family pattern matches related models. Claude Code requires a
+        // `cc:` pattern.
         assert!(lists(&["gpt-6*"], "luna"));
         assert!(lists(&["gpt-6*"], "openrouter:openai/gpt-6.1-terra"));
         assert!(lists(
@@ -536,7 +535,7 @@ mod tests {
             Some(format!("{typo}\n\n{hint}"))
         );
         // A skill that was found, another skill's not-found text, a call
-        // without a name and another tool's result stay as they were.
+        // without a name, and another tool's result stay as they were.
         let found = "--- BEGIN SKILL: ui-taste ---\nDo it.\n--- END SKILL: ui-taste ---";
         assert_eq!(ask("load_skill", Some("ui-taste"), found).await, None);
         assert_eq!(ask("load_skill", Some("ui-taste"), listed).await, None);

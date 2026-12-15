@@ -1,14 +1,15 @@
 # Session names
 
-A new session is named by the first words of its first message, cut at a word within 30 display columns
-("Fix the flaky scroll test in…"). Arko can ask a model for a better name instead. The name you give
-a session with a rename always comes first, and a branch keeps "Branch of …".
+By default Arko names a session after the first words of its first message. It truncates the
+name at a word boundary within 30 display columns ("Fix the flaky scroll test in…"). You can ask
+a model to name sessions instead. A name you give a session always takes precedence. Branches
+keep "Branch of …".
 
 ## Naming by a model
 
-`/session-names` opens a menu with two choices, First words and Named by a model. With a model, the
-menu lists four ways to ask one. Space turns a way on or off, Shift+↑ and Shift+↓ move it, and Enter
-saves.
+In `/session-names`, choose First words or Named by a model. The second choice lists four ways
+to request a name. Press Space to enable or disable a way, Shift+↑ or Shift+↓ to move it, and
+Enter to save.
 
 | Way | What it uses |
 |---|---|
@@ -17,44 +18,57 @@ saves.
 | `claude-key` | Haiku 5.5 with your Anthropic API key, billed per token |
 | `openai-key` | GPT-6 Luna with your OpenAI API key, billed per token |
 
-Choosing a model turns on the two plan ways. The key ways start off, since they bill per token. Each
-way asks at low effort for a name of 2 to 5 words in the message's language.
+Choosing Named by a model enables naming through both plans. Naming with an API key starts
+disabled because it costs money per token. Each request uses low effort and asks for 2 to 5
+words in the language of the message.
+Arko accepts names of 1 to 5 words that fit in 40 display columns.
 
-The first message goes to the first way that works. A way that can't run (Claude Code isn't installed
-or signed in with a Claude plan, no login, no key), fails, gives no usable name, or sends nothing for
-two minutes hands over to the next. A way that is still working is never cut off, so what it already
-used isn't wasted. When none works, the first words stay the name. Naming runs in the background
-after the first message, so the turn never waits for it, and it goes on after the session closes. It
-stops when the session is deleted (no further way is asked), when the first message is edited (the new
-one is named instead, also if the session was closed and opened again meanwhile), and when Arko quits,
-which also ends the Claude Code it runs. A name is shown only for the first message it was made for.
-A way turned off is not sent the message, also while Claude Code is still being checked. Only the first
-2,000 characters of the first message are sent.
+Arko sends only the first 2,000 characters of your first message. It tries each enabled way in
+order until one returns a usable name. It skips any that are unavailable, for example if Claude
+Code isn't installed or signed in with a Claude plan, or a login or key is missing. A way you've
+disabled never gets the message, even while Arko checks Claude Code.
 
-The Claude plan way asks Claude Code with the variables that could bill it or sign it in elsewhere
-(`ANTHROPIC_*`, Bedrock, Vertex and Foundry settings) empty, and runs only when Claude Code is signed
-in with a Claude plan. A name the model gives has one to five words, at most 40 display columns.
+Arko tries the next way if a request fails, returns an unusable name, or sends nothing for two
+minutes. It never cuts off a request that's still working because that would waste the work
+already done. If all ways fail, the first words remain the name.
 
-The menu opens at once and says under each way what it lacks as soon as that is checked. The words
-work in any front end:
+Naming runs in the background without delaying the first turn and continues even if you close
+the session. Arko shows a name only for the first message that prompted it.
+
+- If you delete the session, Arko stops naming it without trying another way.
+- If you edit the first message, Arko stops the original request and names the session from the
+  new message. This also applies if you closed and reopened the session in the meantime.
+- Quitting Arko stops all naming requests and any Claude Code processes they started.
+
+To use the Claude plan, Claude Code must be signed in with that plan. Arko clears variables that
+could change the account or billing (`ANTHROPIC_*`, Bedrock, Vertex, and Foundry settings) for
+that request.
+
+The menu opens immediately. As checks finish, it lists any missing requirements under each way.
+These commands work in every front end:
 
 | Command | What it does |
 |---|---|
-| `/session-names` | Opens the menu. Outside the full-screen view, says the setting. |
-| `/session-names words` | Names sessions by their first words. |
-| `/session-names WAY...` | Names them by a model, trying the ways in the order given. |
+| `/session-names` | Opens the menu in the full-screen view and shows the setting elsewhere. |
+| `/session-names words` | Names sessions after their first words. |
+| `/session-names WAY...` | Asks a model for a name by trying each way in the order given. |
 
-The setting is the list of ways in `session-names.json` in Arko's folder, in the order they are
-tried. A missing or empty list means the first words. Arko reads it again before it asks each way,
-so a way turned off is not asked, and a name from a way turned off meanwhile is not kept.
+Arko stores the ordered list in `session-names.json` in its folder. An empty or missing list
+selects First words. Arko rereads the list before each request. It skips disabled ways and
+discards names from ways you disable while a request is in progress.
 
 ## In an app
 
-`arko::session_names` has `load` and `save` for the list, `Way` with its words and labels, `arranged`
-for the order a menu shows, `missing` for what each way lacks now, and `short_name` for the cut. A name
-is cut by what a user sees as one character, so an emoji or a flag is never split. `missing` runs
-`claude` to check Claude Code, so call it off a UI thread. A session's name comes from
-`sessions::list` and the status as before. A session an app runs with `spawn` keeps its thread for a
-name still being asked after the session closes. Call `session_names::stop_in` with the Arko folder when
-the app quits (`stop_all` does it for every folder). It ends every naming under way and the Claude Code
-each runs, and returns when they have ended, or after two seconds.
+Use `arko::session_names` to manage names:
+
+- `load` and `save` read and write the list. `Way` provides the command names and labels.
+  `arranged` returns the menu order.
+- `missing` reports the requirements each way lacks. Call it off the UI thread because it
+  runs `claude` to check Claude Code.
+- `short_name` truncates at grapheme boundaries so it won't split an emoji or a flag.
+
+Read session names from `sessions::list` or the session status. A session started with `spawn`
+keeps its thread after closing if a naming request is still in progress. When your app quits,
+call `session_names::stop_in` with the Arko folder or `stop_all` for every folder. These
+functions stop running naming requests and their Claude Code processes. They return when all
+have stopped or after two seconds.

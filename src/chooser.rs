@@ -1,24 +1,22 @@
-//! Choosing a worker's setup as it starts. The call to `start_agent`
-//! (`profile`, `model` and `effort`, and `cache`), the profile it names and
-//! the session's worker model decide the worker's model, effort, prompt
-//! cache, handover size and standing instructions, and the session's
-//! `worker_models` setting says what the main agent may choose.
+//! Arko combines the `start_agent` arguments (`profile`, `model`, `effort`,
+//! and `cache`), the named profile, and session defaults to configure a
+//! worker. These determine the model, effort, prompt cache, handover size,
+//! and standing instructions. The session's `worker_models` setting limits
+//! what the main agent can choose.
 //!
-//! For each of the model, the effort and the cache, a value in the call
-//! wins, else the profile's, else the session's. The session's are the
-//! worker model `/model worker` sets and its cache. An effort that the
-//! chosen model doesn't take is refused and not changed, so the main agent
-//! isn't told something other than what ran. Only an effort the call or the
-//! profile's own model gave is held to that. One that comes from further
-//! away (the session's, or a profile's with the call choosing another model)
-//! becomes the nearest effort the model takes, as `/model worker MODEL`
-//! does.
+//! For model, effort, and cache, an explicit argument overrides the
+//! profile. Missing values fall back to the session's worker model (`/model
+//! worker`) and cache.
 //!
-//! Fast mode is on when the worker runs the session's own worker model and
-//! the session has fast mode on, with a profile or without one, and for a
-//! profile that says `fast: true`. A worker on another model is a deliberate
-//! setup, so it is not fast unless its profile says so, because fast mode
-//! costs more.
+//! Arko rejects unsupported effort levels specified in the call or paired
+//! with the profile's model. For an inherited effort, Arko picks the
+//! nearest supported level as `/model worker MODEL` does. This applies to
+//! the session default and to a profile's effort if the call overrides its
+//! model.
+//!
+//! A worker using the session's worker model inherits fast mode even
+//! without a profile. A profile can enable fast mode on any supported model
+//! with `fast: true`. Other models don't inherit it because it costs more.
 //!
 //! The call's `skills` and `mcp` (or the profile's) narrow what the worker
 //! has to the names its starter can give, as [`narrowing`] says.
@@ -376,10 +374,9 @@ fn finish_choice(
         providers::ask_short_cache(&model, &mut setup.llm_config.generation_config);
     }
 
-    // What goes into the run's first message, meaning the profile's instructions,
-    // what it needs to know to start workers of its own, and the extra
-    // rules for a small model when the registered worker (the session's)
-    // didn't get them.
+    // The first message includes the profile's instructions and any
+    // guidance for starting nested workers. Add the small-model rules if
+    // the session's registered worker didn't already get them.
     let nests = may_nest
         && call
             .nested

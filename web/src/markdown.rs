@@ -1,15 +1,14 @@
-//! Replies in Markdown, as HTML. Raw HTML in the text shows as text, and
-//! links open only to web and mail addresses.
+//! Renders Markdown replies as HTML. Raw HTML appears as text. Only web and
+//! email links open.
 //!
-//! A reply that streams is split into blocks. Once a block is finished (a
-//! closed code fence, or a paragraph, list, quote or table followed by a
-//! blank line and the start of something else), its HTML is kept, and only
-//! the open block at the end is read again as text comes. A table's last
-//! row shows once it's whole, so a table grows a row at a time.
+//! While a reply streams, keep the HTML of finished blocks and reparse only
+//! the last open block. A closing fence finishes a code block. A paragraph,
+//! list, quote, or table ends when a blank line and the start of another
+//! block follow it. Show each table row only once it's complete.
 //!
-//! A finished code block is painted with the spans Arko highlighted it with
-//! (found by its code's hash), once they've come. Its language and its copy
-//! button sit in its corner.
+//! A finished code block shows the language and a copy button in one
+//! corner. Apply highlights as soon as Arko supplies the spans, matching
+//! them by the hash of the code.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -366,7 +365,7 @@ fn link_addresses(html: &mut String, text: &str) {
     escape(html, rest);
 }
 
-/// Appends `text` with `&`, `<`, `>` and `"` escaped.
+/// Appends `text` with `&`, `<`, `>`, and `"` escaped.
 pub fn escape(html: &mut String, text: &str) {
     for c in text.chars() {
         match c {

@@ -108,8 +108,8 @@ impl Harness {
         }
     }
 
-    /// `/skills NAME`'s lines, meaning the skill's name, description and place, who
-    /// saved it and why, who gets it, its models and its files.
+    /// `/skills NAME`'s lines, meaning the skill's name, description, and place, who
+    /// saved it and why, who gets it, its models, and its files.
     fn skill_lines(&self, name: &str) -> Vec<String> {
         let out = &self.output;
         self.publish_details();

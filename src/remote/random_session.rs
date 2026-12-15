@@ -29,13 +29,12 @@ const WORDS: [&str; 16] = [
     "fix", "that", "file", "next",
 ];
 
-/// A session's calls on a feed, made at random from a seed, meaning its agents'
-/// streamed text and thinking, calls and results, failed responses, the
-/// user's messages and notes, questions, approvals, workers, background
-/// jobs, cuts, conversations and a resumed history. Some text is long, so
-/// the feed's budgets drop old items and old whole outputs. Its feed's time
-/// moves only as the session's calls let it pass, so the summaries the feed
-/// holds back go out at the session's moments.
+/// A seeded sequence of random feed events. It covers streamed text and
+/// thinking, calls and results, failures, messages and notes, questions,
+/// approvals, workers, background jobs, cuts, conversations, and resumed
+/// history. Long text forces the feed to drop old items and full outputs.
+/// The feed clock advances only as the session allows so delayed summaries
+/// appear at repeatable times.
 pub struct RandomSession {
     feed: Feed,
     clock: Arc<ManualClock>,
@@ -107,7 +106,7 @@ impl RandomSession {
         self.clock.advance(WORKER_EVERY);
     }
 
-    /// The workers' ends the session made (finished, failed or stopped),
+    /// The workers' ends the session made (finished, failed, or stopped),
     /// in order.
     pub fn ended(&self) -> &[(String, WorkerState)] {
         &self.ended
@@ -333,7 +332,7 @@ impl RandomSession {
         "error"
     }
 
-    /// A worker starts, or one ends (finished, failed or stopped), or one
+    /// A worker starts, or one ends (finished, failed, or stopped), or one
     /// that ended goes on again.
     fn worker(&mut self) -> &'static str {
         let ended: Vec<usize> = (0..self.workers.len())
@@ -737,11 +736,11 @@ impl FeedMirror {
     }
 
     /// What of it `snapshot` keeps, to compare with a client made from it.
-    /// The feed drops its oldest items, the oldest whole outputs and the
+    /// The feed drops its oldest items, the oldest whole outputs, and the
     /// ended jobs that started first without an update, so this drops them
     /// too. They are the items of each transcript (the main agent's, and
     /// the workers') older than the snapshot's oldest, and the whole
-    /// outputs, parameters and results the snapshot no longer has. Of the
+    /// outputs, parameters, and results the snapshot no longer has. Of the
     /// jobs that ended, the [`ENDED_JOBS`] that started last stay, whatever
     /// the snapshot holds, as the feed keeps them, and every job that runs
     /// stays.

@@ -1,21 +1,18 @@
-//! Worker billing covers whether a worker may start on a model billed per token
-//! (an API key, Gemini, OpenRouter) or only on the user's plans (the `cc:`
-//! models on a Claude plan, OpenAI models on the ChatGPT login), and the
-//! daily API budget. The session's `worker_billing` setting chooses
-//! (`/worker-billing`, `--worker-billing`, `ARKO_WORKER_BILLING`), and the
-//! start hook ([`crate::crew`]) holds each start to it with [`gate`].
+//! Worker billing controls whether workers can use models billed per token
+//! or only those covered by a plan. Set `worker_billing` with
+//! `/worker-billing`, `--worker-billing`, or `ARKO_WORKER_BILLING`. The
+//! start hook in [`crate::crew`] checks each request with [`gate`].
 //!
-//! Under [`WorkerBilling::Ask`], the default, a start on a model billed per
-//! token asks the user first in the approval tray ([`approval`]), and the
-//! worker starts only once they approve it. Its option allows the model for
-//! the session, which is kept in the session's folder ([`Allowed`]), so that
-//! model isn't asked about again.
+//! By default ([`WorkerBilling::Ask`]), workers billed per token need
+//! approval in the tray ([`approval`]) before they start. Users can allow a
+//! model for the rest of the session. Arko saves that choice in the session
+//! folder ([`Allowed`]).
 //!
-//! The budget counts what was billed since local midnight, across the
-//! sessions of an Arko folder. Each session keeps its own day's spend, from
-//! its cost ledger, in a file of the folder ([`DaySpend`]), and adds up the
-//! others'. The main agent's calls count too, but only new workers are held
-//! to it. Workers already running go on.
+//! The daily API budget covers charges since local midnight across sessions
+//! in the same Arko folder. Each session writes its daily total from the
+//! cost ledger to a file ([`DaySpend`]) and adds the other sessions'
+//! totals. The main agent's calls count toward the budget, but only new
+//! workers are subject to the limit. Running workers continue.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -100,7 +97,7 @@ pub const NAME: &str = "Worker billing";
 /// ([`WorkerBilling::about`]).
 pub const ABOUT: &str = "Whether workers may run on models billed per token.";
 
-/// The command that sets it, which takes `plans`, `ask` or `api`.
+/// The command that sets it, which takes `plans`, `ask`, or `api`.
 pub const COMMAND: &str = "/worker-billing";
 
 /// The daily API budget's name.
@@ -195,11 +192,10 @@ pub(crate) fn api_label(model: &Model) -> String {
     }
 }
 
-/// How the model `name` (as `/model` takes it) is billed, for a model
-/// picker beside its name, when the session reaches OpenAI models by
-/// `openai_auth`, it is `API, $5/$25` (per million input and output tokens) for a
-/// model billed per token, and `None` for one a plan pays for, which needs
-/// no label beside the others.
+/// Returns a billing label for the model picker, using `openai_auth` for
+/// OpenAI models. For example, `API, $5/$25` gives the input and output
+/// prices per million tokens. Returns `None` for a model covered by a plan
+/// or an unknown name.
 pub fn label(name: &str, openai_auth: Option<OpenAiAuth>) -> Option<String> {
     let model = providers::resolve_model(name).ok()?;
     providers::plan_of(&model, openai_auth)

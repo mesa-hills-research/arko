@@ -1,25 +1,22 @@
-//! The record of what agents added, the skills an agent saved and the MCP
-//! servers it added, in `agent-added.json` in Arko's folder.
+//! Arko records skills and MCP servers added by agents in
+//! `agent-added.json` in Arko's folder. Only recorded entries can be
+//! removed by an agent or by the user's command for removing agent
+//! additions. Keeping the record outside the skill and server configs
+//! prevents a cloned repository or an agent from marking a user's own files
+//! for removal.
 //!
-//! The record lives in Arko's folder rather than in the skill or the
-//! server's entry, so a file committed to a cloned repository can't claim an
-//! agent added it, and an agent can't remove a user's skill or server by
-//! marking it. Only what the record names can be removed by an agent, or by
-//! the user's remove command for what agents added.
+//! Arko records the real path of each skill folder or server file and the
+//! device-specific identity ([`FileId`]) of the skill folder or the folder
+//! containing the server file. It records these when it opens the folders
+//! to save the skill or add the server.
 //!
-//! A skill is recorded by its folder's real path and the folder's identity
-//! on its device ([`FileId`]), and a server by the real path of its file and
-//! the identity of the folder that holds it, as the save or the add opened
-//! them. Each is found by the real path ([`real_path`]) of the folder or
-//! file asked about, so one reached through a link that leads elsewhere is
-//! never taken for what an agent added, and a removal checks the identity on
-//! what it opens, so a folder moved into the place isn't either.
+//! Lookups use [`real_path`] so a link to another location can't match the
+//! recorded entry. Removal checks the identity of the opened folder too, so
+//! a replacement at the same path won't match.
 //!
-//! Each write takes a lock beside the record, as `mcp-approvals.json` does,
-//! so sessions open at the same time keep each other's entries. An entry
-//! whose skill folder is gone, or whose server's file no longer sets the
-//! server up, is left out when the record is read, and dropped from the file
-//! at its next write.
+//! Writers lock a file beside the record to preserve changes from
+//! concurrent sessions. Reads skip missing skill folders and servers no
+//! longer configured in their files. The next write drops those entries.
 
 use std::path::{Path, PathBuf};
 
@@ -76,10 +73,9 @@ pub fn file_id(path: &Path) -> Option<FileId> {
 }
 
 impl SkillRecord {
-    /// Whether it is the record of the skill in the folder `path`, which holds when the
-    /// folder's real path is its path, and the folder is the one the agent
-    /// saved, by its identity (a record without one goes by the path). A
-    /// folder put in its place, such as the user's skill of that name, isn't.
+    /// Checks whether `path` resolves to the recorded skill folder. If the
+    /// record includes a folder ID, a replacement at the same path won't
+    /// match. Older records without an ID use the real path alone.
     pub fn is_at(&self, path: &Path) -> bool {
         self.path == real_path(path) && self.id.is_none_or(|id| file_id(path) == Some(id))
     }
@@ -102,18 +98,16 @@ pub struct SkillRecord {
     pub added: DateTime<Utc>,
     /// Why, in the agent's words.
     pub why: String,
-    /// Where the agent took it from (a URL, a folder or a file), if not its
+    /// Where the agent took it from (a URL, a folder, or a file), if not its
     /// own writing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
 }
 
 impl ServerRecord {
-    /// Whether its entry is in the file at `file`, which holds when the file's real path is
-    /// its file, and the folder that really holds it is the one the add
-    /// wrote in, by its identity (a record without one goes by the path). A
-    /// folder moved into the place, such as another project's `.arko`,
-    /// isn't.
+    /// Checks whether `file` resolves to the recorded server file. If the
+    /// record includes the parent folder's ID, a replacement folder won't
+    /// match. Records without an ID use the real path alone.
     pub fn is_in(&self, file: &Path) -> bool {
         let real = real_path(file);
         self.file == real
@@ -279,10 +273,9 @@ pub fn added_skill<'a>(records: &'a [SkillRecord], path: &Path) -> Option<&'a Sk
     records.iter().find(|record| record.is_at(path))
 }
 
-/// Records a skill an agent saved, in place of an entry for the same folder.
-/// Its path is the folder's real path as the save opened and checked it,
-/// kept as it is rather than resolved again, since a folder on the way may
-/// have been swapped for a link since.
+/// Records a saved skill, replacing any entry for the same folder. Uses the
+/// real path checked during the save because a link may have replaced a
+/// folder since then.
 pub fn record_skill(root: &Path, record: SkillRecord) -> Result<(), String> {
     update(root, |kept| {
         kept.skills.retain(|skill| skill.path != record.path);

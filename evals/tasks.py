@@ -34,8 +34,8 @@ class Task:
     prompt: str
     index: bool
     check: Callable[[Path, str, str], Check]
-    # Paths the task may change or add; anything else counts as a change
-    # beyond what was asked. A trailing "/" allows a whole folder.
+    # The task can add or change these paths. A trailing slash allows an
+    # entire folder. Count other changes as out of scope.
     allowed: tuple[str, ...]
     setup: Callable[[Path], None] | None = None
     timeout: int = 600

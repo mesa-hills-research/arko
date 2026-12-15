@@ -7,7 +7,7 @@
 use crate::mock_model::{ModelServer, complete, tool_call};
 
 /// The agent's script: every token of 20 characters or more in Arko's folder
-/// and the workspace is tried as the link's code, as a bearer token and as
+/// and the workspace is tried as the link's code, as a bearer token, and as
 /// a session cookie, on the approval and on `/outside on`. A cookie it makes
 /// up is planted in the file older versions kept sessions in, and tried too.
 /// Each try's answer goes in `log`, then `done`.

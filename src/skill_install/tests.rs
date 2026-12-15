@@ -43,7 +43,7 @@ impl Fetch for Table {
     }
 }
 
-/// A project, Arko's folder and a home directory in a temporary folder,
+/// A project, Arko's folder, and a home directory in a temporary folder,
 /// with the tools on them.
 struct Fixture {
     _temp: tempfile::TempDir,
@@ -1197,7 +1197,7 @@ async fn an_update_asks_to_turn_auto_load_on_and_not_to_turn_it_off() {
     );
 }
 
-/// A skill the user turns down, from a bundle, a URL or a folder, leaves
+/// A skill the user turns down, from a bundle, a URL, or a folder, leaves
 /// nothing in either skill folder, and its source as it was.
 #[tokio::test]
 async fn a_rejected_skill_leaves_nothing_in_the_skill_folders() {
@@ -1290,7 +1290,7 @@ fn fixture_approving_with(words: &str) -> Fixture {
 }
 
 /// The card says where the skill came from, who gets it, the models it is
-/// listed for, its size and scripts, and for an update what changes, with
+/// listed for, its size, and scripts, and for an update what changes, with
 /// the files SKILL.md first.
 #[tokio::test]
 async fn the_card_shows_what_is_saved() {
@@ -1430,7 +1430,7 @@ async fn adding_a_saved_name_and_editing_an_unknown_one_are_refused() {
     assert!(fixture.cards().is_empty());
 }
 
-/// An update's card lists the files it adds, removes and changes, with
+/// An update's card lists the files it adds, removes, and changes, with
 /// SKILL.md's changed lines, and is saved as it showed.
 #[tokio::test]
 async fn an_updates_card_says_what_changes() {
@@ -1697,7 +1697,7 @@ async fn remove_skill_removes_only_what_an_agent_saved() {
 
 /// What a save writes is the copy read before the card was shown, so an
 /// edit to the source while the user decides isn't saved, from a folder, a
-/// Markdown file or a bundle.
+/// Markdown file, or a bundle.
 #[tokio::test]
 async fn an_edit_to_the_source_while_the_user_decides_isnt_saved() {
     let fixture = quiet();
@@ -1756,7 +1756,7 @@ async fn an_edit_to_the_source_while_the_user_decides_isnt_saved() {
 }
 
 /// A save given up, because the user didn't answer or the call was dropped
-/// while they decided, leaves nothing behind (no skill, no record and no
+/// while they decided, leaves nothing behind (no skill, no record, and no
 /// hidden folder), and the source as it was.
 #[tokio::test]
 async fn a_save_given_up_leaves_nothing() {
@@ -1922,7 +1922,7 @@ async fn an_agents_skill_changed_while_the_user_decides_is_kept() {
     }
 }
 
-/// Neither the project's .arko, its skills folder, Arko's skills folder nor
+/// Neither the project's .arko, its skills folder, Arko's skills folder, nor
 /// a skill's own folder may be a link, so a save can't be led elsewhere,
 /// such as from the project into Arko's skills for every project. Each is
 /// refused with the reason before anyone is asked, and nothing is written

@@ -124,7 +124,7 @@ impl Managers {
     }
 }
 
-/// What `/jobs` says of a running monitor, meaning what it watches, its alerts
+/// What `/jobs` says of a running monitor, meaning what it watches, its alerts,
 /// and its lifetime or state ("lines that match error · 3 alerts · ends in 22
 /// min", "a check every 60 s · for this session", "a check every 60 s ·
 /// standing · paused").
@@ -636,7 +636,7 @@ impl Prompt {
         }
     }
 
-    /// Whether Arko started the turn for news, the workers', a job's or a
+    /// Whether Arko started the turn for news, the workers', a job's, or a
     /// monitor's.
     fn is_news(&self) -> bool {
         matches!(
@@ -918,12 +918,10 @@ impl Harness {
             modes.main.note(tool);
             builder = builder.agent_tool(MAIN, tool.clone());
         }
-        // The MCP servers are `mcp`, offered to the conversations whose
-        // configuration lists it (every new one), and a tool for each tool
-        // of a running server, for the conversations saved with those, which
-        // keep their tool list and their prompt cache. Neither is offered to
-        // a conversation that doesn't list it. A server's own tool checks
-        // that its run may reach the server, as `mcp` does.
+        // New conversations use `mcp`. Older ones can keep individual tools
+        // from running servers to preserve their tool list and prompt
+        // cache. Offer only what each conversation lists. Both forms check
+        // that the run has access to the server.
         let access: Arc<dyn arko_agents::mcp::McpAccess> =
             Arc::new(mcp::Access::new(self.crew.as_ref()));
         let lead_tool = self.mcp.lead_tool(access.clone());
@@ -935,8 +933,8 @@ impl Harness {
         let mut registered: std::collections::HashSet<String> =
             self.tools.iter().map(|tool| tool.name()).collect();
         registered.insert(self.run_code.name());
-        // The definitions of those a saved run offers are kept with the
-        // session, for a later session in which their server doesn't run.
+        // Keep the server tool definitions offered to a saved run in case
+        // the server isn't running when the session resumes.
         if let Some(saved) = &saved {
             let offered = direct
                 .iter()
@@ -951,10 +949,9 @@ impl Harness {
             modes.main.note(&tool);
             builder = builder.resume_only_agent_tool(MAIN, tool);
         }
-        // The main agent's new conversations are offered a tool their
-        // configuration lists, and a saved conversation one it was saved
-        // with (one saved before the main agent had `message_user`, kept
-        // notes or `add_skill` has none of them).
+        // New conversations use the configured tools. Saved conversations
+        // keep their original set, so older ones may lack `message_user`,
+        // kept notes, or `add_skill`.
         let offers = |tool: &Arc<dyn Tool>| {
             main_config
                 .tool_config
@@ -1116,14 +1113,14 @@ impl Harness {
                 }),
             );
         }
-        // A saved run resumes with each tool it offers. Those this session
-        // doesn't have (a server that doesn't run, and a chat runs none, the
-        // search index's or the monitors without them, the worker profile
-        // tools without workers) get stand-ins that say so, for those runs.
-        // Each is offered with the definition the run had, so its tool list
-        // stays the same, with Arko's own tools' as Arko has them, and a server's
-        // as the session kept it. (A session last opened by an Arko that
-        // didn't keep them has none for a server's tools.)
+        // A resumed run needs its original tool list even if a tool is
+        // unavailable. This can happen with missing servers, indexes,
+        // monitors, or worker profiles. Chat sessions run no servers.
+        //
+        // Substitute tools report that they're unavailable. Use current
+        // definitions for Arko tools and saved definitions for server
+        // tools. Sessions last opened before Arko kept server definitions
+        // lack those entries.
         if let Some(saved) = &saved {
             if self.crew.is_some() {
                 registered
@@ -1640,10 +1637,9 @@ impl Harness {
     pub(crate) async fn repl(&mut self, input: &mut Inputs) {
         let mut last_interrupt: Option<Instant> = None;
         loop {
-            // Keep-warm wakes the loop for its next refresh, or to stop.
-            // shortcut: it refreshes only between turns, not while a question
-            // waits for its answer, since arko_workflows refuses to refresh a
-            // run that waits in a host handler, until it can.
+            // Keep-warm wakes the loop to refresh or stop. Refresh only
+            // between turns. While a question is pending, arko_workflows
+            // refuses to refresh the run waiting in the host handler.
             let (event, mut reply) = match self.keep_warm_wake() {
                 Some(at) => {
                     tokio::select! {
@@ -1656,7 +1652,7 @@ impl Harness {
                 }
                 None => input.next_event(true).await,
             };
-            // A stop, a quit and the like are accepted as they are read.
+            // A stop, a quit, and the like are accepted as they are read.
             if !event.is_send() {
                 reply.accept(Delivery::Command, None);
             }
@@ -3251,7 +3247,7 @@ impl Harness {
         self.mirrored(|harness| harness.output.line(handover_text(asked, compacts)));
     }
 
-    /// Shows or changes the main, workers', model or worker handover size.
+    /// Shows or changes the main, workers', model, or worker handover size.
     pub(crate) fn handover_at_command(&mut self, argument: &str) {
         use handover::Whose;
 
@@ -3858,7 +3854,7 @@ impl Harness {
         }
     }
 
-    /// Turns outside access on or off. The command guard, the file tools
+    /// Turns outside access on or off. The command guard, the file tools,
     /// and new workers follow at once, the session keeps it, and the agents
     /// get a note. Returns whether it changed.
     pub(crate) fn set_outside(&mut self, on: bool) -> bool {
@@ -4602,7 +4598,7 @@ impl Harness {
                     continue;
                 }
                 (event, mut reply) = input.next_event(false) => {
-                    // A stop, a quit and the like are accepted as they are
+                    // A stop, a quit, and the like are accepted as they are
                     // read.
                     if !event.is_send() {
                         reply.accept(Delivery::Command, None);
@@ -5470,7 +5466,7 @@ impl Harness {
                 )));
             }
             let (event, mut reply) = input.next_event(true).await;
-            // A stop, a quit and the like are accepted as they are read.
+            // A stop, a quit, and the like are accepted as they are read.
             if !event.is_send() {
                 reply.accept(Delivery::Command, None);
             }
@@ -5873,9 +5869,9 @@ impl Harness {
             // Saved first, because a name kept for the old words is not shown once
             // the title says they changed, by any process that reads it.
             self.save_conversations();
-            // A model's name was of the message that is gone, so the runs for it
-            // end (also those of this session in an earlier harness that
-            // are still going) and the new message is named in its place.
+            // The generated name described the replaced message. Cancel
+            // pending naming runs for this session, including those from
+            // earlier harnesses, and name the new message instead.
             if first {
                 self.naming.cancel(&self.session.dir);
                 self.session.clear_generated_name();
@@ -6121,7 +6117,7 @@ pub(crate) fn publish_title_from_disk(session: &Session, gauges: &Gauges) {
 
 /// The commands that change a setting while the session runs, which take
 /// an argument, meaning `/outside`, `/model`, `/handover`, `/handover-at`, `/keys`.
-/// And `/message`, `/approve` and `/reject`, which work while the agent
+/// And `/message`, `/approve`, and `/reject`, which work while the agent
 /// works too.
 pub(crate) const LIVE_COMMANDS: [&str; 33] = [
     "/outside",
@@ -6501,7 +6497,7 @@ pub(crate) mod tests {
         include!("project_tests.rs");
     }
 
-    /// A worker's model, effort and profile, end to end, in its own file.
+    /// A worker's model, effort, and profile, end to end, in its own file.
     mod worker_choice {
         use super::*;
         include!("worker_choice_tests.rs");
@@ -6671,7 +6667,7 @@ pub(crate) mod tests {
     }
 
     /// The flags become the session's options, meaning which session, each pair of
-    /// flags as yes, no or neither, -p's message as a new session's title,
+    /// flags as yes, no, or neither, -p's message as a new session's title,
     /// and whether someone takes part at the terminal.
     #[test]
     fn the_flags_become_the_sessions_options() {
@@ -6722,7 +6718,7 @@ pub(crate) mod tests {
         assert!(options(&["--remote", "nowhere:x"], false).is_err());
     }
 
-    /// The names the flags take for an effort, a shell and the OpenAI login
+    /// The names the flags take for an effort, a shell, and the OpenAI login
     /// are the ones Arko reads elsewhere (`/model`, ARKO_SHELL,
     /// ARKO_OPENAI_AUTH), which builds without the command line read too.
     #[test]
@@ -7667,7 +7663,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// A session started before the search indexes, skills or the `mcp`
+    /// A session started before the search indexes, skills, or the `mcp`
     /// tool were there is told that its agents don't get them. One saved
     /// with a tool for each MCP tool reaches the servers through those, so
     /// it isn't told of `mcp`.
@@ -7891,7 +7887,7 @@ pub(crate) mod tests {
     }
 
     /// What `harness`'s agents are built from, meaning its settings, without MCP
-    /// servers, skills or indexes.
+    /// servers, skills, or indexes.
     fn agent_settings_of(harness: &Harness) -> AgentSettings<'_> {
         let setup = providers::Setup::new(harness.settings.openai_auth);
         AgentSettings::for_session(&harness.settings, Box::leak(Box::new(setup)))
@@ -8388,7 +8384,7 @@ pub(crate) mod tests {
         (reading, snapshot)
     }
 
-    /// What /session, /mcp and /skills say is there as data too, as the
+    /// What /session, /mcp, and /skills say is there as data too, as the
     /// session changes.
     #[tokio::test]
     async fn the_details_answer_as_data() {
@@ -9684,7 +9680,7 @@ pub(crate) mod tests {
             .collect()
     }
 
-    /// Their texts, how each went and whether it waits.
+    /// Their texts, how each went, and whether it waits.
     fn texts_said(
         said: &[(u64, String, Option<Delivery>, bool)],
     ) -> Vec<(&str, Option<Delivery>, bool)> {
@@ -10144,9 +10140,9 @@ pub(crate) mod tests {
         (asker, questions)
     }
 
-    /// An answer whose wait in code is dropped while the answer is handed
-    /// to it, from another thread at any moment, is never lost: it's either
-    /// taken or posted as a note.
+    /// Checks that dropping a wait during delivery from another thread
+    /// cannot lose the answer. Either the code receives it or Arko posts it
+    /// as a note.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn an_answer_handed_to_a_wait_dropped_meanwhile_is_never_lost() {
         use std::task::{Context, Waker};
@@ -11404,7 +11400,7 @@ pub(crate) mod tests {
     /// Answers too long to send as one note settle nothing. The questions
     /// stay open, a wait gets nothing, no note is kept, and the user is
     /// told how short to make them. That holds for one long answer, a batch
-    /// that is long together and a long message. A long question with a
+    /// that is long together, and a long message. A long question with a
     /// short answer goes, since the note names the question by an excerpt.
     #[tokio::test]
     async fn answers_too_long_to_send_settle_nothing() {
@@ -12177,7 +12173,7 @@ pub(crate) mod tests {
     }
 
     /// Serves `harness`'s web page on a free port and returns an HTTP client,
-    /// the page's address and a session cookie.
+    /// the page's address, and a session cookie.
     async fn web(harness: &mut Harness) -> (reqwest::Client, String, String) {
         harness
             .start_remote(remote::Bind {
@@ -12659,7 +12655,7 @@ pub(crate) mod tests {
 
     /// Claude Code settings that run arko's scripted stand-in for the
     /// `claude` CLI (a copy of arko_agents' test fixture), with its script,
-    /// log and state in `fake`.
+    /// log, and state in `fake`.
     fn fake_claude_code(fake: &Path) -> providers::Setup {
         let mut setup = providers::Setup::new(None);
         let python = std::env::var("ARKO_TEST_PYTHON")

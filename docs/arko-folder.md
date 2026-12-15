@@ -1,7 +1,7 @@
 # The .arko folder
 
-What agents save in a project goes in the project's `.arko` folder, so other tools that read
-`.agents` or `.claude` never see Arko's files.
+What agents save in a project goes in the project's `.arko` folder. Other tools that read
+`.agents` or `.claude` won't see Arko's files there.
 
 | In `.arko` | Holds |
 |---|---|
@@ -9,34 +9,35 @@ What agents save in a project goes in the project's `.arko` folder, so other too
 | `mcp.json` | MCP servers the agent [adds](mcp.md#servers-the-agent-adds) for the project |
 | `profiles` | [Worker profiles](worker-profiles.md#where-profiles-live) the agent saves for the project |
 
-Arko reads what you put there yourself in the same way. A `.arko`, or a folder or `mcp.json` in
-it, that is a link is refused, so a save can't land outside the project. The agent replaces or
-removes a skill or a server only in the very folder it saved it in, so a `.arko` moved in from
-elsewhere keeps what it holds.
+Arko also reads files you add by hand. It rejects links for `.arko`, folders inside it, and
+`mcp.json` so saves stay inside the project. If you move a `.arko` folder here from another
+project, its contents stay intact because agents can replace or remove skills and servers only
+where they saved them.
 
 ## Keeping it out of git
 
-When Arko makes `.arko`, it writes a `.gitignore` in it that holds a comment and `*`. Git then
-ignores the folder and that file, and your repository's own `.gitignore` stays as it is.
+When Arko creates `.arko`, it adds a `.gitignore` containing a comment and `*`. Git ignores the
+folder and that file. Arko leaves the repository's own `.gitignore` alone.
 
-To share the files with your team, delete `.arko/.gitignore`. Arko writes it only when it makes
-the folder, so it doesn't come back. To stop writing it for every project, turn off "Keep agents'
-project files out of git" with `/extensions keep-out-of-git off`, or in `/settings` under
-"Project files" and on the web page. Turning it off removes Arko's `.gitignore` from the
-session's project and from other projects at the next save there. A `.gitignore` you edited stays.
-Turning it on writes one into an `.arko` that has none.
+To share the files with your team, delete `.arko/.gitignore`. Arko writes it only when it
+creates the folder, so it won't recreate a deleted file on the next save.
 
-The choice is kept for every project in `profiles.json` in Arko's folder. With it off, a worker
-profile saved in a git repository asks for your [approval](approvals.md), since git no longer
+To change the default for all projects, turn off "Keep agents' project files out of git". Use
+`/extensions keep-out-of-git off`, `/settings` under "Project files", or the web page. Arko
+removes its `.gitignore` from the current project and from other projects the next time it saves
+there. It leaves any `.gitignore` you edited in place. Turning the setting back on adds a
+`.gitignore` if `.arko` has none.
+
+Arko stores this choice for all projects in `profiles.json` in its folder. With it off, saving a
+worker profile in a git repository requires your [approval](approvals.md) because git no longer
 ignores the folder.
 
 ## General folders
 
-A general folder holds many unrelated things rather than one project, such as your home folder.
-When Arko starts in one, its `.arko` is read by every session started there, so what an agent saves
-"for this project" applies to all of them, and the safety checks protect less. The session starts
-with a warning that says so and suggests starting Arko in the folder you're working on. It is only
-a warning, and the session goes on as usual.
+A general folder like your home folder holds many unrelated things rather than a single project.
+Every session started there reads the same `.arko` folder. Anything an agent saves "for this
+project" applies to all those sessions, and safety checks offer less protection. Arko warns you
+at startup and suggests opening the folder you're working on. The session continues as usual.
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
@@ -46,25 +47,27 @@ a warning, and the session goes on as usual.
 | Standard folders | The XDG user folders, by the names your desktop gives them (Desktop, Documents, Downloads, Music, Pictures, Videos, Public, Templates) | Desktop, Documents, Downloads, Movies, Music, Pictures, Public, iCloud Drive | The Known Folders (Desktop, Documents, Downloads, Music, Pictures, Videos, Public, Templates), OneDrive's root |
 | Temporary folders | `$TMPDIR` or `/tmp`, and `/var/tmp` | `$TMPDIR`, `/tmp`, `/var/tmp` | `%TEMP%` |
 
-`Desktop`, `Documents` and `Downloads` in your home folder count on every system. A folder below
-any of these, such as `~/Desktop/app` or `/mnt/data/app`, is an ordinary project. A folder that
-exists counts only as the very folder on disk, so `~/desktop` beside `~/Desktop` on a disk where
-case matters is a project. One reached through a link counts by where it leads.
+`Desktop`, `Documents`, and `Downloads` in your home folder count as general folders on every
+system. Their subfolders and those of the folders above are ordinary projects, for example
+`~/Desktop/app` and `/mnt/data/app`. For existing folders, Arko checks the actual directory on
+disk. On a case-sensitive file system, `~/desktop` beside `~/Desktop` counts as a project. Arko
+follows links to classify the target.
 
-In a general folder, these wait for your OK in the [approval tray](approvals.md), whatever the
-switches say.
+In a general folder, the following actions always require your approval in the [approval
+tray](approvals.md), regardless of the switches:
 
-- `save_worker_profile` for the project. Its request offers "Only for this session", which keeps
-  the profile with the session instead.
+- `save_worker_profile` for the project. Select "Only for this session" to keep the profile with
+  the session instead.
 - `add_skill` and `edit_skill` for the project.
 - The `mcp` tool's `add` for the project.
-- `write_file`, `edit_file` and `apply_diff` into the folder's `.arko`, from the main agent, a
-  worker or code. An approved call writes the file the request showed, and one whose path leads
-  elsewhere by the time you answer is refused.
+- `write_file`, `edit_file`, and `apply_diff` inside the folder's `.arko`, whether called by the
+  main agent, a worker, or code. Approval covers only the file shown. Arko refuses the write if
+  the path points elsewhere by the time you respond.
 
-Each request says "general folder" where a project's says "this project", and opens with
-"~ is a general folder, not a project." With no one to answer (`-p`, or no terminal while the web
-page isn't served), these are refused. Saves for the session or for every project ask as they do
-anywhere, and removing what an agent added doesn't ask. What you do yourself, with `/profiles`,
-`/skills`, `/mcp` or an app's settings, is saved at once. What the agents write with shell
-commands isn't checked.
+Requests show "general folder" instead of "this project" and start with "~ is a general folder,
+not a project." Arko refuses them when nobody can answer (`-p`, or no terminal while the web
+page isn't served).
+
+The usual approval rules apply to saves for the session or for every project. Removing something
+an agent added needs no approval. Arko saves your changes through `/profiles`, `/skills`, `/mcp`,
+or an app's settings immediately. It doesn't check writes the agents make with shell commands.

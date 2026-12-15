@@ -257,7 +257,7 @@ fn editor_background(theme: &Theme) -> String {
     }
 }
 
-/// A `#rgb`, `#rrggbb` or `#rrggbbaa` color's channels, alpha last (0–1).
+/// A `#rgb`, `#rrggbb`, or `#rrggbbaa` color's channels, alpha last (0–1).
 fn rgba(hex: &str) -> Option<[f64; 4]> {
     let hex = hex.strip_prefix('#')?;
     let digits: Vec<u8> = match hex.len() {

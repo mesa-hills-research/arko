@@ -375,7 +375,7 @@ mod tests {
     }
 
     /// Claude Code is started for a name with Haiku 5.5 at low effort, no
-    /// tools, none of the user's settings, no transcript saved and the
+    /// tools, none of the user's settings, no transcript saved, and the
     /// variables that could bill it or sign it in elsewhere empty, one turn,
     /// and its text comes back.
     #[tokio::test]

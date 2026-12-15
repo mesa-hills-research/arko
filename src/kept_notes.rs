@@ -1,23 +1,20 @@
-//! Notes the main agent keeps during a session, in the session's folder.
-//! They come back on their own where a summary or a restated first message
-//! may have lost them.
+//! Arko stores the main agent's notes in the session folder. Each note
+//! specifies its recipients. Every call reads the file so a front end that
+//! opens the same folder sees the current notes.
 //!
-//! Each note says who it is for. The main agent gets every note it kept, in
-//! the first message of a conversation and again after a handover or a Claude
-//! Code compaction, as a one-time note that lists the current ones (a
-//! handover restates the first message as it was, so a note kept since isn't
-//! in it). It gets the list once more when the session goes back to a
-//! conversation (`/resume N`, `arko -c`), which may have missed changes. A
-//! worker gets the notes for it in its first message, as they are kept while
-//! it is active, and again after its own handover or compaction. Once notes
-//! were kept, an agent whose notes are all gone gets a list that says so,
-//! since its restated first message may still hold them. Nothing else is
-//! sent on other turns, except one line for a note that is removed
-//! (`/notes remove`, `forget_note`), to the main agent and to the active
-//! workers the note was for.
+//! The main agent gets a list of all its notes with the first message,
+//! after a handover or Claude Code compaction, and when returning to a
+//! conversation (`/resume N`, `arko -c`). A handover repeats the original
+//! first message, so the list includes any changes since then.
 //!
-//! The file is read for each call, so a front end that opens the same folder
-//! sees the notes the session keeps.
+//! Workers get their own notes in the first message, as the main agent adds
+//! them while they're active, and after their own handovers or compactions.
+//! If an agent once had notes but has none left, Arko sends an empty list
+//! to clear any notes in the repeated first message.
+//!
+//! On other turns, removing a note with `/notes remove` or `forget_note`
+//! sends one line to the main agent and any active workers the note was
+//! for.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -219,7 +216,7 @@ fn fits(notes: &[Note]) -> bool {
 
 /// Refuses a change that takes the main agent's list from the notes
 /// `before` to the notes `after` past [`MAX_BYTES`]. The refusal lists each
-/// note with its number, size and age, so the agent sees which to replace or
+/// note with its number, size, and age, so the agent sees which to replace or
 /// forget.
 fn check_size(before: &[Note], after: &[Note]) -> Result<(), String> {
     let size = |notes: &[Note]| lead_text(notes).map_or(0, |list| list.len());
@@ -1073,7 +1070,7 @@ mod tests {
         assert!(kept > 1);
         let refused = notes.add(&"b".repeat(200), Audience::Lead).unwrap_err();
         assert!(refused.contains("16 KB at most"), "{refused}");
-        // Each note is listed with its number, size and age, so the agent
+        // Each note is listed with its number, size, and age, so the agent
         // sees which to replace or forget.
         assert!(
             refused.contains("Replace a note (replaces), forget one"),

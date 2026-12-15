@@ -207,7 +207,7 @@ fn print(out: &Output, lines: Vec<(Look, String)>) {
 }
 
 impl Harness {
-    /// `/mcp`, `/mcp NAME` and `/mcp remove NAME`, answered where the
+    /// `/mcp`, `/mcp NAME`, and `/mcp remove NAME`, answered where the
     /// command was typed too (the web page).
     pub(crate) fn mcp_command(&mut self, argument: &str) {
         let argument = argument.trim();

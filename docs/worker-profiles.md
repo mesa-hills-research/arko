@@ -1,21 +1,20 @@
 # Worker profiles and workers that start workers
 
-The main agent starts workers with `start_agent`. A worker runs on the session's worker model
-unless the main agent chooses otherwise, either with a profile or with a model and an effort.
-A profile is a named setup for workers. It holds a model, an effort and instructions, and the
-main agent starts a worker with it by name. A worker can start workers of its own too, which
-[the last section](#workers-that-start-workers) describes.
+The main agent starts workers with `start_agent`. By default they use the session's worker
+model. The main agent can specify a model and effort or choose a profile by name. A profile
+stores a model, effort, and instructions for workers. A worker can also [start workers of its
+own](#workers-that-start-workers).
 
 If a worker stops after a lost login, missing permissions, an OpenAI `cyber_policy`
-error, bad settings, a request that is too large or a reply Arko can't use, its lead gets
+error, bad settings, a request that is too large, or a reply Arko can't use, its lead gets
 the reason. Once the cause is fixed, a message to the worker resumes its conversation.
 If the error persists, it stops again. A content refusal ends the run, as does retiring
 it or removing its workspace.
 
 ## A file for each profile
 
-A profile is a Markdown file with a few `key: value` lines in front, then the instructions every
-worker started with it gets. The file's name without `.md` is the profile's name.
+Each profile is a Markdown file. It starts with `key: value` lines followed by instructions for
+every worker that uses it. The file name without `.md` is the profile name.
 
 ```markdown
 ---
@@ -30,22 +29,23 @@ materials. Say what is wrong, in order of how much it matters.
 | Key | Meaning |
 |---|---|
 | `description` | One line of up to 120 characters, shown in lists. Required |
-| `model` | A model as `/model` takes it, such as `opus`, `sol`, `cc:haiku`, `agy:neon` or `openrouter:<slug>`. Without one, the session's worker model |
-| `effort` | `low`, `medium`, `high`, `xhigh` or `max`, as the model takes it |
-| `fast` | `true` for fast mode, where the model has it |
-| `cache` | `long` or `short` (`1h` and `5m` mean the same), the prompt cache of workers whose model has a long one. Long is an hour on Claude models and 12 hours on OpenAI GPT-5.6 and later with an API key. Short is 5 minutes on Claude and 30 minutes on OpenAI |
-| `nested` | `true` to let the worker start workers of its own, down to the session's worker depth. The call's `nested` wins, so `nested: false` leaves it out for one worker |
-| `skills` | Skill names separated by commas, or `none`. Workers with the profile get only these, as far as the agent that starts them has them. See [Skills and MCP servers for a worker](#skills-and-mcp-servers-for-a-worker) |
-| `mcp` | MCP server names, the same way |
+| `model` | Any name `/model` accepts, including `opus`, `sol`, `cc:haiku`, `agy:neon`, or `openrouter:<slug>`. Defaults to the session's worker model |
+| `effort` | `low`, `medium`, `high`, `xhigh`, or `max`, depending on the model |
+| `fast` | `true` for fast mode on models that support it |
+| `cache` | `long` or `short` for models with a long prompt cache. `1h` and `5m` are aliases for `long` and `short`. On Claude, long is an hour and short is 5 minutes. On OpenAI, long is 12 hours for GPT-5.6 and later with an API key. Short is 30 minutes |
+| `nested` | `true` lets a worker start workers up to the session's depth limit. The call takes precedence, so `nested: false` disables this for one worker |
+| `skills` | Comma-separated skill names or `none`. Workers get only the listed skills available from the agent that starts them. See [Skills and MCP servers for a worker](#skills-and-mcp-servers-for-a-worker) |
+| `mcp` | MCP server names with the same rules as `skills` |
 | `made_by` | `agent` when the main agent saved the profile |
 
-A name is lowercase letters, digits and hyphens, up to 32 characters, and starts with a letter
-or a digit. `default`, `main`, `worker`, `lead` and `all` are taken. The instructions can run to
-4,000 characters, and a file over 16 KB is left out. A file that can't be read shows in
-`/profiles` with the reason and hides no other profile. Windows line endings and a byte order
-mark are fine. A profile doesn't say whether a worker works in a git worktree. The main agent
-chooses that for each worker with `isolated` in `start_agent`. A key Arko doesn't know, such as
-`isolated` in a file from an earlier version, is kept when Arko rewrites the file.
+Use up to 32 lowercase letters, digits, and hyphens for a name. Start with a letter or digit.
+Arko reserves `default`, `main`, `worker`, `lead`, and `all`. Instructions can contain up to
+4,000 characters. Arko skips files over 16 KB and accepts Windows line endings and a byte order
+mark. `/profiles` shows unreadable files with the reason. They don't hide other profiles.
+
+The main agent chooses whether each worker uses its own git worktree with `isolated` in
+`start_agent`. The profile doesn't control this. Arko preserves unknown keys when rewriting a
+file, including `isolated` from older versions.
 
 ## Where profiles live
 
@@ -56,66 +56,78 @@ chooses that for each worker with `isolated` in `start_agent`. A key Arko doesn'
 | This repository | `.arko/profiles` in the root of the git repository | Every session in the repository |
 | Every project | `profiles` in Arko's folder | You, in every project |
 
-When a name is in more than one place, the nearest wins, in the order above. Arko reads the files
-each time a worker starts, so an edit reaches the next worker without a restart. A worker keeps
-the setup it started with, also when its profile is edited or deleted later and when the session
-is resumed.
+If several profiles share a name, Arko uses the first in the order above. Arko reads the files
+each time a worker starts, so an edit applies to the next worker without a restart. Existing
+workers keep their original setup even if you edit or delete the profile or resume the session.
 
-The main agent saves a profile for the project unless it says `session` or `user`, so profiles
-stay with the workspace and a new session there finds them. A worker in a worktree of its own
-uses the profiles of the session's working directory, as a worktree has the committed files only.
+The main agent saves profiles for the project unless it specifies `session` or `user`. New
+sessions in that workspace find the saved profiles. A worker in a separate worktree uses
+profiles from the session's working directory because a new worktree contains only committed
+files.
 
-Earlier versions saved the project's and the repository's profiles in `.agents/profiles`, which other
-tools read too. Arko still reads that folder, after the `.arko/profiles` of the same place, and
-`/profiles` names it next to the profiles it holds. Saves go to `.arko/profiles` only, and Arko
-never moves a file there by itself. Saving a profile that lives in `.agents/profiles` writes the new
-file in `.arko/profiles` and deletes the old one, so the name isn't listed twice. An `.agents/profiles`
-reached through a link is only read, so its copy stays, and the agent is told.
+Earlier versions stored project and repository profiles in `.agents/profiles`. Other tools read
+that folder too. Arko still reads it after `.arko/profiles` in the same location. `/profiles`
+shows the folder beside profiles loaded from it.
 
-Arko keeps the project's `.arko` folder out of git by default. See [the .arko folder](arko-folder.md).
-A `.arko` or `.arko/profiles` that is a link is refused, so a save can't land outside the project.
+Arko saves only to `.arko/profiles` and doesn't migrate files automatically. Saving a profile
+from `.agents/profiles` writes the new file in `.arko/profiles` and deletes the old one to avoid
+duplicate entries. If `.agents/profiles` is accessed through a link, Arko treats it as
+read-only, leaves the old copy in place, and tells the agent.
 
-In a subfolder of a git repository, Arko also reads the repository root's `.arko/profiles` and
-`.agents/profiles`, after the working directory's own. "Repo root" under "Worker profiles" in
-`/settings` turns off this lookup. It is on by default and kept for every project in
-`profiles.json` in Arko's folder.
+Arko keeps the project's `.arko` folder out of git by default. See [the .arko
+folder](arko-folder.md). Arko rejects links for `.arko` and `.arko/profiles` so saves stay
+inside the project.
+
+When you work in a subfolder of a git repository, Arko also checks `.arko/profiles` and
+`.agents/profiles` at the repository root after the folders in the working directory. To disable
+this lookup, turn off "Repo root" under "Worker profiles" in `/settings`. It's on by default.
+Arko saves the choice for all projects in `profiles.json` in its folder.
 
 ## How a worker's setup is chosen
 
-For the model, the effort and the prompt cache, the call to `start_agent` wins, then the
-profile, then the session's worker model, which `/model worker` and `--worker-model` set.
+For model, effort, and prompt cache, settings in `start_agent` take precedence over the profile.
+The profile takes precedence over the session's worker model set with `/model worker` or
+`--worker-model`.
 
-- A model without an effort keeps the nearest effort it takes to the one that would have applied.
-- An effort the model doesn't take is refused, and the main agent is told which ones it takes.
-- Fast mode is on when the worker runs the session's worker model and the session has fast mode
-  on, whether it has a profile or not. A worker on another model is fast only when its profile says
-  `fast: true`.
+- If you specify a model without an effort, Arko picks the supported effort closest to the one
+  that would otherwise apply.
+- Arko rejects an unsupported effort and tells the main agent which levels the model accepts.
+- If the session has fast mode on, workers using the session's worker model run in fast mode
+  with or without a profile. Workers on other models need `fast: true` in their profiles.
 - A worker uses its own handover size (`/handover-at r3 SIZE`), then a size set for its model
   (`/handover-at MODEL SIZE`), then the group's size (`/handover-at workers SIZE`). Otherwise
   it uses its model's default. All sizes are capped at 95% of what the model accepts.
-- A profile's instructions open the worker's first message, after the project's instructions.
-- A model the session can't reach is refused with what it needs. A Claude model needs
-  `ANTHROPIC_API_KEY`, a `cc:` model needs Claude Code signed in, and so on.
+- Profile instructions appear at the start of the worker's first message after the project
+  instructions.
+- If a model is unavailable, Arko refuses the start and lists the requirements. For example,
+  Claude needs `ANTHROPIC_API_KEY` and `cc:` models need a signed-in Claude Code installation.
 
 ## What the main agent can do
 
-Two tools help it choose. `worker_options` lists the profiles and the models usable now, with
-each model's efforts, price, handover size and prompt cache, and the plan usage next to models on
-a plan. `save_worker_profile` saves a setup under a name. A profile for the session needs no
-approval, and neither does one for a project folder that git ignores (`git check-ignore` says),
-which is the folder Arko makes by default. Before Arko saves one in a folder git tracks, in a
-project outside a git repository, or for every project, it waits for your OK in the
-[approval tray](approvals.md), which shows the whole profile and the folder it goes in. Reject with
-words in the message box sends them back to the agent, and the transcript says nothing was saved.
-The agent makes the changes they ask for, or replies when they are about something else, and asks
-again. The agent can't replace a profile you made. In a
-[general folder](arko-folder.md#general-folders), such as your home folder, a profile for the
-project always asks, and "Only for this session" in its request saves it for the session instead.
+`worker_options` lists profiles and available models. For each model it shows effort levels,
+price, handover size, and prompt cache. For models on a plan it also shows plan usage.
 
-The approval guards what Arko writes for the agent. The agent's own file tools and shell can write
-a file in the project's `.arko/profiles` folder as they can write any file in the project, and
-in your Arko folder once you turn outside access on. So treat a project's profiles as you treat its
-`AGENTS.md`, as text the project's authors and the agent can change.
+`save_worker_profile` saves a setup under a name. The agent can't replace a profile you made. A
+session profile needs no approval. Neither does a project profile if `git check-ignore` confirms
+that git ignores its folder. Arko creates an ignored folder by default.
+
+The [approval tray](approvals.md) shows the whole profile and destination folder when Arko needs
+your approval:
+
+- The folder is tracked by git or the project is outside a git repository.
+- The profile applies to every project.
+- The project is a [general folder](arko-folder.md#general-folders) like your home folder. A
+  project profile here always requires approval. Choose "Only for this session" to save a
+  session profile instead.
+
+If you reject a profile with text in the message box, the agent gets your message and the
+transcript reports that nothing was saved. The agent makes the requested changes or responds if
+the message concerns something else, then asks again.
+
+Approval covers what Arko writes for the agent. The agent's file tools and shell can write in
+the project's `.arko/profiles` just as they can elsewhere in the project. With outside access
+enabled they can also write in your Arko folder. Treat project profiles like `AGENTS.md`. Both
+the project's authors and the agent can change the text.
 
 ## Commands and settings
 
@@ -125,161 +137,174 @@ in your Arko folder once you turn outside access on. So treat a project's profil
 | `/profiles NAME` | Shows one profile whole, with its file |
 | `/profiles add NAME MODEL [EFFORT] [DESCRIPTION]` | Writes a profile for every project and prints its file to edit |
 | `/profiles remove NAME` | Deletes the profile `/profiles` shows under that name |
-| `/worker-models agent`, `profiles` or `session` | Who chooses the workers' models. See below |
-| `/worker-billing plans`, `ask` or `api` | Whether workers may run on models billed per token. See [Worker billing](#worker-billing) |
-| `/api-budget DOLLARS`, `on` or `off` | A daily budget for what is billed per token |
+| `/worker-models agent`, `profiles`, or `session` | Who chooses the workers' models. See below |
+| `/worker-billing plans`, `ask`, or `api` | Whether workers may run on models billed per token. See [Worker billing](#worker-billing) |
+| `/api-budget DOLLARS`, `on`, or `off` | A daily budget for what is billed per token |
 | `/worker-depth 1` to `4` | How many levels of workers the session allows |
-| `/worker-retry-cap off`, `on` or a number | How many failed model requests in a row stop a worker |
+| `/worker-retry-cap off`, `on`, or a number | How many failed model requests in a row stop a worker |
 | `/message-copies on` or `off` | Whether the agent that started a worker gets a copy of the messages you send the worker |
 | `/peer-messages N` | How many messages two linked workers may send each other before their lead writes to either |
 
-`/worker-models` (also `--worker-models`) takes three values. It is the "Models for workers" row in
-`/settings` and the setting of that name on the web page. With `agent`, the default, the main agent chooses a profile, model and effort for
-each worker and can save profiles. With `profiles`, it starts workers with a profile only. With
-`session`, every worker runs the session's worker model and none starts workers. The setting applies to the next start.
-A session saved before the setting existed keeps `session`, which is how its workers always ran.
+`/worker-models` (also `--worker-models`) appears as "Models for workers" in `/settings` and on
+the web page. Changes apply to the next worker started.
 
-`/worker-depth` (also `--worker-depth`) is saved with the session and defaults to 2. It is the
-"Worker depth" row in `/settings` and the setting of that name on the web page. It sets how many
-levels of workers the session allows, and it applies to the next worker started. With 1 only the
-main agent starts workers. With more, a worker can start workers of its own when the agent
-that starts it says so, down to that level.
+| Value | Effect |
+|---|---|
+| `agent` (default) | The main agent chooses a profile, model, and effort for each worker and can save profiles |
+| `profiles` | The main agent must use a profile to start a worker |
+| `session` | Every worker uses the session's worker model. Only the main agent can start workers |
 
-`/worker-retry-cap` (also `--worker-retry-cap [N]`) is saved with the session and is off by default. It
-is the "Worker retry cap" row in `/settings` and the setting of that name on the web page. With a
-number N, `on` or the flag without a number (which mean 10), a worker fails after N failed model
-requests in a row, and the workers it started stop with it. A model response starts the count
-again. The main agent has no cap. A change applies at once, and a worker already running has the
-new cap at its next failed request.
+Sessions saved before this setting existed keep `session` to preserve their original behaviour.
 
-`/message-copies` (also `--message-copies` and `--no-message-copies`) is saved with the session and
-is off by default. It is the "Message copies" row in `/settings` and the setting of that name on the
-web page. With it on, the agent that started a worker gets a copy of each message you send the
-worker, with its next news and without a turn of its own. With it off, that agent doesn't see your
-messages. A change applies from the next message, and a session saved before the setting existed has
-it on.
+Arko saves the next three settings with the session. They appear under the same names in
+`/settings` and on the web page.
 
-`/peer-messages` is saved with the session and is 200 by default. Workers linked with each other
-(started in one group, with `peers`, or with `link_agents`) may send each other that many messages,
-and a message from their lead to either starts the count again. The framework takes the limit as
-the session's workflow is built, so a change applies at once before the conversation starts, and
-otherwise when the session opens again. A worker refused for the limit is told to ask its lead.
+- "Worker depth" (`/worker-depth`, `--worker-depth`) sets the number of worker levels and
+  defaults to 2. Changes apply to the next worker started. At 1, only the main agent can start
+  workers. At higher values the agent starting a worker may let it start workers of its own up
+  to the depth limit.
+- "Worker retry cap" (`/worker-retry-cap`, `--worker-retry-cap [N]`) is off by default. A worker
+  fails after N consecutive failed model requests. `on` and the flag without a number both mean
+  10. A model response resets the count. If the worker fails, its workers stop too. The cap
+  doesn't apply to the main agent. Changes take effect immediately, including on a running
+  worker's next failed request.
+- "Message copies" (`/message-copies`, `--message-copies`, `--no-message-copies`) is off by
+  default. When on, the agent that started a worker gets a copy of each message you send that
+  worker with its next news. The copy doesn't start a turn. When off, that agent doesn't see
+  your messages. Changes apply to the next message. Sessions saved before this setting existed
+  have it on.
 
-A worker linked with others hears when one of them finishes, fails or is stopped, in a note for it
-alone. A finish gives the first lines of the report, and a failure or a stop gives the reason, so a
-worker waiting for its reviewer goes on. A worker at work reads the note at its next step, and a
-`wait_for_agents` returns on it. One that has ended reads it when it runs again, and the note
-doesn't start it. When the session resumes, a worker whose monitors, moved calls or commands
-stopped with Arko is told which, so it starts again those it still needs.
+`/peer-messages` sets how many messages two linked workers can send each other. Arko saves the
+limit with the session. It defaults to 200. A message from their lead to either worker resets
+the count. If a worker reaches the limit, Arko tells it to ask its lead. The framework reads the
+limit when it builds the session workflow, so changes apply immediately before the conversation
+starts and otherwise when the session reopens.
 
-A worker answers your message with `message_user`, as the main agent answers what you type while it
-works, and tells the agent that started it only what that agent needs. The answer shows in the
-worker's own view (`/watch r1`, or the worker's view on the web page), and at the line prompt as
-"r1 to you".
+Workers can be linked by starting them in one group, with `peers` or with `link_agents`. Each
+gets a private note when a linked worker finishes, fails, or stops. The note includes the first
+lines of the report or the reason for failure or stopping. A working agent reads it at the next
+step. `wait_for_agents` returns on the note so a worker waiting for a reviewer can continue. The
+note doesn't restart a finished worker. A finished worker reads it when it runs again.
+
+When you resume, Arko tells a worker which of its monitors, moved calls, or commands stopped with
+Arko so it can restart the ones it still needs.
+
+A worker replies to you with `message_user`, just as the main agent does when you write to it
+while it works. The worker tells the agent that started it only what that agent needs. Replies
+appear in the worker's view (`/watch r1` or the worker's view on the web page) and at the line
+prompt as "r1 to you".
 
 ## Worker billing
 
 `cc:` models run on your Claude plan and `agy:` models on your Google AI plan. OpenAI models run on
 your ChatGPT plan when the session uses the ChatGPT login. Models on an API key and OpenRouter
 models are billed per token.
-`/worker-billing` (also `--worker-billing`, and `ARKO_WORKER_BILLING` for new sessions) says
-whether workers may run on those. It is the "Worker billing" row in `/settings` and the setting of
-that name on the web page, and it applies to the next worker started.
+
+Use `/worker-billing` or `--worker-billing` to control whether workers can use models billed per
+token. For new sessions you can also set `ARKO_WORKER_BILLING`. The setting appears as "Worker
+billing" in `/settings` and on the web page. Changes apply to the next worker started.
 
 | Value | A worker on a model billed per token |
 |---|---|
 | `plans` | Is refused, and the main agent is told which plan models it can use |
-| `ask` (the default) | Starts once you approve it in the [approval tray](approvals.md), which names the model and its price |
+| `ask` (the default) | Starts once you approve it in the [approval tray](approvals.md). The request shows the model and price |
 | `api` | Starts without asking |
 
-Approve starts that worker, and with "Allow MODEL for this session" turned on in its details, that
-model's next workers in the session too. Reject refuses it. With Include message on, the words in the
-box reach the main agent with your answer. Only the main agent's starts can ask, so a worker's own
-start on a model billed per token is refused unless you allowed that model for the session. With
-`plans`, `/model worker` and the profiles the main agent saves take a plan's model only. The main
-agent's own model stays your choice, and its instructions tell it to prefer your plans' models for
-workers.
+Approve starts the worker. Turn on "Allow MODEL for this session" in the details before
+approving to cover later workers on that model in this session. Reject prevents the worker from
+starting. With Include message on, the main agent receives the text in the box with your answer.
 
-`/api-budget` (also `--api-budget`, and `ARKO_API_BUDGET` for new sessions) sets a daily budget in
-dollars, off by default and $10 with `on`. It counts what your sessions were billed per token since
-local midnight, the main agent's calls included. Each session shares its spend with the others in
-`api-spend.json` in Arko's folder. Once the day's spend reaches the budget, a new worker on a model
-billed per token is refused with `api`, and asked about with `ask` even for a model you allowed for
-the session. You're told once, and running workers go on.
+Only the main agent can request approval. With `ask`, a worker can't start another worker on a
+model billed per token unless you allowed that model for the session. With `plans`, `/model
+worker` and profiles the main agent saves accept only plan models. You still choose the main
+agent's model. Its instructions tell it to prefer plan models for workers.
 
-`worker_options`, the `/model` picker and the web page's `/model` choices show `API, $5/$25` (the
-price per million input and output tokens) beside a model billed per token, and the result of a
-start says it too.
+`/api-budget` and `--api-budget` set a daily budget in dollars. For new sessions you can also
+set `ARKO_API_BUDGET`. The budget is off by default. `on` sets it to $10. Arko counts all
+per-token charges across your sessions since local midnight, including the main agent's calls.
+Sessions share spending totals through `api-spend.json` in Arko's folder.
+
+When spending reaches the budget, Arko notifies you once. Running workers continue. With `api`,
+Arko refuses new workers on models billed per token. With `ask`, Arko requests approval even for
+models you already allowed for the session.
+
+`worker_options`, the `/model` picker, and the web page's `/model` choices show a label like
+`API, $5/$25` beside models billed per token. The prices are per million input and output tokens
+respectively. The result of starting a worker includes this label too.
 
 ## Skills and MCP servers for a worker
 
-A worker has the skills and MCP servers of the agent that started it, except a skill whose front
-matter says `workers: false` and a server whose entry says `"workers": false`, which stay with the
-main agent (see [skills](skills.md) and [MCP servers](mcp.md)). `start_agent` takes `skills` and
-`mcp` to give a worker fewer. Each is names separated by commas, a JSON array of names or `none`.
+Workers inherit the skills and MCP servers of the agent that started them. Two exceptions stay
+with the main agent. A [skill](skills.md) can set `workers: false` in its front matter and an
+[MCP server](mcp.md) can set `"workers": false` in its entry.
+
+To restrict access further, pass `skills` or `mcp` to `start_agent`. Each accepts
+comma-separated names, a JSON array of names, or `none`.
 
 ```
 skills: prose, release-notes
 mcp: none
 ```
 
-- A worker started with names gets exactly those. Each must be one its starter has and can give,
-  or the start is refused with the names the starter can give.
-- A worker started with neither has what its starter has. A worker with a list passes the list on,
-  so a set carries through every depth and each level can only narrow it.
-- A profile's `skills` and `mcp` work the same way when the call leaves them out. A call's names win
-  over the profile's. A profile serves many starters, so its names are crossed with the starter's,
-  and the start result says which ones were left out.
-- `save_worker_profile` takes both and refuses names the main agent can't give a worker. The
-  profile's approval says what workers with it get.
-- A worker keeps its set when its session resumes. One with everything sees skills saved and servers
-  added later. One with a list sees only its list.
+- A worker gets exactly the names specified in the call. The agent starting it must have each
+  one and be able to share it. Otherwise Arko refuses the start and lists the names that agent
+  can share.
+- Without either list, the worker inherits its starting agent's access. Workers pass their lists
+  on to workers they start. Each level can only narrow access.
+- A call overrides `skills` and `mcp` in a profile. If the call omits a field, Arko uses the
+  profile's list for that field. Since different agents can use the same profile, Arko grants
+  only names the starting agent can share and reports any omissions in the result.
+- `save_worker_profile` accepts both fields and refuses names the main agent can't share. The
+  approval request lists what workers using that profile get.
+- Workers retain their access when a session resumes. Unrestricted workers see skills saved and
+  servers added later. Workers with a list see only what's on it.
 
-The start result, `list_agents` and `/workers` name a set only when it is narrowed. A worker with
+The start result, `list_agents`, and `/workers` name a set only when it is narrowed. A worker with
 no MCP servers isn't offered the `mcp` tool.
 
 ## Workers that start workers
 
-The main agent starts a worker with `nested: true` in `start_agent`, or with a profile that says
-`nested: true`, to let that worker start workers of its own. It is meant for a part of the work that
-splits again. The call's `nested` wins over the profile's, and `worker_options` marks the profiles
-that have it.
+When a task splits into smaller tasks, the main agent can let a worker start workers of its own.
+Set `nested: true` in `start_agent` or in the profile. The call takes precedence.
+`worker_options` marks profiles with this setting.
 
-A worker started this way has `start_agent`, `list_agents`, `stop_agent` and `link_agents` besides
-the tools every worker has, and its first message opens with a short paragraph about its workers.
-It has no `worker_options` or `save_worker_profile`, so the main agent names the profiles and
-models in its task. `list_agents` and the result of a start say what each worker runs.
+The worker gets `start_agent`, `list_agents`, `stop_agent`, and `link_agents` in addition to the
+usual tools. Its first message starts with a short paragraph about its workers. It lacks
+`worker_options` and `save_worker_profile`, so the main agent names the profiles and models in
+the task. `list_agents` and the result of each start show what each worker runs.
 
-Its workers report to it, and the main agent reads the worker's own report. The worker can't
-report while its workers are unfinished, and it is told which ones. Stopping a worker, or the worker
-ending, stops the workers under it too.
+Each worker reports to the agent that started it. The main agent sees its own workers' reports.
+A worker can't report until its workers finish. Arko tells it which are unfinished. Stopping or
+ending a worker also stops all workers under it.
 
 | Limit | What it is |
 |---|---|
-| Worker depth | The levels of workers the session allows, 2 by default and 4 at most. A worker at the last level starts no workers, and a start that asks for `nested` there is refused with the reason. At the last level a profile's `nested` is ignored |
+| Worker depth | The session allows 2 levels by default and 4 at most. Workers at the last level can't start workers. Arko ignores `nested` in their profiles and rejects explicit requests for `nested` with an explanation |
 | Workers of one worker | At most 8 running or queued at once |
 | Models for workers | With `session`, every worker runs the session's worker model and none starts workers. With `profiles`, a worker starts its workers with a profile only |
 
-A worker's workers are listed under it in the agent list, `/workers` and the web page. A notice of
-a stop or a failure says "r2 (under r1) stopped" in every view, and the line prompt and `-p` also
-say "r2 (under r1) reported". `/workers` and the web page's cards give what a worker cost with its
-workers, and `/cost` counts each worker once.
+The agent list, `/workers`, and the web page list workers under the worker that started them.
+Stop and failure notices identify the parent in every view ("r2 (under r1) stopped"). The line
+prompt and `-p` also show "r2 (under r1) reported". In `/workers` and on the web page, each
+worker's card includes the cost of the workers under it. `/cost` counts each worker once.
 
-The user's message to a worker is copied to the worker that started it, as news that doesn't start
-a turn, when message copies are on. A worker reaches the one that started it with `message_agent`
-to `lead`, and `link_agents` lets a worker's own workers message each other. So does starting them
-with the same `group` in `start_agent`. A worker can't message another worker's workers.
-`/stop-workers r1` stops r1 and the workers under it, and only the worker that started a worker can
+With message copies on, the worker that started another worker gets a copy of messages you send
+to it. Copies arrive as news without starting a turn. Workers use `message_agent` with `lead` to
+reach the agent that started them. A worker can let its own workers message each other with
+`link_agents` or by starting them with the same `group` in `start_agent`. It can't message
+another worker's workers.
+
+`/stop-workers r1` stops r1 and all workers under it. Only the agent that started a worker can
 restart it with a message.
 
-A session that closed with a tree of workers running continues it, each worker with the setup it
-started with. A worker whose starter can't run again, because it failed, is stopped instead of
-relaunched, and its starter can restart it with a message. An older Arko opens such a session and
-lists every worker as the main agent's.
+If a session closes with a tree of workers running, Arko resumes the tree with each worker's
+original setup. If a parent failed and can't run again, Arko stops its worker instead of
+relaunching it. The parent can restart that worker with a message. Older versions of Arko can
+open the session but list all workers under the main agent.
 
-A conversation in Claude Code keeps the tools it started with. A session on Claude Code that was
-made before workers could start workers resumes without `nested` in `start_agent`, and Arko says so
-when it opens. A new session has it.
+A Claude Code conversation retains its original tools. Sessions created on Claude Code before
+workers could start workers resume without `nested` in `start_agent`. Arko reports this when the
+session opens. New sessions include `nested`.
 
 ## For apps
 
@@ -290,7 +315,7 @@ MCP servers and skills. Call it off the UI thread because it reads files.
 use arko::profiles::{self, Author, Place, Profile, Roots};
 
 let roots = Roots::new(arko_folder).workspace(project).session(session_folder);
-let listed = profiles::list(&roots);   // active, hidden and unreadable
+let listed = profiles::list(&roots);   // active, hidden, and unreadable
 let found = profiles::read(&roots, "3d-judge")?;
 
 let mut profile = Profile::new("3d-judge", "Judges 3D results");
@@ -299,24 +324,37 @@ profiles::save(&roots, Place::User, &profile, Author::User)?;
 profiles::delete(&roots, Place::User, "3d-judge")?;
 ```
 
-`profiles::Preferences` loads and saves the profile settings, and `profiles::needs_approval` tells
-whether the agent's save asks you first. `Preferences::save_in` also adds or removes Arko's
-`.gitignore` in a project's `.arko` folder when the keep-out-of-git choice changes
-(`arko::arko_dir::apply_setting` does that alone). After saving it, or the switches of
-`arko::extension_prefs`, call `Details::refresh_settings` on each open session, so its web page
-shows the change with nothing in its transcript. `Profile::check` tells whether a profile can be
-saved, with a model Arko knows and an effort it takes. `profiles::folders` gives the folders for an
-"open the folder" button, the project's `.arko/profiles` and then its older `.agents/profiles`, and
-`Found::reach` names the older one for a profile read from it. `profiles::approval` is the request
-the agent's save puts in the approval tray. `arko::workers` has the names, commands and sentences
-of the workers' settings, and `ModelChoice::label` and `about` and `WorkerBilling::label` and
-`about` the words for each value, so an app labels and sets them as the terminal and the web page
-do. `arko::models::billing` gives the label a picker shows beside a model billed per token.
+`profiles::Preferences` loads and saves profile settings. When the keep-out-of-git setting
+changes, `Preferences::save_in` also adds or removes Arko's `.gitignore` in the project's
+`.arko` folder. Use `arko::arko_dir::apply_setting` for that step alone.
 
-A worker's summary (`WorkerSummary`) names the worker that started it in `parent`, its `depth`
-(1 for the main agent's workers), whether it may start workers of its own in `nested`, and what it
-and the workers under it cost in `family_cost_billed` and `family_cost_list`. A worker that failed
-has the whole reason in `error`, and the feed sends `Update::WorkerEnded` when a worker finishes,
-fails or stops. `arko::remote::family_order` puts a list of summaries in the order a list shows a
-family, with each worker's workers after it. `family_order_with_levels` also gives each worker's
-level, counted from the roots in the list.
+After saving preferences or the `arko::extension_prefs` switches, call
+`Details::refresh_settings` on each open session. This updates its web page without adding
+anything to the transcript.
+
+- `Profile::check` checks whether a profile can be saved, including whether Arko knows the model
+  and the model accepts the effort.
+- `profiles::needs_approval` reports whether the agent needs approval to save.
+  `profiles::approval` returns the request for the approval tray.
+- `profiles::folders` returns destinations for an "open the folder" button. It lists the
+  project's `.arko/profiles` before the older `.agents/profiles`. `Found::reach` names the older
+  folder for profiles read there.
+
+To match the terminal and the web page, use `arko::workers` for setting names, commands, and
+descriptions. `ModelChoice::label`, `ModelChoice::about`, `WorkerBilling::label`, and
+`WorkerBilling::about` provide the text for each value. `arko::models::billing` returns the
+picker label for a model billed per token.
+
+`WorkerSummary` describes each worker:
+
+| Field | Meaning |
+|---|---|
+| `parent` | Worker that started it |
+| `depth` | Level in the worker tree (1 for the main agent's workers) |
+| `nested` | Whether it can start workers |
+| `family_cost_billed`, `family_cost_list` | Cost of this worker and those under it |
+| `error` | Full reason for a failure |
+
+The feed sends `Update::WorkerEnded` when a worker finishes, fails, or stops.
+`arko::remote::family_order` orders summaries with each worker followed by its workers.
+`family_order_with_levels` also returns each worker's level relative to the roots in the list.

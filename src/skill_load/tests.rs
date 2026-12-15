@@ -41,9 +41,9 @@ fn without_a_choice_a_skill_loads_as_the_table_says() {
     }
 }
 
-/// The owner's example: prose auto-loaded for Claude Opus 5.5 and not for
-/// Gemini 4 Neon, and the API told apart from the Claude plan: a pattern
-/// without a prefix is for the API, and `cc:` for the plan.
+/// Checks automatic loading of prose for Claude Opus 5.5 but not Gemini 4
+/// Neon. An unprefixed pattern selects the API. A `cc:` pattern selects the
+/// Claude plan.
 #[test]
 fn a_model_pattern_decides_for_its_models_and_load_for_the_rest() {
     let api =
@@ -102,9 +102,9 @@ fn a_pattern_names_one_way_of_reaching_a_model() {
     }
 }
 
-/// The most specific pattern wins: one without wildcards over a glob, and a
-/// longer pattern over a shorter one. Two as specific that disagree give on
-/// demand.
+/// Checks that exact matches outrank globs and more literal characters give
+/// a pattern higher priority. Conflicting matches of equal specificity load
+/// on demand.
 #[test]
 fn the_most_specific_pattern_wins() {
     let cases = [
@@ -250,7 +250,7 @@ fn a_change_is_made_to_the_file_as_it_is_now() {
     })
     .unwrap();
     assert_eq!(first.load_of(prose(), &names_of("sol")), Load::Auto);
-    // Another session sets a model's choice; this one's copy is older.
+    // A change in another session leaves this session's copy stale.
     LoadSettings::update(folder.path(), |settings| {
         settings.set("prose", Some("cc:opus"), Some(Load::OnDemand));
     })
@@ -281,8 +281,8 @@ fn a_change_is_made_to_the_file_as_it_is_now() {
     assert_eq!(entries, [FILE.to_string(), format!("{FILE}.lock")]);
 }
 
-/// Two sessions that change the file at once both keep their change: the
-/// second waits for the first's write, then reads it.
+/// Concurrent edits both survive because the second writer waits for the
+/// first to finish before reading the file.
 #[test]
 fn sessions_changing_the_file_at_once_keep_both_changes() {
     use std::sync::mpsc::channel;

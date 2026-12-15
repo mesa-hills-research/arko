@@ -1,13 +1,12 @@
-//! Files the user sends with a message from the web page. Each one is saved
-//! in the project's `.arko/attachments` folder. An image also goes to the
-//! model when the model takes it, and a short text goes in the message too.
-//! The message tells the agent every file's path, type and size in an
-//! attachments block ([`block`]), which goes before the user's own text and
-//! is the one record of what the message carried ([`split_block`] reads it
-//! back).
+//! Arko saves files sent from the web page in the project's
+//! `.arko/attachments` folder. It sends images directly to models that
+//! support them and includes short text files in the message.
 //!
-//! A file's kind comes from its first bytes ([`sniff`]), never from its
-//! name or the type the browser gives.
+//! The attachments block ([`block`]) precedes the user's text and lists
+//! each file's path, type, and size. It's the only record of the
+//! attachments. Use [`split_block`] to read it back. Arko determines the
+//! file type from the first bytes ([`sniff`]), not the name or browser's
+//! type.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -128,8 +127,8 @@ pub(crate) enum Share {
     Said(usize),
     /// What the text's other items don't take, a message's own.
     Rest,
-    /// A note whose text says nothing of images, saved before Arko said, or
-    /// that had none: as many as its attachments block says went as images.
+    /// Uses the image count from the attachments block if the note omits
+    /// it. Older notes and notes without images can omit the count.
     Guess,
 }
 
@@ -676,9 +675,9 @@ pub(crate) fn sniff(head: &[u8], name: &str) -> (Kind, &'static str) {
     )
 }
 
-/// The type a file the page sent is downloaded as. Only an image, a video
+/// The type a file the page sent is downloaded as. Only an image, a video,
 /// or a PDF its bytes name is served as itself, a text as plain text, and
-/// anything else (HTML, SVG and scripts included) as bytes.
+/// anything else (HTML, SVG, and scripts included) as bytes.
 pub(crate) fn download_type(head: &[u8], name: &str) -> &'static str {
     const SERVED: [&str; 7] = [
         "image/png",

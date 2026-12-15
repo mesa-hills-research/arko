@@ -1,23 +1,25 @@
-//! Approvals are what an agent's tool asks the user to allow before it acts,
-//! such as saving a worker profile or a skill for every project, adding an
-//! MCP server, or starting a worker on a model billed per token.
+//! Tools can ask permission before saving a profile or skill for every
+//! project, adding an MCP server, or starting a worker billed per token.
 //!
-//! A tool asks with [`Approvals::request`] and waits for the [`Answer`]. The
-//! request waits in the session's approval tray, which every front end shows
-//! above its message box ([`Reading::approvals`](crate::remote::Reading::approvals)).
-//! Requests that come while others wait join them, and the user answers
-//! them all at once ([`Input::AnswerApprovals`](crate::Input::AnswerApprovals)).
-//! Each is approved or rejected, and any words the user includes go to
-//! the agent with each answer. A request whose tool stops waiting (its turn
-//! stopped) leaves the tray. Nothing of the tray is kept with the session,
-//! since a tool that runs again after a resume asks again.
+//! A tool calls [`Approvals::request`] and waits for an [`Answer`]. Each
+//! front end shows pending requests in a tray above the message box
+//! ([`Reading::approvals`](crate::remote::Reading::approvals)). The user
+//! approves or rejects each request and submits all decisions together
+//! ([`Input::AnswerApprovals`](crate::Input::AnswerApprovals)). Any message
+//! goes to the agent with each answer.
 //!
-//! The terminal and the web page answer by the same rules, which an app's
-//! tray can share. [`ShownApprovals`] says which requests an answer takes,
-//! and [`MessageSwitch`] whether it takes the message box's words.
+//! A request leaves the tray if the tool stops waiting, for example when a
+//! turn stops. Arko doesn't save the tray. Tools that run again after a
+//! resume ask again.
 //!
-//! When no one can answer (`-p`, no terminal), [`Approvals::can_answer`] is
-//! false, and a tool refuses with words of its own before it asks.
+//! Apps can use the same rules as the terminal and web page.
+//! [`ShownApprovals`] determines which requests the user answers.
+//! [`MessageSwitch`] determines whether to send the text in the message
+//! box.
+//!
+//! When nobody can answer (`-p` or no terminal), [`Approvals::can_answer`]
+//! returns false. Each tool explains its refusal without submitting a
+//! request.
 
 use std::sync::Arc;
 
@@ -330,7 +332,7 @@ impl Queue {
 }
 
 /// What the line prompt shows of a request that came, the `count`th in the
-/// tray, meaning its question, its details and how to answer.
+/// tray, meaning its question, its details, and how to answer.
 fn line_prompt_lines(approval: &Approval, count: usize) -> Vec<String> {
     let mut lines = vec!["  ? Arko asks for your approval".to_string()];
     let title = approval.title();

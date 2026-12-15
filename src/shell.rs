@@ -1,6 +1,6 @@
 //! The `shell` tool runs one command and returns its output once it
 //! finishes. It runs commands as held jobs of the terminal tools'
-//! [`TerminalManager`], so the command guard, process-group cleanup and
+//! [`TerminalManager`], so the command guard, process-group cleanup, and
 //! logs are the terminal module's. A command that runs too long, or that
 //! the user moves (Ctrl+B), goes on in the background as a job the
 //! terminal tools see. Interactive programs, and those meant to run on,
@@ -287,7 +287,7 @@ impl Background {
 
 /// `text` as a time after which commands move to the background, in
 /// seconds, as `/background-after` takes it. That's a whole number of
-/// seconds, minutes or hours (`90s`, `10m`, `1h`), from 1 second to
+/// seconds, minutes, or hours (`90s`, `10m`, `1h`), from 1 second to
 /// [`MAX_TIMEOUT_SECONDS`] (an hour), or `off` (0 for never), in either
 /// case.
 pub fn parse_background_after(text: &str) -> Result<u64, String> {

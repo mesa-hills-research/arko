@@ -1,18 +1,18 @@
 //! A meter of how the transcript's lines move while an agent works, on
 //! termelon's emulator. A scripted session takes every live step of a turn
-//! many times, in the Full, Quiet and Messages views, at several widths and
+//! many times, in the Full, Quiet, and Messages views, at several widths and
 //! heights, with the reader following the end and with the reader scrolled
 //! up. Every word of the session is a word no other has, so each line on the
 //! screen is found again in the next frame by its first word. Following, a
 //! line may move up, as what comes at the end pushes it, and never down.
 //! Scrolled up, no line moves. A fold the reader opens or closes, by the
-//! mouse or the keyboard, moves no line above it, up, down or along its row,
+//! mouse or the keyboard, moves no line above it, up, down, or along its row,
 //! but for a long content's "N more lines", which keeps its row as it opens,
 //! as the line that closes it, and as it closes, so every line above it goes
 //! up by the rest that came in above it, or down by what went, or less where
 //! the start comes to the top row. Three more moves are allowed. A fold
 //! closed leaves no blank rows below the end while rows are hidden above, as
-//! when the reader opened it, scrolled down to read it and closed it, so
+//! when the reader opened it, scrolled down to read it, and closed it, so
 //! there every line goes down by those rows and the end comes to the last
 //! row (or the start to the top row). "Working…" and the notes waiting at
 //! the end go down as what comes above them takes their rows, into the blank
@@ -269,9 +269,9 @@ enum Allowed {
 struct Meter {
     /// By step, view (its place in [`View::ALL`]) and where the reader was.
     tallies: BTreeMap<(Step, usize, Reader), Tally>,
-    /// By the size of the screen, view and where the reader was.
+    /// By the size of the screen, view, and where the reader was.
     sizes: BTreeMap<((u16, u16), usize, Reader), Tally>,
-    /// The frames that moved a line, by cause, step and view.
+    /// The frames that moved a line, by cause, step, and view.
     causes: BTreeMap<(Cause, Step, usize), Tally>,
     /// The moves the meter allows, by step and view.
     allowed: BTreeMap<(Allowed, Step, usize), Tally>,
@@ -377,7 +377,7 @@ impl Meter {
         out
     }
 
-    /// The frames that moved a line by cause, step and view, each cell
+    /// The frames that moved a line by cause, step, and view, each cell
     /// "frames that moved a line · the most rows / all rows".
     fn cause_table(&self) -> String {
         let mut out = String::new();
@@ -404,7 +404,7 @@ impl Meter {
         out
     }
 
-    /// The moves the meter allows, by kind, step and view, each cell
+    /// The moves the meter allows, by kind, step, and view, each cell
     /// "frames · the most rows / all rows".
     fn allowed_table(&self) -> String {
         let mut out = String::new();
@@ -713,7 +713,7 @@ struct Moved {
 /// How the lines of `before` that `after` shows again moved, where a line
 /// going up counts only when `following` is false. Rows of `before` below
 /// `below` are left out (the fold a click toggled there moves them). From
-/// `end` on, `after` shows "Working…", the notes waiting to be read and the
+/// `end` on, `after` shows "Working…", the notes waiting to be read, and the
 /// blank rows below the end, and from `was_end` on, `before` does. With
 /// `call`, which rows of `before` and of `after` show the call whose content
 /// came ([`Allowed::Arrived`]).
@@ -802,7 +802,7 @@ struct Shot {
     start: bool,
     /// The rows of the whole transcript.
     measured: usize,
-    /// The first row of "Working…", the notes waiting to be read and the
+    /// The first row of "Working…", the notes waiting to be read, and the
     /// blank rows below the end.
     end: usize,
     /// The key of the block each row shows, and whether the row is the gap
@@ -905,7 +905,7 @@ struct Run<'m> {
     scrolled: bool,
     live: Live,
     /// The turn's folder, and its calls since what was said last, with
-    /// each one's kind, target and whether it stands alone.
+    /// each one's kind, target, and whether it stands alone.
     folder: String,
     calls: Vec<(ActKind, String, bool)>,
     /// A job that runs, by its call.
@@ -1088,8 +1088,8 @@ impl<'m> Run<'m> {
     /// line above it counts that moves, up as well as down.
     fn frame_below(&mut self, step: Step, below: Option<usize>) {
         let shot = self.shot();
-        // The call whose content came in this frame, where it is open: a
-        // command's in Full and a code run's in any view.
+        // The call whose content arrived in this frame, if visible.
+        // Commands show it in Full and code runs in every view.
         let arriving = self
             .arriving
             .take()
@@ -2014,7 +2014,7 @@ impl<'m> Run<'m> {
     }
 
     /// A piece of the reply's Markdown, which is words, a paragraph, bold
-    /// words, a list's item, a heading, code or a table's row.
+    /// words, a list's item, a heading, code, or a table's row.
     fn piece(&mut self, open: &mut Open) -> String {
         let words = self.some(1, 6);
         if open.code {
@@ -2458,7 +2458,7 @@ fn a_read_note_goes_down_by_the_output_above_it_and_no_further() {
 /// A fold closed on row 3 that brings every line on its row and above down
 /// by the same rows, with the end then on the last row, is the move the
 /// meter allows for a close, and only that. Opening, lines down by unequal
-/// rows or up, blank rows left below the end with rows hidden above and the
+/// rows or up, blank rows left below the end with rows hidden above, and the
 /// end gone below the screen are not.
 #[test]
 fn a_close_may_bring_the_lines_down_only_by_the_blank_it_would_leave() {
@@ -2723,8 +2723,8 @@ fn a_call_grows_by_its_own_rows_and_the_gap_it_opens_with() {
     assert_eq!(rows_now.gap, [false, false, false, true, false, false]);
     let was = [row(7), row(8), None, None, None, None];
     assert_eq!(check(&before, &was, &after, &now), (0, 3));
-    // The same, with a blank line at the start of the later block that is
-    // no gap: a row more, a move.
+    // A blank line at the start of the next block isn’t a gap. The extra
+    // row counts as movement.
     let after_blank = rows(&[
         "▾ $ cargo w701 w702 · ✓ exit 0",
         "│ w705 ok",
@@ -2735,8 +2735,8 @@ fn a_call_grows_by_its_own_rows_and_the_gap_it_opens_with() {
     ]);
     let now_blank = [row(7), row(7), row(7), gap(8), row(8), row(8)];
     assert_eq!(check(&before, &was, &after_blank, &now_blank), (4, 0));
-    // The same, with a second row marked as the later block's gap: a row
-    // more, a move.
+    // Even if the next block marks a second row as a gap, the extra row
+    // counts as movement.
     let now_twice = [row(7), row(7), row(7), gap(8), gap(8), row(8)];
     assert_eq!(check(&before, &was, &after_blank, &now_twice), (4, 0));
     // The call stays as it was, and a later row's gap grows by a row.
@@ -2780,10 +2780,11 @@ fn a_call_grows_by_its_own_rows_and_the_gap_it_opens_with() {
     );
 }
 
-/// A message the agent reads in the frame its call's result comes, in Full
-/// with room below the end, goes down by the result's lines as it did while
-/// it waited, which is the end making room: scrolled up over blank rows
-/// below the end, and following in a transcript that shows from its start.
+/// Checks a message read in the same frame that a tool result arrives. In
+/// Full with space below the end, the message moves down by the height of
+/// the result just as it did while pending. Cover a scrolled view with
+/// blank space below the end and a following view with the entire
+/// transcript visible.
 #[test]
 fn a_message_read_as_its_calls_result_comes_moves_with_the_end() {
     let _full = choose_symbols(Symbols::Full);

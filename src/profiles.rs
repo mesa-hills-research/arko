@@ -1,6 +1,6 @@
-//! Worker profiles, the named setups the agent starts workers with. A
-//! profile is a Markdown file with a few `key: value` lines in front, then
-//! the standing instructions every worker started with it gets.
+//! A worker profile is a Markdown file. Its `key: value` front matter sets
+//! the worker's options. The body supplies standing instructions for every
+//! worker started with that profile.
 //!
 //! ```text
 //! ---
@@ -12,54 +12,49 @@
 //! shape, proportions and materials.
 //! ```
 //!
-//! The profile's name is its file's name without `.md`. A profile lives in
-//! one of four places, and the nearest one wins when a name is in more
-//! than one. The session's own folder (`profiles` in the session's folder)
-//! beats the project's (`.arko/profiles` in the working directory), the
-//! project's beats the repository's (`.arko/profiles` in the root of the
-//! git repository the working directory is in, when that is another folder),
-//! and the repository's beats the user's (`profiles` in Arko's folder).
-//! [`Preferences`] turns the repository's folder off, and keeps the
-//! project's `.arko` folder, when Arko makes it, out of git
-//! ([`arko_dir`](crate::arko_dir)).
+//! The filename without `.md` is the profile name. When names conflict,
+//! Arko uses the first match in this order:
 //!
-//! A save writes `.arko/profiles` only. The project and the repository root
-//! are also read in `.agents/profiles`, which earlier versions wrote and
-//! other tools read, after the `.arko/profiles` of the same place. Arko
-//! never moves a file there. A save that replaces a profile in it writes the
-//! new file in `.arko/profiles` and deletes the old one.
+//! 1. `profiles` in the session folder
+//! 2. `.arko/profiles` in the working directory
+//! 3. `.arko/profiles` at the Git repository root if different
+//! 4. `profiles` in Arko's folder
 //!
-//! This module reads and writes the files without a session, as
-//! [`extensions`](crate::extensions) and [`accounts`](crate::accounts) do
-//! for their settings, so an app's settings page and a running session see
-//! the same profiles. A session reads the files each time it starts a
-//! worker or lists the profiles, so an edit reaches the next worker with no
-//! restart. All of it reads and writes files, so call it off a UI thread.
+//! Use [`Preferences`] to disable repository profiles or keep `.arko` out
+//! of Git when Arko creates it ([`arko_dir`](crate::arko_dir)). In the
+//! project and repository, Arko checks `.agents/profiles` after
+//! `.arko/profiles`. It writes only to `.arko/profiles`. Replacing a legacy
+//! profile creates the new file there and deletes the old one.
 //!
-//! The keys of the front matter are the following. Only `description` is
-//! required.
+//! Like [`extensions`](crate::extensions) and
+//! [`accounts`](crate::accounts), this module works without an open
+//! session. Call it off the UI thread because it reads and writes files.
+//! Sessions reread profiles on each worker start and profile listing, so
+//! edits in the app apply without a restart.
+//!
+//! Only `description` is required:
 //!
 //! | Key | Meaning |
 //! |---|---|
 //! | `description` | One line of up to 120 characters, shown in lists |
 //! | `model` | A model as `/model` takes it. Without one, the session's worker model |
-//! | `effort` | `low`, `medium`, `high`, `xhigh` or `max`, checked against the model |
+//! | `effort` | `low`, `medium`, `high`, `xhigh`, or `max`, checked against the model |
 //! | `fast` | `true` for fast mode where the model has it. Off by default |
-//! | `cache` | `5m` or `1h`, the prompt cache of Claude workers on an API key, on OpenRouter or in Claude Code |
+//! | `cache` | `long` (`1h`) or `short` (`5m`) for Claude workers on an API key, on OpenRouter, or in Claude Code. OpenAI GPT-5.6 and later with an API key use 12 hours for `long` and 30 minutes for `short` |
 //! | `nested` | `true` lets the worker start workers of its own |
 //! | `skills` | Skill names separated by commas, or `none`. Workers with the profile get only these, as far as the agent starting them has them |
 //! | `mcp` | MCP server names, the same way |
 //! | `made_by` | `agent` when an agent wrote the profile |
 //!
-//! A name is lowercase letters, digits and hyphens, up to 32 characters,
-//! starting with a letter or a digit. `default`, `main`, `worker`, `lead` and
-//! `all` are reserved. A file over 16 KB, or one that can't be read as a
-//! profile, is left out of the list, shown among the profiles that can't be
-//! read, and hides no other. Windows line endings and a byte order mark are
-//! read as plain text. A key this version doesn't know is kept when a
-//! profile is saved again, so a file written for a newer Arko survives an
-//! older one. Comment lines (starting with `#`) in the front matter are read
-//! and not kept.
+//! Names can contain up to 32 lowercase letters, digits, and hyphens. Start
+//! with a letter or digit. Arko reserves `default`, `main`, `worker`,
+//! `lead`, and `all`.
+//!
+//! Files over 16 KB and invalid profiles appear in the list of unreadable
+//! profiles. They don't hide valid profiles of the same name. Arko accepts
+//! Windows line endings and a byte order mark. Saving preserves unknown
+//! keys for compatibility with newer versions but drops front matter
+//! comments (lines starting with `#`).
 
 use std::path::{Path, PathBuf};
 
@@ -123,7 +118,7 @@ impl Place {
     ];
 
     /// The word the commands and the agent's tool take, one of `session`,
-    /// `project` or `user`. (The repository's is `repository`, which they
+    /// `project`, or `user`. (The repository's is `repository`, which they
     /// don't take.)
     pub fn name(self) -> &'static str {
         match self {
@@ -144,7 +139,7 @@ impl Place {
     }
 
     /// Who can use a profile in this place, as a phrase that follows
-    /// "for", such as `this session`, `this project`, `this repository` or `every
+    /// "for", such as `this session`, `this project`, `this repository`, or `every
     /// project`.
     pub fn reach(self) -> &'static str {
         match self {
@@ -156,11 +151,13 @@ impl Place {
     }
 }
 
-/// How long a worker's prompt cache lasts, for the models that take a
-/// choice. `OneHour` is the long cache (an hour on Claude models, and 12
-/// hours on OpenAI GPT-5.6 and later with an API key), and `FiveMinutes`
-/// the short one (5 minutes on Claude, 30 on OpenAI). They are named for
-/// Claude's, the first they meant.
+/// A worker's prompt cache lifetime on models that let you choose.
+/// The variants use Claude's durations as names.
+///
+/// - `OneHour` selects the long cache. It lasts an hour on Claude and
+///   12 hours on OpenAI GPT-5.6 and later with an API key.
+/// - `FiveMinutes` selects the short cache. It lasts 5 minutes on Claude
+///   and 30 minutes on OpenAI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Cache {
@@ -169,7 +166,7 @@ pub enum Cache {
 }
 
 impl Cache {
-    /// `5m` or `1h`, as the file writes it, so earlier versions read it.
+    /// Returns `5m` or `1h` so older versions can read the file.
     pub fn as_str(self) -> &'static str {
         match self {
             Cache::FiveMinutes => "5m",
@@ -181,7 +178,7 @@ impl Cache {
 impl std::str::FromStr for Cache {
     type Err = String;
 
-    /// `long` or `short`, or `1h` or `5m`.
+    /// Parses `long` or `short` and their aliases `1h` and `5m`.
     fn from_str(text: &str) -> Result<Self, String> {
         match crate::crew::long_cache_asked(text) {
             Ok(true) => Ok(Cache::OneHour),
@@ -201,7 +198,7 @@ pub struct Profile {
     /// One line of up to [`MAX_DESCRIPTION`] characters.
     pub description: String,
     /// A model as `/model` takes it (an alias, an ID, `openrouter:<slug>`,
-    /// `cc:<model>` or `agy:<model>`). `None` is the session's worker model.
+    /// `cc:<model>`, or `agy:<model>`). `None` is the session's worker model.
     pub model: Option<String>,
     /// The reasoning effort. `None` is the nearest one the model takes to
     /// the session's worker effort.
@@ -616,7 +613,7 @@ fn quoted(value: &str) -> String {
 
 /// The first character of `text` that a profile can't hold, meaning a control
 /// character other than a line break or a tab (an escape sequence moves the
-/// cursor, a lone carriage return overwrites a line), a direction override
+/// cursor, a lone carriage return overwrites a line), a direction override,
 /// or a zero-width character. They would make the question that asks the
 /// user to approve the profile show something other than the text.
 fn unprintable(text: &str) -> Option<char> {
@@ -764,7 +761,7 @@ impl Preferences {
 }
 
 /// The folders profiles are read from and saved in. The session's, the
-/// project's and the repository's are optional, as an app's settings page
+/// project's, and the repository's are optional, as an app's settings page
 /// has none of them.
 #[derive(Debug, Clone)]
 pub struct Roots {
@@ -1170,21 +1167,20 @@ pub struct Saved {
     pub left: Option<PathBuf>,
 }
 
-/// Saves `profile` in `place`, as `author` writes it. The profile is
-/// checked first ([`Profile::check`]). The file is written whole through a
-/// temporary file, so a reader or a second writer never finds half of it.
+/// Checks `profile` with [`Profile::check`] and saves it in `place` for
+/// `author`. Writes through a temporary file so other readers and writers
+/// always see a complete file.
 ///
-/// An agent's save is marked `made_by: agent`, and can't replace or hide a
-/// profile that isn't (one the user made, in any place), and a user's save
-/// takes the mark off, as the profile is the user's now.
+/// Agent saves include `made_by: agent` and can't replace or hide a user's
+/// profile in any scope. A user save removes the marker and makes the
+/// profile the user's own.
 ///
-/// The project and the repository get the file in `.arko/profiles`. A
-/// profile of the same name in the older `.agents/profiles` of that place is
-/// replaced by it, so the old file is deleted and the name isn't listed
-/// twice. [`arko_dir::ensure`](crate::arko_dir::ensure) makes the `.arko`
-/// folder, with its `.gitignore` while [`Preferences::keep_out_of_git`] is
-/// on. The folder is opened with no link on the way, and the file written
-/// through it ([`arko_dir::Folder`](crate::arko_dir::Folder)).
+/// Project and repository profiles go in `.arko/profiles`. Saving deletes a
+/// matching legacy file from `.agents/profiles` in the same scope.
+/// [`arko_dir::ensure`](crate::arko_dir::ensure) creates `.arko` with a
+/// `.gitignore` if [`Preferences::keep_out_of_git`] is enabled. Arko opens
+/// the folder without following links and writes through
+/// [`arko_dir::Folder`](crate::arko_dir::Folder).
 pub fn save(
     roots: &Roots,
     place: Place,
@@ -1347,13 +1343,14 @@ pub fn check_agent_save(roots: &Roots, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether the user is asked before an agent saves the profile `name` in
-/// `place`. Never for the session. For the project not when git ignores the
-/// profiles folder (inside a git work tree, as `git check-ignore` says, or
-/// a `.arko` folder [`save`] is about to make with its own `.gitignore`), and
-/// outside a git repository the user is asked, as for the other places. A
-/// folder that a link leads out of the project is asked about too, and so is
-/// a project that is a general folder, whose every session would get it.
+/// Returns whether an agent needs approval to save `name` in `place`.
+/// Session profiles need none. Repository and user profiles always need
+/// approval.
+///
+/// Project saves need approval outside a Git worktree, in general folders,
+/// and when a link leads outside the project. Otherwise Arko skips approval
+/// only if `git check-ignore` confirms the path is ignored or [`save`] will
+/// create `.arko` with its own `.gitignore`.
 pub fn needs_approval(roots: &Roots, place: Place, name: &str) -> bool {
     match place {
         Place::Session => false,
@@ -1465,10 +1462,10 @@ pub(crate) fn copy_session_profiles(from: &Path, to: &Path) -> std::io::Result<(
     Ok(())
 }
 
-/// What the approval tray shows of the main agent's save of `profile` in
-/// `place`, which is its name, model, effort, fast mode, prompt cache, scope,
-/// description, whether its workers can start workers, what it narrows for
-/// them ([`Profile::limits`]), the folder it is saved in and its instructions.
+/// Builds the approval details for saving `profile` in `place`. The tray
+/// shows the name, model, effort, fast mode, cache, scope, description, and
+/// nesting permission. It also shows restrictions ([`Profile::limits`]),
+/// destination folder, and instructions.
 pub fn approval(profile: &Profile, place: Place) -> crate::approvals::ProfileApproval {
     approval_in(profile, place, None)
 }

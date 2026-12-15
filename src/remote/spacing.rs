@@ -1,36 +1,33 @@
-//! The space between the transcript's rows, one table for the terminal, the
-//! web page and Studio.
+//! The terminal, web page, and Studio use the same transcript spacing
+//! rules. Each row has a [`Class`] based on its content. [`gap`] uses two
+//! adjacent classes to choose a [`Step`] between rows. Treat the header and
+//! composer as rows of the same class as their nearest neighbor.
 //!
-//! A row has a [`Class`] by what it draws, and the space above it is the
-//! [`Step`] that [`gap`] gives for the row before it. The header above the
-//! first row and the composer below the last are places too, and each stands
-//! where a row of its neighbour's kind would. Each surface only says how big a
-//! step is: rows in the terminal ([`Step::rows`]), CSS pixels on the page
-//! ([`Step::px`]), and in Studio the same pixels as rem at 16 px (stack 0.25,
-//! apart 0.75, turn 1.5).
+//! The terminal measures steps in rows ([`Step::rows`]) and the page in CSS
+//! pixels ([`Step::px`]). Studio converts the same pixel values to rem at
+//! 16 px per rem (0.25 for stack, 0.75 for apart, and 1.5 for turn).
 //!
-//! The steps are between line boxes and the edges of what is drawn. Where an
-//! edge is a line of text, the page adds that line's half-leading at the
-//! header and the composer, so they stand where the next line's em box would.
-//! The composer's edge is the top of the line drawn above it (its border),
-//! where the end of a transcript that follows meets the view's bottom edge.
+//! Steps separate line boxes and visible edges. At a text boundary the page
+//! adds half the line's leading at the header or composer so the edge
+//! aligns with the next line's em box. The composer's edge is the top of
+//! its border. When following the transcript, the end of the transcript
+//! meets that edge at the bottom of the view.
 //!
-//! Every match here names every class, so a new kind of row doesn't compile
-//! until its spacing is decided.
+//! Matches are exhaustive so each new class needs a spacing rule.
 
 /// What a row is, for the space around it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Class {
     /// The user's message, sent or waiting to be read (a note).
     User,
-    /// What is said: the agent's text and reply, a message between agents,
-    /// a question card, a command's output, a worker's report.
+    /// Agent text or replies, a message between agents, a question card,
+    /// command output, or a worker report.
     Said,
     /// A worker's card, a box of a few lines. (The terminal draws a worker
     /// as a line, which is `Work`.)
     Card,
-    /// A closed line of work: a call, a Quiet row, a turn's count, a closed
-    /// thought, a notice, "Working…", a worker's row in its lead's view.
+    /// A collapsed call, Quiet row, turn count, collapsed thought, notice,
+    /// “Working…”, or worker line in the lead's view.
     Work,
     /// A line of work that is open, with what it holds.
     Open,
@@ -67,8 +64,7 @@ pub enum Step {
     Stack,
     /// Around what is said and around a card, and below anything open.
     Apart,
-    /// One exchange and the next: before the user's message, and after the
-    /// line that ends a turn.
+    /// Space before the user's message and after the line that ends a turn.
     Turn,
 }
 
@@ -151,8 +147,9 @@ fn closed(class: Class) -> Class {
     }
 }
 
-/// The row the composer stands in for below a row of `class`: one of its
-/// kind. (What an open line holds is followed as the open line is.)
+/// Returns the row class used for the composer below `class`. It matches
+/// the preceding row. Content inside an open row counts as part of that
+/// row.
 fn next_of(class: Class) -> Class {
     match class {
         Class::User => Class::User,

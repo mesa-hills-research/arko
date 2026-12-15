@@ -332,7 +332,7 @@ pub struct ProfileName {
 
 impl<'a> AgentSettings<'a> {
     /// What the session's agents are built from, meaning its `settings` on
-    /// `providers`, without MCP servers, skills or indexes. The session adds
+    /// `providers`, without MCP servers, skills, or indexes. The session adds
     /// those once they are up.
     pub fn for_session(settings: &'a Settings, providers: &'a providers::Setup) -> Self {
         Self {
@@ -407,45 +407,43 @@ const INDEXES_NAMED: usize = 20;
 /// `max_workers` for no limit on how many workers run at once.
 pub const NO_LIMIT: u32 = u32::MAX;
 
-/// What the handover size leaves free on the ChatGPT login below the point
-/// where Codex compacts a conversation ([`chatgpt_compaction_point`]),
-/// meaning the report request and the report the agent writes (a few
-/// thousand tokens), and the tool results of a step past the size. The size
-/// is checked before each request with its new tool results counted, so a
-/// step goes past it only by what the estimate misses.
+/// Tokens reserved below the Codex compaction threshold
+/// ([`chatgpt_compaction_point`]) on a ChatGPT login. This covers the
+/// handover request and report (a few thousand tokens) and any excess tool
+/// results. Arko counts new results before each request, so only an
+/// underestimate can take a step over the threshold.
 pub const CHATGPT_HANDOVER_ROOM: usize = 22_000;
 
-/// Where Codex compacts a conversation on a model whose context window on
-/// the ChatGPT login is `limit`, 90% of it. That is Codex's
-/// `ModelInfo::auto_compact_token_limit` for a model whose catalog entry
-/// sets no lower one, 450k on the 500k models and 244,800 on the 272k ones.
+/// Returns the Codex compaction threshold for a ChatGPT context window of
+/// `limit` tokens. Unless the catalog specifies a lower value,
+/// `ModelInfo::auto_compact_token_limit` is 90% of the window (450k for
+/// 500k and 244,800 for 272k).
 fn chatgpt_compaction_point(limit: usize) -> usize {
     limit * 9 / 10
 }
 
-/// The handover size of an agent on a Claude model that accepts 1M tokens,
-/// by API key or in Claude Code, which is the most `/handover-at` takes
-/// there.
+/// Default and maximum `/handover-at` for Claude models with a 1M-token
+/// input limit on an API key or in Claude Code.
 pub const CLAUDE_HANDOVER: usize = 950_000;
 
-/// The input size, in tokens, at which an agent on `model` hands over
-/// unless `--handover-at` says otherwise, in a session that reaches OpenAI
-/// models by `openai_auth` with the context windows `windows` on the
-/// ChatGPT login. No default is above what [`max_handover`] allows, 95% of
-/// what the model accepts. An OpenAI model on the ChatGPT login hands over
-/// [`CHATGPT_HANDOVER_ROOM`] below where Codex compacts its conversations,
-/// 90% of its window there
-/// ([`chatgpt_oauth_max_input_tokens`](arko_ai::input_limit::chatgpt_oauth_max_input_tokens)
-/// by default, 500k on GPT-6.2 Sol, GPT-6.1 Sol and GPT-6.1 Terra and 272k
-/// on the others, less than the API's limit), so at 428k or 222,800, and
-/// its report ends below that point. A window raised there
-/// ([`crate::context_window`]) moves that point as it moves Codex's, to
-/// 762,800 at 872k. A Claude model by API key or in Claude Code hands over
-/// (or compacts) at [`CLAUDE_HANDOVER`], or at 95% of what it accepts when
-/// that is less. Others hand over at 500k on Claude models on OpenRouter,
-/// 200k on the rest, and at most 80% of what the model accepts, or at
-/// [`providers::UNKNOWN_LIMIT_HANDOVER`] when that isn't known (an
-/// OpenRouter model without its catalog).
+/// Returns the input token count at which an agent hands over unless
+/// `--handover-at` overrides it. Defaults never exceed [`max_handover`]
+/// (95% of the input limit). `openai_auth` selects the OpenAI login method.
+///
+/// - On a ChatGPT login, Codex compacts at 90% of the context window. Arko
+///   hands over [`CHATGPT_HANDOVER_ROOM`] tokens earlier so the report
+///   fits. The default windows
+///   ([`chatgpt_oauth_max_input_tokens`](arko_ai::input_limit::chatgpt_oauth_max_input_tokens))
+///   are smaller than the API limits. GPT-6.2 Sol, GPT-6.1 Sol, and GPT-6.1
+///   Terra have 500k tokens and hand over at 428k. Other models have 272k
+///   and hand over at 222,800. Raising `windows` to 872k
+///   ([`crate::context_window`]) moves the handover to 762,800.
+/// - Claude on an API key or in Claude Code hands over or compacts at
+///   [`CLAUDE_HANDOVER`] or 95% of the input limit, whichever is lower.
+/// - Other models use 80% of the input limit up to 500k for Claude on
+///   OpenRouter and 200k otherwise. If the limit is unknown (for example,
+///   the OpenRouter catalog is unavailable), Arko uses
+///   [`providers::UNKNOWN_LIMIT_HANDOVER`].
 pub fn default_handover(
     model: &Model,
     openai_auth: Option<OpenAiAuth>,
@@ -479,16 +477,15 @@ fn most_allowed(limit: usize) -> usize {
     limit / 20 * 19
 }
 
-/// The largest handover size `/handover-at` takes for an agent on `model`,
-/// in a session that reaches OpenAI models by `openai_auth`, which is 95% of what
-/// the model accepts (on the ChatGPT login, of its window there, which
-/// `windows` may raise). The
-/// rest is room for the report request and the results of a step past the
-/// size, and the overflow guard shortens results that would go past the
-/// limit. The reply needs no room there, because OpenAI's input limits leave room
-/// for the output, and Claude models end a reply at the context window
-/// (`model_context_window_exceeded`) instead of refusing a request whose
-/// `max_tokens` reaches past it. `None` when the limit isn't known.
+/// Returns the largest `/handover-at` setting for `model` or `None` if the
+/// input limit is unknown. The maximum is 95% of the input limit. If
+/// `openai_auth` selects the ChatGPT login, `windows` can raise that limit.
+///
+/// The remaining space covers the handover request and excess tool results.
+/// Arko truncates results that would exceed the limit. OpenAI reserves room
+/// for output separately. Claude ends the reply at the context window
+/// (`model_context_window_exceeded`) rather than rejecting a request whose
+/// `max_tokens` extends beyond it.
 pub fn max_handover(
     model: &Model,
     openai_auth: Option<OpenAiAuth>,
@@ -536,7 +533,7 @@ pub const FILE_TOOL_NAMES: [&str; 4] = [
     EDIT_FILE_TOOL_NAME,
 ];
 
-/// The tools both agents have, meaning the shell, the terminal tools and (with
+/// The tools both agents have, meaning the shell, the terminal tools, and (with
 /// `monitors`) the monitor tools.
 pub fn terminal_tool_names(monitors: bool) -> Vec<String> {
     let monitors = if monitors {
@@ -552,7 +549,7 @@ pub fn terminal_tool_names(monitors: bool) -> Vec<String> {
 }
 
 /// The tools both agents have, meaning the shell, the terminal and monitor tools,
-/// the file tools and the search index tools. (The skills configuration
+/// the file tools, and the search index tools. (The skills configuration
 /// adds `load_skill` for each run, and the main agent has `mcp`.)
 fn shared_tool_names(settings: &AgentSettings) -> Vec<String> {
     let mut tools = terminal_tool_names(settings.monitors);
@@ -636,7 +633,7 @@ fn set_tool_names(config: &mut AgentToolConfig, setting: crate::code_mode::Tools
 }
 
 /// Changes only the tools named by `/tools` and the instructions for them.
-/// A conversation keeps its model, effort, skills and any other tools it had.
+/// A conversation keeps its model, effort, skills, and any other tools it had.
 pub(crate) fn set_tools(config: &mut AgentConfig, setting: crate::code_mode::Tools) {
     let before = tools_of(config);
     if before == setting {
@@ -2053,7 +2050,7 @@ mod tests {
 
     /// Both prompts keep `# Search indexes` light (without forcing `index_search`
     /// ahead of `rg`), while `index_search`'s description and optional `mode`
-    /// parameter explain semantic, hybrid and `rg` lexical usage once.
+    /// parameter explain semantic, hybrid, and `rg` lexical usage once.
     #[tokio::test]
     async fn the_search_rule_is_deduplicated_between_prompts_and_tool() {
         let opus = model("opus", false);
@@ -2180,7 +2177,7 @@ mod tests {
         assert!(config.instructions.contains(
             "# Search indexes\nNo index covers the working directory, so `index_search` can't search it. Search it with `rg`, or create its index with `index_create` first.\nPlus 23 other indexes (`index_status` lists them).\n"
         ));
-        // Said only when no index is the working directory, holds it or
+        // Said only when no index is the working directory, holds it, or
         // lies in it.
         for place in ["holds the working directory", "in the working directory"] {
             let indexes = [
@@ -2723,7 +2720,7 @@ mod tests {
     /// A worker's instructions say, where they speak of the lead, that
     /// `message_user` is for replying to a user who wrote to the worker, and
     /// that everything else goes to the lead with `message_agent`, for key
-    /// progress, questions, blockers and results.
+    /// progress, questions, blockers, and results.
     /// Workers once sent routine steps to the user, which Claude Code's
     /// reminders that the user hadn't heard from them had asked for.
     #[test]

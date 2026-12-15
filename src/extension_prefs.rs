@@ -1,15 +1,12 @@
-//! What the user chose about the skills and MCP servers agents add, in
-//! `extensions.json` in Arko's folder. Whether agents ask before they add an
-//! MCP server and whether they ask before they save a skill in the project
-//! are read each time an agent adds one, so a change reaches every session at
-//! its next add, with no restart. The file is written under a lock, as
-//! `mcp-approvals.json` is, so two sessions changing different switches keep
-//! both.
+//! `extensions.json` in Arko's folder controls whether agents ask before
+//! adding MCP servers or saving project skills. Each session reads the file
+//! on the next addition. Writers lock the file so concurrent changes to
+//! different settings both take effect.
 //!
-//! Where agents' project files stay out of git is the
 //! [`profiles::Preferences::keep_out_of_git`](crate::profiles::Preferences)
-//! setting, and [`Switches`] reads the three together for the settings.
-//! `/extensions` says and changes them, for the line prompt and the web page.
+//! controls whether Git ignores agents' project files. [`Switches`] reads
+//! all three settings together. Use `/extensions` to view or change them at
+//! the line prompt or on the web page.
 
 use std::path::Path;
 
@@ -49,7 +46,7 @@ pub struct ExtensionPrefs {
     /// the next session starts the server without a question.
     pub ask_before_adding_mcp: bool,
     /// An agent also asks before it saves a skill in the project. Off by
-    /// default. A skill for every project, a downloaded skill and one with
+    /// default. A skill for every project, a downloaded skill, and one with
     /// `auto_load: true` always ask.
     pub review_project_skills: bool,
 }
@@ -76,7 +73,7 @@ pub fn save(root: &Path, prefs: &ExtensionPrefs) -> Result<(), String> {
     update(root, |now| *now = *prefs).map(|_| ())
 }
 
-/// Reads the preferences, applies `change` and saves them, all under the
+/// Reads the preferences, applies `change`, and saves them, all under the
 /// lock, so a switch another session changes meanwhile isn't lost. Returns
 /// the preferences saved.
 pub fn update(
@@ -208,7 +205,7 @@ fn state(on: bool) -> &'static str {
 }
 
 impl Harness {
-    /// `/extensions`, typed at the prompt, sent from the page or chosen in
+    /// `/extensions`, typed at the prompt, sent from the page, or chosen in
     /// the settings, it says the switches for what agents add, or with a
     /// switch's word and `on` or `off` changes it. It applies to the next
     /// thing an agent adds, and the agents aren't told.
@@ -498,7 +495,7 @@ mod tests {
             assert_eq!(items(), before, "nothing in the transcript");
         }
 
-        /// `/extensions` says the switches, changes each one and saves it
+        /// `/extensions` says the switches, changes each one, and saves it
         /// where a new session reads it, and the clients read it from the
         /// status.
         #[tokio::test]

@@ -1,16 +1,14 @@
-//! A call's content, as an open row shows it: a read's lines with their
-//! numbers muted, an edit's diff in the diff's colours, a command's output,
-//! a message's text, another tool's result muted, each in its first lines
-//! and the door to the rest, which Arko gives whole on demand
-//! (`/api/result/{id}`). The lines read as the terminal reads them
-//! ([`crate::content`]).
+//! Opening a call shows a preview of its result. File reads have muted
+//! numbers, edits use diff colors, and commands and messages show their
+//! text. Other results use muted text. The terminal and page interpret the
+//! lines the same way ([`crate::content`]). Arko serves the full result at
+//! `/api/result/{id}`.
 //!
-//! A content counts its rows as they're laid out, a line that wraps as
-//! many. One of 17 rows or fewer shows whole. A longer one shows 16 and a
-//! door that counts the rest ("… 24 more lines"). Where Arko's preview
-//! leaves some out, the page asks for the whole as the door nears the view
-//! and lays it out out of sight to count it. Till then the door says "…
-//! more lines" in the same row, and a click opens the whole either way.
+//! Count rows after wrapping. Show up to 17 rows in full. For longer
+//! results, show 16 rows and the number left (“… 24 more lines”). If the
+//! preview is incomplete, the page fetches the full result as the link
+//! nears the viewport and measures it offscreen. Until then the same row
+//! says “… more lines”. Clicking opens the whole result in either case.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -334,9 +332,9 @@ fn measure(jobs: &[Job]) -> Vec<Option<Measured>> {
     made
 }
 
-/// How a content measures itself as its box's size changes: what it would
-/// measure now, if anything, and whether it asks for its whole after
-/// (`plan`), and what it does with what it measured (`settled`).
+/// Measurement state as the box changes size. `plan` decides what to
+/// measure and whether to fetch the full result afterward. `settled`
+/// determines how to use the measurements.
 #[derive(Clone)]
 struct Watcher {
     plan: Rc<dyn Fn() -> Option<(Option<Job>, bool)>>,
@@ -572,10 +570,9 @@ pub fn content_view(data: RwSignal<ItemData>) -> impl IntoView {
             }
         });
     };
-    // Where its box shows and its door is closed, how it's measured closed
-    // now, none where it's measured at its width already (from its whole
-    // where that came since), and whether it then asks for its whole, which
-    // its count is of, where it lost it.
+    // Measure visible, collapsed previews only when the width changes or
+    // the full text has arrived since the last measurement. If the full
+    // text is missing, decide whether to request it for the line count.
     let plan = move || -> Option<(Option<Job>, bool)> {
         let holder = shown.get_untracked()?;
         let width = holder.get_bounding_client_rect().width();

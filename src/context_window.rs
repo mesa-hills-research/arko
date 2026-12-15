@@ -1,16 +1,15 @@
-//! The context windows of OpenAI models on the ChatGPT login, which
-//! `/context-window` raises as Codex's `model_context_window` raises one, up
-//! to the most Codex's model catalog allows for the model
-//! ([`arko_ai::chatgpt_oauth_window`]). They are kept by model ID in
-//! `context-windows.json` in Arko's folder, for every session. A session
-//! reads the file as it opens, and the command changes a window there and in
-//! the session at once.
+//! On a ChatGPT login, `/context-window` can raise an OpenAI model's
+//! context window up to the Codex catalog limit
+//! ([`arko_ai::chatgpt_oauth_window`]). This works like Codex's
+//! `model_context_window`. Arko saves overrides by model ID in
+//! `context-windows.json` in Arko's folder. Sessions read it at startup.
+//! The command updates the file and the current session immediately.
 //!
-//! The backend takes no window, so the window decides only what Arko does.
-//! The model client goes by it from its next request (the overflow guard
-//! and the context shown, [`arko_ai::LLMClient::chatgpt_windows`]), the
-//! default handover size is 90% of it less the handover's room, and
-//! `/handover-at` takes up to 95% of it ([`crate::agents::default_handover`]).
+//! The backend doesn't accept a window parameter. Arko uses the new window
+//! for overflow checks and context display from the next request
+//! ([`arko_ai::LLMClient::chatgpt_windows`]). The default handover
+//! threshold is 90% of the window minus the handover reserve.
+//! `/handover-at` accepts up to 95% ([`crate::agents::default_handover`]).
 
 use std::collections::BTreeMap;
 use std::path::Path;

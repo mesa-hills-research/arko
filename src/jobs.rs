@@ -173,7 +173,7 @@ fn start(agent_of: &dyn Fn(Uuid) -> String, job: &JobInfo) -> JobStart {
     }
 }
 
-/// What a monitor watches on one line, as `/jobs`, the feed and the
+/// What a monitor watches on one line, as `/jobs`, the feed, and the
 /// resume message show it ("lines that match error|warn", "a check every
 /// 15 s"). A pattern shows its line breaks and other control characters as
 /// escapes (`\n`), and at most 80 characters, with `…` when more is left

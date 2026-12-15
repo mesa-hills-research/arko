@@ -1,27 +1,25 @@
-//! The transcript's place. The page keeps the reader's choice, follow or
-//! read, the hold (a press or a finger on the transcript) and the cap (a
-//! fold or a door a follower opened that took the end off the screen, or
-//! the block such a follower left for another view). Every frame of a
-//! follower that nothing holds or caps follows, and then the end is on the
-//! bottom edge, unless the whole transcript shows from its start. What
-//! comes moves the lines up, and an end that gets shorter brings them down
-//! with it. A fold a follower opens grows as output does, so the end stays
-//! on the bottom edge, but the line clicked goes no higher than the top
-//! edge, and caps the view until it closes, its row goes or the end shows.
-//! A fold the reader closes leaves no blank where lines are hidden above,
-//! as the end comes down to the bottom edge with every line. A scroll up
-//! that moves a line reads, and a scroll down after which the end shows,
-//! End, Esc, the marker and sending follow. A hold that ends with a
-//! selection made while it held reads, so the selection stays where it is.
-//! Nothing else changes the choice.
+//! The transcript can follow new output or hold the reader's place.
+//! Scrolling up far enough to move a line enters reading mode. So does
+//! releasing a press after making a selection. Scrolling down until the end
+//! is visible, pressing End or Esc, tapping the marker, or sending a
+//! message resumes following. Only those actions change modes.
 //!
-//! Three movers change the position. Every position this module writes is
-//! the page's own, on whole device pixels. A change the browser makes after
-//! its layout (a shorter range, a taller view) is put back before the
-//! paint. A change in the scroll event is the reader's and acts by its
-//! effect. The page applies the wheel and the keys that scroll the
-//! transcript itself, with no animation, and keeps its own anchor for every
-//! change above the screen, since the browser's scroll anchoring is off.
+//! While following, keep the end at the bottom on every frame unless the
+//! whole transcript fits, a press holds it still, or a cap limits
+//! scrolling. New output moves lines up. Shorter output brings them down.
+//!
+//! Opening a fold while following moves lines up like new output, but the
+//! clicked line can't move above the top. If the end goes offscreen, that
+//! line caps the view until the fold closes, the row disappears, or the end
+//! comes back into view. This also applies to expanding previews and to the
+//! block left behind when changing views. Closing a fold brings the end
+//! down to avoid blank space while rows are hidden above.
+//!
+//! The page sets positions in whole device pixels. It undoes browser layout
+//! adjustments before paint (for example, when the scroll range shrinks).
+//! Changes reported by scroll events count as user input. The page handles
+//! wheel and keyboard scrolling without animation and maintains its own
+//! anchor for changes above the viewport. Browser scroll anchoring is off.
 
 use std::cell::RefCell;
 
@@ -395,7 +393,7 @@ enum Capped {
     /// A fold the follower opened, taller than the screen from its line.
     Fold(FoldKey),
     /// A content's door the follower opened, by its row, its place among
-    /// the row's doors and the row's item.
+    /// the row's doors, and the row's item.
     Door {
         row: String,
         index: u32,
@@ -502,7 +500,7 @@ struct Baseline {
 #[derive(Clone, Copy)]
 struct Hold {
     /// The selection in the transcript changed while it held, as a drag, a
-    /// double or triple click or a long press makes one.
+    /// double or triple click, or a long press makes one.
     selected: bool,
     /// A selection stood in the transcript as it began.
     had: bool,
@@ -767,7 +765,7 @@ fn top_line(rows: &Element, geometry: &Geometry, top: f64) -> Option<Top> {
 }
 
 /// The row of `key` among the rows, if it's drawn. The browser looks, so
-/// the page doesn't ask each row for its key. (A key is letters, digits and
+/// the page doesn't ask each row for its key. (A key is letters, digits, and
 /// colons, which stand in quotes as they are.)
 fn row_of(rows: &Element, key: &str) -> Option<Element> {
     if key.is_empty() {
@@ -1189,7 +1187,7 @@ impl State {
         self.choice == Choice::Follow && self.hold.is_none() && self.capped.is_none()
     }
 
-    /// Lets go of a cap whose fold, door or row no longer shows, as when it
+    /// Lets go of a cap whose fold, door, or row no longer shows, as when it
     /// closed without the reader or the feed let go of it.
     fn drop_stale_cap(&mut self) {
         if let (Some(capped), Some(rows)) = (&self.capped, &self.rows)
@@ -1419,12 +1417,11 @@ impl State {
                 if let Some(at) = held {
                     top = at;
                 }
-                // A scroll of the reader's that the page hasn't heard of yet
-                // (a phone's coast goes on in the browser, and its scroll
-                // event can come after this frame) stays theirs, as far as
-                // the top line was kept, and acts as theirs. A move the
-                // browser made itself, a range shorter than the place, is
-                // put back.
+                // A phone can keep scrolling before this frame receives its
+                // scroll event. Preserve that user input as far as the
+                // retained top line allows. Undo movement caused by the
+                // browser shortening the scroll range past the current
+                // position.
                 let unseen = self.unseen(&geometry);
                 if clicked.is_none() && unseen != 0.0 {
                     // (Where no line was kept, the view stands where the move
@@ -1475,11 +1472,11 @@ impl State {
                     if up < 0.0 {
                         top += up / geometry.ratio;
                     }
-                    // Reading, a taller view (a panel below that closed)
-                    // shows earlier lines at its top rather than more blank
-                    // below the end than the reader had before it got
-                    // shorter, while lines are hidden above, the lines being
-                    // read coming down by as much, and the reader reads on.
+                    // While reading, a taller viewport reveals earlier
+                    // lines at the top. Move the visible lines down instead
+                    // of adding more blank space at the end than the reader
+                    // had before the panel opened, as long as there are
+                    // lines above to reveal.
                     if by > 0.0 && self.choice == Choice::Read && self.hold.is_none() {
                         top -= more_blank(top, geometry.end, geometry.height, had).min(by);
                     }
@@ -1495,11 +1492,10 @@ impl State {
                         closed(top, geometry.end, geometry.height)
                     };
                 }
-                // A fold a follower opened grows as output does. Every line
-                // above it goes up by what it opened, so the end stays on the
-                // bottom edge, but the line clicked (a content's door, for
-                // a door) no higher than the top edge, and nothing it opened is
-                // new.
+                // An expanded fold moves earlier lines up like new output,
+                // keeping the end at the bottom. Don't move the clicked
+                // line (or preview link) above the top edge or count the
+                // revealed text as new.
                 if let Some(clicked) = clicked
                     .as_ref()
                     .filter(|clicked| clicked.follows && !clicked.closes)
@@ -1511,11 +1507,10 @@ impl State {
                     }
                     self.count_opened_as_seen(clicked);
                 }
-                // Following, the end that would go below the bottom edge comes
-                // to it, and blank that would fill the whole view brings the
-                // end to the bottom edge, also in the frame of a fold the
-                // follower closed while output came. (A fold it opened grows
-                // as above.)
+                // While following, align the end with the bottom if it
+                // falls below the viewport or blank space would fill the
+                // view. This includes closing a fold while output arrives.
+                // Opening a fold has its own rule above.
                 if self.follower() && clicked.as_ref().is_none_or(|clicked| clicked.closes) {
                     top = followed(top, geometry.end, geometry.height);
                 }
@@ -1802,7 +1797,7 @@ fn scrolls_itself(event: &WheelEvent, log: &Element) -> bool {
 }
 
 /// The wheel, which the page applies itself, but for the browser's zoom, a
-/// sideways wheel and a box that scrolls the wheel's way.
+/// sideways wheel, and a box that scrolls the wheel's way.
 fn on_wheel(event: WheelEvent) {
     if event.ctrl_key() || event.delta_x().abs() > event.delta_y().abs() || event.delta_y() == 0.0 {
         return;
@@ -1886,7 +1881,7 @@ fn on_click(event: web_sys::Event) {
 }
 
 /// Whether the control `line` shows its fold open, the summary of an open
-/// details or a control that says it's expanded. (A click comes here before
+/// details, or a control that says it's expanded. (A click comes here before
 /// the fold's own handler, so it says how the fold was, and so whether the
 /// click closes it.)
 fn is_open(line: &Element) -> bool {
@@ -2014,7 +2009,7 @@ fn now() -> f64 {
         .map_or(0.0, |performance| performance.now())
 }
 
-/// End, the marker and sending go to the end, closing the blank below it,
+/// End, the marker, and sending go to the end, closing the blank below it,
 /// and follow.
 pub fn to_end() {
     to_end_at(now());
@@ -2337,7 +2332,7 @@ mod tests {
 
     #[test]
     fn a_panel_opened_and_closed_puts_every_line_back() {
-        // With 0, 1 and 5 lines of blank (24 px each) and a box 3 lines tall.
+        // With 0, 1, and 5 lines of blank (24 px each) and a box 3 lines tall.
         for blank in [0.0, 24.0, 120.0] {
             let (up, owed) = resized(-72.0, blank, 0.0, true);
             let blank_after = (blank - 72.0).max(0.0);

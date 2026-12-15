@@ -1,9 +1,10 @@
-//! A session as a front end drives it. [`Engine::open`] opens (or creates)
-//! it and gives the front end its [`Seam`], what it shows the session with
-//! and sends the user's input through. [`Engine::run`] runs it until the
-//! user quits, and [`Engine::shutdown`] stops what it started. The command
-//! line (`cli`) is one such front end, the full-screen view or the line
-//! prompt, or -p's one message ([`Engine::run_prompt`]).
+//! Use [`Engine::open`] to create or resume a session. The front end uses
+//! the session's [`Seam`] to display output and send user input.
+//! [`Engine::run`] runs the session until the user quits.
+//! [`Engine::shutdown`] stops the jobs and services it started.
+//!
+//! The CLI (`cli`) can run a full-screen session, show a line prompt, or
+//! send a single message with `-p` ([`Engine::run_prompt`]).
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -41,7 +42,7 @@ pub enum OpenError {
     /// don't).
     Locked { holder: Option<Holder> },
     /// What went wrong, as the user reads it, such as missing credentials,
-    /// the user cancelling or a session that isn't there.
+    /// the user cancelling, or a session that isn't there.
     Failed(String),
 }
 
@@ -94,21 +95,19 @@ pub struct SessionInfo {
     pub new: bool,
 }
 
-/// What a front end shows an open session with, and sends the user's input
-/// through.
+/// The front end's connection to an open session.
 pub struct Seam {
     pub session: SessionInfo,
-    /// What happens in the session, as items, for the front end to show.
+    /// Items to display as the session runs.
     pub feed: remote::Feed,
     /// The images the items show (`Item::images`), by ID.
     pub images: crate::images::Images,
-    /// The session's figures (cost, context, settings, workers), read on
-    /// demand.
+    /// On-demand access to cost, context, settings, and worker statistics.
     pub meter: Arc<dyn remote::Meter>,
     /// The same figures, sent as they change.
     pub status: tokio::sync::watch::Receiver<Arc<remote::Reading>>,
-    /// What `/cost`, `/session`, `/mcp`, `/skills` and `/workers` say, and
-    /// the search indexes, as data.
+    /// Structured data for `/cost`, `/session`, `/mcp`, `/skills`,
+    /// `/workers`, and the list of search indexes.
     pub details: Arc<crate::details::Details>,
     /// The user's input.
     pub input: mpsc::UnboundedSender<Input>,
@@ -185,34 +184,40 @@ pub enum Request {
     /// Sends the user's latest message again for a new reply, as an edit of
     /// it with its own words.
     Regenerate { reply: Reply<()> },
-    /// A new session with the current conversation up to the user's
-    /// message `before` (a `Kind::User` item with a `message_index`, the
-    /// message itself left out), or all of it (`None`), to go on apart
-    /// from this one. Replies the new session's ID, which
-    /// [`SessionChoice::Resume`] opens to go on there. Its settings are this
-    /// one's. Before the conversation's first message, the branch has none
-    /// of it, but goes on from the report the conversation began from, if
-    /// it was handed over. Workers stay with this session. Between turns.
-    /// A closed session is branched with [`crate::sessions::branch`].
+    /// Creates a separate session with the same settings and conversation.
+    /// Set `before` to a user message (a `Kind::User` item with a
+    /// `message_index`) to copy only the conversation before that message.
+    /// Use `None` to copy the whole conversation.
+    ///
+    /// Branching before the first message still copies any handover report
+    /// that started the conversation. Workers stay with the original
+    /// session.
+    ///
+    /// Send this request between turns. Pass the new session ID from the
+    /// reply to [`SessionChoice::Resume`] to continue the branch. For a
+    /// closed session, use [`crate::sessions::branch`].
     Branch {
         before: Option<u64>,
         reply: Reply<String>,
     },
-    /// Serves the session's web page on `bind` (an address, a port, or
-    /// both, as `--remote` takes them), in place of the one served, and
-    /// replies its links, with a new code, the local network's first. The
-    /// status has the links with the code out from then on, since a code
-    /// works once and for 10 minutes ([`remote::Pairing`]). `None` serves it to the network, whatever it was served on
-    /// before. It listens on every address of this computer (0.0.0.0), on
-    /// the port the page had if it was served before and the port is free,
-    /// else 8765, else any free one. Any device on the computer's networks
-    /// that has a link can then open the page, and it's served without TLS,
-    /// so what it shows and what is typed in it cross the network
-    /// unencrypted. Say so where the page is shared, and offer `127.0.0.1`
-    /// for this computer only (Arko in a terminal serves there by default).
-    /// A blank address is taken as `None`. `Err` says why it isn't served
-    /// (an address that isn't this computer's, a port in use), and the page
-    /// served before goes on as it was.
+    /// Serves the session's web page on `bind`, replacing any previous
+    /// binding. Specify an address, a port, or both as for `--remote`. The
+    /// reply lists links with a new code, starting with the local network
+    /// link. The status omits the code because it works only once and
+    /// expires after 10 minutes ([`remote::Pairing`]).
+    ///
+    /// `None` or a blank address shares the page on all interfaces
+    /// (0.0.0.0), regardless of the previous address. Arko reuses the
+    /// previous port if available. Otherwise it tries 8765, then any free
+    /// port.
+    ///
+    /// Tell users that any device on these networks can open the page with
+    /// a link. Without TLS, both page contents and user input travel over
+    /// the network unencrypted. Offer `127.0.0.1` to limit access to this
+    /// computer, as the terminal does by default.
+    ///
+    /// On failure, `Err` explains why (for example, the address isn't local
+    /// or the port is in use). Any existing page stays available as before.
     ShareWebPage {
         bind: Option<String>,
         reply: Reply<remote::Page>,
@@ -241,25 +246,28 @@ pub enum Request {
         limits: Option<crate::keep_warm::Limits>,
         reply: Reply<()>,
     },
-    /// Reads the keep-warm setting for every session from Arko's folder
-    /// again ([`crate::keep_warm::load`]) and applies it, writing nothing. A
-    /// session that follows the setting takes it at once, and one that set
-    /// its own keeps that. An app that changes the setting saves it once
-    /// ([`crate::keep_warm::save`]) and then sends this to each open session,
-    /// so no two writers race and every session ends on the latest file,
-    /// whatever order the requests arrive in. Also during a turn, and
-    /// nothing shows in the feed.
+    /// Reloads the global keep-warm setting ([`crate::keep_warm::load`])
+    /// without writing to disk. It takes effect immediately unless the
+    /// session has its own override.
+    ///
+    /// Save a change once with [`crate::keep_warm::save`], then send this
+    /// request to each open session. Each session reads the latest file
+    /// regardless of request order, so concurrent writes can't overwrite a
+    /// newer setting. The request works during a turn and adds nothing to
+    /// the feed.
     ReloadKeepWarmSetting { reply: Reply<()> },
-    /// Sends `input`, what the user sent (a message, an answer, answers
-    /// from an answer panel, a dismissal, approval answers), as
-    /// [`Seam::input`] does, and answers with what became of it. A refusal
-    /// is the client's to show, where it keeps what the user typed, so the
-    /// transcript doesn't repeat it. A send is accepted once it went (a turn
-    /// started with it, the agent's note board took it, a worker got it, a
-    /// command ran). A stop, a quit and the like are accepted as they are
-    /// read. When the session closes before it reads a send, it's refused
-    /// as [`RefusalKind::Closed`](crate::RefusalKind::Closed). [`Seam::send`]
-    /// makes one.
+    /// Submits `input` as [`Seam::input`] does and reports whether the
+    /// session accepted it. Use [`Seam::send`] to construct this request.
+    /// The input can be a message, an answer, a set of panel answers, a
+    /// dismissal, or approval decisions.
+    ///
+    /// The session accepts a send when it starts a turn, posts a note,
+    /// delivers a message to a worker, or runs a command. It accepts
+    /// control requests like stop and quit as soon as it reads them. If the
+    /// session closes before reading the input, the reply is
+    /// [`RefusalKind::Closed`](crate::RefusalKind::Closed). The client
+    /// should show refusals alongside the user's draft. They don't appear
+    /// in the transcript.
     Send {
         input: crate::ui::Input,
         reply: oneshot::Sender<crate::Verdict>,
@@ -352,14 +360,15 @@ pub struct Running {
     pub ended: oneshot::Receiver<RunEnd>,
 }
 
-/// Opens the session `options` choose and runs it until the user quits
-/// (`Input::Quit`), on a thread and a runtime of its own. Several sessions
-/// run side by side in one process this way, each with its own settings
-/// (its folder's `.env`) and its log lines tagged with its ID
-/// ([`ProcessLog`](crate::logging::ProcessLog)), and nothing it started
-/// outlives it. The front end is taken to be an app's, which draws the
-/// banner itself, asks before quitting with jobs running
-/// ([`Seam::quit_asks`]), and shows Arko's lines from the feed.
+/// Opens the session specified by `options` and runs it on a dedicated
+/// thread and runtime until `Input::Quit`. Use this to run several sessions
+/// in one process. Each session reads settings from its own folder's `.env`
+/// and tags its logs with its ID
+/// ([`ProcessLog`](crate::logging::ProcessLog)). All work stops when the
+/// session ends.
+///
+/// The app draws the banner, shows lines from the feed, and asks before
+/// quitting with jobs still running ([`Seam::quit_asks`]).
 pub fn spawn(options: Options, prompter: Arc<dyn Prompter>) -> Running {
     static SESSIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let number = SESSIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -462,16 +471,16 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Opens the session `options` choose, or creates it. That sets up its
-    /// settings, the credentials it needs (asked for through `prompter`),
-    /// its agents, MCP servers (approved through `prompter`), skills and
-    /// search indexes, the feed, and the workflow, resumed where it was.
+    /// Opens or creates the session specified by `options`. Sets up the
+    /// session's settings, agents, MCP servers, skills, search indexes, and
+    /// feed. Arko uses `prompter` to ask for credentials and MCP approvals.
+    /// If the session already exists, its workflow resumes where it left
+    /// off.
     ///
-    /// A process opens one session this way, on the front end's own
-    /// runtime. The session reads the process's settings and keys, and its
-    /// log lines carry no session's ID. A second session opened this way is
-    /// refused. Several sessions in one process each run with [`spawn`],
-    /// which gives each its own settings, keys and log tag.
+    /// The session runs on the front end's runtime, uses the process's
+    /// settings and keys, and logs without a session ID. A process can open
+    /// only one session this way. Use [`spawn`] for multiple sessions, each
+    /// with its own settings, keys, and log tag.
     pub async fn open(
         options: Options,
         prompter: Arc<dyn Prompter>,
@@ -768,7 +777,7 @@ impl Engine {
         // The session goes by the way its client reaches OpenAI models, one
         // value its keys change as they are added and removed. A session whose
         // own models aren't OpenAI's takes it too, for the workers it starts
-        // on one, and their handover sizes, caps and billing go by it.
+        // on one, and their handover sizes, caps, and billing go by it.
         let reached = keys::openai_way(&client).await;
         if reached.is_some() || !settings.has_openai_model() {
             settings.openai_auth = reached;
@@ -785,8 +794,8 @@ impl Engine {
             agents::main_config(&agent_settings)?;
             agents::worker_config(&agent_settings)?;
         }
-        // A chat has no tools, meaning no MCP servers, skills, indexes or workers. One
-        // that was an agent's has the skills, indexes and workers still (its
+        // A chat has no tools, meaning no MCP servers, skills, indexes, or workers. One
+        // that was an agent's has the skills, indexes, and workers still (its
         // agent is offered none), for its agent's conversations, which resume
         // with their tools. MCP servers are never started in a chat.
         let chat = settings.mode == crate::session::Mode::Chat;
@@ -869,7 +878,7 @@ impl Engine {
             // (The cache's lifetime is known once the conversation opens.)
             .set_warning_wakes_within(settings.monitor_wakes.within(None));
 
-        // MCP servers, skills and search indexes. What goes wrong with them is
+        // MCP servers, skills, and search indexes. What goes wrong with them is
         // said, and the session goes on without.
         let startup = Output::new(None, one_shot);
         for note in &mcp_notes {
@@ -982,10 +991,10 @@ impl Engine {
         // Where the runs' command channels are kept, to ask for handovers.
         let runs = Arc::new(handover::Runs::default());
         let mut tools = managers.tools(&shell, runs.clone());
-        // The tools a session doesn't give, whose definitions stand in for
-        // those a saved run was offered, meaning a chat's (it has no tools), and the
-        // monitors with -p, since no one would hear their alerts (the
-        // workflow offers each agent every tool it's given).
+        // The workflow offers every registered tool to every agent. Supply
+        // placeholder definitions for unavailable tools from saved runs.
+        // Chats have no tools, and -p omits monitors because nobody would
+        // receive their alerts.
         let mut withheld = Vec::new();
         if bare {
             withheld = std::mem::take(&mut tools);
@@ -1403,10 +1412,10 @@ impl Engine {
         }
     }
 
-    /// Stops what the session started, which is the web page (whose users
-    /// are told), the workers (with a line saying that resuming the session
-    /// continues them), the MCP servers, the index watchers and the
-    /// terminal's jobs. The session is saved as it goes.
+    /// Stops the web page, workers, MCP servers, index watchers, and
+    /// terminal jobs. Arko notifies web users and explains that resuming
+    /// the session will continue the workers. It saves the session as it
+    /// runs.
     pub async fn shutdown(self) {
         self.publisher.abort();
         self.devices.abort();
@@ -1534,7 +1543,7 @@ mod tests {
         quit(two, second.ended).await;
     }
 
-    /// An app serves the session's web page, stops it and gives it a new
+    /// An app serves the session's web page, stops it, and gives it a new
     /// key with requests that answer, meaning served to the network when it gives
     /// no address (whatever the page was served on before), with what went
     /// wrong when it can't be served, and its clients told it was done in
@@ -2716,7 +2725,7 @@ mod tests {
     }
 
     /// A key Arko keeps in the keyring, and one an earlier Arko left in its
-    /// .env, never reach the agents' commands, the requests, the transcript
+    /// .env, never reach the agents' commands, the requests, the transcript,
     /// or any file Arko writes. The one left is named as the session opens,
     /// and isn't read.
     #[cfg(unix)]
@@ -3203,7 +3212,7 @@ mod tests {
         quit(seam, ended).await;
     }
 
-    /// The engine, its seam and its futures can go to any thread, so a front
+    /// The engine, its seam, and its futures can go to any thread, so a front
     /// end can run a session on a runtime of its own or on a shared one.
     /// (Checked as this compiles.)
     #[allow(dead_code)]
@@ -3219,7 +3228,7 @@ mod tests {
 
     /// Two sessions run side by side in one process, each on its own
     /// runtime. Each reads its own folder's settings, answers its messages
-    /// in its own feed, holds its own lock and tags its log lines with its
+    /// in its own feed, holds its own lock, and tags its log lines with its
     /// ID. Once closed, its threads are gone.
     #[tokio::test]
     async fn two_sessions_run_turns_at_once() {
@@ -6676,7 +6685,7 @@ note("stop")
         assert_eq!(tools(&bodies[1]), tools(&bodies[0]));
     }
 
-    /// A session opens, answers a message and shuts down with no terminal.
+    /// A session opens, answers a message, and shuts down with no terminal.
     /// What it does reaches the front end through the feed, and the session
     /// is saved.
     #[tokio::test]
@@ -6795,7 +6804,7 @@ note("stop")
     }
 
     /// Each session open appends its build and settings to `launches.jsonl`,
-    /// distinguishing new, resumed and first-opened branched sessions, and
+    /// distinguishing new, resumed, and first-opened branched sessions, and
     /// every checkpoint stamps the build ID in `workflow_metadata.version`.
     #[tokio::test]
     async fn session_opens_and_checkpoints_record_the_build_id() {

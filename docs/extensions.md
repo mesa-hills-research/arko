@@ -19,33 +19,42 @@ pub fn forget_local_mcp_approval(root: &Path, workspace: &Path) -> Result<bool, 
 pub fn remove_added(root: &Path, added: Added) -> Result<String, String>;
 ```
 
-`root` is the app's Arko data folder. Pass `Some(workspace)` to list what an agent session in
-that project would get. Pass `None` for what applies to every project, which lists the supplied
-MCP config files, `mcp.json` in Arko's folder, and skills in Arko's `skills`, `~/.agents/skills`
-and `~/.claude/skills`. A project's config and skill folders are included only with a workspace.
+`root` is the app's Arko data folder. Pass `Some(workspace)` to list the extensions available to
+an agent session in that project. Pass `None` for extensions that apply to every project. This
+includes the supplied MCP config files, `mcp.json` in Arko's folder, and skills from Arko's
+`skills` folder, `~/.agents/skills`, and `~/.claude/skills`. Only a workspace includes the
+project's config and skill folders.
 
-`Extensions` holds `servers`, `skills` and `notes`. Each server and skill names its source and
-has a `skipped` reason when it would be left out. The servers come in the order a session reads
-their files, which is the supplied files, the project's `.arko/mcp.json` (where agents add servers),
-its `.mcp.json`, then Arko's `mcp.json`. A server's `workers` and `shared` are Arko's fields of its
-entry. A skill's `models` and `workers` are its front matter's. Each has `added`, the record of
-when, in which session and why an agent added it (`arko::agent_added`), or `None` when no agent did.
+`Extensions` contains `servers`, `skills`, and `notes`. Each server and skill lists its source
+and a `skipped` reason if a session would omit it. The `added` field records when, in which
+session, and why an agent added it (`arko::agent_added`). It's `None` for extensions that no
+agent added.
 
-The built-in skills come after the folders' skills, with `builtin` set and an empty `path`, and one
-is skipped when a skill of the same name is in a folder. `list` leaves out the built-in skills that
-`ARKO_BUILTIN_SKILLS` and `ARKO_BUILTIN_SKILLS_OFF` leave out, and `list_with` takes the app's
-choice as `Options` does, with `None` leaving it to the environment. A name that isn't a built-in
-skill is skipped, as a session skips it. If `ARKO_BUILTIN_SKILLS` holds something other than 1 or
-0, every built-in skill is skipped, with that as the reason. Each `ExtensionNote` has a
-`file: PathBuf` and a `message: String`, so a settings page can attach a read error to its file.
+Servers appear in the order a session reads the files:
+
+1. The supplied files.
+2. The project's `.arko/mcp.json` (where agents add servers).
+3. The project's `.mcp.json`.
+4. Arko's `mcp.json`.
+
+For servers, `workers` and `shared` come from the Arko fields in each entry. For skills,
+`models` and `workers` come from the front matter. Built-in skills follow skills from folders.
+They have `builtin` set and an empty `path`. A skill in a folder takes precedence over a
+built-in skill of the same name.
+
+`list` excludes built-in skills according to `ARKO_BUILTIN_SKILLS` and
+`ARKO_BUILTIN_SKILLS_OFF`. With `list_with`, pass the app's settings as in `Options` or use
+`None` to follow the environment. As in a session, Arko skips unknown built-in names. If
+`ARKO_BUILTIN_SKILLS` is neither 1 nor 0, Arko skips every built-in skill and reports the
+invalid value as the reason.
+
+Each `ExtensionNote` contains `file: PathBuf` and `message: String` so a settings page can
+associate a read error with its file.
 
 `project_mcp_approval` returns the remembered answer for the current `.mcp.json` servers.
 `Some(true)` means approved, `Some(false)` means declined, and `None` means there is no
 answer for this config, or no config. A changed `mcpServers` value needs approval again.
 Unreadable config or approval files return an error.
-
-`local_mcp_approval` and `forget_local_mcp_approval` do the same for the project's
-`.arko/mcp.json`. A server an agent adds there is remembered as approved.
 
 `forget_project_mcp_approval` removes the project's answer, even if the config has changed or
 been removed. It returns `true` when it removed an answer and `false` when there was none.
@@ -53,12 +62,16 @@ Other projects keep their answers. The next session asks again before starting t
 servers. Servers in sessions already open keep running. Supplied MCP config files and the
 `mcp.json` in Arko's folder follow their existing startup rules without project approval.
 
-Approval writes and forgetting share a file lock and replace the saved state as a whole.
-An unreadable approval file is reported rather than overwritten.
+`local_mcp_approval` and `forget_local_mcp_approval` work the same way for the project's
+`.arko/mcp.json`. Arko records servers added there by an agent as approved.
 
-`remove_added` removes what an agent added, given as `Added::Server { file, name }` or
-`Added::Skill { path }`. It takes the server's entry out of its file, or deletes the skill's folder,
-and drops it from the record of what agents added (`agent-added.json` in Arko's folder). Anything
-the record doesn't name is refused, so a user's own server or skill stays. The text is the line to
-show, such as "Removed the MCP server github.", or why nothing was removed. Sessions open now keep
-a removed server running until they close.
+Saving and forgetting approvals use the same file lock. Both operations replace the entire saved
+state. Arko reports unreadable approval files instead of overwriting them.
+
+`remove_added` accepts `Added::Server { file, name }` to remove a server entry from a file or
+`Added::Skill { path }` to delete a skill folder. It also removes the corresponding entry from
+`agent-added.json` in Arko's folder. It refuses to remove anything missing from that record, so
+the user's own servers and skills stay intact.
+
+The return value is a message to display, for example "Removed the MCP server github." or a
+reason nothing was removed. Open sessions keep a removed server running until they close.

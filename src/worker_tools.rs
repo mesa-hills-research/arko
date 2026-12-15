@@ -1,14 +1,14 @@
-//! The main agent's two tools for choosing a worker's setup. `worker_options`
-//! lists the profiles and the models workers can run on now, and
-//! `save_worker_profile` keeps a setup under a name for `start_agent`'s
-//! `profile`.
+//! The main agent uses `worker_options` to list available profiles and
+//! models. `save_worker_profile` names a setup so `start_agent` can use it
+//! through `profile`.
 //!
-//! The models change while Arko runs (a key added with `/keys`, a plan's
-//! usage), so the agent reads them from a tool and not from its instructions,
-//! which keeps them out of the prompt cache's prefix. A profile saved for
-//! the session needs no approval, and neither does one for a project folder
-//! that git ignores. One saved anywhere else waits for the user's approval
-//! in the approval tray first ([`crate::approvals`]).
+//! Keys and plan usage can change during a session. Asking a tool for
+//! current options keeps that changing list out of the cached prompt
+//! prefix.
+//!
+//! Session profiles need no approval. Neither do project profiles Git
+//! ignores in ordinary project folders. Other saves wait for user approval
+//! in the tray ([`crate::approvals`]).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -89,7 +89,7 @@ fn refused(why: impl Into<String>) -> ToolError {
     ToolError::ExecutionFailed(why.into())
 }
 
-/// The text parameter `key`, trimmed. `None` when it is left out, null or
+/// The text parameter `key`, trimmed. `None` when it is left out, null, or
 /// blank. A value of another type is refused, so a wrong guess is not read
 /// as the default.
 fn optional_text<'a>(

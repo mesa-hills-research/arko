@@ -1,21 +1,20 @@
-//! Credentials covers the API keys of the model providers (Anthropic, OpenAI,
-//! Google Gemini, OpenRouter, and Voyage for the search indexes) and the
-//! ChatGPT login (a Codex auth.json), and the setup screen that asks for
-//! them when the chosen model has none or its file fails. The screen also
-//! checks Claude Code, whose own login Arko uses.
+//! Arko uses API keys for Anthropic, OpenAI, Google Gemini, OpenRouter, and
+//! Voyage search indexes. It also supports a ChatGPT login through a Codex
+//! `auth.json`. Setup prompts for missing credentials or a problem with the
+//! chosen model's login file. It also checks Claude Code's own login.
 //!
-//! An API key comes from the system's keyring (see [`crate::keyring`]),
-//! else from the environment, and never from a file ([`in_use`]). The keys
-//! the setup screen, the keys menu (`/keys`, see `keys`) and an app's
-//! accounts take are saved in the keyring and used at once. Where no
-//! keyring is reachable, nothing is saved, and the key goes in the
-//! environment.
+//! Arko looks for API keys in the system keyring ([`crate::keyring`]), then
+//! in the environment. It never reads them from files ([`in_use`]). Keys
+//! entered during setup, through `/keys`, or in an app's accounts screen
+//! take effect immediately. Arko saves them in the keyring. If the keyring
+//! is unavailable, nothing is saved. Set the key in the environment
+//! instead.
 //!
-//! Other settings come from the environment or `.env` files, such as the
-//! long prompt cache (ARKO_CACHE_1H), how sessions reach OpenAI models
-//! (ARKO_OPENAI_AUTH) and the shell on Windows (ARKO_SHELL). Nothing read
-//! here is put in the environment, so the commands the agents run don't
-//! see it.
+//! Other settings can come from the environment or `.env` files. Examples
+//! include the long prompt cache (`ARKO_CACHE_1H`), OpenAI authentication
+//! (`ARKO_OPENAI_AUTH`), and the Windows shell (`ARKO_SHELL`). Arko doesn't
+//! export settings it reads here to the environment of commands that agents
+//! run.
 
 #[cfg(feature = "tui")]
 use std::borrow::Cow;
@@ -71,7 +70,7 @@ pub const TOOLS: &str = "ARKO_TOOLS";
 /// The shell new sessions run commands in on Windows, either `cmd` or `powershell`.
 pub const SHELL: &str = "ARKO_SHELL";
 /// Whether new sessions' workers may run on models billed per token, either
-/// `plans`, `ask` or `api`.
+/// `plans`, `ask`, or `api`.
 pub const WORKER_BILLING: &str = "ARKO_WORKER_BILLING";
 /// New sessions' daily API budget in dollars, or `off`.
 pub const API_BUDGET: &str = "ARKO_API_BUDGET";
@@ -138,21 +137,22 @@ fn lookup(name: &str) -> Option<(String, Source)> {
     current().lookup(name)
 }
 
-/// Where a session's settings and keys are looked up. An API key
-/// ([`SECRETS`]) comes from the keyring, where Arko saves keys, else from
-/// the process's environment ([`in_use`]). Any other setting comes from the
-/// first of these that sets it:
+/// Sources of settings and credentials for a session. API keys
+/// ([`SECRETS`]) come from the keyring or, as a fallback, the process
+/// environment ([`in_use`]). Arko stores ChatGPT logins separately
+/// ([`chatgpt_logins`]).
 ///
-/// 1. The process's environment.
-/// 2. The nearest `.env` in the session's folder or a parent.
-/// 3. The `.env` beside Arko's program.
-/// 4. The `.env` in Arko's folder.
+/// For other settings, the first source that defines a value takes
+/// precedence:
 ///
-/// Arko writes none of these. The ChatGPT logins chosen in Arko are kept
-/// apart ([`chatgpt_logins`]).
+/// 1. The process environment
+/// 2. The nearest `.env` in the session folder or a parent
+/// 3. The `.env` beside the Arko executable
+/// 4. The `.env` in Arko's folder
 ///
-/// The files are read once, as the `Env` is made, and the keyring as a
-/// session starts ([`crate::keyring::load`]).
+/// Arko reads these files once when it creates `Env` and never writes to
+/// them. It reads the keyring at session startup
+/// ([`crate::keyring::load`]).
 #[derive(Clone, Default)]
 pub struct Env {
     /// The settings in the files, each with the first file that sets it.
@@ -466,7 +466,7 @@ fn join_logins(paths: &[PathBuf]) -> Result<String, String> {
         })
 }
 
-/// A yes-or-no setting, either `1`, `true`, `yes` or `on`, or `0`, `false`, `no`
+/// A yes-or-no setting, either `1`, `true`, `yes`, or `on`, or `0`, `false`, `no`,
 /// or `off`. `None` when it isn't set. Another value is an error.
 pub fn switch(name: &str) -> Result<Option<bool>, String> {
     let Some((value, source)) = lookup(name) else {
@@ -492,10 +492,10 @@ pub fn codex_auths(flag: Option<&Path>) -> Vec<PathBuf> {
     }
 }
 
-/// The ChatGPT logins chosen, from the first place that names some, with
-/// where: the ones chosen in this run, else `flag` (`--codex-auth`), else
-/// ARKO_CODEX_AUTH (one path, or several as [`login_paths`] says), else
-/// those saved in Arko's folder ([`LOGINS_FILE`]). `None` when none is.
+/// Returns the selected ChatGPT logins and their source. Checks the current
+/// run's selection, `flag` (`--codex-auth`), `ARKO_CODEX_AUTH` (one or more
+/// paths per [`login_paths`]), and Arko's saved [`LOGINS_FILE`] in that
+/// order. Returns `None` if none specify logins.
 fn chosen_logins(flag: Option<&Path>) -> Option<(Vec<PathBuf>, LoginSource)> {
     let env = current();
     let root = env.root().map(crate::keyring::identity);
@@ -885,7 +885,7 @@ pub(crate) fn announce_logins(root: &Path) {
 }
 
 /// The ChatGPT login the sessions of Arko's folder `root` use, read from
-/// the environment, the `.env` files and Arko's folder as they are now (as
+/// the environment, the `.env` files, and Arko's folder as they are now (as
 /// [`chatgpt_login`] reads it without a `--codex-auth` file). What this
 /// process reads otherwise ([`use_env`]) stays as it is.
 pub fn chatgpt_login_in(root: &Path) -> ChatGptLogin {
@@ -1038,7 +1038,7 @@ pub const VOYAGE: Key = Key {
 pub const KEYS: [&Key; 5] = [&ANTHROPIC, &OPENAI, &GEMINI, &OPENROUTER, &VOYAGE];
 
 /// The key `/keys add` and `/keys remove` name, one of `anthropic`, `openai`,
-/// `gemini` (or `google`), `openrouter` or `voyage`.
+/// `gemini` (or `google`), `openrouter`, or `voyage`.
 pub fn key_named(word: &str) -> Option<&'static Key> {
     let word = word.trim().to_ascii_lowercase();
     let word = if word == "google" { "gemini" } else { &word };
@@ -1101,11 +1101,10 @@ pub struct KeysRead {
     pub keyring: Option<KeyringNote>,
 }
 
-/// The API keys for the sessions of Arko's folder `root`, as
-/// [`key_states_in`] gives them, and the keyring's state, as
-/// [`keyring_note_in`] gives it, from one read of the keyring, so a keyring
-/// that asks to be unlocked asks once. It may wait for the keyring, so call
-/// it off a UI thread.
+/// Returns API key states for `root` ([`key_states_in`]) and the keyring
+/// status ([`keyring_note_in`]) with one keyring read. The user needs to
+/// unlock it at most once. Call this off the UI thread because it can
+/// block.
 pub fn keys_in(root: &Path) -> KeysRead {
     crate::keyring::load(root, true);
     crate::context::with_env(Env::for_folder_in(None, true, Some(root)), || KeysRead {
@@ -1242,9 +1241,10 @@ pub struct Saved {
     pub note: Option<String>,
 }
 
-/// Saves `value` as `key` in the keyring, for the sessions of the session's
-/// Arko folder, as the setup screen does. Where no keyring is reachable, or
-/// it refuses, nothing is saved, and the error says what to do.
+/// Saves `value` as `key` in the keyring for sessions that share this
+/// Arko folder. The setup screen uses the same store. If the keyring is
+/// unavailable or refuses the request, Arko saves nothing and returns an
+/// error explaining what to do.
 pub fn save_key(key: &'static Key, value: &str) -> Result<Saved, String> {
     let env = current();
     let root = env
@@ -1261,16 +1261,16 @@ pub fn save_key(key: &'static Key, value: &str) -> Result<Saved, String> {
     }
 }
 
-/// Why a key can't be saved where no keyring is reachable, and what to do.
+/// Explains how to supply a key without a keyring.
 fn no_keyring(name: &str) -> String {
     format!(
         "no keyring is reachable here, so Arko can't save the key. Set {name} in the environment instead"
     )
 }
 
-/// Removes `key` from the keyring, when Arko saved the key in use
-/// ([`KeyState::removable`]). Returns its state after, meaning the key the
-/// environment sets, if it does.
+/// Removes `key` from the keyring if Arko saved the key in use
+/// ([`KeyState::removable`]). Returns the new state, including any
+/// replacement from the environment.
 pub fn remove_key(key: &'static Key) -> Result<KeyState, String> {
     let state = key_state(key);
     match &state.source {
@@ -1510,7 +1510,7 @@ fn cancelled() -> String {
     "setup cancelled".into()
 }
 
-/// Asks for `key`, saves it in the keyring and uses it in this run. Where
+/// Asks for `key`, saves it in the keyring, and uses it in this run. Where
 /// no keyring is reachable, it says to set the key in the environment.
 #[cfg(feature = "tui")]
 fn ask_key(out: &Output, editor: &mut Editor, key: &'static Key) -> Result<(), String> {
@@ -2125,8 +2125,9 @@ mod tests {
         assert_eq!(login.state, LoginState::Ready);
     }
 
-    /// A session reads the `.env` beside Arko's program, after its folder's,
-    /// and keys go to the `.env` of the Arko folder it is given.
+    /// Settings in the working directory's `.env` take precedence over
+    /// those beside the executable. The path to Arko's own `.env` depends
+    /// on the Arko folder passed to the session.
     #[test]
     fn a_env_beside_the_program_is_read() {
         if std::env::var_os(crate::remote::HOST_VARIABLE).is_some() {
@@ -2558,7 +2559,7 @@ mod tests {
     }
 
     /// A key comes from the keyring, and from no `.env` file, a project's,
-    /// the program's or Arko's own. Other settings still come from those.
+    /// the program's, or Arko's own. Other settings still come from those.
     #[test]
     fn a_key_comes_from_the_keyring_and_never_from_a_file() {
         if !unset_here(&[OPENROUTER_KEY, THEME]) {

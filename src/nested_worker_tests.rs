@@ -1,6 +1,6 @@
 // End-to-end tests of workers that start workers, with the mock model. The
 // main agent starts r1 with `nested`, r1 starts r2, and r2's report reaches
-// r1. Also what a stop, a message, a resume and a cut-back do to the tree.
+// r1. Also what a stop, a message, a resume, and a cut-back do to the tree.
 // (Included in `main`'s tests, whose helpers they use.)
 
 use crate::mock_model::{ModelServer, complete, tool_call, tool_calls};
@@ -9,7 +9,7 @@ use crate::mock_model::{ModelServer, complete, tool_call, tool_calls};
 /// body).
 type Seen = Arc<Mutex<Vec<(String, String)>>>;
 
-/// The agent run that sent a request, either `r1`, `r2` or `main`.
+/// The agent run that sent a request, either `r1`, `r2`, or `main`.
 fn sender(body: &str) -> String {
     let marker = "You are agent run ";
     match body.find(marker) {
@@ -522,7 +522,7 @@ async fn only_a_worker_started_to_nest_below_the_depth_is_offered_the_start_tool
     };
 
     // A worker started with no `nested` has `message_agent`,
-    // `wait_for_agents` and `message_user`, and none of the start tools.
+    // `wait_for_agents`, and `message_user`, and none of the start tools.
     let mut plain = Script::new(false);
     plain.r1_start = serde_json::json!({});
     plain.r1_plain = true;
@@ -997,7 +997,7 @@ async fn an_edit_is_refused_while_a_nested_worker_runs() {
 }
 
 /// Quitting while a tree runs counts every worker in it, and the workers
-/// the agent list, the status line and the quit popup read are all of them.
+/// the agent list, the status line, and the quit popup read are all of them.
 #[tokio::test]
 async fn quitting_counts_the_workers_of_the_whole_tree() {
     #[derive(Clone, Default)]

@@ -1,7 +1,7 @@
 //! The transcript holds still on termelon's emulator through a scripted
 //! agent session. Scrolled up, the text at the top stays where it is as
 //! replies stream, results and thinking open elsewhere, "Working…" comes and
-//! goes and the width changes. Following, the end stays on the last row,
+//! goes, and the width changes. Following, the end stays on the last row,
 //! and when it gets shorter every row comes down with it. The screens are the emulator's, so they are what a
 //! terminal shows after the bytes Arko wrote, scrolled regions and all.
 
@@ -472,7 +472,7 @@ fn closed_near_the_end(lines: u64, notches: usize, up: usize) -> Option<Closed> 
     let before = frame(&mut terminal, &mut s.app);
     assert!(s.app.transcript.following());
     let at = |rows: &[String]| rows.iter().position(|row| row.contains(&first));
-    // Open, scroll down and back up.
+    // Open, scroll down, and back up.
     click(&mut s.app, at(&before).unwrap());
     let mut rows = frame(&mut terminal, &mut s.app);
     for _ in 0..notches {

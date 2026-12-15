@@ -333,7 +333,7 @@ impl crate::ui::Printer for Printed {
     }
 }
 
-/// `/skills` has a line for each skill with its name, description and where
+/// `/skills` has a line for each skill with its name, description, and where
 /// it comes from, the descriptions cut to fit the width (counted in
 /// columns, so wide characters take two) and the folders shortened when the
 /// width is narrow, and names the built-in skills left out. The banner
@@ -765,9 +765,9 @@ async fn default_removes_a_row_the_file_has_under_an_alias() {
     harness.crew.as_ref().unwrap().shutdown().await;
 }
 
-/// A row the clients show can be changed and removed by the pattern they
-/// read, also for a model Arko no longer knows; a new row still needs a
-/// model Arko knows or a pattern.
+/// Checks that clients can change or remove an existing pattern even for a
+/// model Arko no longer knows. New entries still need a known model or a
+/// pattern.
 #[tokio::test]
 async fn a_row_for_a_model_arko_no_longer_knows_can_be_changed_and_removed() {
     let temp = tempfile::tempdir().unwrap();
@@ -795,9 +795,9 @@ async fn a_row_for_a_model_arko_no_longer_knows_can_be_changed_and_removed() {
     harness.crew.as_ref().unwrap().shutdown().await;
 }
 
-/// A command goes by the file as it is, not by the session's older copy:
-/// one that another session undid since is made again, and the session
-/// takes the file's choices.
+/// Checks that a command reads the current file rather than a stale session
+/// copy. If another session undid the change, the command reapplies it and
+/// updates the session from disk.
 #[tokio::test]
 async fn a_command_goes_by_the_file_as_another_session_left_it() {
     let temp = tempfile::tempdir().unwrap();

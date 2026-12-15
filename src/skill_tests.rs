@@ -1,6 +1,6 @@
 // End-to-end tests of the skills agents save. The main agent saves one and
 // loads it in the same turn while its prompt cache holds, the next
-// conversation lists it, and `/skills` says who saved it, shows it and
+// conversation lists it, and `/skills` says who saved it, shows it, and
 // removes it. Each follows a path a user takes, with the mock model.
 // (Included in `main`'s tests, whose helpers they use.)
 
@@ -225,7 +225,7 @@ impl Printed {
 }
 
 /// `/skills` says which skill an agent saved and when, the models a skill
-/// is for and one only the main agent gets. `/skills NAME` shows one in
+/// is for, and one only the main agent gets. `/skills NAME` shows one in
 /// full, and `/skills remove NAME` removes only one an agent saved.
 #[tokio::test]
 async fn skills_names_shows_and_removes_what_agents_saved() {

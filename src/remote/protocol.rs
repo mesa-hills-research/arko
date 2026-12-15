@@ -23,7 +23,7 @@ pub use shown_approvals::ShownApprovals;
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Kind {
-    /// The user's message, note, answer or command.
+    /// The user's message, note, answer, or command.
     User,
     /// An agent's text, as it streams.
     Text,
@@ -41,7 +41,7 @@ pub enum Kind {
     /// A result that needs a block under its call, such as a command's
     /// output or a long error.
     Result,
-    /// What Arko says, such as a stop, an error, a retry or a handover.
+    /// What Arko says, such as a stop, an error, a retry, or a handover.
     Notice,
     /// A command's output.
     Output,
@@ -245,9 +245,9 @@ pub enum CallStatus {
 #[cfg_attr(test, serde(deny_unknown_fields))]
 pub struct Act {
     pub kind: ActKind,
-    /// What it works on, such as a file's path from the working directory, a
-    /// folder, a command's first line, an index, a skill, the agent runs a
-    /// message or a wait is for (comma-separated), a job, an MCP tool.
+    /// The target of the call. Examples include a relative file path,
+    /// folder, command's first line, index, skill, job, or MCP tool.
+    /// Messages and waits list the target run IDs separated by commas.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub target: String,
     /// A search's query.
@@ -297,15 +297,14 @@ pub struct Act {
     /// before its words do ([`quiet::WORDS_KEEP_RUNNING`](super::quiet::WORDS_KEEP_RUNNING)).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub job_runs: bool,
-    /// While it runs it can move to the background, as its tool's own mode
-    /// says (a command, a wait for workers, an index build, an MCP call), so
-    /// its line keeps the room of Move to background from the start.
+    /// Whether the tool can move this call to the background. Reserve space
+    /// for Move to background from the start for eligible commands, worker
+    /// waits, index builds, and MCP calls.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub moves: bool,
-    /// What the row's words cut that the reader may need, whole, as one
-    /// muted line over the call's content: a command's whole text with its
-    /// folder, a long search's query, a monitor's settings. Empty when the
-    /// words say it all.
+    /// A muted line above the content with details omitted from the row. It
+    /// can show the full command and folder, a long query, or monitor
+    /// settings. Empty if the row already shows everything.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub detail: String,
     /// For a code run, the calls its code made, as they ran. A reopened
@@ -385,10 +384,10 @@ pub enum ContentKind {
     /// Text that tells less than the row does, muted, such as a tool's
     /// result, a worker's task, why a call failed.
     Muted,
-    /// A file's lines, each its number, a tab and its text.
+    /// A file's lines, each its number, a tab, and its text.
     Lines,
     /// An edit's diff, each line its mark (`-` removed, `+` added, a space
-    /// kept), its number, a tab and its text.
+    /// kept), its number, a tab, and its text.
     Diff,
     /// Code as it was written, every line of it, in its `language` (a code
     /// run's).
@@ -399,7 +398,7 @@ pub enum ContentKind {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ActKind {
-    /// Any other call, worded by the act's `doing`, `done` and `verb`. It
+    /// Any other call, worded by the act's `doing`, `done`, and `verb`. It
     /// never merges.
     #[default]
     Other,
@@ -482,7 +481,7 @@ pub enum WorkerState {
     Finished,
     /// It ended with an error.
     Failed,
-    /// Its lead, the user or Arko's exit stopped it.
+    /// Its lead, the user, or Arko's exit stopped it.
     Stopped,
 }
 
@@ -964,7 +963,7 @@ pub struct SkillUpdate {
     /// parts. Empty when `SKILL.md` is the same.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub diff: String,
-    /// The other files it adds, removes and changes, by their paths.
+    /// The other files it adds, removes, and changes, by their paths.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub added: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1117,7 +1116,7 @@ pub struct RemoveIndexApproval {
     pub embed_cost: Option<f64>,
 }
 
-/// A file an agent writes with `write_file`, `edit_file` or `apply_diff` in
+/// A file an agent writes with `write_file`, `edit_file`, or `apply_diff` in
 /// the `.arko` folder of a general folder, which every session started there
 /// reads.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1326,7 +1325,7 @@ pub fn reject_label(count: usize) -> &'static str {
 
 impl Approval {
     /// What it is, in a word, which is Profile, Skill, Update (of a skill an agent
-    /// saved), Server, Worker or Index.
+    /// saved), Server, Worker, or Index.
     pub fn kind_word(&self) -> &'static str {
         match self {
             Approval::Profile(_) => "Profile",
@@ -1399,11 +1398,13 @@ impl Approval {
         }
     }
 
-    /// What its row says after its scope, meaning a profile's model and effort, a
-    /// skill's description (or what an update changes, "changes SKILL.md
-    /// and 2 more files", led by "loads into every new conversation" for
-    /// one with `auto_load`), a server's command, a worker's prices and the
-    /// day's spend.
+    /// Returns the text after the scope in an approval row. For a profile
+    /// this is the model and effort. For a server it's the command, and for
+    /// a worker it's the prices and daily spend.
+    ///
+    /// A skill shows its description or a summary like “changes SKILL.md
+    /// and 2 more files” for an update. With `auto_load`, the text starts
+    /// with “loads into every new conversation”.
     pub fn summary(&self) -> String {
         match self {
             Approval::Profile(profile) => match &profile.effort {
@@ -1862,8 +1863,8 @@ pub fn thousands(count: u64) -> String {
     out
 }
 
-/// `count` and its noun, such as "0 lines", "1 line" and "3 lines". The
-/// terminal, the page and the apps count things with it.
+/// `count` and its noun, such as "0 lines", "1 line", and "3 lines". The
+/// terminal, the page, and the apps count things with it.
 pub fn plural<N>(count: N, one: &str, many: &str) -> String
 where
     N: Copy + std::fmt::Display + PartialEq + From<u8>,
@@ -1892,7 +1893,7 @@ pub(crate) fn size(bytes: u64) -> String {
     }
 }
 
-/// How long `ms` milliseconds read, such as `45s`, `2m` or `1h 5m`, as the
+/// How long `ms` milliseconds read, such as `45s`, `2m`, or `1h 5m`, as the
 /// terminal and the page say how long a thinking took or a call has run.
 pub fn duration(ms: i64) -> String {
     let seconds = (ms / 1000).max(0);
@@ -1903,10 +1904,10 @@ pub fn duration(ms: i64) -> String {
     }
 }
 
-/// A count of tokens as people read it, in the largest unit that is at least
-/// 1 (`k`, `M` or `B`), with one decimal below 100 and none from there:
-/// `820`, `8.2k`, `940k`, `1M`, `32.8M`, `11.2B`. Every place that shows a
-/// token count uses it.
+/// Formats token counts in the largest applicable unit (`k`, `M`, or `B`).
+/// Shows up to one decimal place below 100 units and none at 100 or more.
+/// All clients use this format. Examples include `820`, `8.2k`, `940k`,
+/// `1M`, `32.8M`, and `11.2B`.
 pub fn tokens(count: u64) -> String {
     const UNITS: [(u128, &str); 3] = [(1_000, "k"), (1_000_000, "M"), (1_000_000_000, "B")];
     if count < 1_000 {
@@ -1945,10 +1946,10 @@ pub const NO_DOLLARS: &str = "—";
 /// price. It is far above any bill, and its cents still fit a whole number.
 const MOST_DOLLARS: f64 = 1e12;
 
-/// Dollars to the cent with thousands marked, such as `$0.00`, `$12.50`,
-/// `$4,007.05`. Every place that shows what something cost uses it. An amount
-/// that is no number, or is a trillion dollars or more, shows as `—`, so it
-/// doesn't read as a bill of nothing or of a made-up sum.
+/// Formats costs to the cent with thousands separators (`$0.00`, `$12.50`,
+/// and `$4,007.05`). Displays `—` instead of a misleading cost for
+/// nonfinite values and amounts of at least a trillion dollars in
+/// magnitude.
 pub fn dollars(amount: f64) -> String {
     if !amount.is_finite() || amount.abs() >= MOST_DOLLARS {
         return NO_DOLLARS.to_string();
@@ -1958,8 +1959,8 @@ pub fn dollars(amount: f64) -> String {
     format!("{sign}${}.{:02}", thousands(cents / 100), cents % 100)
 }
 
-/// Dollars as people write them, such as `$12`, `$3.20`, `$1,200`: whole
-/// dollars without cents. An amount that isn't real is `—`, as in [`dollars`].
+/// Formats amounts as [`dollars`] does but omits zero cents. Examples
+/// include `$12`, `$3.20`, and `$1,200`.
 pub fn money(amount: f64) -> String {
     let text = dollars(amount);
     match text.strip_suffix(".00") {
@@ -2107,7 +2108,7 @@ pub struct SettingsData {
     pub text_replies: bool,
     pub cc_compact: Option<bool>,
     pub tools: Option<ToolsData>,
-    /// `one`, `both` or `off`.
+    /// `one`, `both`, or `off`.
     pub project_instructions: Option<String>,
     #[serde(deserialize_with = "lenient")]
     pub worker_project_instructions: bool,
@@ -2118,9 +2119,9 @@ pub struct SettingsData {
     pub monitor_wakes: Option<String>,
     /// Seconds now, 0 for never, none for always.
     pub monitor_wakes_within: Option<u64>,
-    /// `agent`, `profiles` or `session`.
+    /// `agent`, `profiles`, or `session`.
     pub worker_models: Option<String>,
-    /// `plans`, `ask` or `api`.
+    /// `plans`, `ask`, or `api`.
     pub worker_billing: Option<String>,
     /// Dollars a day, none for no budget.
     pub api_budget: Option<f64>,
@@ -2312,7 +2313,7 @@ pub struct CommandData {
 pub struct LinkData {
     pub url: String,
     pub interface: Option<String>,
-    /// `lan`, `tailscale`, `vpn`, `other` or `loopback`.
+    /// `lan`, `tailscale`, `vpn`, `other`, or `loopback`.
     pub kind: String,
     pub qr_svg: Option<String>,
 }
@@ -2526,7 +2527,7 @@ mod tests {
         assert_eq!(money(999_999_999_999.0), "$999,999,999,999");
     }
 
-    /// Sizes, the tray's heading and a skill's card count one or many.
+    /// Sizes, the tray's heading, and a skill's card count one or many.
     #[test]
     fn sizes_and_skill_cards_count_one_or_many() {
         assert_eq!(size(0), "0 bytes");

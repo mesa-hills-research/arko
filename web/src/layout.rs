@@ -119,7 +119,7 @@ pub fn serious(item: &ItemData) -> bool {
 
 /// Whether an item that changed from `old` to `new` moves the rows of
 /// `view` or their keys, as it does when what [`layout`] and
-/// [`with_working`] read of it changed. A change of its text, outcome or
+/// [`with_working`] read of it changed. A change of its text, outcome, or
 /// images redraws its row in place.
 pub fn moves_rows(old: &ItemData, new: &ItemData, view: View) -> bool {
     old.kind != new.kind
@@ -202,7 +202,7 @@ fn place(view: View, item: &ItemData) -> Place {
     match view {
         View::Full => Place::Row,
         // The worker's own line stands for the call that started it. A call
-        // that is still running, was refused or queued its worker shows.
+        // that is still running, was refused, or queued its worker shows.
         View::Quiet if item.kind == Kind::Call && item.started.is_some() => Place::Hidden,
         View::Quiet => Place::Row,
         View::Messages if shown_in_messages(item) => Place::Row,
@@ -321,7 +321,7 @@ pub fn layout_sealed(
         // The agent's own items follow the view. In every view, a worker of
         // the agent shows as its reports and its messages to it, its lead,
         // each a row that opens to its words. Its text, its calls, its
-        // conversation with the user and its workers are its own view's.
+        // conversation with the user, and its workers are its own view's.
         if item.agent != viewed {
             turn_shown = true;
             rows.push(Row::Status(item.id));
@@ -503,10 +503,9 @@ enum Busy {
     Done,
 }
 
-/// Whether the question card `item` says that its agent waits on the
-/// user: one of its questions is open and waited on. The card comes with
-/// its questions and changes with them, so it says so as it comes, before
-/// the status does.
+/// Checks whether the agent is waiting for an answer to an open question on
+/// `item`. The card includes its questions and updates with them, so it can
+/// show the wait before the status does.
 fn waits_on_user(item: &ItemData) -> bool {
     item.kind == Kind::Question
         && item.questions.as_ref().is_some_and(|questions| {
@@ -536,7 +535,7 @@ fn busy(items: &[ItemData], agent: &str, since: i64) -> Busy {
                 after_call = true;
                 continue;
             }
-            // Arko's lines, a command's output and the workers' places.
+            // Arko's lines, a command's output, and the workers' places.
             Kind::Notice | Kind::Output | Kind::WorkerLine => continue,
             // What the user typed beside the agent's work.
             Kind::User if matches!(item.delivery, Some(Delivery::Command | Delivery::Queued)) => {
@@ -611,11 +610,11 @@ fn under_way(store: &Store, status: &StatusData, worker: Option<&str>) -> Option
     }
 }
 
-/// Whether the main agent waits on the user's answer, as the status says.
-/// The card it names says so too, and the card goes first: one whose
-/// questions no longer wait, or one a turn the user started came after,
-/// was settled or left before the status followed. Without the card or its
-/// questions (trimmed, or from an older Arko), the status says.
+/// Checks whether the main agent is waiting for an answer. If the status
+/// names a question, prefer the card's newer information. A card with no
+/// waiting questions or a later user turn means the wait has ended. Fall
+/// back to the status if the card or its questions are missing (trimmed
+/// history or an older Arko).
 fn asks(store: &Store, status: &StatusData) -> bool {
     let Some(question) = &status.question else {
         return false;
@@ -703,10 +702,9 @@ fn call_stands(rows: &[Row], id: u64) -> Stands {
     let Some(at) = rows.iter().rposition(holds) else {
         return Stands::Unshown;
     };
-    // (The agent's other calls, side by side with it, and their results are
-    // its own work below it. A note waiting at the end came below it, as it
-    // did for its Quiet row, so the Working row stands under the note from
-    // the start, and the note keeps its place as the call ends.)
+    // Parallel calls and results are part of the agent's work. A pending
+    // note comes after that work. Place the Working row below the note
+    // immediately so the note won't move when the call finishes.
     let came = rows[at + 1..].iter().any(|row| {
         !matches!(
             row,
@@ -789,7 +787,7 @@ pub struct Gaps {
     pub above: Step,
     /// When the row before it is open.
     pub above_open: Step,
-    /// On the last row: closed, and open.
+    /// Spacing below the last row when closed and open.
     pub below: Option<(Step, Step)>,
 }
 
@@ -863,7 +861,7 @@ pub fn rail_gaps(members: &[Row]) -> HashMap<String, Gaps> {
 }
 
 /// Whether `item` is one thing to read. A call's results and a command's
-/// output belong to what they follow. The end of a turn, a new conversation
+/// output belong to what they follow. The end of a turn, a new conversation,
 /// and a worker's place are marks, and a notice counts only when it opens a
 /// turn Arko started. The tests read what a view shows by it.
 #[cfg(test)]
@@ -972,8 +970,8 @@ mod tests {
     }
 
     /// Quiet leaves out the call that started a worker, whose own line
-    /// stands for it. A call still running, refused or queued shows, and
-    /// Full, Messages and the worker's own view keep every call.
+    /// stands for it. A call still running, refused, or queued shows, and
+    /// Full, Messages, and the worker's own view keep every call.
     #[test]
     fn quiet_leaves_out_a_call_that_started_its_worker() {
         let start = |id: u64, status: CallStatus, started: Option<&str>| ItemData {
@@ -987,7 +985,7 @@ mod tests {
             item(1, Kind::User, MAIN, "go"),
             start(2, CallStatus::Ok, Some("r1")),
             item(3, Kind::WorkerLine, MAIN, "r1"),
-            // Queued, refused and still waiting for the billing answer.
+            // Queued, refused, and still waiting for the billing answer.
             start(4, CallStatus::Ok, None),
             start(5, CallStatus::Failed, None),
             start(6, CallStatus::Running, None),
@@ -1031,7 +1029,7 @@ mod tests {
     /// A worker's own view is the selected view over its own items, as the
     /// main view is over the main agent's, with Full everything, Quiet without
     /// the call that started a worker, Messages its text, messages,
-    /// replies and what the user wrote to it, with its calls counted as one
+    /// replies, and what the user wrote to it, with its calls counted as one
     /// line a turn.
     #[test]
     fn a_workers_own_view_follows_the_selected_view() {
@@ -1334,10 +1332,10 @@ mod tests {
         );
     }
 
-    /// What the card doesn't stop: the work after a question the agent
-    /// doesn't wait on, a worker's work beside the main agent's card, and a
-    /// turn the user started after the card, also while a late status still
-    /// names it.
+    /// Checks that a question card leaves other work visible. Include work
+    /// after a question that doesn’t wait, worker activity alongside the
+    /// main agent’s card, and a later user turn while a delayed status
+    /// still names the card.
     #[test]
     fn a_card_stops_only_its_own_agents_wait() {
         let mut store = Store::default();
@@ -2081,7 +2079,7 @@ mod tests {
     }
 
     /// A worker's report is a row of every main view, and counts there.
-    /// Its text, its calls and the messages it got count in its own view.
+    /// Its text, its calls, and the messages it got count in its own view.
     #[test]
     fn a_workers_report_counts_in_the_main_views() {
         let items = vec![
@@ -2177,7 +2175,7 @@ mod tests {
         items.extend(call_with_results(3, MAIN));
         items.extend(call_with_results(6, MAIN));
         items.push(opening(9, "Monitor alerted · cargo test"));
-        // Thinking, a result and an info notice are out of Messages.
+        // Thinking, a result, and an info notice are out of Messages.
         assert_eq!(says(&items, View::Messages, None, 2), "1 new");
         assert_eq!(says(&items, View::Full, None, 2), "3 new");
         items.push(item(10, Kind::Reply, MAIN, "done"));
@@ -2322,8 +2320,9 @@ mod tests {
         }
     }
 
-    /// A failure ends its Quiet row, as the terminal's: the command after
-    /// it starts a row of its own, and one called with it stays in its row.
+    /// Checks that a failure ends a Quiet row as in the terminal. A
+    /// concurrent command stays in the row, but the next command starts
+    /// another.
     #[test]
     fn a_failure_ends_its_quiet_row() {
         use crate::protocol::{Act, ActKind};
@@ -2368,8 +2367,8 @@ mod tests {
         );
     }
 
-    /// A Quiet row of one call that the reader opened keeps its form, as
-    /// the terminal's: the next read starts a row of its own.
+    /// Checks that opening a single-call Quiet row prevents later reads
+    /// from joining it, as in the terminal.
     #[test]
     fn an_opened_quiet_row_of_one_call_keeps_its_form() {
         use crate::protocol::{Act, ActKind};

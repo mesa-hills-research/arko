@@ -103,7 +103,7 @@ pub struct Page {
     pub feeds: RwSignal<u64>,
     /// The parts of the status that rows show, which change less often
     /// than the status does, namely the calls that can move to the background,
-    /// the background jobs running, the usual models and the app's name.
+    /// the background jobs running, the usual models, and the app's name.
     pub movable: Memo<Vec<u64>>,
     pub running_jobs: Memo<Vec<String>>,
     pub models: Memo<ModelsData>,
@@ -1187,7 +1187,7 @@ pub(crate) struct Reset {
 
 /// The page takes a `reset`, come at `now`, and updates the store, the cells, the
 /// status, and what the views follow. Returns whether it's of another feed
-/// than the page had (Arko started again), whose items, questions and
+/// than the page had (Arko started again), whose items, questions, and
 /// places the page let go of. Asking for the new feed's commands is the
 /// caller's.
 pub(crate) fn take_reset(page: Page, reset: Reset, now: f64) -> bool {
@@ -1601,7 +1601,7 @@ pub(crate) mod tests {
     }
 
     /// A call the page lets go of at its cap takes with it what the page
-    /// kept for its rows, what was opened of it and its content's trigger.
+    /// kept for its rows, what was opened of it, and its content's trigger.
     #[test]
     fn a_trimmed_call_leaves_nothing_behind() {
         let owner = Owner::new();
@@ -1682,7 +1682,7 @@ pub(crate) mod tests {
     /// The same feed again keeps what the page has of its questions and its
     /// reader's place. Another feed's start lets go of them, opens at the
     /// latest, asks for its commands again, and moves `feeds`, which the
-    /// approval tray, the Continue question and the settings follow.
+    /// approval tray, the Continue question, and the settings follow.
     #[test]
     fn a_new_feed_lets_go_of_the_last_ones_questions_and_places() {
         let owner = Owner::new();

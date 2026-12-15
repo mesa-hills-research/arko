@@ -1,7 +1,7 @@
-//! The skills built into Arko, general advice on writing, interfaces and
+//! The skills built into Arko, general advice on writing, interfaces, and
 //! choosing workers, held in the program so no file is needed. They are listed with the skills of the
 //! skill folders, a skill of the same name in those folders replaces one, and
-//! `ARKO_BUILTIN_SKILLS`, `ARKO_BUILTIN_SKILLS_OFF`, their flags and
+//! `ARKO_BUILTIN_SKILLS`, `ARKO_BUILTIN_SKILLS_OFF`, their flags, and
 //! `/builtin-skills` leave them out (see `BuiltinSkills`). An app reads their
 //! names with [`names`].
 //!
@@ -23,10 +23,10 @@ pub(crate) struct Builtin {
     /// instructions. It never says `auto_load`, since how the skill loads is
     /// chosen per agent (`SkillsConfig::embedded_auto_load`).
     pub text: &'static str,
-    /// It loads automatically where the user hasn't chosen
-    /// ([`crate::skill_load`]): its text is in the agents' instructions, which
-    /// costs its tokens in every conversation. Else the agents load it with
-    /// `load_skill` when a task calls for it, and see only its description.
+    /// Whether the skill loads automatically by default
+    /// ([`crate::skill_load`]). Automatic loading includes the full
+    /// instructions in every conversation at a cost in tokens. Otherwise
+    /// agents see only the description and call `load_skill` when needed.
     pub pre_loaded: bool,
 }
 
@@ -160,7 +160,7 @@ fn usage() -> String {
 }
 
 impl Harness {
-    /// `/builtin-skills`, typed at the prompt, sent from the page or chosen
+    /// `/builtin-skills`, typed at the prompt, sent from the page, or chosen
     /// in the settings, it says which built-in skills the agents get, or with
     /// `on` or `off` (all of them) or a name and `on` or `off` (one) changes
     /// that. Before the conversation starts the agents are built again.
@@ -259,11 +259,11 @@ impl Harness {
         self.start_new_workers();
     }
 
+    /// Sets how `name` loads for all models or just those matching `model`.
     /// `/builtin-skills NAME auto|on-demand [MODEL]` and `NAME default
-    /// [MODEL]`: how the built-in skill `name` loads, on every model or on
-    /// the models `model` names, kept in `builtin-skills.json` for every
-    /// session. Before the conversation starts the agents are built again,
-    /// and after it the runs that start from now on get the change.
+    /// [MODEL]` save the choice in `builtin-skills.json` for all sessions.
+    /// Before a conversation starts, Arko rebuilds the agents. Afterward,
+    /// only new runs see the change.
     fn skill_load_request(
         &mut self,
         name: &str,
@@ -274,8 +274,8 @@ impl Harness {
             "default" => None,
             word => Some(crate::skill_load::Load::from_word(word).ok_or_else(usage)?),
         };
-        // A model Arko knows, or a pattern; a row the file has already is
-        // taken as it is, also for a model Arko no longer knows.
+        // Existing patterns remain valid even if Arko no longer recognizes
+        // the model. New entries need a known model or a pattern.
         let known = model.map(crate::skill_load::pattern_for);
         let pattern = match &known {
             Some(Ok(pattern)) => Some(pattern.clone()),
@@ -467,7 +467,7 @@ mod tests {
     }
 
     /// The texts teach plain prose, and are written in it. Their examples
-    /// of what to avoid sit in quotes, in tables and in code.
+    /// of what to avoid sit in quotes, in tables, and in code.
     #[test]
     fn the_texts_follow_their_own_rules() {
         for skill in &BUILTIN {
@@ -481,7 +481,7 @@ mod tests {
                     assert!(!line.ends_with(':'), "{}: {line}", skill.name);
                 }
             }
-            // It is general advice, with no one person, project or date.
+            // It is general advice, with no one person, project, or date.
             for word in ["owner", "Arko", "arko_", "mhr_"] {
                 assert!(!skill.text.contains(word), "{} has {word}", skill.name);
             }

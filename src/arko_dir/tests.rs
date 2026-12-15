@@ -186,7 +186,7 @@ fn a_file_named_arko_is_refused() {
 }
 
 /// A `.arko` that is a link, or a folder in it that is one, is refused with
-/// the reason, so no write (a skill, `mcp.json`, a profile or the
+/// the reason, so no write (a skill, `mcp.json`, a profile, or the
 /// `.gitignore`) goes where it leads, and the switch leaves it alone.
 #[cfg(unix)]
 #[test]

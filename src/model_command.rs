@@ -209,7 +209,7 @@ impl Harness {
         ))
     }
 
-    /// `/text-replies`, typed at the prompt, sent from the page or chosen
+    /// `/text-replies`, typed at the prompt, sent from the page, or chosen
     /// in the settings, says how the main agent ends its turns, and with
     /// `on` or `off` changes it before the conversation starts (the agents
     /// are built again). Once it has started, the main agent keeps it for
@@ -259,7 +259,7 @@ impl Harness {
         Ok(format!("Text replies are {state}, so {mode}."))
     }
 
-    /// `/cc-compact`, typed at the prompt, sent from the page or chosen in
+    /// `/cc-compact`, typed at the prompt, sent from the page, or chosen in
     /// the settings, says what the agents on `cc:` models do at the handover
     /// size, and with `on` (compact) or `off` (hand over) changes that
     /// before the conversation starts (the agents are built again). Once it
@@ -535,7 +535,7 @@ impl Harness {
     }
 
     /// The agents' configurations for `settings`, as the session builds
-    /// them at its start (with its MCP servers, skills and indexes).
+    /// them at its start (with its MCP servers, skills, and indexes).
     pub(crate) fn agent_configs(
         &self,
         settings: &Settings,
@@ -575,7 +575,7 @@ impl Harness {
 
     /// Builds the agents again on `settings`, before the conversation
     /// starts, meaning their configurations, the workflow, the main agent's handover
-    /// size and new workers' model. The session and the next session's
+    /// size, and new workers' model. The session and the next session's
     /// default keep them.
     pub(crate) fn rebuild_agents(&mut self, settings: Settings) -> Result<(), String> {
         let setup = self.providers.clone();

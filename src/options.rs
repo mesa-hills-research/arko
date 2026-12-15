@@ -22,12 +22,13 @@ pub enum SessionChoice {
     ContinueLatest,
 }
 
-/// What a session opens with. A resumed session keeps its models and the
-/// settings it was started with. The options it can change as it resumes
-/// are the project instructions, when commands move to the background, how
-/// long monitors' warnings wake the agent (`monitor_wakes`), outside
-/// access, the handover size, the built-in skills (for the conversations
-/// that start after) and the MCP config files.
+/// Settings for opening a session. A resumed session keeps its original
+/// models and settings with these exceptions:
+///
+/// - Project instructions, outside access, and the handover size
+/// - When commands move to the background and how long monitor warnings
+///   wake the agent (`monitor_wakes`)
+/// - Built-in skills for new conversations and MCP config files
 #[derive(Debug, Clone)]
 pub struct Options {
     /// Arko's folder, by default `ARKO_HOME`, else `arko` in the data
@@ -94,11 +95,11 @@ pub struct Options {
     /// `ARKO_BUILTIN_SKILLS` says (on unless it is 0). With `Some(false)`
     /// they get none. A resumed session takes it for its new conversations.
     pub builtin_skills: Option<bool>,
-    /// The built-in skills to leave out, by name (`prose`, `ui-taste`, see
-    /// [`builtin_skills::names`](crate::builtin_skills::names)),
-    /// by default as `ARKO_BUILTIN_SKILLS_OFF` says. A name that isn't a
-    /// built-in skill is skipped with a warning. A resumed session takes it
-    /// for its new conversations.
+    /// Names of built-in skills to omit. Defaults to
+    /// `ARKO_BUILTIN_SKILLS_OFF`. See
+    /// [`builtin_skills::names`](crate::builtin_skills::names) for valid
+    /// names like `prose` and `ui-taste`. Arko warns and skips unknown
+    /// names. On resume this applies to new conversations.
     pub builtin_skills_off: Option<Vec<String>>,
     /// The project instructions, by default a new session's default, or a
     /// resumed session's own.
@@ -135,12 +136,14 @@ pub struct Options {
     pub shell: Option<WindowsShell>,
     /// MCP config files besides the project's and Arko's.
     pub mcp_config: Vec<PathBuf>,
-    /// A file of `mcp_config` that can't be read keeps the session from
-    /// opening (`--mcp-config`, given for one run). Without it (an app's
-    /// files, kept as a setting) its servers aren't started, and a note says
-    /// why. In an app's session the transcript gets every MCP note as a
-    /// warning as the session opens, such as a server left out of a file,
-    /// or a project's servers that wait for the user's answer.
+    /// Whether an unreadable `mcp_config` file prevents the session from
+    /// opening. Use `true` for a one-time `--mcp-config` file. For saved
+    /// app settings, `false` lets the session open without that file's
+    /// servers and explains why in a note.
+    ///
+    /// When an app opens a session, all MCP notes appear as transcript
+    /// warnings. Examples include a skipped server entry and project
+    /// servers awaiting approval.
     pub mcp_config_required: bool,
     /// Serve the web page from the start, there.
     pub remote: Option<remote::Bind>,

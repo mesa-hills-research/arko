@@ -1,15 +1,16 @@
-//! Gives each build an ID from what it was built from (`ARKO_BUILD_ID`), and
-//! writes the build's details to `build.json` in `OUT_DIR` for
-//! `src/build_info.rs`.
+//! Sets `ARKO_BUILD_ID` and writes `build.json` in `OUT_DIR` for
+//! `src/build_info.rs`. The ID combines the package version with the first
+//! 12 hex digits of a SHA-256 hash. The hash covers:
 //!
-//! The ID is the package version with the first 12 hex digits of a SHA-256
-//! over the version, profile, target and features, every file in `src/` and
-//! `themes/`, `Cargo.toml`, `build.rs`, the `Cargo.lock` the build uses, and
-//! the sources of each dependency built from a local path. Two builds share
-//! an ID only when they were built from the same files, committed or not. The
-//! version gets `-dev` when Git shows uncommitted changes to those files or a
-//! dependency comes from a local path, so `0.24.0-dev+7b2e109f4c3a` is a
-//! build from a work in progress and `0.24.0+a4f8c91d2e0b` one from a commit.
+//! - Version, profile, target, and features
+//! - Every file under `src/` and `themes/`
+//! - `Cargo.toml`, `build.rs`, and the `Cargo.lock` used for this build
+//! - Sources of dependencies built from local paths
+//!
+//! Uncommitted changes count toward the hash. If Git reports changes to
+//! these files or a dependency uses a local path, the version gets a `-dev`
+//! suffix (`0.24.0-dev+7b2e109f4c3a` instead of `0.24.0+a4f8c91d2e0b` for a
+//! clean checkout).
 
 // What clippy.toml disallows is denied only in the full screen (src/tui).
 #![allow(clippy::disallowed_methods, clippy::disallowed_macros)]
@@ -320,7 +321,7 @@ struct Package {
     version: String,
     /// `None` for a package built from a local path.
     source: Option<String>,
-    /// Each as the lock gives it, `name`, `name version` or
+    /// Each as the lock gives it, `name`, `name version`, or
     /// `name version (source)`.
     dependencies: Vec<String>,
 }
@@ -679,7 +680,7 @@ fn git_json(git: Option<&GitState>) -> String {
 /// The commit `dir` is checked out at and whether `paths` (relative to it)
 /// have uncommitted changes, untracked files included, or `None` outside a
 /// Git checkout that tracks `dir`'s `Cargo.toml` (a packaged crate, a copy
-/// without `.git`). Watches the files that change on a commit, checkout or
+/// without `.git`). Watches the files that change on a commit, checkout, or
 /// index update, so the next build sees it.
 fn git_state(dir: &Path, paths: &[&str], watched: &mut BTreeSet<PathBuf>) -> Option<GitState> {
     let git = |args: &[&str]| -> Option<String> {

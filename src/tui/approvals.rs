@@ -1,13 +1,16 @@
-//! The approval tray, with the requests that wait for the user's approval (see
-//! [`crate::approvals`]), docked above the status line, a row each.
+//! Each pending approval ([`crate::approvals`]) gets a row in the tray
+//! above the status line. Alt+A toggles focus between the tray and message
+//! box. Esc returns focus to the box.
 //!
-//! Alt+A gives the tray the keys and takes them back, and Esc gives them back
-//! to the message box. While it has them, ↑↓ move between the rows, Space
-//! selects one (all start selected), A selects all or none, V opens a row's
-//! details, O turns its option on, Enter approves those selected and rejects
-//! the others, and R rejects them all. M flips Include message. It starts
-//! off for text begun before the newest request. When on, the words go with
-//! the answer and the box empties.
+//! - ↑ and ↓ move between requests. V opens details and O enables the row's
+//!   option.
+//! - All requests start selected. Space toggles the current row. A selects
+//!   all or none.
+//! - Enter approves the selection and rejects the rest. R rejects
+//!   everything.
+//! - M toggles Include message. It starts off for text begun before the
+//!   newest request. When enabled, submitting the answer sends the text and
+//!   clears the box.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};

@@ -1,6 +1,6 @@
 //! What the user sends, read the same way whatever the session is doing, whether a
 //! line typed at the prompt, an app's message or answer, or the web page's.
-//! An idle session, a turn and the old model's report for a switch read it
+//! An idle session, a turn, and the old model's report for a switch read it
 //! with [`Harness::read_sent`], check it once with [`Harness::admit`] before
 //! anything happens, and run a command with [`Harness::run_command`].
 //!
@@ -295,7 +295,7 @@ impl Harness {
 
     /// Checks what the user sent before anything of it happens, and says
     /// why when it can't go, such as an app's images the model can't take, a
-    /// command the web page can't run or one that doesn't exist, images
+    /// command the web page can't run, or one that doesn't exist, images
     /// with a message to a worker, a message while the old model writes its
     /// report, and answers too long to send. An app's images are attached
     /// for its message, and a command drops them.

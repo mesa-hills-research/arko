@@ -1778,7 +1778,7 @@ async fn a_monitors_warning_wakes_the_agent_before_its_cache_expires() {
 }
 
 /// `/monitor-wakes` says how long a monitor's warning wakes the agent after
-/// your last message, sets it (or auto, always or off), keeps it in the
+/// your last message, sets it (or auto, always, or off), keeps it in the
 /// session. The monitors follow at once and both transcripts show the result.
 #[tokio::test]
 async fn the_monitor_wakes_command_sets_and_keeps() {
@@ -1935,7 +1935,7 @@ async fn jobs_lists_a_long_or_broken_pattern_on_one_line() {
     managers.shutdown().await;
 }
 
-/// `/jobs` lists a monitor with what it watches, its alerts and when it
+/// `/jobs` lists a monitor with what it watches, its alerts, and when it
 /// ends, and `/jobs stop N` stops it for the user.
 #[cfg(unix)]
 #[tokio::test]
@@ -2145,7 +2145,7 @@ async fn every_offered_tool_moves_as_the_runtime_offers_it() {
     let (main_tools, worker_tools) = (offered(false), offered(true));
     // Each way the session gives a tool gave one (the shell's, the
     // terminals', the monitors', the index's, `run_code`, `mcp`, Arko's own,
-    // the workers' tools, the framework's and its skills').
+    // the workers' tools, the framework's, and its skills').
     for name in [
         SHELL_TOOL,
         "terminal_start",
@@ -2202,7 +2202,7 @@ async fn every_offered_tool_moves_as_the_runtime_offers_it() {
     managers.shutdown().await;
 }
 
-/// `/jobs` lists timed, session and standing monitors with their lifetime and
+/// `/jobs` lists timed, session, and standing monitors with their lifetime and
 /// paused/active state without a bogus countdown for session or standing ones,
 /// `monitor_minutes_left` returns `None` for non-expiring monitors, and
 /// `/jobs stop N` stops a standing monitor even while paused.

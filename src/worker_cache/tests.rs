@@ -118,7 +118,7 @@ fn continuing_asks_only_after_the_cache_expired_and_past_the_threshold() {
     );
 }
 
-/// The warning, the agent's refusal and the line `list_agents` shows.
+/// The warning, the agent's refusal, and the line `list_agents` shows.
 #[test]
 fn the_words_say_when_it_expired_and_what_continuing_costs() {
     let cc = of(
@@ -242,7 +242,7 @@ fn a_message_line_gives_its_worker_and_text() {
     }
 }
 
-/// How long ago a cache expired counts its minutes, hours or days one or
+/// How long ago a cache expired counts its minutes, hours, or days one or
 /// many.
 #[test]
 fn ago_counts_one_or_many() {

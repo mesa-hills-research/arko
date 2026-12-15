@@ -1,6 +1,5 @@
-// Sessions started in a general folder, with the mock model: the agents'
-// writes into its `.arko` wait in the approval tray, from a call and from
-// code. (Included in `harness`'s tests, whose helpers they use.)
+// In a general folder, the mock agent's writes under `.arko` wait for
+// approval in the tray. Test direct calls and calls from code.
 
 use crate::mock_model::{ModelServer, complete, tool_call};
 

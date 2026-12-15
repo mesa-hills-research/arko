@@ -1,10 +1,12 @@
-//! The ChatGPT logins in a session. The model client signs in with all of
-//! them, in order, as ChatGPT accounts. Requests go to the first, and move on
-//! to the next at once when one reaches its usage limit, then come back when
-//! it is usable again. A login that is changed while Arko runs (`/chatgpt`, an
-//! app, another session of the folder) or whose file `codex login` writes
-//! again with another account is used from the next request, by the main
-//! agent and the workers.
+//! The model client signs in to all configured ChatGPT accounts in order.
+//! It uses the first login until it reaches its usage limit, then
+//! immediately tries the next. It returns to the earlier account once it's
+//! usable again.
+//!
+//! Changes made through `/chatgpt`, an app, or another session in the same
+//! Arko folder take effect on the next request for both the main agent and
+//! workers. The same applies when `codex login` replaces a login file with
+//! another account.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -325,7 +327,7 @@ pub(crate) enum Unused {
 
 impl crate::Harness {
     /// `/chatgpt`, typed in the terminal or sent from the page, lists the
-    /// ChatGPT logins, and adds, removes and orders them (at the terminal).
+    /// ChatGPT logins, and adds, removes, and orders them (at the terminal).
     pub(crate) fn chatgpt_command(&mut self, argument: &str, source: Source) {
         let (word, rest) = argument
             .split_once(char::is_whitespace)
@@ -716,7 +718,7 @@ mod tests {
         assert_eq!(set_aside_note(0), "");
     }
 
-    /// Logins added, ordered and removed during a session, here or in
+    /// Logins added, ordered, and removed during a session, here or in
     /// another session, serve the next request.
     #[tokio::test]
     async fn logins_changed_during_a_session_reach_the_next_request() {

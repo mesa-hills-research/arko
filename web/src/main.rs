@@ -99,9 +99,9 @@ fn App() -> impl IntoView {
     listen(page);
     copy::listen_for_code_copies();
     questions::follow();
-    // The lock screen hides the page's views rather than take them away, so
-    // what they hold (a message on its way, the box's text) goes on through
-    // a lock, and nothing that outlasts the lock reads a view that went.
+    // Hide views on lock instead of unmounting them. This preserves drafts
+    // and pending sends and keeps the views available to tasks that outlive
+    // the lock.
     Effect::new(move |_| {
         let locked = page.locked.get().is_some();
         if let Some(body) = document().body() {

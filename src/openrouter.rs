@@ -323,7 +323,7 @@ impl Control {
 // ----- the settings -----
 
 /// The routing settings, as `openrouter.json` holds them. A file written by
-/// hand may hold more than the seven choices (`max_price`, `allow_fallbacks`
+/// hand may hold more than the seven choices (`max_price`, `allow_fallbacks`,
 /// and the rest of OpenRouter's `provider` object), and Arko keeps it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
@@ -342,7 +342,7 @@ pub struct Settings {
 /// A model picked, with what OpenRouter said of it then, so that the models
 /// picked show their details and size a handover without the list of models.
 /// The file holds a slug alone or an object with `slug`, `label`, `context`,
-/// `input_price` and `output_price`.
+/// `input_price`, and `output_price`.
 #[derive(Debug, Clone, PartialEq)]
 struct Recent {
     slug: String,
@@ -522,14 +522,14 @@ impl Settings {
         })
     }
 
-    /// Changes the settings in Arko's folder `root`, as the file has them
-    /// now, and returns what is saved. `change` edits the settings read
-    /// under a lock that every change to the file takes, the models picked
-    /// and the other Arko processes' too, so two changes made at once both
-    /// stay, and what `change` doesn't touch stays as it is. The sessions
-    /// open in this process use the new settings from their next request,
-    /// and have them installed when this returns. A file that can't be read
-    /// is an error, and nothing is written.
+    /// Applies `change` to the current settings in `root` and returns the
+    /// saved settings. All writers, including model pickers and other Arko
+    /// processes, take the same lock before reading and writing. This
+    /// preserves unrelated edits. If the read fails, returns an error
+    /// without writing.
+    ///
+    /// Before this returns, open sessions in this process receive the new
+    /// settings for use on their next request.
     pub fn update(root: &Path, change: impl FnOnce(&mut Settings)) -> Result<Settings, String> {
         Self::edit(root, 0, change).map(|(settings, ())| settings)
     }
@@ -851,7 +851,7 @@ fn zone_of(key: &Key, slug: &str) -> Option<Zone> {
 /// The settings last read or saved for each Arko folder.
 static CACHE: LazyLock<Mutex<HashMap<PathBuf, Settings>>> = LazyLock::new(Mutex::default);
 
-/// The folder as the locks, the settings kept and the sessions know it (a
+/// The folder as the locks, the settings kept, and the sessions know it (a
 /// trailing slash or a `.` is no other folder).
 fn folder(root: &Path) -> PathBuf {
     root.components().collect()
@@ -1354,7 +1354,7 @@ pub struct Listed {
     /// OpenRouter says.
     pub input_price: Option<f64>,
     pub output_price: Option<f64>,
-    /// The regional address its requests go to (with a US, EU or US or EU
+    /// The regional address its requests go to (with a US, EU, or US or EU
     /// region), none with any region.
     pub zone: Option<Zone>,
 }
@@ -1424,7 +1424,7 @@ fn tokens(count: u64) -> String {
     crate::remote::protocol::tokens(count)
 }
 
-/// `$0.60`, `$15.00` and `$0.075` are prices in dollars with at least cents.
+/// `$0.60`, `$15.00`, and `$0.075` are prices in dollars with at least cents.
 fn price(dollars: f64) -> String {
     let mut text = format!("{dollars:.4}");
     while text.ends_with('0')
@@ -2076,7 +2076,7 @@ mod tests {
     }
 
     /// A local server standing in for OpenRouter. A route is a path prefix,
-    /// the status and the body (gzipped when it says so).
+    /// the status, and the body (gzipped when it says so).
     struct Server {
         url: String,
         heads: Arc<Mutex<Vec<String>>>,

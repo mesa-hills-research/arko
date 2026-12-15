@@ -15,7 +15,7 @@ use super::{HEAP_BYTES, STACK_BYTES, THREAD_STACK_BYTES};
 const MB: u64 = 1024 * 1024;
 
 /// An echo host on a thread of its own. `echo` answers with its arguments,
-/// `slow` the same after 300 ms, `fail` fails and `refuse` is refused.
+/// `slow` the same after 300 ms, `fail` fails, and `refuse` is refused.
 struct Echo {
     calls: mpsc::Sender<Call>,
     answers: mpsc::Receiver<Answer>,

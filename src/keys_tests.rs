@@ -197,7 +197,7 @@ fn write_login(path: &std::path::Path, account: &str) {
 }
 
 /// `/chatgpt` lists the ChatGPT logins (their folders only on the page),
-/// and adds, orders and removes them at the terminal only.
+/// and adds, orders, and removes them at the terminal only.
 #[tokio::test]
 async fn chatgpt_logins_are_listed_everywhere_and_changed_only_at_the_terminal() {
     let server = ModelServer::start(Arc::new(|_, _| Box::pin(async { complete("m", "Done.") }))).await;

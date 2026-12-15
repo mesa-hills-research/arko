@@ -750,7 +750,7 @@ mod tests {
     /// A change made by the menu goes into the settings as the file has them
     /// when it runs. One made by another session just before stays, and the
     /// menu's choice goes on from the one then. (The menu once read the file,
-    /// changed one choice and saved all of the routing.)
+    /// changed one choice, and saved all of the routing.)
     #[test]
     fn a_change_from_the_menu_keeps_what_another_session_changed_meanwhile() {
         let root = tempfile::tempdir().unwrap();

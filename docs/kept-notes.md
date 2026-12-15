@@ -1,32 +1,34 @@
 # Kept notes
 
-The main agent can keep notes during a session, such as "tear the staging server down when the last
-build is done". A handover or a Claude Code compaction can lose what the agent was told, so its notes come
-back on their own. They sit in the session's folder (`kept-notes.json`), so a resumed session has
-them.
+The main agent can keep notes during a session, for example "tear the staging server down when
+the last build is done". A handover or Claude Code compaction can lose what the agent was told,
+so Arko restores the notes automatically. Arko saves them in `kept-notes.json` in the session
+folder and restores them when you resume.
 
-The agent keeps a note with `keep_note` and removes one with `forget_note`. `keep_note` with
-`replaces` (a note's number) updates that note in place, so a running status stays one note. Each
-note is for the main agent, for chosen workers by ID (`r1`), or for every worker. The main agent's
-own list holds every note, so a note for workers is also its own, and an audience such as `lead, r1`
-is the same as `r1`.
+The agent adds a note with `keep_note` and removes it with `forget_note`. To update a note in
+place, it passes the note number as `replaces` to `keep_note`. This keeps a running status in a
+single note.
+
+A note can go to the main agent, specific workers by ID (`r1`) or every worker. The main agent
+sees all notes, so `lead, r1` and `r1` have the same effect.
 
 | Agent | Gets its notes |
 |---|---|
 | Main agent | In the first message of each conversation, and again after a handover, after a compaction and when the session goes back to a conversation (`/resume N`, `arko -c`) |
 | Worker | In its first message, as they are kept while it runs, and again after its own handover or compaction |
 
-The notes hold 16 KB in all, and a replaced note counts at its new size. A note that would pass that
-is refused with each note's number, size and age, so the agent can replace or forget one. A list
-longer than an agent can take in at once while it works reaches it in parts, one after another, and
-a long note goes on from one part into the next.
+Notes can total up to 16 KB. A replacement counts at its new size. If a note would exceed the
+limit, Arko rejects it and lists the number, size, and age of each note so the agent can replace
+or remove one. Arko delivers long lists in successive parts if a working agent can't receive
+them all at once. A long note may span several parts.
 
-`/notes` lists the notes, and `/notes remove N` removes one. The main agent and the running workers
-the note was for are told in one line. An agent that already read the note keeps what it read until
-its next handover or compaction, which brings the current list. A note the main agent forgets is
-announced to the workers the same way. When it replaces a note, the running workers it was or is
-for get their list again.
+`/notes` lists the notes. `/notes remove N` deletes one and sends a one-line notice to the main
+agent and the running workers it addressed. Agents that already read it retain the text until
+their next handover or compaction, when they receive the current list.
 
-An app reads and changes the notes of a session folder with `arko::kept_notes::KeptNotes`. That
-changes the folder only. To remove a note from a session that is running, an app sends it the line
-`/notes remove N`, as the terminal does.
+If the main agent forgets a note, the same notice goes to the affected workers. If it replaces a
+note, running workers in either the old or new audience receive their lists again.
+
+An app can read and edit notes with `arko::kept_notes::KeptNotes`. This changes only the files
+in the session folder. To remove a note from a running session, send `/notes remove N` as the
+terminal does.

@@ -1,6 +1,6 @@
-//! The time the terminal view counts its times from: how long a call has
-//! run, a worker's time and the cache's timer. A test can hold it still, so
-//! what it draws doesn't change with how long the test takes.
+//! The terminal uses this clock for call durations, worker times, and the
+//! cache countdown. Tests can freeze it to get the same display regardless
+//! of how long they run.
 
 /// The time now, in Unix milliseconds.
 pub(super) fn now_ms() -> i64 {

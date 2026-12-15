@@ -97,7 +97,7 @@ impl SessionToolModes {
 
     /// The modes of a session's tools for a test that drives a feed as a
     /// session would (the page's shift meter, the state gallery). Those are
-    /// the shell, terminal and monitor tools of a session in `dir`, the
+    /// the shell, terminal, and monitor tools of a session in `dir`, the
     /// search index's and the framework's, each asked its mode.
     #[cfg(test)]
     pub(crate) fn for_a_session(dir: &std::path::Path) -> Self {

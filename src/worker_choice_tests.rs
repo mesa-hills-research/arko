@@ -1,4 +1,4 @@
-// End-to-end tests of a worker's model, effort and profile, with the mock
+// End-to-end tests of a worker's model, effort, and profile, with the mock
 // model, covering what the main agent can choose when it starts a worker, what the
 // worker's first request carries, the refusals the main agent reads, and a
 // worker keeping its setup when its profile changes and the session is
@@ -11,7 +11,7 @@ use crate::mock_model::{ModelServer, complete, tool_call, tool_calls};
 /// its effort, its body).
 type Seen = Arc<Mutex<Vec<(String, String, String, String)>>>;
 
-/// The agent run that sent a request, either `r1`, `r2` or `main`.
+/// The agent run that sent a request, either `r1`, `r2`, or `main`.
 fn sender(body: &str) -> String {
     let marker = "You are agent run ";
     match body.find(marker) {
@@ -215,7 +215,7 @@ async fn setup_reading(
 }
 
 /// The first request of the worker whose task is `task`, meaning its model, its
-/// effort and its first message.
+/// effort, and its first message.
 fn worker_with(seen: &Seen, task: &str) -> Option<(String, String, String)> {
     seen.lock()
         .unwrap()
@@ -1094,7 +1094,7 @@ async fn a_worker_is_told_that_a_skill_under_active_skills_is_loaded_already() {
     .unwrap();
     let (mut harness, mut inputs, _sender, _server, seen) =
         setup_reading(temp.path(), |who, body| {
-            // It asks for always-on, a name that is no skill and ui-taste, one at
+            // It asks for always-on, a name that is no skill, and ui-taste, one at
             // a time, then is done.
             let asked = body.matches("function_call_output").count();
             let call = |name: &str| {
@@ -1209,8 +1209,8 @@ async fn the_message_copies_command_says_and_sets_them() {
 }
 
 /// `/profiles` lists the profiles of the three places with where each is,
-/// what hides what and what can't be read, shows one whole, makes one for
-/// every project and deletes one.
+/// what hides what, and what can't be read, shows one whole, makes one for
+/// every project, and deletes one.
 #[tokio::test]
 async fn profiles_lists_shows_adds_and_removes() {
     let temp = tempfile::tempdir().unwrap();
@@ -1504,7 +1504,7 @@ async fn a_resumed_session_reads_what_its_workers_cost_from_their_saved_runs() {
     harness.crew.as_ref().unwrap().shutdown().await;
 }
 
-/// The `start_agent` the model is offered names the profile, model and
+/// The `start_agent` the model is offered names the profile, model, and
 /// effort in a session that resumes, also one the main agent's saved
 /// configuration doesn't list the profile tools for, because the definitions are
 /// made when a request is.

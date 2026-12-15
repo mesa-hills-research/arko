@@ -1,29 +1,26 @@
-//! Copying, to the system clipboard and through the terminal (OSC 52,
-//! termelon's `copy_to_clipboard`, which reaches the user's clipboard over
-//! SSH where the terminal honours it, but GNOME Terminal doesn't).
+//! Arko copies text to the system clipboard and through the terminal with
+//! OSC 52 (`termelon`'s `copy_to_clipboard`). OSC 52 can reach the user's
+//! clipboard over SSH if the terminal supports it. GNOME Terminal doesn't.
 //!
-//! The system clipboard is arboard's, which is the X11 clipboard, Wayland's where
-//! the compositor has the data-control protocol (arboard tries it first,
-//! then X11), macOS's and Windows'. On X11 and Wayland the copy lives in
-//! the program that made it, so one clipboard is kept for the whole run,
-//! and when it goes arboard hands the text to a clipboard manager where
-//! there is one.
+//! `arboard` supports macOS, Windows, X11, and Wayland compositors with the
+//! data-control protocol. It tries Wayland before X11. On X11 and Wayland,
+//! the copying process owns the text. Arko keeps a single clipboard open
+//! for the entire run. At exit `arboard` transfers the text to a clipboard
+//! manager if available.
 //!
-//! On X11 and Wayland the text goes to the primary selection too, as when
-//! text is selected in other programs, so a middle click pastes it. Some
-//! programs that share the clipboard read the primary selection. A
-//! virtual machine's tools (open-vm-tools) send the host whichever of the
-//! two says it changed last, and the primary selection when the clipboard
-//! doesn't say, which XWayland's copy of a Wayland clipboard and arboard's
-//! never do. With the text in both, the host gets it either way.
+//! Arko also sets the primary selection on X11 and Wayland so middle-click
+//! pastes the text. Some clipboard bridges read this selection. For
+//! example, open-vm-tools sends the host whichever selection changed last.
+//! It uses the primary selection if the clipboard doesn't report a change,
+//! as happens with both XWayland's copy of a Wayland clipboard and
+//! `arboard`. Setting both ensures the host gets the text.
 //!
-//! On a Wayland compositor without data-control, such as GNOME's, arboard
-//! falls back to XWayland, and the compositor passes the clipboard and the
-//! primary selection on to Wayland programs. wl-copy is left for when
-//! arboard can't reach a clipboard, because without data-control it opens a
-//! window to get the focus, which flickers in the taskbar (twice for the
-//! clipboard and the primary selection). Then wl-copy, xclip or xsel take
-//! the text if one is installed.
+//! On GNOME and other compositors without data-control, `arboard` falls
+//! back to XWayland. The compositor forwards both selections to Wayland
+//! apps. If `arboard` can't reach a clipboard, Arko tries `wl-copy`,
+//! `xclip`, or `xsel` if installed. Without data-control, `wl-copy` opens a
+//! window to acquire focus. This makes the taskbar flicker once per
+//! selection, so it's only a fallback.
 
 use std::sync::Mutex;
 

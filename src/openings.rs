@@ -197,7 +197,7 @@ impl Subjects {
     /// worker of a worker too). A copy of a message the user sent a worker,
     /// and news from the host, name no worker. `shown` says which reports
     /// and messages the transcript shows as the worker's own row, by the
-    /// worker, what it sent and the mail's body.
+    /// worker, what it sent, and the mail's body.
     pub(crate) fn of_mail(
         mail: &[arko_workflows::subagents::MailItem],
         handle: impl Fn(uuid::Uuid) -> Option<String>,
@@ -351,9 +351,9 @@ fn monitor_in(text: &str, closing: &str) -> Option<(uuid::Uuid, String)> {
     Some((job, rest[..end].to_string()))
 }
 
-/// The line for news from workers to the main agent, as the user reads it:
-/// "r1 reported", "r1, r2 and r3 reported", "r2 messaged the lead", "r1
-/// reported · r2 messaged the lead".
+/// Formats worker news for the main transcript. Examples include “r1
+/// reported”, “r1, r2 and r3 reported”, “r2 messaged the lead”, and “r1
+/// reported · r2 messaged the lead”.
 fn workers_line(workers: &[(String, Heard)]) -> String {
     let parts: Vec<String> = [
         Heard::Report,

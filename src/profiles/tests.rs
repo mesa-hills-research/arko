@@ -639,7 +639,7 @@ fn the_approval_shows_the_whole_profile() {
             .map(|detail| (detail.look, detail.text))
             .collect()
     };
-    // Its model, fast mode and cache, what it is for, that its workers can
+    // Its model, fast mode, and cache, what it is for, that its workers can
     // start workers, the folder, then its instructions.
     assert_eq!(
         lines(&full()),
@@ -1586,7 +1586,7 @@ fn a_delete_reaches_the_older_folder() {
     assert!(delete(&Roots::new(temp.path()), Place::Project, "judge").is_err());
 }
 
-/// The approval names the folder a save writes, so the terminal, the page
+/// The approval names the folder a save writes, so the terminal, the page,
 /// and an app show it.
 #[test]
 fn the_approval_names_the_folder_it_saves_in() {

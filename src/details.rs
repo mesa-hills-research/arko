@@ -1,8 +1,7 @@
-//! A session's details as data, for a front end that shows what `/cost`,
-//! `/session`, `/mcp`, `/skills` and `/workers` say in its own way, and the
-//! search indexes the banner lists. The commands' text is made from the same
-//! facts. Each getter briefly reads files or the cost ledger, so call them
-//! off a UI thread.
+//! Structured data for `/cost`, `/session`, `/mcp`, `/skills`, `/workers`,
+//! and the search indexes in the banner. A front end can present the same
+//! data as the commands in its own format. Getters briefly access files or
+//! the cost ledger, so call them off the UI thread.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -373,7 +372,7 @@ pub struct McpServerFacts {
     pub workers: bool,
     /// Sessions open at the same time share one copy of it.
     pub shared: bool,
-    /// When, in which session and why an agent added it, if one did.
+    /// When, in which session, and why an agent added it, if one did.
     pub added: Option<crate::agent_added::ServerRecord>,
 }
 
@@ -471,11 +470,11 @@ pub struct SkillFacts {
     pub name: String,
     /// What it is for.
     pub description: String,
-    /// It is always in the agents' instructions (else they load it when
-    /// they need it). For a built-in skill, it is in the instructions of the
-    /// main agent's conversation going on, which keeps the choice of
-    /// `builtin-skills.json` it started with; workers on other models, and
-    /// conversations that start after a change, may load it the other way.
+    /// Whether the skill is always in the agent's instructions rather than
+    /// loaded on demand. For built-in skills this reflects the main agent's
+    /// current conversation. It keeps the `builtin-skills.json` settings it
+    /// started with. Workers on other models and conversations started
+    /// after a change may load the skill differently.
     pub always: bool,
     /// It is one of Arko's built-in skills, held in the program and not in
     /// a folder.
@@ -490,7 +489,7 @@ pub struct SkillFacts {
     pub models: Vec<String>,
     /// Workers get it (else only the main agent).
     pub workers: bool,
-    /// When, why and from where an agent saved it, if an agent did.
+    /// When, why, and from where an agent saved it, if an agent did.
     pub added: Option<crate::agent_added::SkillRecord>,
 }
 
@@ -642,13 +641,12 @@ impl Details {
         facts
     }
 
-    /// Reads the settings an app may save in Arko's folder without the
-    /// session (the switches for what agents add, as
-    /// [`extension_prefs`](crate::extension_prefs) and
-    /// [`profiles::Preferences`](crate::profiles::Preferences) save them)
-    /// and sends them to the session's clients in its next status, so an
-    /// open web page shows a change made in the app. Nothing shows in the
-    /// transcript. Call it after saving them.
+    /// Reloads the settings that control what agents can add and includes
+    /// them in the next status update. Call this after saving changes
+    /// through [`extension_prefs`](crate::extension_prefs) or
+    /// [`profiles::Preferences`](crate::profiles::Preferences). Clients
+    /// like the web page see the changes without an entry in the
+    /// transcript.
     pub fn refresh_settings(&self) {
         *lock(&self.gauges.extensions) = crate::extension_prefs::Switches::load(&self.root);
         self.gauges.touch();
@@ -734,14 +732,15 @@ impl Details {
             .unwrap_or_default()
     }
 
-    /// The prompt cache of worker `id` once it ended, and what continuing it
-    /// costs, for an app that asks before it continues the worker (see
+    /// Returns the prompt cache state and cost of continuing worker `id`
+    /// after it stops. To ask before continuing, see
     /// [`WorkerCache::asks`](crate::worker_cache::WorkerCache::asks) and
-    /// [`warning`](crate::worker_cache::WorkerCache::warning)), from the
-    /// session's record of the worker's latest request (nothing is read). A
-    /// worker's summary has the same
-    /// ([`WorkerSummary::cache`](crate::remote::WorkerSummary::cache)).
-    /// `None` while it runs, and when that isn't known.
+    /// [`warning`](crate::worker_cache::WorkerCache::warning).
+    ///
+    /// Uses the session's record of the last request without reading from
+    /// disk. [`WorkerSummary::cache`](crate::remote::WorkerSummary::cache)
+    /// has the same information. Returns `None` if the worker is running or
+    /// the cache state is unknown.
     pub fn worker_cache(&self, id: &str) -> Option<crate::worker_cache::WorkerCache> {
         let crew = lock(&self.gauges.crew).clone()?;
         crew.worker_cache(id)

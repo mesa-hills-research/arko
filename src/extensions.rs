@@ -17,13 +17,12 @@ pub struct McpServerEntry {
     pub command: String,
     /// The file that sets it up.
     pub file: PathBuf,
-    /// Why a session doesn't start it, if it doesn't. That may be its entry
-    /// (no name, not a server Arko starts, a `${VAR}` that isn't set), its
-    /// being disabled, a name an earlier file sets up, or a project's
-    /// servers that wait for the user's answer or that the user chose not
-    /// to start.
+    /// Why the session skipped this server, if it did. The entry may be
+    /// disabled, lack a name, use an unsupported server type, or reference
+    /// an unset `${VAR}`. An earlier file may define the name. Project
+    /// servers may also be awaiting approval or have been declined.
     pub skipped: Option<String>,
-    /// When, in which session and why an agent added it, if one did. Only
+    /// When, in which session, and why an agent added it, if one did. Only
     /// a server an agent added can be removed with [`remove_added`].
     pub added: Option<crate::agent_added::ServerRecord>,
     /// Workers may use it (Arko's `workers` field, true unless the entry
@@ -56,7 +55,7 @@ pub struct SkillEntry {
     pub skipped: Option<String>,
     /// It is one of Arko's built-in skills.
     pub builtin: bool,
-    /// When, why and from where an agent saved it, for this project or
+    /// When, why, and from where an agent saved it, for this project or
     /// every project, if an agent did. Only such a skill can be removed
     /// without deleting it by hand.
     pub added: Option<crate::agent_added::SkillRecord>,

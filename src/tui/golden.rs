@@ -1,6 +1,6 @@
-//! A drawn screen as text, with its colours and attributes, for the goldens in
-//! `tests/screens/`, the frame recordings and dbg-snapshot's `screen.styled`.
-//! The lines of a frame are:
+//! Screen snapshots in `tests/screens/`, frame recordings, and
+//! dbg-snapshot's `screen.styled` use the same text format for colors and
+//! attributes:
 //!
 //! ```text
 //! size 80 24
@@ -11,18 +11,22 @@
 //! text 1 ""
 //! ```
 //!
-//! The `cursor` line has the cursor's column and row, then `visible default`
-//! or `hidden` (a hidden cursor is at 0 0). A `text` line gives a row's symbols as a JSON string, as
-//! serde_json writes one, without the second cell of a wide character and
-//! without trailing spaces. Each `style` line after it gives a run of cells
-//! with the same style that isn't the default. It has the row, the first
-//! column, the column after the last, and then `fg=`, `bg=` and `ul=` (the
-//! underline colour, whether or not `underline` is set), and `underline`,
-//! `bold`, `dim`, `italic`, `blink`, `rapid-blink`, `reverse`, `hidden` and
-//! `strike`, in that order, for those that are set. A colour is `#rrggbb`,
-//! `idx:N` or one of the 16 names, and the terminal's own colour (`Reset`) is
-//! left out. A wide character's second cell has the style of its first, as a
-//! terminal paints it. Every line ends in a newline.
+//! The `cursor` line gives the column and row followed by `visible default`
+//! or `hidden`. A hidden cursor uses `0 0`. Every line ends with a newline.
+//!
+//! Each `text` line contains a row as a `serde_json` string. It omits
+//! trailing spaces and the second cell of each wide character. Both cells
+//! of a wide character have the same style.
+//!
+//! Each following `style` line describes consecutive cells with the same
+//! nondefault style. It gives the row, first column, and column after the
+//! last. Only set attributes follow, in this order:
+//!
+//! 1. Colors `fg=`, `bg=`, and `ul=` (underline color even if `underline`
+//!    isn't set). Use `#rrggbb`, `idx:N`, or one of the 16 names. Omit the
+//!    terminal default (`Reset`).
+//! 2. Flags `underline`, `bold`, `dim`, `italic`, `blink`, `rapid-blink`,
+//!    `reverse`, `hidden`, and `strike`.
 
 use std::fmt::Write;
 
@@ -192,7 +196,7 @@ mod tests {
     use termelon::style::Style;
 
     /// Escapes, wide characters, runs, trailing cells with a background, every
-    /// attribute in its place and the cursor.
+    /// attribute in its place, and the cursor.
     #[test]
     fn a_frame_is_written_as_text_with_runs_of_style() {
         let mut buffer = Buffer::empty(Rect::new(0, 0, 14, 4));

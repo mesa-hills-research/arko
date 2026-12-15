@@ -182,9 +182,9 @@ fn listed(names: &[&str]) -> String {
 const USAGE: &str = "/project-instructions takes one, both or off, or workers on or off (/project-instructions both).";
 
 impl crate::Harness {
-    /// `/project-instructions`, typed at the prompt, sent from the page or
+    /// `/project-instructions`, typed at the prompt, sent from the page, or
     /// chosen in the settings, says which of the project's instruction files
-    /// the agents get. With `one`, `both` or `off` it changes which, and
+    /// the agents get. With `one`, `both`, or `off` it changes which, and
     /// with `workers on` or `workers off` whether workers get them, at any
     /// time. The conversations and workers that start after it get the
     /// change.
@@ -223,7 +223,7 @@ impl crate::Harness {
         self.settings.max_workers > 0 && self.crew.is_some()
     }
 
-    /// The setting, what it gives here and who gets it, as
+    /// The setting, what it gives here, and who gets it, as
     /// `/project-instructions` says it.
     fn project_line(&self) -> String {
         let mut text = self.project_setting();

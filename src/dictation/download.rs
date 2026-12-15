@@ -1,11 +1,10 @@
-//! Downloading a speech model and packing it, meaning each file from the model's
-//! pinned revision, resumed where an earlier try stopped, checked against
-//! its SHA-256, then converted into the engine's pack in the model's 8-bit
-//! precision. The downloaded files go once the pack is written. Full
-//! cleanup's pack downloads the same way, ready to use. One process at a
-//! time installs a model, holding the operating system's lock on a file in
-//! its folder, and cancelling stops the work at the next megabyte or
-//! tensor.
+//! Downloads the files from a pinned speech model revision, resuming
+//! partial downloads and checking each SHA-256. Writes the engine's pack
+//! with 8-bit weights, then removes the downloaded files. Full cleanup
+//! uses the same download process but comes prepacked.
+//!
+//! An OS file lock in the model folder limits installation to one process
+//! at a time. Cancellation takes effect at the next megabyte or tensor.
 
 use std::fs;
 use std::io::{Read, Write};

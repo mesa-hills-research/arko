@@ -151,13 +151,13 @@ pub struct Repeated {
 }
 
 /// Whether a run's calls still bring anything new. Something new is a call
-/// whose tool, arguments and result no earlier call of the run had, or a
+/// whose tool, arguments, and result no earlier call of the run had, or a
 /// call that waited. Each counts afresh the calls that follow it, each call
-/// by its tool, arguments and result, and one that comes more than
+/// by its tool, arguments, and result, and one that comes more than
 /// [`REPEATS`] times stops the run.
 #[derive(Default)]
 struct Progress {
-    /// Each call made, by its tool, arguments and result.
+    /// Each call made, by its tool, arguments, and result.
     seen: std::collections::HashSet<u64>,
     /// The times each call came since the last new one, by call.
     times: HashMap<u64, u32>,
@@ -348,8 +348,8 @@ impl Pipes {
         }
     }
 
-    /// How the run ended with the child's output closed: its fault, or its
-    /// death.
+    /// Returns the recorded fault or the process exit outcome after the
+    /// child closes its output.
     async fn ended(&mut self, why: String) -> Outcome {
         if let Some(fault) = self.fatal.borrow().clone() {
             return Outcome::Broken(fault);

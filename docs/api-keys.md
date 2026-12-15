@@ -1,70 +1,72 @@
 # API keys
 
-Arko saves the API keys you give it on the setup screen, with `/keys`, in `/settings` or on an
-app's accounts page in your system's keyring, and uses each at once. It never writes a key to a
-file.
+Arko stores API keys in your system's keyring and uses them immediately. You can enter a key on
+the setup screen, with `/keys`, in `/settings`, or on an app's accounts page. Arko never writes a
+key to a file.
 
 | System | Keyring | Where to see the keys |
 |---|---|---|
 | macOS | The login Keychain | Keychain Access |
 | Windows | Credential Manager, on this computer only | Control Panel › Credential Manager › Windows Credentials |
-| Linux and the BSDs | The Secret Service, such as GNOME Keyring or KWallet | Seahorse (Passwords and Keys), KWalletManager or `secret-tool` |
+| Linux and the BSDs | The Secret Service, such as GNOME Keyring or KWallet | Seahorse (Passwords and Keys), KWalletManager, or `secret-tool` |
 
-Each key is one entry of the service `arko`, named by its variable, such as `ANTHROPIC_API_KEY` (on
-Linux the entry is labelled "Arko ANTHROPIC_API_KEY"). The keyring's own tool shows and removes
-them. Arko reads them when a session starts, so a change made in that tool reaches the next
-session. One made with `/keys` is used at once.
+Arko stores one entry per key under the service `arko`. The entry name is the environment
+variable, for example `ANTHROPIC_API_KEY`. On Linux the label is "Arko ANTHROPIC_API_KEY".
 
-With `ARKO_HOME` set to a folder other than the usual one, each entry also names that folder
-(`ANTHROPIC_API_KEY (/home/ada/arko-work)`), so each Arko folder keeps its own keys. A folder is
-the same however its path is written, through a link or not.
+Use your keyring's own tool to view or remove entries. Arko reads them at the start of each
+session, so changes made in that tool take effect in the next session. Changes made with `/keys`
+take effect immediately.
+
+If `ARKO_HOME` points to a different folder than the default, each entry name includes the path,
+for example `ANTHROPIC_API_KEY (/home/ada/arko-work)`. Each folder has its own keys. Different
+paths to the same folder use the same keys, even through a symlink.
 
 ## Where keys come from
 
-1. The keyring, for the keys Arko saved there.
-2. The environment, for a key Arko hasn't saved. This is the way on a server, in CI, or wherever
-   no keyring is reachable. A Gemini key is read as `GOOGLE_API_KEY` first, then
-   `GEMINI_API_KEY`.
+1. Arko first checks the keyring for keys you've saved.
+2. If you haven't saved a key, Arko checks the environment. Use environment variables on
+   servers, in CI, or anywhere the keyring is unavailable. For Gemini, Arko checks
+   `GOOGLE_API_KEY` before `GEMINI_API_KEY`.
 
-A key saved in Arko is the choice for Arko, and a variable in your shell is often meant for other
-programs, so the keyring comes first. `/keys` says where each key in use comes from, and when the
-environment sets a key Arko doesn't use because one is saved. It removes only the keys Arko saved.
+A saved key takes precedence because you chose it for Arko. A shell variable may be intended for
+other programs. `/keys` shows the source of each key and tells you when a saved key overrides an
+environment variable. It removes only keys that Arko saved.
 
-Arko reads no key from a `.env` file. Other settings, such as `ARKO_CACHE_1H`, still come from the
-environment or a `.env`, as `arko --help` lists.
+Arko doesn't read API keys from `.env` files. Other settings like `ARKO_CACHE_1H` can still come
+from the environment or a `.env` file. See `arko --help` for the list.
 
-An earlier Arko saved keys in the `.env` in its folder. When a session starts with keys there,
-Arko names the file and the keys. Add them with `/keys`, then take them out of the file. An
-earlier Arko that stopped while it saved one may also have left a copy of that file beside it,
-named like `.env.12345.0.tmp`. Delete those by hand.
+Older versions of Arko saved keys in `.env` in Arko's folder. When a session starts, Arko lists
+the file and key names if it finds keys there. Add the keys with `/keys` and remove them from
+the file. An interrupted save in an older version may have left temporary copies beside the file
+with names like `.env.12345.0.tmp`. Delete those copies by hand.
 
 ## Without a keyring
 
-On a server or in an SSH session with no Secret Service, Arko keeps working with the keys in the
-environment. `/keys` and the setup screen say no keyring is reachable, and point to the
-environment, and nothing is saved. A keyring that is there but refuses (it stays locked, or a
-prompt was dismissed) saves nothing either, and the error says why.
+On a server or in an SSH session without a Secret Service, Arko can still use keys from the
+environment. `/keys` and the setup screen report that the keyring is unavailable and suggest
+using the environment instead. Arko saves nothing. If the keyring is reachable but stays locked
+or you dismiss a prompt, Arko reports why the save failed.
 
 ## What the keyring protects
 
-The keyring keeps keys encrypted on disk and out of Arko's folder, so they stay out of backups and
-copies of the folder, out of git, and out of a file an agent or another program could read by
-accident. The keys Arko saves are never put in the environment of the commands the agents run, and
-never reach the transcript, the web page or the logs.
+The keyring encrypts keys on disk and keeps them out of Arko's folder. They stay out of git,
+backups, and copies of that folder. An agent or another program can't accidentally read them from
+a file. Arko keeps saved keys out of the transcript, web page, logs, and environment of commands
+the agents run.
 
-It doesn't hide a key from programs that run as you.
+The keyring doesn't hide a key from programs that run as you.
 
 - On Linux, an unlocked Secret Service answers any program of yours, so a command an agent runs
   could read a key with `secret-tool lookup service arko username ANTHROPIC_API_KEY`.
 - On macOS, the Keychain asks you before another program reads an item Arko saved.
 - On Windows, any program of yours can read your credentials.
 
-Keys you export in the shell before you start Arko are in Arko's environment, so the commands the
-agents run, MCP servers and other programs Arko starts inherit them. Leave them out of the shell
-and save them with `/keys` to keep them from those commands.
+If you export keys in the shell before starting Arko, they become part of Arko's environment.
+Commands the agents run, MCP servers, and other programs Arko starts inherit them. To keep keys
+out of that environment, save them with `/keys` instead of exporting them.
 
 ## The ChatGPT login
 
-The ChatGPT login is a Codex `auth.json` that Codex writes and both programs refresh, so its tokens
-stay in that file. The logins you choose in Arko are kept as a list of their paths in
+A ChatGPT login is a Codex `auth.json` file. Codex writes it and both Codex and Arko refresh it.
+Tokens stay in that file. Arko saves only the paths to your chosen logins in
 `chatgpt-logins.json` in Arko's folder (see [ChatGPT logins](chatgpt-logins.md)).

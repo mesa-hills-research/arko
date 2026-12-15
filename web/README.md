@@ -1,31 +1,34 @@
 # The remote web page
 
-Arko's remote web page, written with [Leptos](https://leptos.dev) and built for the browser as
-WebAssembly. Arko serves it at the root of `/remote`'s address.
+Arko serves the page at the root of the address shown by `/remote`. The page uses
+[Leptos](https://leptos.dev) and compiles to WebAssembly for the browser.
 
 ## Build
 
-Once, install Trunk:
+Install Trunk once:
 
 ```sh
 cargo install --locked trunk
 ```
 
-Then build:
+Build the page:
 
 ```sh
 web/build.sh
 ```
 
-`rust-toolchain.toml` here pins the compiler and adds the WebAssembly target, which rustup installs
-on the first build, and Trunk downloads the matching `wasm-bindgen` and `wasm-opt`. The output goes
-to `src/remote/page/`, which arko-tui embeds, so building arko-tui needs none of these tools. Commit
-the output with the change that made it. The build leaves this computer's paths out of the output,
-so CI can rebuild it and run `git diff --exit-code src/remote/page web/style`.
+`rust-toolchain.toml` in this directory pins the compiler and adds the WebAssembly target. On
+the first build rustup installs the target. Trunk downloads the matching versions of
+`wasm-bindgen` and `wasm-opt`.
 
-Before each build, `theme-css` writes `style/themes.css` and `style/all-themes.css` from the theme
-files in `../themes/`, the ones the apps use. The icons and the font in `assets/` are copied into
-the output.
+Before each build, `theme-css` generates `style/themes.css` and `style/all-themes.css` from the
+same theme files the apps use in `../themes/`. The build copies the icons and font from
+`assets/` into the output.
+
+Commit the output in `src/remote/page/` with the changes that produced it. The arko-tui crate
+embeds these files, so building the crate doesn't require the web tools. The build omits local
+paths so a CI job can rebuild the page and compare it with the committed files using
+`git diff --exit-code src/remote/page web/style`.
 
 ## Test
 
@@ -33,20 +36,25 @@ the output.
 cargo test --manifest-path web/Cargo.toml
 ```
 
-The shift meter (`shift/meter.mjs`) plays scripted sessions into the page in Chromium's headless
-shell, a frame at a time, and fails on any line of the transcript that moves down or sideways where
-the transcript's rules don't let it, on a panel that doesn't put every line back, and on any of its
-pixel cases. Arko's own server and feed play the agent's side. It needs Node and the headless
-shell, which `ARKO_CHROMIUM` names (else Playwright's cache is searched), and says it skipped
-without them. From the repository's root:
+The shift meter (`shift/meter.mjs`) plays scripted sessions one frame at a time in Chromium's
+headless shell. Arko's server and feed simulate the agent. The test fails if any of these
+happen:
+
+- A transcript line moves down or sideways when the transcript rules forbid it.
+- Closing a panel leaves any line out of its original position.
+- A pixel test fails.
+
+The meter needs Node and the headless shell. Set `ARKO_CHROMIUM` to the shell path or let the
+meter search Playwright's cache. If either dependency is missing, the meter reports that it
+skipped the test. Run it from the repository root:
 
 ```sh
 cargo test --lib remote_page_shift -- --ignored
 ```
 
-It serves the page's files from `src/remote/page/` as they are, so a rebuilt page needs no new
-build of Arko. `SHIFT_METER_OUT=<file>` writes its tables, and `SHIFT_METER_FULL=1` plays more
-sizes and turns.
+The test serves files directly from `src/remote/page/`, so you can rebuild the page without
+rebuilding Arko. Set `SHIFT_METER_OUT=<file>` to save the tables and `SHIFT_METER_FULL=1` to
+test more sizes and turns.
 
 ## Try it
 
@@ -59,8 +67,8 @@ ARKO_DEMO_ITEMS=2000 cargo test --lib remote_page_demo -- --ignored --nocapture
 Open the link it prints, then send "Run the demo" or "demo:stream". `src/remote_demo.rs` lists the
 other scripts and settings.
 
-To see how the page holds up as a session grows, `remote_page_load` serves a made-up session that
-grows and works as a control file tells it. `src/remote_load.rs` lists the commands.
+Use `remote_page_load` to see how the page handles a growing session. It serves a simulated
+session and takes commands from a control file. See `src/remote_load.rs` for the commands.
 
 ```sh
 ARKO_LOAD_CONTROL=/tmp/load cargo test --lib remote_page_load -- --ignored --nocapture

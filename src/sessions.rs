@@ -1,7 +1,6 @@
-//! The sessions in Arko's folder, as an app lists them, with their names,
-//! what they are and where they work, when they were last used, their
-//! conversations and who has them open, and renaming, branching and
-//! deleting them.
+//! Apps can list, rename, branch, and delete sessions in Arko's folder.
+//! Listings show each session's name, type, working directory, last use,
+//! conversations, and who has it open.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,10 +21,11 @@ use crate::session_names::short_name;
 pub struct SessionEntry {
     pub id: String,
     pub dir: PathBuf,
-    /// Its name. That's the one the user gave it, else a branch's ("Branch
-    /// of …"), else the one a model gave it, else the first words of its
-    /// current conversation's first message (at most 30 columns, with "…"
-    /// when cut), else "New session" (or "New chat").
+    /// The user's name for the session takes precedence over a branch name
+    /// (“Branch of …”), then a generated name. Otherwise Arko uses the
+    /// first message of the current conversation, truncated to 30 columns
+    /// with an ellipsis if needed. Empty sessions use “New session” or “New
+    /// chat”.
     pub title: String,
     pub mode: Mode,
     /// Where its agents work, or `None` for a chat.

@@ -256,13 +256,15 @@ fn key_reason(key: &credentials::Key) -> Option<String> {
 /// including its "…".
 pub const SHORT_NAME: usize = 30;
 
-/// The first words of `text` as a session's name. It is one line, and when
-/// it is wider than [`SHORT_NAME`] display columns it is cut at a word
-/// boundary with "…" after it ("Fix the flaky scroll test in…"). A word
-/// longer than the room, or text with no spaces, is cut where it no longer
-/// fits. The cut counts the columns each user-perceived character takes, so
-/// Chinese text and emoji hold fewer characters, and it never splits one
-/// (an emoji with a skin tone, a flag, a family, a letter with its accents).
+/// Returns a single-line session name from the start of `text`. If it
+/// exceeds [`SHORT_NAME`] display columns, truncates at a word boundary and
+/// adds an ellipsis (“Fix the flaky scroll test in…”). Splits a word only
+/// if it won't fit or the text contains no spaces.
+///
+/// Counts display columns without splitting a grapheme cluster. Wide
+/// characters like Chinese text and emoji leave room for fewer characters.
+/// Flags, emoji with skin tones, family emoji, and accented letters stay
+/// intact.
 pub fn short_name(text: &str) -> String {
     cut_words(text, SHORT_NAME, true)
 }

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Prefs {
-    /// `full`, `quiet` or `messages`.
+    /// `full`, `quiet`, or `messages`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<String>,
     /// A theme's name, or `terminal`.

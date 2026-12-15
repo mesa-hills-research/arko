@@ -35,7 +35,7 @@ pub const SETTING: &str = crate::credentials::THEME;
 
 include!("themes.rs");
 
-/// A colour as red, green and blue.
+/// A colour as red, green, and blue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
@@ -119,7 +119,7 @@ impl Rgb {
     }
 }
 
-/// `color` as red, green and blue, where it says them, as a 24-bit colour, or
+/// `color` as red, green, and blue, where it says them, as a 24-bit colour, or
 /// one of xterm's 256 past the first 16 (which follow the terminal's
 /// palette).
 fn rgb(color: Color) -> Option<Rgb> {
@@ -354,9 +354,9 @@ impl Catalog {
             .find(|variant| variant.name.eq_ignore_ascii_case(name))
     }
 
-    /// The theme named `name` (or `terminal`) for a terminal of `depth`;
-    /// the default for a name not known, and `terminal` where the terminal
-    /// shows too few colours.
+    /// Selects `name` (including `terminal`) for a terminal of color depth
+    /// `depth`. Falls back to the default for unknown names and to
+    /// `terminal` when too few colors are available.
     pub fn theme(&self, name: &str, depth: Depth) -> Theme {
         if depth == Depth::Ansi16 || name.trim().eq_ignore_ascii_case(TERMINAL) {
             return Theme::terminal();
@@ -857,7 +857,7 @@ mod tests {
         assert!((Rgb(0, 0, 0).contrast(white) - 21.0).abs() < 0.01);
     }
 
-    /// The default theme's background, text and blue, and white.
+    /// The default theme's background, text, and blue, and white.
     #[test]
     fn colours_map_to_the_nearest_of_xterms_256() {
         assert_eq!(Rgb(0x13, 0x13, 0x13).xterm256(), 233);
@@ -915,7 +915,7 @@ mod tests {
         assert!(lit.sub_modifier.contains(Modifier::DIM));
     }
 
-    /// Every bundled variant reads, with its text, dim text, accent and
+    /// Every bundled variant reads, with its text, dim text, accent, and
     /// A theme colours code with its `highlight.syntax` styles, a name's
     /// own, else its first word's, else none (the text's colour), at the
     /// terminal's depth, and readable over a diff's tints. The `terminal`

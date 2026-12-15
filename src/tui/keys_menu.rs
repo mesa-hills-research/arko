@@ -3,7 +3,7 @@
 //! none is set. Enter adds or replaces the key chosen. It is pasted into a
 //! field that shows only its start and last 4 characters (enough to tell it
 //! is the key meant), then saved and used by the session (`keys`). Delete
-//! removes a key Arko saved. A key never reaches the input box, its history or the clipboard, because
+//! removes a key Arko saved. A key never reaches the input box, its history, or the clipboard, because
 //! the menu keeps it as a [`Secret`] until it goes to the session.
 
 use termelon::Frame;

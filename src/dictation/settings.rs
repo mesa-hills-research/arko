@@ -74,7 +74,7 @@ pub enum Cleanup {
     Off,
     /// Hesitations such as um and uh, and stutters such as "the the".
     Light,
-    /// Also repeats, false starts and openers such as "So" or "I mean",
+    /// Also repeats, false starts, and openers such as "So" or "I mean",
     /// with Telmo's hand-written tagger. Each utterance's words stay
     /// tentative until it ends.
     Medium,
@@ -154,7 +154,7 @@ impl Settings {
     }
 
     /// The language to choose the model by, meaning the setting's, else the
-    /// system's, from `LC_ALL`, `LC_MESSAGES` or `LANG` (`fr_FR.UTF-8`).
+    /// system's, from `LC_ALL`, `LC_MESSAGES`, or `LANG` (`fr_FR.UTF-8`).
     pub fn language(&self) -> Option<String> {
         self.language
             .clone()

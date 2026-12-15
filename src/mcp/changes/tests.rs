@@ -583,7 +583,7 @@ async fn an_add_to_a_file_the_user_turned_down_leaves_it_to_ask() {
     assert_eq!(plan.approvals[0].servers.len(), 2);
 }
 
-/// Remove takes out a server an agent added, from its file, the record and
+/// Remove takes out a server an agent added, from its file, the record, and
 /// the hub, and says so. A server the user set up stays.
 #[tokio::test]
 async fn remove_takes_out_only_what_an_agent_added() {

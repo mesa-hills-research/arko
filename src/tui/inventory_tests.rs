@@ -1,10 +1,10 @@
 //! Every screen of the full-screen view, drawn on termelon's test terminal
 //! and compared with the goldens in `tests/screens/`, one file for each
 //! state at each size, named `STATE-WIDTHxHEIGHT.styled`. A golden holds the
-//! size, the cursor and every row's characters and styles
+//! size, the cursor, and every row's characters and styles
 //! ([`golden`](super::golden)).
 //!
-//! The default theme is drawn at 40, 60, 80 and 120 columns (24 rows, and 40
+//! The default theme is drawn at 40, 60, 80, and 120 columns (24 rows, and 40
 //! rows at 120 columns). The `terminal` theme, which keeps the terminal's
 //! own 16 colours, is drawn at 80 by 24 and 120 by 40, and a few states
 //! also in the 256 colours of a terminal that has no more and in a light
@@ -116,7 +116,7 @@ fn states() -> Vec<State> {
         }),
         s("too-small", |app, _| tour(app, Ending::Done)),
         // The three views of a turn under way, with calls that succeeded,
-        // failed and run.
+        // failed, and run.
         s("tour-full", |app, _| {
             tour_in(app, View::Full, Ending::Running)
         }),
@@ -619,8 +619,8 @@ fn first_difference(old: &str, new: &str) -> String {
     }
 }
 
-/// The code runs' screens as the bytes the view writes a terminal, with each
-/// one's size, for screenshots in a terminal emulator:
+/// Writes the terminal output bytes and screen size for each code run so a
+/// terminal emulator can reproduce the screen for screenshots. Run
 /// `CODE_RUN_SCREENS=DIR cargo test --lib code_run_screens -- --ignored`.
 #[test]
 #[ignore]
@@ -896,7 +896,7 @@ fn long_read(items: &mut Items) {
 }
 
 /// The turn that most states show, the user's message, the agent's thinking
-/// and words, a file read, an edit, a test run that failed and one that runs
+/// and words, a file read, an edit, a test run that failed, and one that runs
 /// (or what `ending` says).
 fn tour_items(ending: Ending) -> Items {
     let now = now_ms();
@@ -1196,7 +1196,7 @@ fn notices(app: &mut App) {
     items.play(app);
 }
 
-/// Characters that take two columns, cluster of several characters and
+/// Characters that take two columns, cluster of several characters, and
 /// accents, in the transcript and in the message box.
 fn wide(app: &mut App) {
     start(app);
@@ -1275,7 +1275,7 @@ fn worker(id: &str, state: WorkerState, title: &str, seconds: i64) -> WorkerSumm
 }
 
 /// The main agent with four workers, r1 that runs and started r4, r2 that
-/// finished and r3 that failed, their starts and their lines.
+/// finished, and r3 that failed, their starts and their lines.
 fn crew(app: &mut App) {
     start(app);
     let now = now_ms();

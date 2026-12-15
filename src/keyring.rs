@@ -1,22 +1,18 @@
-//! The system's keyring, where Arko keeps the API keys it saves. That is
-//! the Keychain on macOS, Credential Manager on Windows, and the Secret
-//! Service (GNOME Keyring or KWallet) on Linux and the BSDs. Each key is one
-//! entry of the service `arko`, named by its variable (`ANTHROPIC_API_KEY`),
-//! so the system's own tool lists it and can remove it. The keys of an Arko
-//! folder other than the usual one (ARKO_HOME set elsewhere) are named with
-//! the folder too (`ANTHROPIC_API_KEY (/home/ada/arko-work)`), so each
-//! folder keeps its own, as each kept its own `.env`.
+//! Arko stores API keys in Keychain on macOS, Credential Manager on
+//! Windows, and Secret Service (GNOME Keyring or KWallet) on Linux and the
+//! BSDs. The system's keyring tool can list or remove entries under the
+//! `arko` service. Each entry uses the variable name (`ANTHROPIC_API_KEY`).
+//! With a nondefault `ARKO_HOME`, the name also includes the folder
+//! (`ANTHROPIC_API_KEY (/home/ada/arko-work)`) to keep keys separate.
 //!
-//! An Arko folder's keys are read from the keyring the first time something
-//! in the process asks for one, and kept here as Arko saves and removes
-//! them. [`load`] reads them again, for a key another program changed.
+//! The first request for a key in an Arko folder loads that folder's keys
+//! into memory. Arko updates the cache on saves and removals. Use [`load`]
+//! to pick up changes made by other programs.
 //!
-//! A call into the keyring may wait, for D-Bus or for the user to unlock
-//! it, so each runs as [`crate::blocking`] runs work, one at a time, and
-//! never on a thread that runs a view. What was read is found without one.
-//! The lock on the calls ([`CALLS`]), taken inside that work, comes before
-//! the one on what was read ([`READ`]), which is never held across a
-//! call.
+//! Keyring operations may wait for D-Bus or a user to unlock the keyring.
+//! Run them one at a time through [`crate::blocking`], off the UI thread.
+//! Cached reads don't call the keyring. Inside the blocking task, take
+//! [`CALLS`] before [`READ`]. Release `READ` before calling the keyring.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -50,11 +46,11 @@ pub(crate) const WORD: &str = if cfg!(target_os = "macos") {
 /// Why the keyring couldn't be used.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Problem {
-    /// There is no keyring here, such as no Secret Service on a server or
-    /// in an SSH session. Arko keeps keys in its `.env` instead.
+    /// Arko can't reach the keyring, for example in an SSH session without
+    /// a Secret Service. Set the keys in the environment instead.
     Unreachable(String),
-    /// The keyring is there, but it refused or failed, such as when it
-    /// stayed locked.
+    /// The keyring refused the request or failed to handle it. For
+    /// example, it may still be locked.
     Failed(String),
 }
 
@@ -69,7 +65,7 @@ pub(crate) trait Store: Send + Sync {
     fn delete(&self, account: &str) -> Result<(), Problem>;
 }
 
-/// The entry name of the key `name` for Arko's folder `root`.
+/// Returns the keyring entry name for `name` in the Arko folder `root`.
 pub(crate) fn account(root: &Path, name: &str) -> String {
     let root = identity(root);
     if crate::session::usual_root().map(|usual| identity(&usual)) == Some(root.clone()) {
@@ -79,10 +75,9 @@ pub(crate) fn account(root: &Path, name: &str) -> String {
     }
 }
 
-/// Arko's folder `root` as one path however it is written (relative, or
-/// through a link), so each folder has one set of keys. That is its
-/// absolute path with links resolved, as far as the folder is there, and
-/// the rest as given.
+/// Returns the absolute path to the Arko folder so all paths to the same
+/// folder share one set of keys. Resolves links in the part that exists
+/// and appends the rest unchanged.
 pub(crate) fn identity(root: &Path) -> PathBuf {
     let absolute = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
     let mut there = absolute.as_path();
@@ -708,7 +703,7 @@ mod tests {
         assert_eq!(account(&root.join("later"), "VOYAGE_API_KEY"), named);
     }
 
-    /// The system's keyring saves, reads and removes a key. It uses the
+    /// The system's keyring saves, reads, and removes a key. It uses the
     /// keyring of the computer it runs on, so it runs only when asked:
     /// `cargo test --lib the_system_keyring -- --ignored`. With
     /// `ARKO_TEST_KEYRING=none` it checks instead that a system without one
@@ -754,7 +749,7 @@ mod tests {
         System.delete(&account).unwrap();
     }
 
-    /// Many threads reading, saving and removing keep what the keyring
+    /// Many threads reading, saving, and removing keep what the keyring
     /// holds, so the last save of each key wins, and nothing waits forever.
     #[test]
     fn calls_from_many_threads_keep_the_keyring_and_what_was_read_alike() {

@@ -4,7 +4,7 @@ use leptos::prelude::*;
 
 /// The label, which while `active` shows a band of the text color sweeping
 /// across it (`.shimmer` in app.css). The label's own glyphs draw the band,
-/// so there's one copy of its words, which a reader selects, copies and
+/// so there's one copy of its words, which a reader selects, copies, and
 /// hears once, and the band is on them wherever the label stands.
 #[component]
 pub fn Shimmer(

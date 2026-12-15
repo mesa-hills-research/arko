@@ -203,7 +203,7 @@ async fn a_switch_starts_a_new_conversation_from_the_old_models_report_and_a_bri
         ),
         "{said}"
     );
-    // The session, the next one's default and the clients have the model.
+    // The session, the next one's default, and the clients have the model.
     assert_eq!(harness.settings.main.model, "gpt-6.2-sol");
     assert_eq!(
         harness.session.load_settings().unwrap().main.model,
@@ -653,7 +653,7 @@ async fn a_claude_code_lead_writes_its_report_as_a_reply_before_a_switch() {
 
 /// After a switch from Claude Code to sol on the ChatGPT login, `/cost`
 /// keeps each conversation's usage on its own plan, as the terminal, the
-/// page and an app's cost view read it.
+/// page, and an app's cost view read it.
 #[tokio::test]
 async fn cost_keeps_each_conversations_plan_after_a_switch_across_plans() {
     let bodies: Bodies = Arc::default();
@@ -1126,7 +1126,7 @@ fn effort_in(body: &str) -> String {
 
 /// A conversation `/resume` went back to says its own model and effort,
 /// where they differ from those new conversations start on, in the
-/// banner, `/model` and the models published, and `/new continue` and a
+/// banner, `/model`, and the models published, and `/new continue` and a
 /// switch go on from its effort.
 #[tokio::test]
 async fn a_resumed_conversation_says_its_own_model_and_effort() {

@@ -397,9 +397,8 @@ async fn a_message_from_the_page_leaves_the_question_open() {
     assert!(the_question(&harness).state.is_open());
 }
 
-/// Two messages typed while the agent asks show in the order they were
-/// sent: one typed as the agent asks, before it waits, then one typed
-/// while it goes on.
+/// Show both messages in send order. The first arrives as the agent asks a
+/// question but before it waits. The second arrives after it continues.
 #[tokio::test]
 async fn messages_typed_while_the_agent_asks_show_in_the_order_sent() {
     let release = Arc::new(tokio::sync::Notify::new());

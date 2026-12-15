@@ -1,19 +1,18 @@
-//! The symbols Arko prints, as the terminal can show them. The classic
-//! Windows console (cmd.exe or PowerShell in conhost) draws only its fonts'
-//! characters and shows the others as question marks, so there the symbols
-//! are replaced with stand-ins from the set those fonts share (WGL4).
-//! ARKO_SYMBOLS chooses between `full`, `basic` (those stand-ins) or `ascii`.
+//! The classic Windows console (cmd.exe or PowerShell in conhost) displays
+//! question marks for characters its fonts lack. Arko substitutes symbols
+//! from WGL4, a character set those fonts share. Set `ARKO_SYMBOLS` to
+//! `full`, `basic` (WGL4 substitutes), or `ascii`.
 //!
-//! Arko's code writes the full symbols, and [`render`] replaces them where
-//! text is printed ([`Output`](crate::ui::Output) and the prompt), so a
-//! symbol used in a new line needs only an entry in [`SYMBOLS_TABLE`].
+//! Use full symbols in the code. [`render`] substitutes them at output time
+//! in [`Output`](crate::ui::Output) and the prompt. Add new symbols to
+//! [`SYMBOLS_TABLE`].
 
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
 use crate::credentials;
 
-/// The setting that chooses the symbols, either `full`, `basic` or `ascii`.
+/// The setting that chooses the symbols, either `full`, `basic`, or `ascii`.
 pub const SYMBOLS: &str = "ARKO_SYMBOLS";
 
 /// Which symbols the terminal shows.
@@ -176,7 +175,7 @@ pub(crate) mod tests {
     }
 
     /// Whether `c` is in WGL4, the set of the classic Windows console's
-    /// fonts (Latin-1, the arrows, box drawing, a few shapes, punctuation
+    /// fonts (Latin-1, the arrows, box drawing, a few shapes, punctuation,
     /// and `≈`, which code page 437 has too).
     pub(crate) fn wgl4(c: char) -> bool {
         matches!(c as u32,
@@ -227,7 +226,7 @@ pub(crate) mod tests {
 
     /// The `basic` stand-ins are characters the classic console's fonts
     /// draw (WGL4, meaning Latin-1, the arrows, box drawing, a few shapes,
-    /// punctuation and `≈`, which code page 437 has too), and the `ascii`
+    /// punctuation, and `≈`, which code page 437 has too), and the `ascii`
     /// ones are ASCII.
     #[test]
     fn the_stand_ins_stay_in_their_sets() {

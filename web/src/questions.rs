@@ -49,7 +49,7 @@ pub struct Asking {
     /// The questions this page answered or dismissed, until they're settled.
     pub answering: RwSignal<Vec<String>>,
     /// A word on the questions in the panel's place, and the panel's height
-    /// it keeps, until the reader types, sends or closes it.
+    /// it keeps, until the reader types, sends, or closes it.
     pub note: RwSignal<Option<String>>,
     pub room: RwSignal<Option<f64>>,
     /// The panel's height as it's drawn, which a word in its place keeps
@@ -498,8 +498,9 @@ fn update_draft(id: &str, change: impl FnOnce(&mut Draft)) {
 
 // ----- views -----
 
-/// The answer panel above the message box, with each open question with its
-/// choices, "You decide" and an Other field, "Answer in chat" and Send.
+/// Shows the answer panel above the message box. Each open question has
+/// choices, “You decide”, and an Other field. The panel also offers “Answer
+/// in chat” and Send.
 #[component]
 pub fn AnswerPanel() -> impl IntoView {
     let page = page();

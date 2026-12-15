@@ -1,7 +1,7 @@
-//! A device that opened a link to the page and waits for the user to let it
-//! in, which a device already in can answer, in a card above the message
-//! box, apart from the approval tray. Its buttons take no tap until the
-//! request has shown long enough to read.
+//! After a new device opens a link, a user on an authorized device can
+//! grant access. The request appears above the message box in a separate
+//! card outside the approval tray. The buttons ignore taps until there's
+//! been time to read the request.
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;

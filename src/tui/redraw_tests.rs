@@ -36,7 +36,7 @@ const REST: Duration = Duration::from_millis(150);
 const TASK: &str = "Make week_start() return the Monday";
 
 /// With no key pressed, a monitor's alert opens a turn, the turn starts a
-/// worker and ends, then a notice comes, the worker finishes and the window
+/// worker and ends, then a notice comes, the worker finishes, and the window
 /// changes size. Each shows within a frame.
 #[test]
 fn what_changes_while_nobody_types_shows_within_a_frame() {

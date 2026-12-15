@@ -7,21 +7,22 @@ cargo test
 cargo test --manifest-path web/Cargo.toml
 ```
 
-The tests run against a mock model server, so they need no API keys. The Claude Code and
-Antigravity tests run scripted stand-ins in `tests/fixtures/` and need Python 3
-(`ARKO_TEST_PYTHON` picks the interpreter). The stand-ins are copies of arko_agents' test
-fixtures. Update them when its protocol changes.
+The tests use a mock model server, so they need no API keys. Tests for Claude Code and
+Antigravity run scripts in `tests/fixtures/` in place of those programs. They require Python 3.
+Set `ARKO_TEST_PYTHON` to choose the interpreter. The scripts are copies of the arko_agents test
+fixtures. Update them when the arko_agents protocol changes.
 
-The terminal view's screens are checked against goldens in `tests/screens/`, a text file for each
-screen at each size with the characters, colours and attributes of every cell. After a change to
-what the view draws, write them again with `UPDATE_GOLDENS=1 cargo test --lib tui::inventory` and
-commit the files that changed.
+The terminal tests compare each screen with a golden file in `tests/screens/`. Each screen size
+has its own text file with the characters, colours, and attributes of every cell. If you change
+the display, run `UPDATE_GOLDENS=1 cargo test --lib tui::inventory` and commit the updated
+files.
 
 ## Building against a local arko_framework
 
-`Cargo.toml` takes the framework crates from crates.io. To work on Arko and the framework together,
-clone [arko_framework](https://github.com/mesa-hills-research/arko_framework) beside this
-repository and add this override to `.cargo/config.toml`, which git ignores.
+By default Cargo downloads the framework crates from crates.io. To work on Arko and the
+framework together, clone
+[arko_framework](https://github.com/mesa-hills-research/arko_framework) beside this repository.
+Add this override to `.cargo/config.toml` (ignored by git):
 
 ```toml
 [patch.crates-io]
@@ -31,42 +32,44 @@ arko_workflows = { path = "../arko_framework/arko_workflows" }
 arko_index = { path = "../arko_framework/arko_index" }
 ```
 
-The checkout's crate versions must match the ones `Cargo.toml` asks for. Cargo records the
-override in `Cargo.lock`, so regenerate the lock without the override before committing.
+The local crate versions must match the requirements in `Cargo.toml`. Cargo records the override
+in `Cargo.lock`, so regenerate the lock file without the override before committing.
 
 ## Building against a local termelon
 
-The full-screen view draws and runs on
-[termelon](https://github.com/mesa-hills-research/termelon), from crates.io. To work on both
-together, clone it beside this repository and add this override to `.cargo/config.toml`.
+The full-screen view uses [termelon](https://github.com/mesa-hills-research/termelon) from
+crates.io. To work on both projects, clone termelon beside this repository and add this override
+to `.cargo/config.toml`:
 
 ```toml
 [patch.crates-io]
 termelon = { path = "../termelon/crates/termelon" }
 ```
 
-As with the framework, the checkout's version must match the one `Cargo.toml` asks for, and the
-lock must be regenerated without the override before committing.
+As with the framework, use a version that matches `Cargo.toml` and regenerate the lock file
+without the override before committing.
 
 ## Building against a local Sandbolt
 
-Code mode runs its JavaScript on [Sandbolt](https://github.com/mesa-hills-research/sandbolt), from
-crates.io. To work on both together, clone it beside this repository and add this override to
-`.cargo/config.toml`.
+Code mode runs JavaScript with [Sandbolt](https://github.com/mesa-hills-research/sandbolt) from
+crates.io. To work on both projects, clone Sandbolt beside this repository and add this override
+to `.cargo/config.toml`:
 
 ```toml
 [patch.crates-io]
 sandbolt = { path = "../sandbolt/crates/sandbolt" }
 ```
 
-The same rules apply to its version and the lock.
+The same rules apply to the version and the lock file.
 
 ## Dictation
 
-The tests that run the real speech model skip unless `ARKO_TEST_SPEECH_PACK` names Granite
-Speech's int8 pack and `ARKO_TEST_SPEECH_WAV` a LibriSpeech clip (`260-123286-0018`), and the full
-install test needs `ARKO_TEST_GRANITE_DIR`, a folder of Granite Speech's files. The full cleanup
-test also needs `ARKO_TEST_CLEANUP_PACK`, the disfluency tagger's pack.
+Tests that use the real speech model are skipped unless you set both `ARKO_TEST_SPEECH_PACK` to
+Granite Speech's int8 pack and `ARKO_TEST_SPEECH_WAV` to the LibriSpeech clip `260-123286-0018`.
+
+For the full install test, set `ARKO_TEST_GRANITE_DIR` to the folder containing the Granite
+Speech files. The full cleanup test also needs `ARKO_TEST_CLEANUP_PACK` set to the disfluency
+tagger's pack.
 
 ```bash
 cargo test --features dictation
@@ -74,9 +77,10 @@ cargo test --features dictation
 
 ## The web page
 
-The remote web page is written in Rust with Leptos, in `web/`. Its built files are in
-`src/remote/page/`, so building Arko needs no web tools. After changing the page, rebuild it with
-`web/build.sh` and commit the output with the change. [web/README.md](web/README.md) says how.
+The remote web page in `web/` uses Rust and Leptos. Arko embeds the built files in
+`src/remote/page/`, so you don't need web tools to build Arko. After changing the page, rebuild
+it with `web/build.sh` and commit the output with the change. See
+[web/README.md](web/README.md).
 
 ## Debug snapshots
 
@@ -87,17 +91,18 @@ screen can point at exact characters.
 cargo install --path . --features dbg-snapshot
 ```
 
-Ctrl+S saves the frame on the screen, whatever is open, and changes nothing else. `/snapshot NOTE`
-saves the frame drawn once the command has run, with the note. Each snapshot goes in a folder of
-its own in `snapshots/` in Arko's folder (`ARKO_HOME`, else `arko` in your data directory), named
-for the local time, such as `20261110-143022`. On Unix, `snapshots/latest` links to the newest.
-The transcript says where it went, and the folder's path is copied.
+Ctrl+S saves the current frame and changes nothing else, whatever is open.
+`/snapshot NOTE` saves the next frame drawn after the command runs and includes your note.
 
-- `screen.txt` has one line per row at the terminal's full width, each cell as drawn, without
-  colours. A wide character shows once.
-- `meta.json` has Arko's version and build, the executable and when it was modified, the
-  terminal's size, `TERM` and `TERM_PROGRAM`, the theme, the view, the overlay open, what has the
-  keys, the cursor in the input box, the transcript's scroll position, the session, the note and
-  the time.
+Arko saves each snapshot in a separate folder under `snapshots/` in `ARKO_HOME` (by default,
+`arko` in your data directory). The folder name uses local time, for example `20261110-143022`.
+On Unix, `snapshots/latest` links to the newest snapshot. Arko shows the path in the transcript
+and copies it to the clipboard.
 
-The tests of the feature run with `cargo test --features dbg-snapshot`.
+- `screen.txt` shows each row at the full terminal width without colours. Each cell appears as
+  drawn, with wide characters shown once.
+- `meta.json` records the Arko version and build, executable and modification time, terminal
+  size, `TERM`, and `TERM_PROGRAM`. It also includes the theme, view, open overlay, keyboard
+  focus, input cursor position, transcript scroll position, session, note, and time.
+
+Run `cargo test --features dbg-snapshot` to test this feature.

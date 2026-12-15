@@ -27,7 +27,7 @@ struct Run {
 }
 
 impl Run {
-    /// Two turns in `view` at 70 by 24, then output, a command and more
+    /// Two turns in `view` at 70 by 24, then output, a command, and more
     /// output, which ends on the last row.
     fn new(view: View) -> Self {
         Self::sized(view, 70, 24)
@@ -537,9 +537,9 @@ impl Input {
         None
     }
 
-    /// What it does from `state`: whether the reader reads after it, whether
-    /// the view is held, what the lines do, and whether the end is then on
-    /// the last row with no blank rows. `None` where it doesn't apply.
+    /// Returns the effect of the input on `state`. Tracks reading mode,
+    /// holds, line movement, and whether the end is on the last row without
+    /// blank space. Returns `None` if the input doesn’t apply.
     fn want(self, state: State) -> Option<(bool, bool, Moves, bool)> {
         use Input::*;
         use State::*;
@@ -770,10 +770,9 @@ enum Toggle {
     Keys,
 }
 
-/// A follower opens the last row, and what it opened grows as output does:
-/// every line goes up by its rows, the end stays on the last row and the
-/// view follows on. Closed again, every line comes back to the row it had
-/// before the open, by a click on the line that moved or by the keys.
+/// Checks that expanding the last row while following moves every line up
+/// by the height of the new content. The end stays at the bottom. Closing
+/// with the keyboard or clicking the moved line restores each original row.
 #[test]
 fn a_follower_who_opens_the_last_row_follows_the_end() {
     for view in [View::Quiet, View::Full] {
@@ -872,7 +871,7 @@ fn a_follower_who_opens_a_row_above_the_last_follows_the_end() {
 /// clicked goes up to the top row and no further, so what it opened shows
 /// from its start, and the marker shows the end is below. The view waits
 /// there, as output comes, without reading. Closed from the top row, the
-/// end comes down to the last row and the view follows.
+/// end comes down to the last row, and the view follows.
 #[test]
 fn a_follower_who_opens_a_row_taller_than_the_screen_sees_its_start() {
     for how in [Toggle::Click, Toggle::HeldClick, Toggle::Keys] {
@@ -905,8 +904,8 @@ fn a_follower_who_opens_a_row_taller_than_the_screen_sees_its_start() {
     }
 }
 
-/// A press at the end, a scroll up under it, which reads, and a release on
-/// a fold: the fold opens as a reader's does, keeping its line on its row.
+/// Checks that scrolling up during a press switches from following to
+/// reading. Releasing on a fold opens it without moving its line.
 #[test]
 fn a_fold_released_on_after_a_scroll_up_under_the_press_keeps_its_line() {
     for view in [View::Quiet, View::Full] {
@@ -938,9 +937,9 @@ fn a_fold_released_on_after_a_scroll_up_under_the_press_keeps_its_line() {
     }
 }
 
-/// A press while reading, a scroll down to the end under it, which follows,
-/// and a release on a fold: the fold opens as a follower's does, and the end
-/// stays on the last row.
+/// Checks that scrolling to the end during a press switches from reading to
+/// following. Releasing on a fold opens it while keeping the end on the
+/// last row.
 #[test]
 fn a_fold_released_on_after_a_scroll_to_the_end_under_the_press_follows() {
     for view in [View::Quiet, View::Full] {
@@ -1013,7 +1012,7 @@ fn a_fold_toggled_while_reading_keeps_the_reader_reading() {
 
 /// A follower opens a tall thought near the end, which goes up to the top
 /// row and takes the end off the screen, and the view waits with the
-/// marker. Closed again, the end comes down to the last row and the view
+/// marker. Closed again, the end comes down to the last row, and the view
 /// follows, as before the open where no output came meanwhile.
 #[test]
 fn a_follower_who_opens_and_closes_a_tall_fold_follows_on() {
@@ -1583,8 +1582,9 @@ fn the_last_input_of_a_frame_wins() {
     check_moves(Moves::Closed(3), &before, &after, Some(y), "step up, fold");
 }
 
-/// Two inputs in one frame: a press and its release, the wheel and a
-/// press, a release and a taller screen, a fold and output.
+/// Pair inputs in the same frame. Combine a press with its release, the
+/// wheel with a press, a release with a taller screen, or a fold with new
+/// output.
 #[test]
 fn two_inputs_in_one_frame() {
     let mut run = State::F0.make(View::Full);
@@ -2099,15 +2099,16 @@ fn shifts(before: &[String], after: &[String]) -> Vec<i64> {
         .collect()
 }
 
-/// A reader at random through the app, with more of the table's inputs:
-/// the wheel, keys, output, End, Esc, clicks, presses, releases, drags, a
-/// shorter end, Home, focus, Ctrl+O and the views round, Ctrl+G and keys
-/// on the rows, other sizes, the command menu, sending, a worker's view and
-/// back, and the marker. Every frame follows exactly when the reader chose
-/// to, nothing holds the view and the end shows down to its blank row, the
-/// marker shows exactly when it doesn't follow and the end's last line is
-/// off the screen, and each input does to the choice and the lines what the
-/// table says.
+/// Exercises random sequences of inputs from the table. Include scrolling,
+/// keys (End, Esc, and Home), clicks, presses, releases, drags, focus
+/// changes, output, a shorter transcript, and resizes. Also cycle views
+/// with Ctrl+O, navigate rows with Ctrl+G, use the command menu, send
+/// messages, enter and leave a worker view, and use the marker.
+///
+/// Check each input against the table for mode changes and line movement. A
+/// frame follows exactly when the reader chose to follow, nothing holds the
+/// view, and the end is visible through its blank row. The marker appears
+/// exactly when the view isn’t following and the last line is offscreen.
 #[test]
 fn a_wider_reader_at_random_through_the_app() {
     let seeds: u64 = std::env::var("READER_SEEDS")

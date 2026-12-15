@@ -1,26 +1,23 @@
-//! General folders hold many unrelated things rather than one project, such
-//! as the home folder, a drive's root, Desktop or the temp folder. Arko often
-//! starts in one, and then "this project" is that folder, so what agents
-//! save for the project lands in its `.arko` folder and reaches every
-//! session started there. Agents' saves there wait for the user's approval.
-//!
-//! These are general.
+//! A general folder holds unrelated projects. If Arko starts there,
+//! anything an agent saves for “this project” in `.arko` applies to every
+//! session started there. Agents need approval before saving in these
+//! folders:
 //!
 //! | Folder | Linux | macOS | Windows |
 //! |---|---|---|---|
-//! | Drives' roots | `/`, `/mnt` and `/mnt/data`, `/media/ada/USB`, `/run/media/ada/USB` | `/`, `/Volumes/USB` | `C:\`, `D:\` and every other drive's, a share's (`\\server\share`) |
-//! | The folders that hold them | `/media`, `/media/ada`, `/run/media`, `/run/media/ada` | `/Volumes` | |
+//! | Drive and share roots | `/`, `/mnt`, `/mnt/data`, `/media/ada/USB`, `/run/media/ada/USB` | `/`, `/Volumes/USB` | Any drive root (`C:\`, `D:\`) or share root (`\\server\share`) |
+//! | Mount directories | `/media`, `/media/ada`, `/run/media`, `/run/media/ada` | `/Volumes` | |
 //! | The home folder | `/home/ada` | `/Users/ada` | `C:\Users\ada` |
-//! | The folder of homes | `/home` | `/Users` | `C:\Users`, and `Users` on any drive |
+//! | Parent of home folders | `/home` | `/Users` | `Users` on any drive (for example, `C:\Users`) |
 //! | Standard folders | the XDG user dirs (Desktop, Documents, Downloads, Music, Pictures, Videos, Public, Templates), under their own names | Desktop, Documents, Downloads, Movies, Music, Pictures, Public, iCloud Drive | the Known Folders (Desktop, Documents, Downloads, Music, Pictures, Videos, Public, Templates), OneDrive's root |
 //! | Temp folders | `$TMPDIR` or `/tmp`, `/var/tmp` | `$TMPDIR`, `/tmp`, `/var/tmp` | `%TEMP%` |
 //!
-//! `Desktop`, `Documents` and `Downloads` in the home folder count too, so a
-//! system without XDG user dirs has them. A folder below any of these, such
-//! as `~/Desktop/app` or `/mnt/data/app`, is an ordinary project.
+//! Arko also recognizes `Desktop`, `Documents`, and `Downloads` under the
+//! home folder even without XDG user directories. Subfolders like
+//! `~/Desktop/app` and `/mnt/data/app` count as ordinary projects.
 //!
-//! [`Places`] holds what a system's lookups give, so each system's rules can
-//! be tested on any of them, and [`is_general`] asks this system's.
+//! [`is_general`] uses the current system's paths. [`Places`] holds lookup
+//! results so tests can check any platform's rules on any system.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -120,10 +117,9 @@ impl Places {
         .with_real_paths()
     }
 
-    /// These folders with the real path of each, as far as it exists, where
-    /// it differs, among the standard ones, so a folder that is a link (macOS's
-    /// `/tmp`, a Desktop moved to another disk) matches by what it leads to
-    /// as well.
+    /// Adds resolved paths to the standard folders so both a link and its
+    /// target match. Resolves as much of each path as exists, including
+    /// links like macOS's `/tmp` or a Desktop on another disk.
     pub fn with_real_paths(mut self) -> Self {
         // (A folder not made yet, such as a Desktop in a home folder that is
         // a link, takes the real path of the folder that will hold it.)
@@ -140,7 +136,7 @@ impl Places {
 
     /// Every general folder that isn't known by its shape (see
     /// [`by_shape`]), meaning the home folder and the usual folders in it,
-    /// the standard folders and the temp folders.
+    /// the standard folders, and the temp folders.
     pub fn general(&self) -> Vec<PathBuf> {
         let mut folders: Vec<PathBuf> = Vec::new();
         if let Some(home) = &self.home {

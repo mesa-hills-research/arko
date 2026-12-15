@@ -9,8 +9,8 @@
 //! workflow gives each run of the agent (`WorkflowBuilder::
 //! agent_handover_threshold`). The runtime hands over at it in place of the
 //! configured size, larger or smaller, from its next check on, meaning a worker
-//! running too, and one started, continued or resumed later. Each worker
-//! goes by its own size, its model's, the workers' or its configured size,
+//! running too, and one started, continued, or resumed later. Each worker
+//! goes by its own size, its model's, the workers', or its configured size,
 //! in that order. `with_each` supplies the worker and model sizes and
 //! `with_most` caps the result at the model's room. The session saves the
 //! sizes and applies them again on resume. At the size,
@@ -40,7 +40,7 @@ use crate::remote::{self, Level};
 use crate::ui::Output;
 
 /// The smallest handover size `/handover-at` takes. A fresh conversation
-/// (the instructions, the tools, the task and the report) starts at about
+/// (the instructions, the tools, the task, and the report) starts at about
 /// a tenth of it, so a smaller size would hand over again and again.
 pub const MIN_TOKENS: usize = 20_000;
 
@@ -419,7 +419,7 @@ impl Handover {
 
     /// Sets the size the workers hand over at, larger or smaller, meaning the
     /// running ones from their next check on, and the ones started,
-    /// continued or resumed later. Each goes by it up to what its own
+    /// continued, or resumed later. Each goes by it up to what its own
     /// model leaves room for ([`worker_most`](Self::worker_most)).
     pub fn set_workers_at(&self, tokens: usize) {
         self.workers.set(Some(tokens));
@@ -807,7 +807,7 @@ pub(crate) fn size_text(
 }
 
 /// Reads a handover size, a number of tokens, as `/handover-at` takes it,
-/// such as `200000`, `200,000`, `200_000`, `200k`, `950k`, `1.2M` or `1M`
+/// such as `200000`, `200,000`, `200_000`, `200k`, `950k`, `1.2M`, or `1M`
 /// (`k` and `M` in either case, with a decimal point before them). The
 /// size is kept as given, to the token, and a part of a token is refused.
 /// It is at least [`MIN_TOKENS`] (20,000). There is no largest here, as a

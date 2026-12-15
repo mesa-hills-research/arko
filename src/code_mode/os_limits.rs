@@ -1,7 +1,6 @@
-//! The limits the code runner sets on itself with the operating system,
-//! before it reads any code. They back up the engine's own: a fault in the
-//! engine, or a value too large for the heap's count, ends the runner and
-//! never the machine or Arko.
+//! The runner sets operating system limits before reading any code. If the
+//! engine fails or its heap accounting misses an oversized value, the OS
+//! can stop the runner without taking down Arko or the machine.
 //!
 //! | | Linux | macOS | Windows |
 //! |---|---|---|---|

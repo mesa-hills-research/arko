@@ -1,17 +1,22 @@
 # Skills
 
-A skill is a folder with a `SKILL.md`, which starts with a name and a description in YAML front
-matter and goes on with instructions. The agents see each skill's name and description, and load one
-with `load_skill` when a task calls for it. A skill with `auto_load: true` in its front matter is
+A skill is a folder containing `SKILL.md`. The file starts with a name and description in YAML
+front matter, followed by instructions. Agents see the name and description and use `load_skill`
+when a task calls for the skill. With `auto_load: true` in the front matter, the full skill is
 always in their instructions instead.
 
-Arko reads skills from the project's `.agents/skills`, `.claude/skills`, `.skills` and
-`.arko/skills`, from `skills` in Arko's folder, and from `~/.agents/skills` and `~/.claude/skills`.
-When two skills share a name, the first one read keeps it and the other loads as `name-2`. `/skills`
-lists them with their descriptions and folders, and `/skills NAME` shows one with its files.
+Arko reads skills in this order:
 
-A worker has the skills of the agent that started it, or fewer when that agent says so. See
-[Skills and MCP servers for a worker](worker-profiles.md#skills-and-mcp-servers-for-a-worker).
+1. The project's `.agents/skills`, `.claude/skills`, `.skills`, and `.arko/skills`.
+2. The `skills` folder in Arko's folder.
+3. `~/.agents/skills` and `~/.claude/skills`.
+
+If two skills share a name, the first keeps it and the second loads as `name-2`. `/skills` lists
+names, descriptions, and folders. `/skills NAME` shows a skill and its files.
+
+A worker inherits the skills of the agent that started it unless that agent restricts the list.
+See [Skills and MCP servers for a
+worker](worker-profiles.md#skills-and-mcp-servers-for-a-worker).
 
 ## Skills for some models
 
@@ -22,24 +27,29 @@ Two more fields of the front matter decide who sees a skill.
 | `models` | The models whose agents list the skill, one name or a list. Other agents can still load it by name. |
 | `workers: false` | Only the main agent gets the skill. |
 
-An entry of `models` is matched against the whole name, ignoring case, and `*` and `?` work as in
-file names. An exact ID such as `claude-haiku-5-5` pins the skill to that release, and a short name
-or pattern such as `haiku` or `gpt-6*` follows the family. `cc:haiku` reaches only Haiku in Claude
-Code. A plain name reaches a model on OpenRouter only through Arko's table of the slugs OpenRouter
-gives the models Arko knows, so `haiku` lists the skill for `openrouter:anthropic/claude-haiku-5.5`
-and not for another publisher's lookalike. For any other slug, write the pattern against it, such as
-`openrouter:openai/gpt-6*`. `/skills` shows the models after a skill's folder ("for haiku"), and
-"main agent only" for `workers: false`. Claude Code itself ignores both fields in a folder it
-shares with Arko.
+Arko matches each `models` entry against the whole name without regard to case. `*` and `?` work
+as in file names. An exact ID like `claude-haiku-5-5` pins the skill to that release. A short
+name like `haiku` or a pattern like `gpt-6*` follows a family. `cc:haiku` matches only Haiku in
+Claude Code.
+
+For OpenRouter, Arko matches plain names only against its table of known model slugs. For
+example, `haiku` matches `openrouter:anthropic/claude-haiku-5.5` but not a lookalike from
+another publisher. For other slugs, match the slug directly with a pattern like
+`openrouter:openai/gpt-6*`.
+
+`/skills` shows matching models after the folder ("for haiku") and "main agent only" for
+`workers: false`. Claude Code ignores both fields in folders shared with Arko.
 
 ## Skills the agent saves
 
-The main agent saves a skill with `add_skill`, from a folder or Markdown file it wrote outside the
-skill folders, a `.zip` or `.skill` bundle, or an https URL of one. A skill for the project goes in
-its `.arko/skills`, which git ignores unless you say otherwise (see
-[the .arko folder](arko-folder.md)). A skill for every project goes in `skills` in Arko's folder.
-It updates a skill an agent saved with `edit_skill`, from a whole new version, in the same scope.
-`add_skill` refuses a name an agent's skill has, and `edit_skill` one none has.
+The main agent saves a skill with `add_skill`. It can use a folder or Markdown file it wrote
+outside the skill folders, a `.zip` or `.skill` bundle, or an HTTPS URL for one. Project skills
+go in `.arko/skills`. Git ignores that folder by default (see [the .arko
+folder](arko-folder.md)). Skills for every project go in `skills` in Arko's folder.
+
+To update a skill an agent saved, the main agent supplies a complete replacement in the same
+scope with `edit_skill`. `add_skill` rejects names already used by an agent's skill.
+`edit_skill` rejects names that don't belong to one.
 
 | Save or update | Asks you |
 |---|---|
@@ -49,31 +59,40 @@ It updates a skill an agent saved with `edit_skill`, from a whole new version, i
 | For the project, in a [general folder](arko-folder.md#general-folders) | Always |
 | For the project | Only with `review-skills` on (see [Approvals](approvals.md#what-asks-first)) |
 
-A skill with `auto_load: true` loads into every new conversation, so its request says so, and Arko
-refuses it when no one can answer. An update that turns `auto_load` off asks as any other update
-does.
+The request for a skill with `auto_load: true` explains that it loads into every new
+conversation. Arko refuses the save if nobody can answer. The usual approval rules apply to an
+update that turns `auto_load` off.
 
-`review-skills` covers the saves made with `add_skill` and `edit_skill`, while a skill folder an agent writes into the
-project with its file tools or the shell loads like any other project file, as before.
+`review-skills` covers `add_skill` and `edit_skill`. A skill folder an agent writes with file
+tools or the shell still loads like any other project file.
 
-The [approval tray](approvals.md) shows the skill's text and files, where it came from and who gets
-it. An update shows as one, with the files it adds, removes and changes and the changed lines of
-`SKILL.md`. Arko checks the skill before it asks and refuses one with a link, more than
-200 files or more than 1 MB, or the name of a skill you made. A skill an agent saved counts as
-yours once a folder was put in its place. Nothing is written before you approve, and what's saved is
-the copy the tray showed, even if the source changes meanwhile. If a skill of that name appears
-while you decide, or the skill an update replaces is edited, Arko doesn't save it and the agent asks
-again. An edit in the last moment keeps the old skill's folder, hidden beside the new one, and the
-agent is told where. An agent's skill you filled with more than 1,000 files and folders or 16 MB
-isn't updated. A
-`.arko`, `.arko/skills` or `skills` folder that is a link is refused, so a save can't land outside
-its place. The agent's `load_skill` finds the skill at once, and its skill list shows it from the
-next conversation. A skill with `auto_load: true` loads into every conversation from the next one on
-instead. Workers started after the save get it unless it says `workers: false`.
+The [approval tray](approvals.md) shows the text, files, source, and who gets the skill. Arko
+labels updates and shows the files added, removed, and changed along with the changed lines of
+`SKILL.md`.
 
-Arko records each save in `agent-added.json` in its folder, so `/skills` marks the skill "added by
-the agent" with the day, and `/skills NAME` says why and from where. The agent's `remove_skill` and
-your `/skills remove NAME` remove only such a skill, without asking. Delete your own skills by hand.
+Arko checks each skill before requesting approval:
+
+- It rejects skills that contain links, exceed 200 files or 1 MB, or have the same name as one
+  of your skills. Replacing an agent's skill folder with another folder makes it yours.
+- It won't update an agent's skill if you've expanded it beyond 1,000 files and folders or 16
+  MB.
+- It rejects links for `.arko`, `.arko/skills`, and `skills` so saves stay in the intended
+  folder.
+
+When approval is required, Arko writes nothing before you approve. It saves the copy you saw
+even if the source changes. If a skill with that name appears or someone edits the skill being
+replaced while you decide, Arko cancels the save and the agent asks again. If an edit arrives at
+the last moment, Arko keeps the old folder hidden beside the new one and tells the agent where
+it is.
+
+The agent can use `load_skill` immediately after a save. The skill appears in the list from the
+next conversation on. With `auto_load: true`, it loads automatically in each conversation
+starting with the next one instead. New workers get it unless it has `workers: false`.
+
+Arko records each save in `agent-added.json` in its folder. `/skills` marks the skill "added by
+the agent" with the date. `/skills NAME` shows why and where it came from. The agent's
+`remove_skill` and your `/skills remove NAME` remove only recorded skills, without asking.
+Delete your own skills by hand.
 
 ## Built-in skills
 
@@ -81,23 +100,22 @@ Arko has three skills built in, so no files are needed.
 
 | Skill | For |
 |---|---|
-| `prose` | Everything the agents write, from UI text and messages to READMEs, docs and commit messages |
-| `ui-taste` | Anything a person sees in an interface, graphical or terminal, designed, built or reviewed against seventeen checks |
-| `worker-choice` | Choosing a worker's model, effort and billing, within what `/worker-billing` allows |
+| `prose` | Everything the agents write, from UI text and messages to READMEs, docs, and commit messages |
+| `ui-taste` | Seventeen checks for designing, building, or reviewing anything a person sees in a graphical or terminal interface |
+| `worker-choice` | Choosing a worker's model, effort, and billing, within what `/worker-billing` allows |
 
-By default, `prose` is in the agents' instructions, and they load the others on demand like any
-other skill. `/skills` lists them all as built in.
+By default `prose` is in the agents' instructions. They load the other two on demand like any
+other skill. `/skills` lists all three as built in.
 
-A skill that is always in the instructions, under Active Skills, is loaded already, and `load_skill`
-doesn't load it again. When `load_skill` finds no skill of the name asked for, its answer ends with a
-note saying so, in case the name is one of those.
+Skills under Active Skills are already loaded. `load_skill` can't load them again. If it can't
+find a name, the reply ends with a reminder about active skills in case you requested one.
 
 ### Choose how one loads
 
-A built-in skill can load automatically, with its whole text in the agents' instructions from the
-start, or on demand, for every model or for some. Loading automatically costs the skill's tokens in
-every conversation and every worker on those models. The choice is in `builtin-skills.json` in
-Arko's folder:
+For each built-in skill, choose automatic or on-demand loading for all models or just some.
+Automatic loading adds the full text to the instructions from the start. Every conversation and
+worker on those models pays the token cost. Arko stores the settings in `builtin-skills.json` in
+its folder:
 
 ```json
 {
@@ -108,24 +126,37 @@ Arko's folder:
 }
 ```
 
-`load` is `auto` or `on_demand`, for every model that `models` doesn't name. A pattern in `models`
-names a model by its ID or short name, with `*` and `?` as wildcards, and one way of reaching it:
-without a prefix by API key, `cc:` in Claude Code on the Claude plan, `agy:` in Antigravity and
-`openrouter:` on OpenRouter. So `claude-opus-5-5` is Opus by API key and `cc:claude-opus-5-5` Opus on
-the plan, and a choice for both takes both. When several patterns match, the most specific wins: a
-name beats a pattern with wildcards, and a longer pattern beats a shorter one. Two as specific that
-disagree give on demand. Changes from two sessions at once both stay.
+Set `load` to `auto` or `on_demand`. It applies to models without a match in `models`. Match the
+model ID or short name with optional `*` and `?` wildcards. Each pattern applies to one access
+method:
 
-`/builtin-skills prose auto` and `/builtin-skills prose on-demand` set the choice for every model,
-`/builtin-skills prose auto cc:opus` one for a model (a model Arko knows is kept under its ID, so
-`cc:opus` as `cc:claude-opus-5-5`, and a pattern with `*` as written), and `/builtin-skills prose
-default cc:opus` takes that one away. `/builtin-skills` says each skill's choice. A change reaches
-new workers and conversations at once, here and in sessions that start later.
+| Prefix | Access |
+|---|---|
+| None | API key |
+| `cc:` | Claude Code on the Claude plan |
+| `agy:` | Antigravity |
+| `openrouter:` | OpenRouter |
 
-A session reads the file when it starts, and says what in it it skips. Each conversation and each
-worker keeps the choice it started with, also when it's resumed, so its instructions, and its
-prompt cache, stay as they were. A worker on another model than the session's gets the choice for
-its own model.
+For example, `claude-opus-5-5` matches Opus by API key and `cc:claude-opus-5-5` matches Opus on
+the plan. Specify both to cover both. The most specific match wins. An exact name takes
+precedence over a wildcard pattern and a longer pattern over a shorter one. If equally specific
+matches disagree, Arko loads the skill on demand. It preserves simultaneous changes from two
+sessions.
+
+| Command | Effect |
+|---|---|
+| `/builtin-skills` | Shows how each skill loads |
+| `/builtin-skills prose auto` or `/builtin-skills prose on-demand` | Sets the choice for every model |
+| `/builtin-skills prose auto cc:opus` | Overrides the choice for one model |
+| `/builtin-skills prose default cc:opus` | Removes that override |
+
+Arko stores known models by ID (`cc:opus` as `cc:claude-opus-5-5`) and keeps patterns with `*`
+as written. Changes apply immediately to new workers and conversations in this session and to
+sessions started later.
+
+Each session reads the file at startup and reports anything it skips. Each worker uses the
+choice for its own model. Conversations and workers keep their initial choices even when resumed
+so their instructions and prompt cache stay intact.
 
 ### Replace one
 
@@ -139,31 +170,37 @@ folder.
 | All | `ARKO_BUILTIN_SKILLS=0` | `--no-builtin-skills` |
 | Some | `ARKO_BUILTIN_SKILLS_OFF=prose` | `--no-builtin-skill prose` |
 
-The settings go in the environment or in a `.env` file. Separate several names with commas, and
-quote the list in a `.env` file if it has spaces. A flag beats the setting.
+Put the settings in the environment or a `.env` file. Separate names with commas. In `.env`,
+quote the list if it contains spaces. Flags override the settings.
 
-`/builtin-skills on` or `off` changes all of them as you go, and `/builtin-skills prose off` one.
-Both are rows in `/settings` and on the web page. Before the conversation starts the change reaches
-the agents. After that the conversation going on keeps its skills, and new workers and new
-conversations get the change.
+Use `/builtin-skills on` or `off` to change all built-in skills during a session. Use
+`/builtin-skills prose off` to disable one. Both settings appear in `/settings` and on the web
+page. Changes before the conversation starts apply to the agents. Later changes affect only new
+workers and conversations.
 
-The session keeps its choice. Resuming with a flag changes it for the conversations that start
-after, and a conversation already started keeps the skills it began with. A name that isn't a
-built-in skill in the environment setting or in `Options` is skipped, and Arko says so. The
-`--no-builtin-skill` flag refuses a name it doesn't know.
+Arko saves the choice with the session. If you resume with a flag, it applies to new
+conversations. Existing conversations keep their initial skills. Arko reports and skips unknown
+built-in names in the environment or `Options`. The `--no-builtin-skill` flag rejects unknown
+names.
 
 ## For apps
 
-`Options::builtin_skills` and `Options::builtin_skills_off` do what the flags do, and
-`arko::builtin_skills::names()` gives the names they take. The facts from `Details::skills()` mark
-each built-in skill (`builtin`), give the path of a skill that replaces one (`replaces_builtin`),
-give the folder or file of each skill that isn't built in (`path`) and list the built-in skills left
-out (`builtin_off`). `arko::extensions::list` includes the built-in skills as the environment's
-settings leave them, and `arko::extensions::list_with` as the app's `builtin_skills` and
-`builtin_skills_off` leave them. Each has `builtin` set and an empty `path`. The live settings
-(`remote::LiveSettings`) hold the choice in `builtin_skills` and `builtin_skill_list`.
+`Options::builtin_skills` and `Options::builtin_skills_off` correspond to the command-line
+flags. `arko::builtin_skills::names()` returns the accepted names. `Details::skills()` reports
+these fields:
 
-Each `SkillFacts` also has `models`, `workers` and `added`, the record of an agent's save
-(`arko::agent_added::SkillRecord`, with the day, the session, the reason and the source) or `None`
-for a skill no agent saved. [Listing extensions](extensions.md) has the same on `SkillEntry`, and
-`remove_added` removes a skill an agent saved without a session.
+- `builtin` marks each built-in skill.
+- `replaces_builtin` gives the path of a skill that replaces a built-in one.
+- `path` gives the folder or file for each skill that isn't built in.
+- `builtin_off` lists omitted built-in skills.
+
+`arko::extensions::list` includes built-in skills according to the environment.
+`arko::extensions::list_with` uses the app's `builtin_skills` and `builtin_skills_off` settings.
+Each built-in entry has `builtin` set and an empty `path`. `remote::LiveSettings` stores the
+choice in `builtin_skills` and `builtin_skill_list`.
+
+Each `SkillFacts` also includes `models`, `workers`, and `added`. The last field holds an
+`arko::agent_added::SkillRecord` with the date, session, reason, and source of the save. It's
+`None` if no agent saved the skill. [Listing extensions](extensions.md) exposes the same fields
+on `SkillEntry`. Use `remove_added` to remove a skill saved by an agent without opening a
+session.

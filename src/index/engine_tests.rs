@@ -164,9 +164,8 @@ fn concurrent_status_search_touch_and_sweep_all_finish() {
     runtime.block_on(indexes.shutdown());
 }
 
-/// `index_create` stopped while it waits for another build of the index
-/// changes nothing: it doesn't rename the index, and no build runs once the
-/// other one ends.
+/// Stopping `index_create` while another build holds the index leaves the
+/// name unchanged. No new build starts when the current one ends.
 #[test]
 fn a_creation_stopped_while_it_waits_for_the_build_lock_changes_nothing() {
     use arko_agents::TaskContext;

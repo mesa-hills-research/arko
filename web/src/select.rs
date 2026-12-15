@@ -35,7 +35,7 @@ fn shown(choices: &[Choice], filter: &str) -> Vec<Choice> {
         .collect()
 }
 
-/// The choice an arrow, a page or Home and End keys move to from `active`
+/// The choice an arrow, a page, or Home and End keys move to from `active`
 /// in a list of `count`, or `None` for another key.
 fn moved(key: &str, active: Option<usize>, count: usize) -> Option<Option<usize>> {
     if count == 0 {

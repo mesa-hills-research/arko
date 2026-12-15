@@ -52,7 +52,7 @@ fn texts(lines: &[(Look, String)]) -> Vec<String> {
     lines.iter().map(|(_, text)| text.clone()).collect()
 }
 
-/// `/mcp` gives each server's command, file and what's unusual about it
+/// `/mcp` gives each server's command, file, and what's unusual about it
 /// (main agent only, shared, added by the agent), then its tools or state,
 /// and ends with the warning while agents add servers without asking.
 #[test]

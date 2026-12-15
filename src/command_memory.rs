@@ -1,11 +1,12 @@
-//! Per-command memory cap for shell commands, terminal jobs and monitors.
+//! The memory cap for each shell command, terminal job, or monitor defaults
+//! to half of system RAM, with a minimum of 512 MiB unless the machine has
+//! less. It never exceeds total RAM by default. `TerminalManager` applies
+//! it through a transient systemd user scope on Linux or a Job Object on
+//! Windows.
 //!
-//! By default each command gets half of system RAM (at least 512 MiB, and never
-//! more than total RAM), applied by `TerminalManager` through a transient
-//! systemd user scope on Linux and a Job Object on Windows. Setting
-//! `ARKO_COMMAND_MEMORY_LIMIT` in the environment or a `.env` file overrides
-//! the cap, or disables it with `off`, `none` or `0` while keeping Linux's
-//! `oom_score_adj` protection.
+//! Override the cap with `ARKO_COMMAND_MEMORY_LIMIT` in the environment or
+//! a `.env` file. Use `off`, `none`, or `0` to disable the cap while
+//! retaining Linux's `oom_score_adj` protection.
 
 use crate::credentials;
 
@@ -18,7 +19,7 @@ const DEFAULT_FLOOR_BYTES: u64 = 512 * 1024 * 1024;
 
 /// Resolves the per-command memory cap for `TerminalConfig::memory_max_bytes`.
 ///
-/// Uses [`SETTING`] from the environment or `.env` when set (`off`, `none` or
+/// Uses [`SETTING`] from the environment or `.env` when set (`off`, `none`, or
 /// `0` disables the hard cap and returns `Ok(None)`), otherwise half of total
 /// physical RAM with a 512 MiB floor (or `Ok(None)` when total RAM can't be
 /// read).

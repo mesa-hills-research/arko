@@ -647,7 +647,7 @@ fn served_pack(sha256: Option<&'static str>) -> (FileServer, RemoteFile, tempfil
     (server, file, served)
 }
 
-/// Full cleanup's pack downloads, is checked and goes in place with its
+/// Full cleanup's pack downloads, is checked, and goes in place with its
 /// notice, and the download is gone.
 #[test]
 fn the_cleanup_pack_downloads_and_goes_in_place() {

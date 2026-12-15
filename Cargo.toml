@@ -69,7 +69,7 @@ async-trait = "0.1.79"
 # The system clipboard, for the full-screen view's copies (X11 and XWayland,
 # Wayland where the compositor has data-control, macOS, Windows).
 arboard = { version = "3.6.1", default-features = false, features = ["wayland-data-control"], optional = true }
-# The remote web page's server (--remote), with HTTP/1.1, JSON and SSE only.
+# The remote web page's server (--remote), with HTTP/1.1, JSON, and SSE only.
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"], optional = true }
 base64 = "0.22.1"
 capta = { version = "=0.2.0", optional = true }
@@ -120,7 +120,7 @@ pulldown-cmark = { version = "0.13.5", default-features = false, optional = true
 # Built as arko_ai builds it, for OpenRouter's model list.
 reqwest = { version = "0.13.5", default-features = false }
 # run_code's JavaScript engine, in safe Rust, with no dependencies outside
-# its own crates. Code on it has no file, network or process access. Intl
+# its own crates. Code on it has no file, network, or process access. Intl
 # would add about 13 MB of locale data to the program.
 sandbolt = { version = "=0.3.1", default-features = false, optional = true }
 serde = { version = "1.0.197", features = ["derive"] }

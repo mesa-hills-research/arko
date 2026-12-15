@@ -1,4 +1,4 @@
-//! The full-screen view's state, and what each key, click and update does
+//! The full-screen view's state, and what each key, click, and update does
 //! to it. Drawing is `screen`'s. What reaches the session (a message, a
 //! stop) and the terminal (a copy) comes out as [`Effect`]s, so all of it
 //! runs in tests without a terminal.
@@ -76,7 +76,7 @@ struct DockPress {
     dragged: bool,
 }
 
-/// What the session is, for the status line, the title and the overlays.
+/// What the session is, for the status line, the title, and the overlays.
 #[derive(Debug, Clone, Default)]
 pub struct Info {
     /// The working directory's name.
@@ -164,7 +164,7 @@ pub struct Menu {
 /// below, when there are.
 pub const LIST_WORKERS: usize = 5;
 
-/// How long a worker that finished, failed or was stopped stays in the
+/// How long a worker that finished, failed, or was stopped stays in the
 /// agent list, in milliseconds. Those that ended earlier leave it, so a long
 /// session's list holds the workers that matter now.
 pub const LIST_ENDED_MS: i64 = 5 * 60 * 1000;
@@ -949,7 +949,7 @@ impl App {
     }
 
     /// The words that may follow `before` in the arguments of the command
-    /// `name`, namely its fixed ones, or the session's workers, models and so on.
+    /// `name`, namely its fixed ones, or the session's workers, models, and so on.
     /// `typed` is the start of the word being typed, which `/model` completes
     /// from OpenRouter's list once it starts with `openrouter:`.
     fn choices(&self, name: &str, before: &[String], typed: &str) -> Vec<String> {
@@ -4641,10 +4641,10 @@ pub(super) mod tests {
     }
 
     /// Who chooses the workers' models, how deep workers go, how many failed
-    /// requests stop a worker and whether the starter of a worker gets a copy
+    /// requests stop a worker, and whether the starter of a worker gets a copy
     /// of the user's messages to it are the last session settings, with the
     /// workers. The rows step with `/worker-models`, `/worker-depth`,
-    /// `/worker-retry-cap` and `/message-copies`, and a session with no
+    /// `/worker-retry-cap`, and `/message-copies`, and a session with no
     /// workers has none of them.
     #[test]
     fn the_worker_rows_send_the_commands() {
@@ -4667,7 +4667,7 @@ pub(super) mod tests {
         assert_eq!(rows[models + 3], SettingsRow::MessageCopies);
         assert_eq!(rows[models + 4], SettingsRow::RepoRootProfiles);
         assert_eq!(rows[models + 5], SettingsRow::Keys);
-        // Worker billing steps through plans, ask and api, ask by default.
+        // Worker billing steps through plans, ask, and api, ask by default.
         app.overlay = Some(Overlay::Settings {
             row: models - 1,
             picker: None,
@@ -4982,9 +4982,9 @@ pub(super) mod tests {
         assert!(!app.settings_rows().contains(&SettingsRow::Tools));
     }
 
-    /// What agents in Claude Code do at the handover size is a session
-    /// setting, shown only when an agent of the session is on a cc: model, and
-    /// the row has them compact or hand over with `/cc-compact`.
+    /// Checks that `/cc-compact` switches between compaction and handover
+    /// at the threshold. Show the setting only when a session agent uses a
+    /// `cc:` model.
     #[test]
     fn the_claude_code_row_sends_the_command() {
         let mut app = app();
@@ -5014,7 +5014,7 @@ pub(super) mod tests {
     }
 
     /// The project's instructions are a group of their own, after the
-    /// session's settings, with which files, stepping through one, both and off,
+    /// session's settings, with which files, stepping through one, both, and off,
     /// and (in a session with workers) whether workers get them.
     #[test]
     fn the_project_instructions_rows_send_the_command() {

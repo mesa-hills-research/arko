@@ -1,8 +1,8 @@
-//! The speech models Arko downloads, each from a pinned revision on Hugging
-//! Face, and where they're kept, `models/speech/<model>/` in Arko's folder,
-//! with the pack the engine loads (`model.pack`), what it was made from
-//! (`source.json`) and who made it under which licence (`NOTICE.txt`). Full
-//! cleanup's tagger has a folder of its own ([`tagger_dir`]).
+//! Arko downloads each speech model from a pinned Hugging Face revision
+//! into `models/speech/<model>/` under Arko's folder. The folder contains
+//! the engine's `model.pack`, the source record `source.json`, and credits
+//! and license terms in `NOTICE.txt`. The Full cleanup tagger has its own
+//! folder ([`tagger_dir`]).
 
 use std::path::{Path, PathBuf};
 
@@ -48,7 +48,7 @@ pub struct SpeechModel {
 }
 
 /// IBM's Granite Speech, the default, for English, French, German, Spanish,
-/// Portuguese, Italian and Japanese.
+/// Portuguese, Italian, and Japanese.
 pub const GRANITE: SpeechModel = SpeechModel {
     name: "granite",
     title: "Granite Speech 5.0",

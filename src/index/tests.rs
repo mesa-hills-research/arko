@@ -1281,7 +1281,7 @@ fn a_failing_watcher_retries_and_stops_as_off() {
     fixture.shutdown(&indexes);
 }
 
-/// An index made in fin's data folder (Arko's name before) opens, searches
+/// An index made in fin's data folder (Arko's name before) opens, searches,
 /// and keeps current after the folder moves to Arko's, because nothing saved in it
 /// names the data folder.
 #[test]
@@ -1486,8 +1486,8 @@ fn tool_parameters_are_parsed_leniently() {
     .unwrap();
     assert_eq!(search.limit, Some(5_000));
     assert!(search.exhaustive && search.ignore_case);
-    // Only `after` is restricted to lexical mode; `ignore_case` and `exhaustive`
-    // are accepted in semantic and hybrid modes too.
+    // Only lexical mode accepts `after`. All three modes accept
+    // `ignore_case` and `exhaustive`.
     for mode in ["hybrid", "semantic"] {
         let error = tools::parse_search(
             &params(json!({"query": "q", "mode": mode, "after": "src/a.rs:804:5"})),
@@ -2415,8 +2415,8 @@ fn a_calls_stop_reaches_its_index_work_at_once() {
     assert_eq!(embedding.reason().as_deref(), Some("The job was stopped."));
 }
 
-/// Builds, embedding runs, estimates and censuses count their chunks,
-/// files, texts and days one or many.
+/// Builds, embedding runs, estimates, and censuses count their chunks,
+/// files, texts, and days one or many.
 #[test]
 fn index_counts_are_one_or_many() {
     use super::engine::{EmbedSummary, Estimate, chunks_in_files, fmt_ago, fmt_counted};
@@ -4603,8 +4603,8 @@ fn borrowed_embeddings_work_both_ways_and_surface_counts() {
         .unwrap();
     assert!(embed_msg.contains("embedded 1 text"), "{embed_msg}");
 
-    // Simulate merging the branch back into main: copy `src/extra.rs` into main_repo
-    // and rebuild main. Main should borrow the vector for `extra.rs` from branch-copy!
+    // Copy `src/extra.rs` into main_repo and rebuild to simulate a merge.
+    // The main index should reuse the vector from branch-copy.
     write(
         &main_repo.join("src/extra.rs"),
         "/// Extra feature added on the branch.\npub fn extra_branch_fn() -> usize { 99 }\n",
@@ -4919,7 +4919,8 @@ fn removing_kept_index_asks_user_approval_and_temporary_removes_directly() {
     assert!(removed.contains("Removed the index handbook"), "{removed}");
     assert!(indexes.resolve("handbook", &root).is_err());
 
-    // 3) With interactive Approvals wired to a Feed: rejecting keeps it; approving removes it.
+    // 3) With interactive approvals on the feed, rejection keeps the index
+    // and approval removes it.
     let feed = crate::remote::Feed::new("main");
     let approvals = crate::approvals::Approvals::new(Some(feed.clone()), true, None);
     let ask_tools = indexes.tools_for(Some("sess-1".into()), Some(approvals));
@@ -5001,10 +5002,10 @@ fn removing_kept_index_asks_user_approval_and_temporary_removes_directly() {
     fixture.shutdown(&indexes);
 }
 
-/// Prompt discovery (`known`) orders covering cwd -> kept -> temporary by most
-/// recent search, hides worktree indexes; banner (`summary`) names kept indexes
-/// and counts temporary ones; watcher scoping watches ONLY covering cwd and
-/// kept indexes inside cwd.
+/// Checks that `known` lists covering indexes first, then kept indexes,
+/// then temporary indexes by most recent search. It omits worktree indexes.
+/// The banner names kept indexes and counts temporary ones. Watch only
+/// indexes covering the working directory and kept indexes inside it.
 #[test]
 fn discovery_ordering_banner_summary_and_watcher_scoping() {
     let fixture = Fixture::new();
@@ -5107,8 +5108,8 @@ fn discovery_ordering_banner_summary_and_watcher_scoping() {
         "{summary}"
     );
 
-    // Watcher scoping: ONLY `kept_in_ws` is watched! Temporary inside ws, outside kept,
-    // and worktree index are NOT watched.
+    // Only `kept_in_ws` qualifies. Exclude temporary indexes inside the
+    // workspace, kept indexes outside it, and worktree indexes.
     assert!(indexes.watch_state(&kept_out.layout).active());
     assert_eq!(indexes.watch_state(&old_out.layout), WatchState::Off);
     assert_eq!(indexes.watch_state(&recent_out.layout), WatchState::Off);
@@ -5116,7 +5117,8 @@ fn discovery_ordering_banner_summary_and_watcher_scoping() {
     let wt_found = indexes.resolve("zeta-kept@feat-one", &workspace).unwrap();
     assert_eq!(indexes.watch_state(&wt_found.layout), WatchState::Off);
 
-    // Promoting `alpha-temp-old` to `Keep` starts watching it; demoting `zeta-kept` stops watching it!
+    // Promoting `alpha-temp-old` to `Keep` starts its watcher. Demoting
+    // `zeta-kept` stops its watcher.
     indexes
         .manage_blocking(
             "alpha-temp-old",
@@ -5403,16 +5405,17 @@ fn migration_classifies_legacy_manifests_correctly() {
     fixture.shutdown(&indexes);
 }
 
-/// Sweep removes deleted folders (only when parent exists), merged+clean
-/// worktrees, and expired `Days`/`Worktree` indexes; spares unmounted drives,
-/// `Keep` indexes, dirty/unmerged worktrees, and locked indexes.
+/// Sweeps remove missing folders if the parent exists, clean merged
+/// worktrees, and expired `Days` or `Worktree` indexes. Retain unmounted
+/// drives, `Keep` indexes, locked indexes, and unexpired dirty or unmerged
+/// worktrees.
 #[test]
 fn sweep_applies_all_cleanup_and_safety_rules() {
     let fixture = Fixture::new();
     let main_repo = fixture.code_project();
     init_git_repo(&main_repo);
 
-    // Worktree 1: branch with a commit that gets merged into main (clean) -> REMOVED.
+    // Remove the clean worktree after merging its commit into main.
     let wt_merged = fixture.base.join("wt/merged");
     git(
         &main_repo,
@@ -5429,7 +5432,7 @@ fn sweep_applies_all_cleanup_and_safety_rules() {
     git(&wt_merged, &["add", "."]);
     git(&wt_merged, &["commit", "-m", "Merged work"]);
 
-    // Worktree 2: merged commit, BUT has an uncommitted file -> SPARED.
+    // Keep the merged worktree because it has an uncommitted file.
     let wt_dirty = fixture.base.join("wt/dirty");
     git(
         &main_repo,
@@ -5444,7 +5447,7 @@ fn sweep_applies_all_cleanup_and_safety_rules() {
     );
     write(&wt_dirty.join("src/untracked.rs"), "pub fn dirty_fn() {}\n");
 
-    // Worktree 3: unmerged commit (clean) -> SPARED until 30 active days pass.
+    // Keep the clean worktree with an unmerged commit for 30 active days.
     let wt_unmerged = fixture.base.join("wt/unmerged");
     git(
         &main_repo,
@@ -5537,10 +5540,10 @@ fn sweep_applies_all_cleanup_and_safety_rules() {
     // Unmount simulated drive (parent `ext-drive/repos` also gone!).
     std::fs::remove_dir_all(fixture.base.join("ext-drive")).unwrap();
 
-    // Sweep on day 16 (6 active days elapsed):
-    // - `deleted-proj` removed (deleted folder)
-    // - `proj@br-merged` removed (merged + clean)
-    // - `usb-proj`, `proj@br-dirty`, `proj@br-unmerged`, `temp-7d`, `locked-7d`, `proj` SPARED!
+    // After 6 active days (day 16), remove `deleted-proj` (missing folder)
+    // and `proj@br-merged` (clean and merged). Keep `usb-proj`,
+    // `proj@br-dirty`, `proj@br-unmerged`, `temp-7d`, `locked-7d`, and
+    // `proj`.
     indexes.set_active_day(16);
     let r1 = indexes.sweep_once();
     assert_eq!(r1.removed_deleted, vec!["deleted-proj"]);
@@ -5569,8 +5572,9 @@ fn sweep_applies_all_cleanup_and_safety_rules() {
     assert!(indexes.resolve("locked-7d", &main_repo).is_ok());
     drop(lock_file);
 
-    // Once unlocked, `locked-7d` is removed; advancing to day 40 (30 active days elapsed)
-    // expires even the unmerged & dirty worktrees, while `Keep` indexes (`proj`, `usb-proj`) stay forever!
+    // Remove `locked-7d` after unlocking it. By day 40, 30 active days have
+    // passed, so even dirty and unmerged worktrees expire. `Keep` indexes
+    // (`proj` and `usb-proj`) remain indefinitely.
     indexes.set_active_day(40);
     let r3 = indexes.sweep_once();
     assert!(

@@ -15,7 +15,7 @@
 //! | `streaming` | 120 by 40 | 300 | A reply grows by a few words a frame and the view follows the bottom of a long transcript |
 //! | `scrolling` | 120 by 40 | 100 | Page Up from the bottom of a long transcript |
 //! | `typing` | 120 by 40 | 100 | One character a frame into the message box |
-//! | `redraw` | 300 by 100 | 6 | The views Full, Quiet and Messages twice over, which changes nearly every cell |
+//! | `redraw` | 300 by 100 | 6 | The views Full, Quiet, and Messages twice over, which changes nearly every cell |
 //!
 //! The clocks stand still between frames and the working time counts the
 //! recording's own time, so a second recording of a scene is the same text.
@@ -66,7 +66,7 @@ impl Recording {
 
 /// `turns` finished turns of the shape the animation benchmark uses, each
 /// with thinking, text, a command with output, a file read, a notice, a
-/// reply and the turn's line. Their times are long past.
+/// reply, and the turn's line. Their times are long past.
 fn turns(items: &mut Items, count: u64) {
     let lines = |count: usize| vec!["test parser::tests::reads ... ok"; count].join("\n");
     for turn in 0..count {

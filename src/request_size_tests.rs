@@ -1,12 +1,12 @@
 // What the model is sent, meaning the main agent's first request, with text
 // replies on and off, and a worker's, with every tool Arko offers (the
-// shell, the terminal and the search index tools too, with one index
+// shell, the terminal, and the search index tools too, with one index
 // named). The test is ignored. Run it to measure the system prompt and
 // the tool definitions, and to see the requests whole.
 //
 //     ARKO_REQUESTS=/some/dir cargo test --locked request_sizes -- --ignored --nocapture
 //
-// It writes `main-text.json`, `main-tool.json`, `worker.json` and
+// It writes `main-text.json`, `main-tool.json`, `worker.json`, and
 // `worker-nested.json` (a worker started with `nested`) there, and prints
 // their sizes. (Included in `main`'s tests, whose helpers it
 // uses.)
