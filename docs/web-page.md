@@ -35,8 +35,9 @@ refreshing the cache, the menu offers Stop instead.
 
 Drop a recording in the message box, paste it, or choose Attach. Gemini API models take audio
 and video. OpenRouter models take the inputs in their catalog entries. GPT-6.3 Astra takes audio
-with a ChatGPT login or API key. For Astra video, use chat mode with an API key. If a model
-can’t take a file, an agent session sends just the path. Chat mode refuses the file.
+with a ChatGPT login or API key. For Astra video, use chat mode with an API key and an MP4,
+MOV, MKV or WebM file. If a model can’t take a file, an agent session sends just the path.
+Chat mode refuses the file.
 
 Arko sends up to 100 MiB per audio file, 128 MiB per video, and 256 MiB of recordings per message.
 OpenAI limits audio to 20 minutes per clip, 50 MiB per data URL (about 37.5 MiB before encoding),

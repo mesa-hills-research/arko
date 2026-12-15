@@ -310,9 +310,8 @@ pub(crate) struct Routed {
 }
 
 /// How `files`, sent with `typed`, go to a session on `model`, which is a
-/// chat when `chat` is set. A chat runs no tools, so it takes only images
-/// that go to the model and text that goes inline, and `Err` says why
-/// another file can't go.
+/// chat when `chat` is set. A chat has no tools to open a saved file, so
+/// it needs inline text or media the model can take.
 pub(crate) fn route(
     model: &arko_ai::Model,
     chat: bool,
@@ -1115,6 +1114,17 @@ mod tests {
         let mut model = arko_ai::Model::anthropic_claude_opus_5_5();
         model.supports_image_input = images;
         model
+    }
+
+    #[test]
+    fn an_astra_api_chat_offers_alternatives_to_avi() {
+        let astra = arko_ai::Model::openai_gpt_6_3_astra();
+        let clip = saved("walk.avi", "video/x-msvideo");
+        let reason = super::route(&astra, true, false, "Watch.", vec![clip]).unwrap_err();
+        assert_eq!(
+            reason,
+            "walk.avi can’t go to this chat because OpenAI needs MP4, MOV, MKV or WebM video instead of AVI."
+        );
     }
 
     #[test]
