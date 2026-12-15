@@ -82,9 +82,8 @@ pub struct Extensions {
     /// given, the project's `.arko/mcp.json` and `.mcp.json`, Arko's
     /// `mcp.json`).
     pub servers: Vec<McpServerEntry>,
-    /// The skills, in the order the agents get them. The skill folders come
-    /// in the order `arko --help` gives them, and each folder's skills in
-    /// the order of their names.
+    /// Skills in the order agents get them. See `docs/skills.md` for the
+    /// folder order. Within each folder Arko sorts skills by name.
     pub skills: Vec<SkillEntry>,
     /// The MCP config files that can't be read, and why.
     pub notes: Vec<ExtensionNote>,

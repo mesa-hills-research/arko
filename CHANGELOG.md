@@ -9,6 +9,7 @@
 - `read_file` can return recordings to models that take them with tools. Arko sends up to
   100 MiB per audio file, 128 MiB per video and 256 MiB of recordings per message. Lower
   provider limits still apply. Other recordings stay on disk and Arko sends their paths.
+- `arko --help` and `arko -h` are much shorter, and reference detail moved to docs/cli.md.
 
 ## 0.26.3 (2026-12-15)
 

@@ -33,7 +33,7 @@ other programs. `/keys` shows the source of each key and tells you when a saved 
 environment variable. It removes only keys that Arko saved.
 
 Arko doesn't read API keys from `.env` files. Other settings like `ARKO_CACHE_1H` can still come
-from the environment or a `.env` file. See `arko --help` for the list.
+from the environment or a `.env` file. See [environment variables](cli.md#environment-variables).
 
 Older versions of Arko saved keys in `.env` in Arko's folder. When a session starts, Arko lists
 the file and key names if it finds keys there. Add the keys with `/keys` and remove them from

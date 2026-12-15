@@ -15,136 +15,147 @@ use super::engine::{
 use super::store::Lifetime;
 use super::tools::{self, format_create, format_status_output};
 
-/// `arko index` subcommands.
+/// Commands for building and searching indexes.
 #[derive(Debug, Clone, clap::Subcommand)]
 pub enum IndexCommand {
-    /// Create (or update) the index of a directory, build it, and estimate and run its embedding
+    /// Build or update a directory index
+    #[command(after_help = IndexCommand::REFERENCE)]
     Create {
-        /// The directory to index (by default the current directory)
+        /// Directory to index (default: current directory)
         path: Option<PathBuf>,
-        /// code (voyage-code-4), docs (voyage-4), or auto (by the files)
+        /// code, docs, or auto by file type
         #[arg(long, default_value = "auto")]
         kind: String,
-        /// The index's name (by default the directory's name)
+        /// Override the directory name
         #[arg(long)]
         name: Option<String>,
-        /// Only files matching these gitignore-style patterns (comma-separated, repeatable)
-        #[arg(long, value_delimiter = ',')]
+        /// Index only matching files (gitignore syntax)
+        #[arg(long, value_name = "GLOB", value_delimiter = ',')]
         include: Vec<String>,
-        /// Leave out files matching these gitignore-style patterns (comma-separated, repeatable)
-        #[arg(long, value_delimiter = ',')]
+        /// Skip matching files (gitignore syntax)
+        #[arg(long, value_name = "GLOB", value_delimiter = ',')]
         exclude: Vec<String>,
-        /// Don't keep the index current while Arko runs
+        /// Disable automatic updates
         #[arg(long)]
         no_monitor: bool,
-        /// Lexical only, without embeddings
+        /// Skip embeddings and search by keyword
         #[arg(long)]
         no_embed: bool,
-        /// Token cap of each embedding run, such as 200k, 5M or 5000000 (default 5M)
-        #[arg(long, value_parser = count_arg)]
+        /// Token limit per embedding run (default: 5M)
+        #[arg(long, value_name = "N", value_parser = count_arg)]
         max_embed_tokens: Option<u64>,
-        /// How long to keep the index without a search: keep (default) or days of use (e.g. 7, 30)
-        #[arg(long)]
+        /// Days of use without a search, or keep (default)
+        #[arg(long, value_name = "DAYS|keep")]
         lifetime: Option<String>,
-        /// Build and estimate only, and embed later (Arko's monitoring or `arko index embed`)
+        /// Estimate the cost now and embed later
         #[arg(long)]
         no_wait: bool,
     },
-    /// List the indexes
+    /// List indexes
+    #[command(after_help = IndexCommand::REFERENCE)]
     List,
-    /// Show the state of an index (all by default)
+    /// Show index health, coverage, and cost
+    #[command(after_help = IndexCommand::REFERENCE)]
     Status {
-        /// An index name or root path
+        /// Index name or root path (default: all indexes)
         index: Option<String>,
     },
-    /// Search the indexes of the current directory (or --index)
+    /// Search by text or meaning
+    #[command(after_help = IndexCommand::REFERENCE)]
     Search {
-        /// The query
+        /// Text to find or a description of what you need
         #[arg(required = true, num_args = 1..)]
         query: Vec<String>,
-        /// An index name, or a directory or file inside an index
+        /// Index name or a path inside it (default: here)
         #[arg(long, short)]
         index: Option<String>,
-        /// hybrid, semantic or lexical (by default hybrid when the index has embeddings)
+        /// hybrid (default), semantic, or lexical
         #[arg(long, short)]
         mode: Option<String>,
-        /// Results (by default 10, and 100 in lexical mode, or as
-        /// ARKO_INDEX_LIMITS says), at most 50 in semantic and hybrid mode
-        #[arg(long, short = 'n')]
+        /// Result limit (default: 10, or 100 for lexical)
+        #[arg(long, short = 'n', value_name = "N")]
         limit: Option<usize>,
-        /// Every match of a lexical search, whatever --limit says
+        /// Show all lexical matches regardless of --limit
         #[arg(long)]
         exhaustive: bool,
-        /// A lexical search lists the matches after this cursor, which the
-        /// note of a cut list gives (src/a.rs:804:5). The note quotes it for
-        /// POSIX shells and PowerShell
-        #[arg(long, allow_hyphen_values = true)]
+        /// Continue a lexical search after this cursor
+        #[arg(long, value_name = "CURSOR", allow_hyphen_values = true)]
         after: Option<String>,
-        /// A lexical search matches the query's ASCII letters in any case
+        /// Ignore ASCII case in a lexical search
         #[arg(long)]
         ignore_case: bool,
-        /// Only results under this path (absolute, or relative to the current
-        /// directory). Without --index, it picks the indexes too
-        #[arg(long)]
+        /// Search only under this path
+        #[arg(long, value_name = "PATH")]
         path_prefix: Option<String>,
-        /// Only chunks of this language (rust, python, markdown, ...)
-        #[arg(long)]
+        /// Filter by language (rust, python, markdown, …)
+        #[arg(long, value_name = "LANG")]
         language: Option<String>,
-        /// Snippet lines per result (3 by default, and lexical search lists
-        /// the lines that matched)
-        #[arg(long)]
+        /// Snippet lines per result (default: 3)
+        #[arg(long, value_name = "N")]
         lines: Option<usize>,
-        /// Show the top results' whole definitions (functions, types, doc
-        /// sections) with line numbers, as the agents get them
+        /// Show full definitions with line numbers
         #[arg(long, conflicts_with = "lines")]
         full: bool,
     },
-    /// Bring an index up to date with its files, rebuilding what changed and embedding it
+    /// Reindex changed files
+    #[command(after_help = IndexCommand::REFERENCE)]
     Update {
-        /// An index name or root path (by default the current directory's)
+        /// Index name or root path (default: current directory)
         index: Option<String>,
-        /// Rebuild even when no file changed
+        /// Rebuild even if nothing changed
         #[arg(long)]
         force: bool,
     },
-    /// Embed the chunks without vectors (or only --estimate the cost)
+    /// Embed missing chunks or estimate the cost
+    #[command(after_help = IndexCommand::REFERENCE)]
     Embed {
-        /// An index name or root path (by default the current directory's)
+        /// Index name or root path (default: current directory)
         index: Option<String>,
-        /// The run's token cap (by default the index's)
-        #[arg(long, value_parser = count_arg)]
+        /// Override the index's token limit for this run
+        #[arg(long, value_name = "N", value_parser = count_arg)]
         max_tokens: Option<u64>,
-        /// Only estimate (free)
+        /// Estimate the cost for free without embedding
         #[arg(long)]
         estimate: bool,
     },
-    /// Keep indexes current until Ctrl-C (by default the monitored indexes of the current directory)
+    /// Keep indexes up to date until Ctrl+C
+    #[command(after_help = IndexCommand::REFERENCE)]
     Watch {
-        /// Index names or root paths
+        /// Names or root paths (default: monitored indexes here)
         indexes: Vec<String>,
-        /// Every monitored index
+        /// Watch all monitored indexes
         #[arg(long)]
         all: bool,
     },
-    /// Turn an index's monitoring on or off
+    /// Turn automatic updates on or off
+    #[command(after_help = IndexCommand::REFERENCE)]
     Monitor {
-        /// An index name or root path
+        /// Index name or root path
         index: String,
         #[arg(value_parser = ["on", "off"])]
         state: String,
     },
-    /// Change an index's lifetime (keep, or a positive number of days of use)
+    /// Set when an unused index expires
+    #[command(after_help = IndexCommand::REFERENCE)]
     Lifetime {
-        /// An index name or root path
+        /// Index name or root path
         index: String,
-        /// keep, or a positive number of days of use (e.g. 7, 30)
+        /// Days of use without a search (1 or more), or keep
         lifetime: String,
     },
-    /// Delete an index (the indexed files are untouched)
+    /// Delete an index but keep the files
+    #[command(after_help = IndexCommand::REFERENCE)]
     Remove {
-        /// An index name or root path
+        /// Index name or root path
         index: String,
     },
+}
+
+impl IndexCommand {
+    pub(crate) const REFERENCE: &str = concat!(
+        env!("CARGO_PKG_REPOSITORY"),
+        "/blob/master/docs/cli.md#indexes"
+    );
 }
 
 fn count_arg(text: &str) -> Result<u64, String> {

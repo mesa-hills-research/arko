@@ -219,8 +219,6 @@ impl Wakes {
 mod tests {
     use super::*;
 
-    /// The web page and /settings' list in the commands' help call the
-    /// setting by the one name.
     #[test]
     fn the_setting_has_one_name() {
         let page: &[u8] = include_bytes!("remote/page/arko-web_bg.wasm");
@@ -231,18 +229,9 @@ mod tests {
         );
         let settings = crate::commands::find("/settings").unwrap();
         assert!(settings.about.contains(&NAME.to_lowercase()));
-        #[cfg(feature = "tui")]
-        {
-            let help = <crate::cli::Args as clap::CommandFactory>::command()
-                .get_after_help()
-                .map(|help| help.to_string())
-                .unwrap_or_default();
-            assert_eq!(
-                help.matches(&NAME.to_lowercase()).count(),
-                2,
-                "/settings and the page"
-            );
-        }
+        let reference = include_str!("../docs/cli.md");
+        assert!(reference.contains(NAME));
+        assert!(reference.contains(COMMAND));
     }
 
     /// An app that depends on the library names the setting and sets it
