@@ -42,11 +42,15 @@ fn is_image_name(name: &OsStr) -> bool {
     let Some((hash, extension)) = name.to_str().and_then(|name| name.split_once('.')) else {
         return false;
     };
-    hash.len() == 32
+    let known = if extension == "media" {
+        hash.len() == 64
+    } else {
+        hash.len() == 32 && EXTENSIONS.iter().any(|(_, known)| *known == extension)
+    };
+    known
         && hash
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        && EXTENSIONS.iter().any(|(_, known)| *known == extension)
 }
 
 /// A note the agent never read.
@@ -149,6 +153,35 @@ pub(crate) fn keep(session: &Path, text: String, images: &[arko_ai::Image]) -> U
 fn save(session: &Path, image: &arko_ai::Image) -> Result<ImageFile, String> {
     use base64::Engine as _;
     use sha2::Digest as _;
+    if let arko_ai::Media::Recording(clip) = image {
+        let folder = images(session, true)?.ok_or("couldn't create the unread folder")?;
+        let name = format!("{}.media", clip.sha256());
+        let path = folder.path().join(&name);
+        if folder
+            .entry(&name)
+            .map_err(|err| err.to_string())?
+            .is_none()
+        {
+            let temporary = format!(".{}.new", uuid::Uuid::new_v4());
+            let write = || {
+                let mut file = folder.create_file(&temporary)?;
+                clip.copy_to(&mut file)?;
+                file.sync_all()?;
+                drop(file);
+                folder.rename_new(&temporary, &name)
+            };
+            if let Err(error) = write() {
+                let _ = folder.remove_file(&temporary);
+                if error.kind() != std::io::ErrorKind::AlreadyExists {
+                    return Err(error.to_string());
+                }
+            }
+        }
+        return Ok(ImageFile {
+            path,
+            mime: clip.mime_type().to_string(),
+        });
+    }
     let arko_ai::Image::Base64 { data, mime_type } = image else {
         return Err("it has an address, not its bytes".into());
     };
@@ -217,26 +250,39 @@ pub(crate) fn load_each(session: &Path, notes: &[Unread]) -> Vec<(String, Vec<ar
     } else {
         Ok(None)
     };
-    let read_image = |path: &Path| -> Result<Vec<u8>, String> {
+    let read_image = |image: &ImageFile| -> Result<arko_ai::Media, String> {
+        let path = &image.path;
         let name = cached_name(path)
             .ok_or_else(|| format!("{} isn't one of the session's images", path.display()))?;
-        match &cache {
-            Ok(Some(folder)) => folder.read(name).map_err(|error| error.to_string()),
-            Ok(None) => Err("the session has no images".into()),
-            Err(why) => Err(why.clone()),
+        let folder = match &cache {
+            Ok(Some(folder)) => folder,
+            Ok(None) => return Err("the session has no images".into()),
+            Err(why) => return Err(why.clone()),
+        };
+        if path.extension() == Some(OsStr::new("media")) {
+            let input = folder.open_file(name).map_err(|err| err.to_string())?;
+            let limit = if image.mime.starts_with("audio/") {
+                arko_ai::media::MAX_AUDIO_BYTES
+            } else {
+                crate::attachments::MAX_VIDEO_BYTES as usize
+            };
+            let clip = arko_ai::Recording::from_reader(input, &image.mime, limit)
+                .map_err(|err| err.to_string())?;
+            if path.file_stem() != Some(OsStr::new(clip.sha256())) {
+                return Err("the recording changed".into());
+            }
+            return Ok(arko_ai::Media::Recording(clip));
         }
+        folder
+            .read(name)
+            .map(|bytes| arko_ai::Image::from_bytes(&bytes, &image.mime))
+            .map_err(|error| error.to_string())
     };
     notes
         .iter()
         .map(|note| {
-            let read: Result<Vec<arko_ai::Image>, String> = note
-                .images
-                .iter()
-                .map(|file| {
-                    read_image(&file.path)
-                        .map(|bytes| arko_ai::Image::from_bytes(&bytes, &file.mime))
-                })
-                .collect();
+            let read: Result<Vec<arko_ai::Image>, String> =
+                note.images.iter().map(read_image).collect();
             match read {
                 Ok(read) => (note.text.clone(), read),
                 Err(error) => {
@@ -292,6 +338,27 @@ mod tests {
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
             "image/png",
         )
+    }
+
+    #[tokio::test]
+    async fn unread_recordings_survive_a_restart_and_a_cache_sweep() {
+        let temp = tempfile::tempdir().unwrap();
+        let clip = arko_ai::Media::Recording(
+            arko_ai::Recording::from_bytes(b"ID3\x04\0", "audio/mpeg").unwrap(),
+        );
+        let note = keep(temp.path(), "Listen.".into(), &[clip, pixel()]);
+        let saved = serde_json::to_string(&note).unwrap();
+        let path = note.images[0].path.clone();
+        drop(note);
+        let restored = serde_json::from_str(&saved).unwrap();
+        let (_, media) = load(temp.path(), &[restored]);
+        sweep(temp.path(), std::iter::empty());
+        assert!(!path.exists());
+        let arko_ai::Media::Recording(recording) = &media[0] else {
+            panic!()
+        };
+        assert_eq!(recording.read().await.unwrap(), b"ID3\x04\0");
+        assert_eq!(media[1], pixel());
     }
 
     /// A note's image is saved once, read back the same, and a note keeps

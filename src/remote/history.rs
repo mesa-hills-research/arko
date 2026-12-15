@@ -620,9 +620,13 @@ pub(crate) fn notes_images(text: &str, images: usize) -> usize {
     unread_notes(parse(text).sections)
         .into_iter()
         .map(|(note, share)| {
+            let recordings = crate::attachments::split_block(&note).map_or(0, |(files, _)| {
+                files.iter().filter(|file| file.recording).count()
+            });
             share
                 .wanted(crate::attachments::shown_in(&note))
                 .unwrap_or(0)
+                .saturating_add(recordings)
         })
         .fold(0, usize::saturating_add)
         .min(images)

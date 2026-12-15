@@ -7,6 +7,10 @@ use arko_ai::{
 };
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_macros,
+    reason = "Standalone test without a terminal UI"
+)]
 #[ignore = "uses the local OpenAI API key and uploads a small WebM clip twice"]
 async fn astra_reads_video_and_replays_it() {
     let Some(path) = std::env::var_os("OPENAI_LIVE_VIDEO") else {
@@ -33,16 +37,17 @@ async fn astra_reads_video_and_replays_it() {
         Content::Text("Watch this short video. In one sentence, describe the shape, colors and direction of motion.".into()),
     ]);
     let config = GenerationConfig::default().with_max_tokens(512);
+    let failed = |err: arko_ai::Error| {
+        let why = err.to_string();
+        if why.contains("sk-") || why.contains(&key) {
+            panic!("The OpenAI request failed. Check the key.");
+        }
+        panic!("{}", why.chars().take(500).collect::<String>());
+    };
     let response = OpenAIClient::new(&key)
         .generate_text(&conversation, &config)
         .await
-        .unwrap_or_else(|err| {
-            let why = err.to_string();
-            if why.contains("sk-") || why.contains(&key) {
-                panic!("The OpenAI request failed. Check the key.");
-            }
-            panic!("{}", why.chars().take(500).collect::<String>());
-        });
+        .unwrap_or_else(failed);
     println!("{}", response.text());
     let Some(ReasoningArtifact::OpenAIOutputItems { items }) = &response.message.reasoning_artifact
     else {
@@ -72,12 +77,6 @@ async fn astra_reads_video_and_replays_it() {
     let replay = OpenAIClient::new(&key)
         .generate_text(&conversation, &config)
         .await
-        .unwrap_or_else(|err| {
-            let why = err.to_string();
-            if why.contains("sk-") || why.contains(&key) {
-                panic!("The OpenAI request failed. Check the key.");
-            }
-            panic!("{}", why.chars().take(500).collect::<String>());
-        });
+        .unwrap_or_else(failed);
     println!("Replay: {}", replay.text());
 }

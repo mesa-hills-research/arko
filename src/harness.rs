@@ -5606,7 +5606,11 @@ impl Harness {
             let notes: Vec<String> = loaded
                 .into_iter()
                 .map(|(text, own)| {
-                    let line = crate::attachments::images_line(own.len());
+                    let line = crate::attachments::images_line(
+                        own.iter()
+                            .filter(|part| part.recording_kind().is_none())
+                            .count(),
+                    );
                     images.extend(own);
                     format!("- {}", format!("{text}\n{line}").replace('\n', "\n  "))
                 })

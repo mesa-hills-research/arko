@@ -351,6 +351,13 @@ pub(crate) fn route(
                     )
                 };
                 if let Some(reason) = reason {
+                    if chat {
+                        return Err(format!(
+                            "{} can’t go to this chat because {}.",
+                            entry.name,
+                            reason.trim_end_matches('.')
+                        ));
+                    }
                     why.push(format!(
                         "{} went as a path because {}.",
                         entry.name,
@@ -414,7 +421,7 @@ pub(crate) fn route(
     if chat
         && let Some(entry) = entries
             .iter()
-            .find(|entry| !entry.shown && !entry.is_recording() && entry.inline.is_none())
+            .find(|entry| !entry.shown && !entry.recording && entry.inline.is_none())
     {
         return Err(format!(
             "{} can’t go to a chat. Use an agent session for files the model can’t read.",
@@ -1128,7 +1135,16 @@ mod tests {
             (&gemini, false, true, true),
             (&model(true), false, false, false),
         ] {
-            let routed = super::route(model, chat, login, "Watch.", vec![clip.clone()]).unwrap();
+            let result = super::route(model, chat, login, "Watch.", vec![clip.clone()]);
+            if chat && !expected {
+                assert!(
+                    result
+                        .unwrap_err()
+                        .contains("the ChatGPT login doesn't take video")
+                );
+                continue;
+            }
+            let routed = result.unwrap();
             assert_eq!(routed.recordings.len(), usize::from(expected));
             assert_eq!(routed.words.is_none(), expected);
             assert!(routed.images.is_empty());

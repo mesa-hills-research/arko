@@ -255,8 +255,8 @@ async fn a_pages_files_show_the_same_live_and_restored() {
 }
 
 /// With a model that takes no images, the image is saved as a file, the
-/// send says so, and the model gets its path instead. A chat also sends
-/// only the path for a video this model can't take.
+/// send says so, and the model gets its path instead. A chat refuses a
+/// video this model can't take, because it has no tools to read the file.
 #[tokio::test]
 async fn an_image_a_model_cant_take_goes_as_a_file() {
     let bodies: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -320,10 +320,11 @@ async fn an_image_a_model_cant_take_goes_as_a_file() {
                 &[0; 64],
             )],
         };
-        let Verdict::Accepted { partial, .. } = page_send(&actions, message).await else {
-            panic!("accepted");
+        let Verdict::Refused(refusal) = page_send(&actions, message).await else {
+            panic!("refused");
         };
-        assert!(partial.and_then(|p| p.words).unwrap().contains("went as a path"));
+        assert_eq!(refusal.kind, RefusalKind::Files);
+        assert!(refusal.words.contains("can’t go to this chat"), "{}", refusal.words);
         sender.send(Input::Eof).unwrap();
     };
     tokio::time::timeout(
