@@ -26,11 +26,24 @@ impl OpenAIRequestHook for Upload {
                         id.bytes()
                             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
                     );
-                    self.0.set(id.to_owned()).unwrap();
+                    assert_eq!(self.0.get_or_init(|| id.to_owned()), id);
                 }
             }
         }
     }
+}
+
+#[test]
+fn preparing_the_same_request_twice_keeps_one_upload_to_delete() {
+    let upload = Upload::default();
+    let mut body = serde_json::json!({
+        "max_output_tokens": 256,
+        "input": [{"content": [{"type": "input_video_reference", "file_id": "file-1"}]}]
+    });
+    for _ in 0..2 {
+        upload.prepare("", &mut reqwest::header::HeaderMap::new(), &mut body);
+    }
+    assert_eq!(upload.0.get().unwrap(), "file-1");
 }
 
 // Simulate losing one frame file between turns. Use the normal save and
@@ -149,6 +162,17 @@ async fn check_video(check: Check) {
             .as_str()
             .map_or(0, str::len);
         has_audio |= audio > 0;
+        if urls == 0
+            && audio == 0
+            && let Some(error) = item["output"]
+                .as_str()
+                .filter(|text| !text.contains("sk-") && !text.contains(&key))
+        {
+            println!(
+                "Empty read: {}",
+                error.chars().take(500).collect::<String>()
+            );
+        }
         println!(
             "{urls} frame URLs for {} frames. Audio URL length: {audio}",
             frames.len()
