@@ -27,6 +27,30 @@ connection through an SSH tunnel or a proxy like Tailscale Serve. Deny unexpecte
 An approved device can follow the session and act in it just as you can at the terminal. The
 transcript records when you let a device in.
 
+## Using the page
+
+Type `/` in the message box to see the available commands. Open the cache timer to
+[keep the prompt cache warm](cli.md#keep-warm) for one or eight hours. If Arko is already
+refreshing the cache, the menu offers Stop instead.
+
+In Settings, “Open on another device” lists the links you can share.
+
+| In Settings | What you can change |
+|---|---|
+| Appearance | Theme and view (Full, Quiet, or Messages) |
+| Access | Whether agents can work outside the workspace |
+| Conversation | Text replies and agent tools |
+| Project instructions | Which files to read and whether workers get the instructions |
+| Skills | Which built-in skills to use |
+| Approvals | Whether agents ask before adding MCP servers or saving project skills |
+| Project files | Whether to keep agents' project files out of Git |
+| Workers | Billing, daily API budget, worker depth, retry cap, message copies, and who picks the models |
+| Handover | Claude Code compaction and handover sizes for the main agent and workers |
+| Background jobs | When commands move to the background and when monitor warnings can wake agents |
+| Prompt cache | Default time and spending limits for keeping the cache warm |
+
+Choose text replies and Claude Code compaction before the conversation starts.
+
 ## How long things last
 
 | What | How long |
