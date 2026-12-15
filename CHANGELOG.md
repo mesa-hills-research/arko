@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `/daybreak MODEL on|off` sets Daybreak for one OpenAI model on the ChatGPT login. The main
+  agent and each worker use their own model's setting. `/daybreak on|off` sets the default and
+  `/daybreak MODEL default` returns a model to it. Your previous setting stays as the default.
+  `/daybreak` lists the settings and the models offering Daybreak on the current login.
+
 ## 0.26.2 (2026-12-11)
 
 - GPT-6.3 Astra, on the ChatGPT login or an OpenAI API key. `astra` now names it, and the `/model`

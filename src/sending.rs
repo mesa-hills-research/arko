@@ -496,6 +496,13 @@ impl Harness {
             reply.accept(Delivery::Command, None);
             return false;
         }
+        if let Some(("/daybreak", "")) = split_live_command(command) {
+            self.feed.user(command, source, Delivery::Command);
+            let text = crate::daybreak::describe(&self.client).await;
+            self.setting_reply(Ok(text));
+            reply.accept(Delivery::Command, None);
+            return false;
+        }
         if let Some(argument) = openrouter_words(command) {
             self.openrouter_live(command, argument, source).await;
             reply.accept(Delivery::Command, None);

@@ -1232,6 +1232,7 @@ impl Engine {
         }
         // Before the workflow opens, since it may restart a worker that hadn't started.
         harness.give_workers_project();
+        harness.daybreak_at_start().await;
         prompter.opening();
         let launched_at = Utc::now();
         harness.open(!new)?;
@@ -1252,7 +1253,6 @@ impl Engine {
         harness.start_new_workers();
         harness.publish_models();
         harness.keep_warm_at_start();
-        harness.daybreak_at_start().await;
         harness.outside_at_start(new, options.allow_outside_workspace);
         if !new && let Some(tokens) = options.handover_at {
             harness.handover_at_start(tokens);

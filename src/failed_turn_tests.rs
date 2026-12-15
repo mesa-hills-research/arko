@@ -422,10 +422,11 @@ async fn a_long_reason_shows_whole() {
     assert_eq!(text.matches("End of provider message.").count(), 1, "{text}");
 }
 
-/// The catalog the mock model's server answers a ChatGPT login's catalog
-/// request with, `programs` for gpt-6-luna, the harness's model.
+/// The mock catalog offers `programs` on Sol and Luna, and standard on Astra.
 fn catalog_reply(programs: serde_json::Value) -> String {
     let body = serde_json::json!({"models": [
+        {"slug": "gpt-6-sol", "available_access_programs": {"cyber": programs}},
+        {"slug": "gpt-6.3-astra", "available_access_programs": {"cyber": ["standard"]}},
         {"slug": "gpt-6-luna", "available_access_programs": {"cyber": programs}},
     ]})
     .to_string();
@@ -488,7 +489,7 @@ async fn daybreak_reaches_the_main_agent_and_its_workers() {
         if on {
             harness.daybreak_command("on");
         }
-        assert_eq!(crate::daybreak::read(&harness.root), on);
+        assert_eq!(crate::daybreak::read(&harness.root).on, on);
         let end = tokio::time::timeout(
             Duration::from_secs(30),
             harness.turn(Prompt::User("Review it.".into()), &mut inputs),
@@ -506,6 +507,101 @@ async fn daybreak_reaches_the_main_agent_and_its_workers() {
     }
 }
 
+/// An Astra worker goes without Daybreak even with the default on. A Sol
+/// worker can have it with the default off. The main agent stays on Luna.
+#[tokio::test]
+async fn a_worker_uses_its_own_models_daybreak_setting() {
+    for (worker, commands, main_program, worker_program) in [
+        ("gpt-6.3-astra", ["astra off", "on"], "daybreak_blue", "standard"),
+        ("gpt-6-sol", ["gpt-6-sol on", "off"], "standard", "daybreak_blue"),
+    ] {
+        let (server, bodies) = daybreak_server(serde_json::json!(["standard", "daybreak_blue"])).await;
+        let temp = tempfile::tempdir().unwrap();
+        let (mut harness, mut inputs, _sender) = harness(temp.path(), server.chatgpt_client(), true);
+        harness.providers.openai_auth.set(Some(providers::OpenAiAuth::ChatGpt));
+        harness.daybreak_at_start().await;
+        harness.model_command(&format!("worker {worker}"));
+        for command in commands {
+            harness.daybreak_command(command);
+        }
+        let end = tokio::time::timeout(
+            Duration::from_secs(30),
+            harness.turn(Prompt::User("Review it.".into()), &mut inputs),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(end, TurnEnd::Answered));
+        let bodies = crate::lock(&bodies).clone();
+        assert!(bodies.iter().any(|body| body.contains("You are agent run r1")));
+        for body in bodies {
+            let (model, program) = if body.contains("You are agent run r1") {
+                (worker, worker_program)
+            } else {
+                ("gpt-6-luna", main_program)
+            };
+            let request: serde_json::Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(request["model"], model);
+            assert_eq!(request["access_programs"]["cyber"], program);
+        }
+        harness.crew.as_ref().unwrap().shutdown().await;
+    }
+}
+
+/// The web page and the terminal get the same settings and the models
+/// offering Daybreak on the current login, also after reopening.
+#[tokio::test]
+async fn daybreak_lists_the_default_model_settings_and_catalog() {
+    let (server, bodies) = daybreak_server(serde_json::json!(["standard", "daybreak_blue"])).await;
+    let temp = tempfile::tempdir().unwrap();
+    let (mut first, mut inputs, _sender) = harness(temp.path(), server.chatgpt_client(), true);
+    first.providers.openai_auth.set(Some(providers::OpenAiAuth::ChatGpt));
+    first.daybreak_at_start().await;
+    for command in [
+        "/daybreak",
+        "/daybreak gpt-6-sol on",
+        "/daybreak astra off",
+        "/daybreak on",
+        "/daybreak",
+    ] {
+        first.run_command(command, Source::Web, Phase::Idle, &mut inputs, Reply::default(), false).await;
+    }
+    assert!(has(
+        &first.feed,
+        "output",
+        "Daybreak is off by default.\nOffered on this login: gpt-6-luna, gpt-6-sol",
+        ""
+    ));
+    let listing = "Daybreak is on by default.\ngpt-6-sol: on\ngpt-6.3-astra: off\nOffered on this login: gpt-6-luna, gpt-6-sol";
+    assert!(has(&first.feed, "output", listing, ""));
+    let (mut next, _, _) = harness(temp.path(), server.chatgpt_client(), true);
+    next.providers.openai_auth.set(Some(providers::OpenAiAuth::ChatGpt));
+    next.daybreak_at_start().await;
+    assert_eq!(crate::daybreak::describe(&next.client).await, listing);
+    assert!(next.client.daybreak().enabled_for("gpt-6-luna"));
+    assert!(!next.client.daybreak().enabled_for("gpt-6.3-astra"));
+    next.daybreak_command("astra default");
+    assert!(next.client.daybreak().enabled_for("gpt-6.3-astra"));
+    assert!(crate::lock(&bodies).is_empty());
+}
+
+#[tokio::test]
+async fn daybreak_distinguishes_no_offers_from_no_catalog_or_login() {
+    let (server, _) = daybreak_server(serde_json::json!(["standard"])).await;
+    assert_eq!(
+        crate::daybreak::describe(&server.chatgpt_client()).await,
+        "Daybreak is off by default.\nThis login offers Daybreak on no models."
+    );
+    let refused = ModelServer::start(Arc::new(|_, _| Box::pin(async { refused() }))).await;
+    assert_eq!(
+        crate::daybreak::describe(&refused.chatgpt_client()).await,
+        "Daybreak is off by default.\nCouldn't check which models offer Daybreak."
+    );
+    assert_eq!(
+        crate::daybreak::describe(&server.client()).await,
+        "Daybreak is off by default.\nThis session doesn't use a ChatGPT login."
+    );
+}
+
 /// With Daybreak on, a model whose catalog lists no Daybreak program ends
 /// the turn before its request is sent, and says what to do.
 #[tokio::test]
@@ -514,7 +610,7 @@ async fn a_model_without_daybreak_says_what_to_do() {
     let temp = tempfile::tempdir().unwrap();
     let (mut harness, mut inputs, _sender) = harness(temp.path(), server.chatgpt_client(), true);
     harness.daybreak_at_start().await;
-    harness.daybreak_command("on");
+    harness.daybreak_command("luna on");
     let end = tokio::time::timeout(
         Duration::from_secs(30),
         harness.turn(Prompt::User("Review it.".into()), &mut inputs),

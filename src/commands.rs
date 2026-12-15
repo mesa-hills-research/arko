@@ -169,8 +169,8 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "/daybreak",
-        args: "[on|off]",
-        about: "OpenAI's broader access for authorized cybersecurity work, on the ChatGPT login, on the models that offer it. Kept for the sessions opened after. Off at first",
+        args: "[on|off | MODEL on|off|default]",
+        about: "show which models offer Daybreak on the ChatGPT login, set the default or change one model. Use default to clear a model's setting",
         aliases: &[],
         runs: Runs::Session,
     },
@@ -689,6 +689,25 @@ pub fn dynamic_choices_typed(
             names.dedup();
             names
         }
+        ("/daybreak", []) => ON_OFF
+            .iter()
+            .map(|word| word.to_string())
+            .chain(
+                arko_ai::Model::list(arko_ai::Provider::OpenAI)
+                    .into_iter()
+                    .flat_map(|model| {
+                        let short = crate::providers::short_model_name(&model.id);
+                        let alias = (short != model.id).then_some(short);
+                        alias.into_iter().chain([model.id])
+                    }),
+            )
+            .collect(),
+        ("/daybreak", [name])
+            if crate::providers::resolve_model(name)
+                .is_ok_and(|model| model.provider == arko_ai::Provider::OpenAI) =>
+        {
+            vec!["on".into(), "off".into(), "default".into()]
+        }
         ("/model", words) => {
             let mut choices = model_choices(&reading.models, words);
             if model_comes_next(&reading.models, words)
@@ -836,6 +855,16 @@ mod tests {
         assert_eq!(workers.first().map(String::as_str), Some("main"));
         assert!(dynamic_choices(&reading, "/model", &["opus"]).contains(&"high".to_string()));
         assert_eq!(dynamic_choices(&reading, "/outside", &[]), ["on", "off"]);
+        let models = dynamic_choices(&reading, "/daybreak", &[]);
+        for name in ["on", "off", "sol", "gpt-6-sol", "astra", "gpt-6.3-astra"] {
+            assert!(models.iter().any(|model| model == name), "{name}");
+        }
+        assert!(!models.iter().any(|model| model == "opus"));
+        assert_eq!(
+            dynamic_choices(&reading, "/daybreak", &["sol"]),
+            ["on", "off", "default"]
+        );
+        assert!(dynamic_choices(&reading, "/daybreak", &["off"]).is_empty());
         assert_eq!(
             dynamic_choices(&reading, "/openrouter", &[]),
             [

@@ -862,6 +862,31 @@ fn read_holder(dir: &Path) -> Option<Holder> {
     serde_json::from_str(&text).ok()
 }
 
+/// Holds a setting's lock while a command reads and updates one entry.
+/// Fails at once if another session is writing the file.
+pub(crate) fn lock_setting(root: &Path, name: &str) -> Result<std::fs::File, String> {
+    let path = root.join(format!("{name}.lock"));
+    let file = std::fs::create_dir_all(root)
+        .and_then(|()| {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(&path)
+        })
+        .map_err(|error| format!("Couldn't open {} ({error})", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => Err(format!(
+            "Another session is saving {name} in Arko's folder. Try again in a moment."
+        )),
+        Err(std::fs::TryLockError::Error(error)) => {
+            Err(format!("Couldn't lock {} ({error})", path.display()))
+        }
+    }
+}
+
 /// The sessions in `root`, newest first, with their settings.
 pub fn list(root: &Path) -> Vec<(Session, Settings)> {
     let Ok(entries) = std::fs::read_dir(root.join("sessions")) else {

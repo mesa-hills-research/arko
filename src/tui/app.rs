@@ -989,7 +989,7 @@ impl App {
                 names
             }
             ("/model", words) => self.model_choices(words, typed),
-            ("/handover-at", words) => {
+            ("/handover-at" | "/daybreak", words) => {
                 commands::dynamic_choices_typed(&self.reading, name, words, typed)
             }
             ("/builtin-skills", []) => ["on", "off"]
@@ -5498,6 +5498,15 @@ pub(super) mod tests {
         assert_eq!(app.ghost(), None);
         type_text(&mut app, "o");
         assert_eq!(app.ghost(), Some(format!("n  {keys} 1 of 2")));
+        app.editor.clear();
+        // Daybreak takes a model before the setting.
+        type_text(&mut app, "/daybreak ast");
+        press(&mut app, KeyCode::Tab, KeyModifiers::NONE);
+        assert_eq!(app.editor.text(), "/daybreak astra ");
+        assert_eq!(app.ghost().as_deref(), Some("on|off|default"));
+        type_text(&mut app, "of");
+        press(&mut app, KeyCode::Tab, KeyModifiers::NONE);
+        assert_eq!(app.editor.text(), "/daybreak astra off");
         app.editor.clear();
         // Free text, the hint until a letter, then nothing.
         type_text(&mut app, "/handover-at ");

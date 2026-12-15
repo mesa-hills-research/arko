@@ -3891,48 +3891,17 @@ impl Harness {
         }
     }
 
-    /// Turns Daybreak on or off (`/daybreak on|off`), or says whether it is
-    /// on. The session's agents go by it from their next request, and the
-    /// sessions opened from now on go by it too.
+    /// Changes Daybreak for one model or by default. `/daybreak` alone runs
+    /// in `run_command`, where it can wait for the catalog.
     pub(crate) fn daybreak_command(&mut self, argument: &str) {
-        let daybreak = self.client.daybreak().clone();
-        let on = match argument.trim().to_ascii_lowercase().as_str() {
-            "" => {
-                let text = if daybreak.enabled() {
-                    "Daybreak is on. /daybreak off turns it off."
-                } else {
-                    "Daybreak is off. /daybreak on asks for it on the ChatGPT login."
-                };
-                self.mirrored(|harness| harness.output.line(text));
-                return;
+        let mut result = crate::daybreak::change(&self.root, self.client.daybreak(), argument);
+        if let Ok(text) = &mut result {
+            if self.providers.openai_auth.get() != Some(providers::OpenAiAuth::ChatGpt) {
+                text.push_str(" This session doesn't use a ChatGPT login.");
             }
-            "on" => true,
-            "off" => false,
-            _ => {
-                self.mirrored(|harness| {
-                    harness
-                        .output
-                        .line(&harness.output.error("Give on or off."))
-                });
-                return;
-            }
-        };
-        let root = self.root.clone();
-        if let Err(error) = crate::blocking(move || crate::daybreak::save(&root, on)) {
-            self.mirrored(|harness| harness.output.line(&harness.output.error(&error)));
-            return;
+            self.client.prefetch_daybreak_catalogs();
         }
-        daybreak.set_enabled(on);
-        let mut text = if on {
-            "Daybreak is on, in this session and the ones opened from now on, on the models that offer it.".to_string()
-        } else {
-            "Daybreak is off, in this session and the ones opened from now on.".to_string()
-        };
-        if self.providers.openai_auth.get() != Some(providers::OpenAiAuth::ChatGpt) {
-            text.push_str(" It applies on the ChatGPT login, which this session doesn't use.");
-        }
-        self.mirrored(|harness| harness.output.line(&text));
-        self.client.prefetch_daybreak_catalogs();
+        self.setting_reply(result);
     }
 
     /// Goes by the Daybreak setting of Arko's folder, fetches the ChatGPT
@@ -3942,11 +3911,14 @@ impl Harness {
     /// the runtime's threads.
     pub(crate) async fn daybreak_at_start(&self) {
         let root = self.root.clone();
-        let on = tokio::task::spawn_blocking(move || crate::daybreak::read(&root))
+        let saved = tokio::task::spawn_blocking(move || crate::daybreak::read(&root))
             .await
-            .unwrap_or(false);
+            .unwrap_or_default();
         let daybreak = self.client.daybreak();
-        daybreak.set_enabled(on);
+        daybreak.set_enabled(saved.on);
+        for (id, on) in saved.models {
+            daybreak.set_for_model(&id, Some(on));
+        }
         self.client.prefetch_daybreak_catalogs();
         let mut unconfirmed = daybreak.unconfirmed();
         let (feed, output) = (self.feed.clone(), self.output.clone());

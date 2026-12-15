@@ -100,10 +100,26 @@ before.
 
 ## Daybreak
 
-Daybreak is OpenAI's broader access for authorized cybersecurity work, for accounts it has
-approved. `/daybreak on` asks for it on the ChatGPT login, as Codex's `/daybreak` does. Each request
-names a program from the ones your login's model catalog lists for its model, Daybreak Blue where
-the model offers it (else Daybreak Red), and the standard treatment while Daybreak is off.
+Daybreak is OpenAI's broader access for authorized cybersecurity work on approved ChatGPT logins.
+`/daybreak` lists the default, the models with their own settings and the models that offer
+Daybreak on the current login. Offers can change and differ between logins.
+
+`/daybreak on` or `/daybreak off` sets the default (off at first). To set one OpenAI model, give
+its ID or short name as in `/model`. For example, if the login offers Daybreak on GPT-6 Sol,
+these commands ask for it there and use the standard treatment on Astra:
+
+```text
+/daybreak gpt-6-sol on
+/daybreak astra off
+```
+
+`sol` names GPT-6.2 Sol, so use `gpt-6-sol` for GPT-6 Sol. Arko saves the full model ID, so the
+setting stays with that model even if the short name changes. `/daybreak astra default` puts
+Astra back on the default.
+
+The main agent and each worker use their own model's setting. Each request names a program from
+the ones the login's catalog lists for that model, Daybreak Blue where offered (else Daybreak
+Red), or the standard treatment when off.
 
 | The catalog lists for the model | Daybreak on | Daybreak off |
 |---|---|---|
@@ -112,15 +128,14 @@ the model offers it (else Daybreak Red), and the standard treatment while Daybre
 | Daybreak only | Daybreak | No program |
 | nothing | No program, said once per model | No program |
 
-Which models offer Daybreak depends on the login and may change. Workers go by the setting too,
-each on its own model.
+Arko keeps the settings in `daybreak.json` in its folder. A setting from an older version stays
+as the default. A change applies from the next request in this session and when other sessions
+open again.
 
-The setting is kept in `daybreak.json` in Arko's folder. The session you change it in goes by it
-from its next request, and other sessions when they open again. Arko reads the catalog when a
-session opens, and again when a request finds it over five minutes old or a response says it
-changed. A catalog that fails or doesn't answer within five seconds leaves the programs unknown
-until the next try. When an earlier catalog was read, requests still name the standard treatment
-by it, but never Daybreak.
+Arko reads the catalog when a session opens. A request or `/daybreak` reads it again if it's over
+five minutes old or a response says it changed. If the fetch fails or takes over five seconds,
+Arko treats the programs as unknown until the next try. It can still use an earlier catalog to
+ask for the standard treatment, but not for Daybreak.
 
 ## In an app
 

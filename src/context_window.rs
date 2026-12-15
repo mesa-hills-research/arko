@@ -43,7 +43,7 @@ fn load(root: &Path) -> BTreeMap<String, usize> {
 /// lock, it fails at once rather than wait. It writes a file, so call it off
 /// the runtime's threads ([`crate::blocking`]).
 pub fn save(root: &Path, id: &str, tokens: Option<usize>) -> Result<(), String> {
-    let _lock = lock(root)?;
+    let _lock = crate::session::lock_setting(root, FILE)?;
     let mut windows = load(root);
     match tokens {
         Some(tokens) => windows.insert(id.to_string(), tokens),
@@ -53,29 +53,6 @@ pub fn save(root: &Path, id: &str, tokens: Option<usize>) -> Result<(), String> 
     let text = serde_json::to_string_pretty(&windows).map_err(|error| error.to_string())?;
     crate::session::write_whole(&file, (text + "\n").as_bytes())
         .map_err(|error| format!("Couldn't write {} ({error})", file.display()))
-}
-
-fn lock(root: &Path) -> Result<std::fs::File, String> {
-    let path = root.join(format!("{FILE}.lock"));
-    let file = std::fs::create_dir_all(root)
-        .and_then(|()| {
-            std::fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .read(true)
-                .write(true)
-                .open(&path)
-        })
-        .map_err(|error| format!("Couldn't open {} ({error})", path.display()))?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(std::fs::TryLockError::WouldBlock) => Err(format!(
-            "Another session is saving {FILE} in Arko's folder. Try again in a moment."
-        )),
-        Err(std::fs::TryLockError::Error(error)) => {
-            Err(format!("Couldn't lock {} ({error})", path.display()))
-        }
-    }
 }
 
 /// The window of `model` on the ChatGPT login, when it can be raised. An
@@ -168,7 +145,7 @@ mod tests {
     #[test]
     fn a_save_doesnt_wait_for_another_session() {
         let temp = tempfile::tempdir().unwrap();
-        let held = lock(temp.path()).unwrap();
+        let held = crate::session::lock_setting(temp.path(), FILE).unwrap();
         let error = save(temp.path(), "gpt-6-astra", Some(872_000)).unwrap_err();
         assert!(error.contains("Another session is saving"), "{error}");
         drop(held);
