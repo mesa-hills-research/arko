@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "arko-tui"
-version = "0.26.3"
+version = "0.27.0"
 dependencies = [
  "apple-native-keyring-store",
  "arboard",
@@ -213,9 +213,9 @@ dependencies = [
 
 [[package]]
 name = "arko_agents"
-version = "0.12.1"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c687e88e8818bf69bb5c990de2abad4ba5b6ad22a92e52d3fd39e26498ee3eab"
+checksum = "f65b16af33321084aac5494fc8caaf5cdd763500409bdb7f87d48c69b9b911bc"
 dependencies = [
  "arko_ai",
  "async-trait",
@@ -241,9 +241,9 @@ dependencies = [
 
 [[package]]
 name = "arko_ai"
-version = "0.5.2"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe6675314b8facd0ec5659c4d8f34ac9b1c404b5c83742410cc398c65f346fb4"
+checksum = "f784f256534451ce8b6968cf47a10d32f02a95f4801f2306a598f0a1f490cd4f"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -272,9 +272,9 @@ dependencies = [
 
 [[package]]
 name = "arko_index"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5143e5721b0b8298179c51976f6e30c54556dfd206ada95c83a848b082dd12c"
+checksum = "042dbefdd72b8fc52a7a6303f36a972465d0f6a4bd2dc767c38b8bf89ed7f2ae"
 dependencies = [
  "caprock",
  "fs2",
@@ -340,9 +340,9 @@ dependencies = [
 
 [[package]]
 name = "arko_workflows"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8511f7ed5b0b702499362161cb7c4f18bb2607a109681ff391d41fc342f52ab5"
+checksum = "ab399e62db0ea7186e93cf70a443cb683fa23181ff23d9f72e954a7ee5a2e1bc"
 dependencies = [
  "arko_agents",
  "arko_ai",

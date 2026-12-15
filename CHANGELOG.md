@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.27.0 (2026-12-15)
 
 - Attach audio or video on the web page for models that take it, including Gemini and
   OpenRouter models with the matching input. GPT-6.3 Astra takes audio with a ChatGPT login
