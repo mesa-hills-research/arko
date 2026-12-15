@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.26.3 (2026-12-15)
 
 - `/daybreak MODEL on|off` sets Daybreak for one OpenAI model on the ChatGPT login. The main
   agent and each worker use their own model's setting. `/daybreak on|off` sets the default and
   `/daybreak MODEL default` returns a model to it. Your previous setting stays as the default.
   `/daybreak` lists the settings and the models offering Daybreak on the current login.
+- arko_ai 0.5.2, and serde 1.0.230 in place of the yanked 1.0.229.
 
 ## 0.26.2 (2026-12-11)
 
