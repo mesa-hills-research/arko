@@ -33,6 +33,16 @@ Type `/` in the message box to see the available commands. Open the cache timer 
 [keep the prompt cache warm](cli.md#keep-warm) for one or eight hours. If Arko is already
 refreshing the cache, the menu offers Stop instead.
 
+Drop a recording in the message box, paste it, or choose Attach. Gemini API models take audio
+and video. OpenRouter models take the inputs in their catalog entries. GPT-6.3 Astra takes audio
+with a ChatGPT login or API key. For Astra video, use chat mode with an API key. If a model
+can’t take a file, an agent session sends just the path. Chat mode refuses the file.
+
+Arko sends up to 100 MiB per audio file, 128 MiB per video, and 256 MiB of recordings per message.
+OpenAI limits audio to 20 minutes per clip, 50 MiB per data URL (about 37.5 MiB before encoding),
+and 64 MiB of decoded audio per request. OpenRouter requests with recordings must fit in 100 MB
+after encoding. Arko leaves out older clips first to fit the request.
+
 In Settings, “Open on another device” lists the links you can share.
 
 | In Settings | What you can change |
