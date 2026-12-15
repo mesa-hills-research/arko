@@ -107,7 +107,7 @@ async fn the_built_in_skills_are_offered_and_load_by_name() {
         bodies[0]
             .contains("Skills are instructions for particular kinds of work, built into Arko.")
     );
-    assert!(bodies[0].contains("Load it before designing, building or reviewing a screen"));
+    assert!(bodies[0].contains("Load it before designing, building, or reviewing a screen"));
     // (A description on folded lines reaches the agents whole.)
     assert!(bodies[0].contains("rendering of every state before any code."));
     assert!(bodies[0].contains("load_skill"));

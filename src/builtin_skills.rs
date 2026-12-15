@@ -563,7 +563,7 @@ mod tests {
         let skill = find("worker-choice").unwrap();
         assert!(!skill.pre_loaded);
         let text = skill.text.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(text.contains("following the session's worker billing"));
+        assert!(text.contains("Follow the session's worker billing setting."));
         assert!(!text.contains("Ask even when the session's worker billing"));
     }
 
