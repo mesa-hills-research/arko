@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `arko --help` and `arko -h` are much shorter, and reference detail moved to docs/cli.md.
+
 ## 0.26.3 (2026-12-15)
 
 - `/daybreak MODEL on|off` sets Daybreak for one OpenAI model on the ChatGPT login. The main

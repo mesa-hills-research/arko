@@ -107,7 +107,8 @@ Arko chooses a model based on the credentials it finds. You can use an API key o
 Set `VOYAGE_API_KEY` for semantic search. Without it, Arko searches the indexes by keyword.
 
 In a session, `/help` lists the keys and commands. Use `/settings` to manage the view, theme,
-web page, API keys, and ChatGPT logins. `arko --help` describes every option and setting.
+web page, API keys, and ChatGPT logins. `arko --help` lists the options. See the [command-line
+reference](docs/cli.md) for model aliases, defaults, and environment variables.
 
 By default Arko uses the first words of your first message as the [session
 name](docs/session-names.md). You can have a model name sessions instead.

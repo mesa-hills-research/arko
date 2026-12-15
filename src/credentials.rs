@@ -2261,36 +2261,33 @@ mod tests {
         );
     }
 
-    /// Every setting `--help` says a `.env` file may hold is read from one.
     #[test]
-    fn every_setting_the_help_names_is_read_from_a_dotenv_file() {
-        let help = <crate::cli::Args as clap::CommandFactory>::command()
-            .get_after_help()
-            .unwrap()
-            .to_string();
-        let settings = help
-            .split("Settings\n")
-            .nth(1)
-            .and_then(|rest| {
-                rest.split(" can be in the environment or in a .env file")
-                    .next()
-            })
-            .unwrap();
-        let named: Vec<&str> = settings
-            .split(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
-            .filter(|word| word.starts_with("ARKO_"))
+    fn the_cli_reference_lists_every_dotenv_setting_and_only_those() {
+        let reference = include_str!("../docs/cli.md");
+        let mut names: Vec<_> = reference
+            .lines()
+            .filter_map(|line| line.strip_prefix("| `")?.split_once('`'))
+            .map(|(name, _)| name)
+            .filter(|name| name.starts_with("ARKO_"))
             .collect();
-        assert!(named.contains(&TOOLS), "{named:?}");
-        for name in named {
-            assert!(
-                DOTENV_KEYS.contains(&name),
-                "{name} isn't read from a .env file"
-            );
+        names.sort_unstable();
+        let mut expected = DOTENV_KEYS;
+        expected.sort_unstable();
+        assert_eq!(names, expected);
+        for name in SECRETS {
+            assert!(reference.contains(name), "missing {name}");
         }
+
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join(".env");
-        std::fs::write(&path, "ARKO_TOOLS=both\n").unwrap();
-        assert_eq!(read_dotenv(&path), vec![(TOOLS, "both".to_string())]);
+        let settings: String = names.iter().map(|name| format!("{name}=both\n")).collect();
+        std::fs::write(&path, settings).unwrap();
+        let read = read_dotenv(&path);
+        assert_eq!(
+            read.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+            expected
+        );
+        assert!(read.contains(&(TOOLS, "both".to_string())));
     }
 
     /// Programs that change the ChatGPT logins at once each keep the
