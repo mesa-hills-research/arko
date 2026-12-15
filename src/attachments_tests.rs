@@ -45,6 +45,7 @@ fn attached(dir: &Path, name: &str, kind: Kind, mime: &str, bytes: &[u8]) -> Att
             lines,
         },
         kind,
+        recording: arko_ai::media::Kind::sniff(bytes, name).map(|(_, mime)| arko_ai::Recording::from_bytes(bytes, mime).unwrap()),
         content: (kind != Kind::File).then(|| Arc::from(bytes)),
     }
 }
@@ -83,6 +84,37 @@ async fn keeping(bodies: &Arc<Mutex<Vec<String>>>, held: Option<Arc<Notify>>) ->
     .await
 }
 
+#[tokio::test]
+async fn an_audio_file_reaches_astra_without_an_image_thumbnail() {
+    let bodies = Arc::default();
+    let server = keeping(&bodies, None).await;
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, mut inputs, sender) = harness(temp.path(), server.client(), true);
+    assert!(harness.live_command("/model astra high", Source::Terminal));
+    assert_eq!(harness.settings.main.model, "gpt-6.3-astra");
+    let feed = harness.feed.clone();
+    let actions = harness.remote_actions.clone();
+    let dir = temp.path().join("work").join(".arko").join("attachments");
+    let client = async move {
+        let message = Action::Message {
+            text: "What do you hear?".into(),
+            files: vec![attached(&dir, "clip.mp3", Kind::File, "audio/mpeg", b"ID3\x04\x00\x00")],
+        };
+        let Verdict::Accepted { item, partial, .. } = page_send(&actions, message).await else { panic!("accepted") };
+        assert_eq!(partial, None);
+        let item = feed.main_item(item.unwrap()).unwrap();
+        assert!(item.images.is_empty());
+        assert_eq!(item.files[0].file.name, "clip.mp3");
+        until(|| !feed.activity().working).await;
+        sender.send(Input::Eof).unwrap();
+    };
+    tokio::time::timeout(Duration::from_secs(60), futures_util::future::join(harness.repl(&mut inputs), client)).await.unwrap();
+    let bodies = lock(&bodies);
+    assert_eq!(bodies.len(), 1);
+    let body = &bodies[0];
+    assert!(body.contains("input_audio") && body.contains("data:audio/mpeg;base64,SUQzBAAA"), "{body}");
+}
+
 /// A page's message with an image, a short text, and a video starts a turn
 /// in which the model reads the attachments block (the text whole in it),
 /// the image and then what the user typed. The transcript shows only what
@@ -111,7 +143,7 @@ async fn a_pages_files_reach_the_agent_as_their_kinds_say() {
             panic!("accepted");
         };
         assert_eq!(delivery, Delivery::Turn);
-        assert_eq!(partial, None);
+        assert!(partial.and_then(|p| p.words).unwrap().contains("RPReplay.MP4 went as a path"));
         let item = feed.main_item(item.unwrap()).unwrap();
         assert_eq!(item.text, "The spacing is wrong.");
         assert_eq!(item.images.len(), 1);
@@ -223,8 +255,8 @@ async fn a_pages_files_show_the_same_live_and_restored() {
 }
 
 /// With a model that takes no images, the image is saved as a file, the
-/// send says so, and the model gets its path instead. A chat refuses a
-/// video, which it has no tools to read.
+/// send says so, and the model gets its path instead. A chat also sends
+/// only the path for a video this model can't take.
 #[tokio::test]
 async fn an_image_a_model_cant_take_goes_as_a_file() {
     let bodies: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -288,15 +320,10 @@ async fn an_image_a_model_cant_take_goes_as_a_file() {
                 &[0; 64],
             )],
         };
-        let Verdict::Refused(refusal) = page_send(&actions, message).await else {
-            panic!("refused");
+        let Verdict::Accepted { partial, .. } = page_send(&actions, message).await else {
+            panic!("accepted");
         };
-        assert_eq!(refusal.kind, RefusalKind::Files);
-        assert!(
-            refusal.words.contains("A chat takes images and text files"),
-            "{}",
-            refusal.words
-        );
+        assert!(partial.and_then(|p| p.words).unwrap().contains("went as a path"));
         sender.send(Input::Eof).unwrap();
     };
     tokio::time::timeout(

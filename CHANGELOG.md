@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Attach audio or video on the web page for models that take it, including Gemini and
+  OpenRouter models with the matching input. GPT-6.3 Astra takes audio with a ChatGPT login
+  or API key. For Astra video, use chat mode with an API key. OpenAI keeps uploaded video for
+  24 hours. Google keeps uploads for 48 hours.
+- `read_file` can return recordings to models that take them with tools. Arko sends up to
+  100 MiB per audio file, 128 MiB per video and 256 MiB of recordings per message. Lower
+  provider limits still apply. Other recordings stay on disk and Arko sends their paths.
+
 ## 0.26.3 (2026-12-15)
 
 - `/daybreak MODEL on|off` sets Daybreak for one OpenAI model on the ChatGPT login. The main

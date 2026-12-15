@@ -2890,7 +2890,7 @@ impl Harness {
                 message
                     .content
                     .iter()
-                    .filter_map(arko_ai::Content::as_image)
+                    .filter_map(arko_ai::Content::as_media)
                     .cloned()
                     .collect()
             })

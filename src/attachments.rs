@@ -1,6 +1,6 @@
 //! Arko saves files sent from the web page in the project's
-//! `.arko/attachments` folder. It sends images directly to models that
-//! support them and includes short text files in the message.
+//! `.arko/attachments` folder. It sends images and recordings to models
+//! that support them and includes short text files in the message.
 //!
 //! The attachments block ([`block`]) precedes the user's text and lists
 //! each file's path, type, and size. It's the only record of the
@@ -39,6 +39,8 @@ pub(crate) const INLINE_MAX_BYTES: usize = arko_workflows::notes::MAX_NOTE_BYTES
 
 /// The largest image read to go to the model. A larger one is saved only.
 pub(crate) const MAX_IMAGE_BYTES: u64 = 32 << 20;
+pub(crate) const MAX_VIDEO_BYTES: u64 = 128 << 20;
+pub(crate) const MAX_RECORDING_BYTES: u64 = 256 << 20;
 
 /// What a block's entry says of an image that went to the model.
 const SHOWN: &str = "as an image after this message";
@@ -97,6 +99,7 @@ pub(crate) fn resent(sent: &str, typed: &str, images: bool) -> Option<(String, V
     if !images {
         for entry in &mut entries {
             entry.shown = false;
+            entry.recording = false;
         }
     }
     let read = with_block(&block(&entries), typed);
@@ -287,6 +290,8 @@ pub struct Attached {
     pub file: FileRef,
     pub kind: Kind,
     pub content: Option<Arc<[u8]>>,
+    /// A snapshot of a recognized recording that fits the message.
+    pub recording: Option<arko_ai::Recording>,
 }
 
 /// How a message's files go.
@@ -294,6 +299,7 @@ pub struct Attached {
 pub(crate) struct Routed {
     /// The images that go to the model, in order.
     pub images: Vec<Attached>,
+    pub recordings: Vec<arko_ai::Recording>,
     /// The attachments block, which goes before the user's text.
     pub block: String,
     /// What to tell the user of the files that went otherwise than they
@@ -310,6 +316,7 @@ pub(crate) struct Routed {
 pub(crate) fn route(
     model: &arko_ai::Model,
     chat: bool,
+    chatgpt: bool,
     typed: &str,
     files: Vec<Attached>,
 ) -> Result<Routed, String> {
@@ -320,6 +327,37 @@ pub(crate) fn route(
     for attached in files {
         let mut entry = Entry::of(&attached.file);
         match (attached.kind, &attached.content) {
+            (Kind::File, _) if entry.is_recording() => {
+                let kind = if entry.mime.starts_with("video/") {
+                    arko_ai::media::Kind::Video
+                } else {
+                    arko_ai::media::Kind::Audio
+                };
+                let reason = if let Err(reason) = model.check_recording_route(kind, chatgpt, !chat)
+                {
+                    Some(reason)
+                } else if let Err(reason) =
+                    model.check_recording(kind, &entry.mime, entry.bytes as usize)
+                {
+                    Some(reason)
+                } else if let Some(recording) = attached.recording.clone() {
+                    entry.recording = true;
+                    routed.recordings.push(recording);
+                    None
+                } else {
+                    Some(
+                        "the file exceeds the recording limits or has an unknown format"
+                            .to_string(),
+                    )
+                };
+                if let Some(reason) = reason {
+                    why.push(format!(
+                        "{} went as a path because {}.",
+                        entry.name,
+                        reason.trim_end_matches('.')
+                    ));
+                }
+            }
             (Kind::Image, Some(content)) => {
                 let image = arko_ai::Image::from_bytes(content, &attached.file.mime);
                 match model.check_image(&image) {
@@ -376,10 +414,10 @@ pub(crate) fn route(
     if chat
         && let Some(entry) = entries
             .iter()
-            .find(|entry| !entry.shown && entry.inline.is_none())
+            .find(|entry| !entry.shown && !entry.is_recording() && entry.inline.is_none())
     {
         return Err(format!(
-            "{} can’t go to a chat. A chat takes images and text files up to 16 KB. Other files go to an agent session.",
+            "{} can’t go to a chat. Use an agent session for files the model can’t read.",
             entry.name
         ));
     }
@@ -402,11 +440,16 @@ pub(crate) struct Entry {
     pub lines: Option<u64>,
     /// It went to the model as an image.
     pub shown: bool,
+    pub recording: bool,
     /// Its text, when it went in the block.
     pub inline: Option<String>,
 }
 
 impl Entry {
+    fn is_recording(&self) -> bool {
+        self.mime.starts_with("audio/") || self.mime.starts_with("video/")
+    }
+
     fn of(file: &FileRef) -> Self {
         Entry {
             name: file.name.clone(),
@@ -415,6 +458,7 @@ impl Entry {
             path: file.path.display().to_string(),
             lines: file.lines,
             shown: false,
+            recording: false,
             inline: None,
         }
     }
@@ -437,6 +481,9 @@ impl Entry {
         );
         if self.shown {
             out.push_str(&format!(" shown=\"{SHOWN}\""));
+        }
+        if self.recording {
+            out.push_str(" recording=\"attached\"");
         }
         if let (Some(lines), None) = (self.lines, &self.inline) {
             out.push_str(&format!(" lines=\"{lines}\""));
@@ -498,6 +545,7 @@ pub(crate) fn split_block(text: &str) -> Option<(Vec<Entry>, &str)> {
                 "path" => entry.path = value,
                 "lines" => entry.lines = Some(value.parse().ok()?),
                 "shown" => entry.shown = true,
+                "recording" => entry.recording = true,
                 _ => {}
             }
         }
@@ -516,9 +564,12 @@ pub(crate) fn split_block(text: &str) -> Option<(Vec<Entry>, &str)> {
 /// reads them from their paths instead.
 pub(crate) fn without_images(text: &str) -> String {
     match split_block(text) {
-        Some((mut entries, typed)) if entries.iter().any(|entry| entry.shown) => {
+        Some((mut entries, typed))
+            if entries.iter().any(|entry| entry.shown || entry.recording) =>
+        {
             for entry in &mut entries {
                 entry.shown = false;
+                entry.recording = false;
             }
             with_block(&block(&entries), typed)
         }
@@ -714,28 +765,15 @@ fn signature(head: &[u8], name: &str) -> Option<(Kind, &'static str)> {
     if starts(b"RIFF") && at(8, b"WEBP") {
         return image("image/webp");
     }
-    if starts(b"RIFF") && at(8, b"WAVE") {
-        return file("audio/wav");
-    }
-    if starts(b"RIFF") && at(8, b"AVI ") {
-        return file("video/x-msvideo");
+    if let Some((_, mime)) = arko_ai::media::Kind::sniff(head, name) {
+        return file(mime);
     }
     if at(4, b"ftyp") {
         return file(match head.get(8..12).unwrap_or_default() {
             b"heic" | b"heix" | b"hevc" | b"hevx" | b"heim" | b"heis" => "image/heic",
             b"mif1" | b"msf1" | b"heif" => "image/heif",
             b"avif" | b"avis" => "image/avif",
-            b"qt  " => "video/quicktime",
-            b"M4A " | b"M4B " => "audio/mp4",
-            _ => "video/mp4",
-        });
-    }
-    if starts(&[0x1A, 0x45, 0xDF, 0xA3]) {
-        let webm = head.windows(4).take(64).any(|window| window == b"webm");
-        return file(if webm {
-            "video/webm"
-        } else {
-            "video/x-matroska"
+            _ => return None,
         });
     }
     if starts(b"%PDF-") {
@@ -760,18 +798,6 @@ fn signature(head: &[u8], name: &str) -> Option<(Kind, &'static str)> {
     }
     if at(257, b"ustar") {
         return file("application/x-tar");
-    }
-    // (Each signature that text could start with is checked further, by
-    // the bytes after it that text never holds.)
-    let id3 = starts(b"ID3") && matches!(head.get(3), Some(2..=4)) && head.get(4) == Some(&0);
-    if id3 || starts(&[0xFF, 0xFB]) || starts(&[0xFF, 0xF3]) || starts(&[0xFF, 0xF2]) {
-        return file("audio/mpeg");
-    }
-    if starts(b"OggS\0") {
-        return file("audio/ogg");
-    }
-    if starts(b"fLaC\0") || starts(b"fLaC\x80") {
-        return file("audio/flac");
     }
     if starts(b"II*\0") || starts(b"MM\0*") {
         return file("image/tiff");
@@ -822,6 +848,15 @@ fn text_type(name: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn route(
+        model: &arko_ai::Model,
+        chat: bool,
+        typed: &str,
+        files: Vec<Attached>,
+    ) -> Result<Routed, String> {
+        super::route(model, chat, false, typed, files)
+    }
 
     #[test]
     fn names_keep_to_one_folder_and_stay_readable() {
@@ -1043,6 +1078,7 @@ mod tests {
         let content = pixel();
         Attached {
             file: file(name, "image/png", content.len() as u64),
+            recording: None,
             kind: Kind::Image,
             content: Some(content),
         }
@@ -1053,6 +1089,7 @@ mod tests {
         file.lines = Some(text.lines().count() as u64);
         Attached {
             file,
+            recording: None,
             kind: Kind::Text,
             content: (text.len() <= INLINE_MAX_BYTES).then(|| text.as_bytes().into()),
         }
@@ -1061,6 +1098,7 @@ mod tests {
     fn saved(name: &str, mime: &str) -> Attached {
         Attached {
             file: file(name, mime, 48_200_000),
+            recording: None,
             kind: Kind::File,
             content: None,
         }
@@ -1070,6 +1108,35 @@ mod tests {
         let mut model = arko_ai::Model::anthropic_claude_opus_5_5();
         model.supports_image_input = images;
         model
+    }
+
+    #[test]
+    fn video_reaches_gemini_and_only_api_chats_on_astra() {
+        let astra = arko_ai::Model::openai_gpt_6_3_astra();
+        let gemini = arko_ai::Model::google_gemini_4_neon();
+        let bytes = b"....ftypisom";
+        let clip = Attached {
+            file: file("clip.mp4", "video/mp4", bytes.len() as u64),
+            recording: Some(arko_ai::Recording::from_bytes(bytes, "video/mp4").unwrap()),
+            kind: Kind::File,
+            content: None,
+        };
+        for (model, chat, login, expected) in [
+            (&astra, true, false, true),
+            (&astra, true, true, false),
+            (&astra, false, false, false),
+            (&gemini, false, true, true),
+            (&model(true), false, false, false),
+        ] {
+            let routed = super::route(model, chat, login, "Watch.", vec![clip.clone()]).unwrap();
+            assert_eq!(routed.recordings.len(), usize::from(expected));
+            assert_eq!(routed.words.is_none(), expected);
+            assert!(routed.images.is_empty());
+            assert!(routed.block.contains("clip.mp4"));
+            let (entries, _) = split_block(&with_block(&routed.block, "Watch.")).unwrap();
+            assert_eq!(entries[0].recording, expected);
+            assert!(!entries[0].shown);
+        }
     }
 
     #[test]
@@ -1086,7 +1153,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(routed.images.len(), 1);
-        assert_eq!(routed.words, None);
+        assert!(routed.words.as_deref().unwrap().contains("went as a path"));
         let sent = with_block(&routed.block, "The spacing is wrong.");
         let (entries, rest) = split_block(&sent).unwrap();
         assert_eq!(rest, "The spacing is wrong.");
@@ -1186,6 +1253,7 @@ mod tests {
     fn an_inline_entry_gives_its_texts_own_length() {
         let changed = Attached {
             file: file("small.txt", "text/plain", 1),
+            recording: None,
             kind: Kind::Text,
             content: Some(Arc::from(&b"changed"[..])),
         };
@@ -1211,13 +1279,10 @@ mod tests {
             &model(true),
             true,
             "",
-            vec![saved("RPReplay.MP4", "video/mp4")],
+            vec![saved("paper.pdf", "application/pdf")],
         )
         .unwrap_err();
-        assert!(
-            refused.contains("A chat takes images and text files up to 16 KB"),
-            "{refused}"
-        );
+        assert!(refused.contains("Use an agent session"), "{refused}");
         assert!(route(&model(false), true, "", vec![image("a.png")]).is_err());
     }
 
@@ -1319,6 +1384,7 @@ mod tests {
             text("tricky.md", tricky),
             Attached {
                 file: odd,
+                recording: None,
                 kind: Kind::File,
                 content: None,
             },

@@ -720,6 +720,7 @@ pub struct FileData {
 pub enum FileKind {
     Image,
     Text,
+    /// Includes recordings. Arko chooses which ones to send when it knows the model.
     File,
 }
 

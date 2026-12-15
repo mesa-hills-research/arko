@@ -807,9 +807,10 @@ impl Uploads {
         let number = self.claims.fetch_add(1, Ordering::Relaxed);
         let claimed = self.claim(ids, number)?;
         let read = tokio::task::spawn_blocking(move || {
+            let mut remaining = attachments::MAX_RECORDING_BYTES;
             claimed
                 .into_iter()
-                .map(|(upload, file, kind)| read_for_send(&upload, file, kind))
+                .map(|(upload, file, kind)| read_for_send(&upload, file, kind, &mut remaining))
                 .collect::<Result<Vec<_>, String>>()
         })
         .await
@@ -1049,7 +1050,12 @@ fn slot_length(slot: &mut Option<File>) -> std::io::Result<u64> {
 /// a link. A file whose length, kind, or type is no longer what was recorded
 /// (an agent may edit it) isn't sent, and no more than its recorded length
 /// is read. Blocks.
-fn read_for_send(upload: &Upload, file: FileRef, kind: Kind) -> Result<Attached, String> {
+fn read_for_send(
+    upload: &Upload,
+    file: FileRef,
+    kind: Kind,
+    remaining: &mut u64,
+) -> Result<Attached, String> {
     use std::io::Read as _;
     let unreadable = |error: std::io::Error| {
         format!(
@@ -1092,7 +1098,27 @@ fn read_for_send(upload: &Upload, file: FileRef, kind: Kind) -> Result<Attached,
     {
         return Err(changed());
     }
+    let mut recording = None;
+    if kind == Kind::File
+        && let Some((media, mime)) = arko_ai::media::Kind::sniff(head, &file.name)
+    {
+        let limit = match media {
+            arko_ai::media::Kind::Audio => arko_ai::media::MAX_AUDIO_BYTES as u64,
+            arko_ai::media::Kind::Video => attachments::MAX_VIDEO_BYTES,
+        };
+        if file.bytes <= limit.min(*remaining) {
+            let snapshot =
+                arko_ai::Recording::from_reader(head.chain(opened), mime, file.bytes as usize)
+                    .map_err(unreadable)?;
+            if snapshot.len() as u64 != file.bytes {
+                return Err(changed());
+            }
+            *remaining -= file.bytes;
+            recording = Some(snapshot);
+        }
+    }
     Ok(Attached {
+        recording,
         content: whole.then(|| Arc::from(bytes)),
         file,
         kind,
@@ -1834,6 +1860,28 @@ pub(super) mod tests {
         base64::engine::general_purpose::STANDARD
             .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
             .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn recording_snapshots_include_the_body_and_survive_file_changes() {
+        let temp = tempfile::tempdir().unwrap();
+        let (uploads, _) = uploads(temp.path());
+        let mut video = vec![0; HEAD_BYTES + 2048];
+        video[..12].copy_from_slice(b"....ftypisom");
+        let mut ids = Vec::new();
+        for (name, bytes) in [("clip.txt", &video[..]), ("sound.wav", b"RIFF....WAVE")] {
+            let id = uploads.create(name, bytes.len() as u64).await.unwrap();
+            uploads.put(&id, 0, whole(bytes)).await.unwrap();
+            ids.push(id);
+        }
+        let claim = uploads.take(&ids).await.unwrap();
+        for (file, expected) in claim.files.iter().zip([&video[..], b"RIFF....WAVE"]) {
+            assert!(file.content.is_none());
+            std::fs::write(&file.file.path, b"different").unwrap();
+            let snapshot = file.recording.as_ref().unwrap();
+            assert_eq!(snapshot.read().await.unwrap(), expected);
+            assert_eq!(snapshot.mime_type(), file.file.mime);
+        }
     }
 
     /// The bytes of an image and of a short text go with a message, and a

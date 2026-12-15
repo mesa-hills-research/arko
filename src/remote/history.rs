@@ -177,6 +177,8 @@ fn items_from(
                             }
                             owners.text(&mut items, made);
                         }
+                        // The attachments block already lists each recording.
+                        Content::Audio(_) | Content::Video(_) => {}
                         Content::Image(image) => {
                             if let Some(shown) = images.add_image(image, "image") {
                                 owners.image(shown);

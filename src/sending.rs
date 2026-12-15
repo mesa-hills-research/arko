@@ -449,7 +449,8 @@ impl Harness {
     ) -> Result<(String, Option<String>, Vec<crate::attachments::SentFile>), String> {
         let chat = self.settings.mode == crate::session::Mode::Chat;
         let model = &self.main_config.llm_config.model;
-        let routed = crate::attachments::route(model, chat, typed, files)?;
+        let chatgpt = self.settings.openai_auth == Some(crate::providers::OpenAiAuth::ChatGpt);
+        let routed = crate::attachments::route(model, chat, chatgpt, typed, files)?;
         for image in routed.images {
             let content = image.content.unwrap_or_else(|| std::sync::Arc::from([]));
             self.pending_images
@@ -457,6 +458,8 @@ impl Harness {
             let shown = self.images.add(content, &image.file.mime, &image.file.name);
             self.pending_refs.push(shown);
         }
+        self.pending_images
+            .extend(routed.recordings.into_iter().map(arko_ai::Media::Recording));
         let read = crate::attachments::with_block(&routed.block, typed);
         Ok((read, routed.words, routed.files))
     }
