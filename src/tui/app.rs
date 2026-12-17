@@ -1226,7 +1226,12 @@ impl App {
             KeyCode::Char('t') if ctrl => return self.focus_list(),
             KeyCode::Char('g') if ctrl => return self.focus_rows(),
             KeyCode::Char('l') if ctrl => return self.effects.push(Effect::Clear),
-            KeyCode::Char('r') if ctrl => return self.toggle_dictation(),
+            KeyCode::Char('r') if ctrl => {
+                if key.kind == KeyEventKind::Press {
+                    self.toggle_dictation();
+                }
+                return;
+            }
             KeyCode::PageUp => return self.transcript.scroll(-self.page()),
             KeyCode::PageDown => return self.transcript.scroll(self.page()),
             KeyCode::Up if shift && !ctrl && !alt => return self.transcript.scroll(-WHEEL),

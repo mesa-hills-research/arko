@@ -1,6 +1,6 @@
 //! The view's dictation flows, with the service's events given by hand.
 
-use termelon::event::{KeyCode, KeyEvent, KeyModifiers};
+use termelon::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use super::*;
 use crate::dictation::models::GRANITE;
@@ -24,6 +24,14 @@ fn key(app: &mut App, code: KeyCode) {
 
 fn ctrl_r(app: &mut App) {
     press(app, KeyCode::Char('r'), KeyModifiers::CONTROL);
+}
+
+fn repeat_r(app: &mut App, modifiers: KeyModifiers) {
+    app.key(KeyEvent::new_with_kind(
+        KeyCode::Char('r'),
+        modifiers,
+        KeyEventKind::Repeat,
+    ));
 }
 
 fn event(app: &mut App, id: u64, event: DictationEvent) {
@@ -191,6 +199,46 @@ fn esc_cancels_while_starting_or_loading() {
         assert!(app.recording.is_none());
         event(&mut app, 7, DictationEvent::Listening);
         assert!(dictates(&mut app).is_empty());
+    }
+}
+
+#[test]
+fn r_repeats_in_the_box_but_a_ctrl_r_repeat_does_not_start_dictation() {
+    let mut app = app();
+    key(&mut app, KeyCode::Char('r'));
+    repeat_r(&mut app, KeyModifiers::NONE);
+    repeat_r(&mut app, KeyModifiers::CONTROL);
+    assert_eq!(app.editor.text(), "rr");
+    assert!(app.take_effects().is_empty());
+    assert!(app.recording.is_none());
+}
+
+#[test]
+fn a_ctrl_r_repeat_does_not_stop_dictation() {
+    let mut app = listening("");
+    repeat_r(&mut app, KeyModifiers::CONTROL);
+    assert!(app.take_effects().is_empty());
+    ctrl_r(&mut app);
+    assert_eq!(dictates(&mut app), [Dictate::Finish]);
+}
+
+#[test]
+fn a_ctrl_r_repeat_does_not_cancel_a_download_or_packing() {
+    let download = Preparing::Downloading {
+        model: ModelKind::Speech,
+        done: 0,
+        total: 948_011_281,
+    };
+    for step in [download, Preparing::Packing] {
+        let mut app = app();
+        ctrl_r(&mut app);
+        assert_eq!(dictates(&mut app), [Dictate::Open { download: false }]);
+        app.dictation_opened(7);
+        event(&mut app, 7, DictationEvent::Preparing(step));
+        repeat_r(&mut app, KeyModifiers::CONTROL);
+        assert!(app.take_effects().is_empty());
+        ctrl_r(&mut app);
+        assert_eq!(dictates(&mut app), [Dictate::Cancel]);
     }
 }
 
