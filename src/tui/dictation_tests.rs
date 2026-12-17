@@ -153,6 +153,48 @@ fn enter_stops_the_words_stay_to_edit_and_enter_again_sends() {
 }
 
 #[test]
+fn ctrl_r_while_starting_keeps_the_recording() {
+    let mut app = app();
+    ctrl_r(&mut app);
+    ctrl_r(&mut app);
+    assert_eq!(dictates(&mut app), [Dictate::Open { download: false }]);
+    app.dictation_opened(7);
+    event(&mut app, 7, DictationEvent::Listening);
+    assert_eq!(dictates(&mut app), [Dictate::Record]);
+}
+
+#[test]
+fn ctrl_r_while_loading_keeps_the_recording() {
+    let mut app = app();
+    ctrl_r(&mut app);
+    assert_eq!(dictates(&mut app), [Dictate::Open { download: false }]);
+    app.dictation_opened(7);
+    event(&mut app, 7, DictationEvent::Preparing(Preparing::Loading));
+    ctrl_r(&mut app);
+    assert!(dictates(&mut app).is_empty());
+    event(&mut app, 7, DictationEvent::Listening);
+    assert_eq!(dictates(&mut app), [Dictate::Record]);
+}
+
+#[test]
+fn esc_cancels_while_starting_or_loading() {
+    for loading in [false, true] {
+        let mut app = app();
+        ctrl_r(&mut app);
+        assert_eq!(dictates(&mut app), [Dictate::Open { download: false }]);
+        app.dictation_opened(7);
+        if loading {
+            event(&mut app, 7, DictationEvent::Preparing(Preparing::Loading));
+        }
+        key(&mut app, KeyCode::Esc);
+        assert_eq!(dictates(&mut app), [Dictate::Cancel]);
+        assert!(app.recording.is_none());
+        event(&mut app, 7, DictationEvent::Listening);
+        assert!(dictates(&mut app).is_empty());
+    }
+}
+
+#[test]
 fn ctrl_r_stops_as_enter_does() {
     let mut app = listening("");
     ctrl_r(&mut app);

@@ -1,9 +1,12 @@
 //! Dictation in the full-screen view. `/dictate` and Ctrl+R start a
-//! recording, and press again to stop it (Enter stops it too). The words go
-//! into the box at the cursor as they settle, the tentative ones dimmed
-//! after it. The text then stays to edit, and Enter sends it. Esc cancels
-//! and takes out the words the recording put in that are still there, which
-//! the editor follows through edits. What the user typed meanwhile stays.
+//! recording. While dictation starts or the speech model loads, only Esc
+//! cancels. Ctrl+R cancels a download or model packing. Once Arko is
+//! listening, Ctrl+R or Enter stops recording.
+//!
+//! Words go into the box at the cursor as they settle. Tentative words
+//! appear dimmed after it. The text stays to edit, and Enter sends it.
+//! Esc cancels and removes the words the recording added, even after
+//! edits. Anything the user typed stays.
 //!
 //! The view keeps the recording's state. What it asks of the service and
 //! the microphone comes out as [`Dictate`] effects, which the view's loop
@@ -73,14 +76,17 @@ impl Recording {
 }
 
 impl App {
-    /// `/dictate` and Ctrl+R start a recording, stop the one listening,
-    /// or cancel one still getting ready.
+    /// Starts dictation, stops it while listening, or cancels a model
+    /// download or packing. Ignores `/dictate` and Ctrl+R during startup,
+    /// loading, and finishing.
     pub fn toggle_dictation(&mut self) {
         match self.recording.as_ref().map(|recording| recording.phase) {
             None => self.start_dictation(false),
             Some(Phase::Listening) => self.stop_dictation(),
-            Some(Phase::Starting | Phase::Preparing(_)) => self.cancel_dictation(),
-            Some(Phase::Finishing) => {}
+            Some(Phase::Preparing(Preparing::Downloading { .. } | Preparing::Packing)) => {
+                self.cancel_dictation()
+            }
+            Some(Phase::Starting | Phase::Preparing(Preparing::Loading) | Phase::Finishing) => {}
         }
     }
 

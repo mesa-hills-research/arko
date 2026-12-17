@@ -5,9 +5,11 @@ runs on and discards the recordings.
 
 ## In the terminal
 
-In the full-screen view, `/dictate` or Ctrl+R starts recording. The status line shows
-"listening". Tentative words appear dimmed after the cursor. As they settle, they go into the
-message box.
+In the full-screen view, `/dictate` or Ctrl+R starts dictation. While dictation starts or the
+speech model loads, press Esc to cancel. Another Ctrl+R or `/dictate` has no effect.
+
+Wait for "listening" on the status line before speaking. Tentative words appear dimmed after
+the cursor. As they settle, they go into the message box.
 
 Press Ctrl+R or Enter to stop recording. Edit the words in the box and press Enter to send them.
 Esc cancels the recording and removes the words it added wherever they are. Anything you typed
@@ -108,8 +110,9 @@ download and saves the model with 8-bit weights under `models/speech/` in Arko's
 converts Granite's weights to 8 bits. Parakeet comes in 8-bit format. A `NOTICE.txt` credits
 the maker.
 
-The status line shows download progress. You can still use the message box. Ctrl+R cancels the
-download. Interrupted downloads resume where they stopped.
+The status line shows download progress. You can still use the message box. Press Ctrl+R to
+cancel while Arko downloads or prepares the model. Interrupted downloads resume where they
+stopped. After the download, press Ctrl+R to start recording.
 
 | Model | Languages | Download | On disk | Licence |
 |---|---|---:|---:|---|
