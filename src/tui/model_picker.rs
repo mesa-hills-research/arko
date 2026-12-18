@@ -594,9 +594,10 @@ impl ModelPicker {
 }
 
 /// A word on each effort, to choose by.
-fn about(effort: Effort) -> &'static str {
+fn about(effort: Effort, lowest: bool) -> &'static str {
     match effort {
-        Effort::Low => "fastest, thinks least",
+        Effort::Minimal | Effort::Low if lowest => "fastest, thinks least",
+        Effort::Minimal | Effort::Low => "thinks briefly",
         Effort::Medium => "quicker, thinks less",
         Effort::High => "thinks more",
         Effort::Xhigh => "thinks hard, Arko's default",
@@ -1011,7 +1012,7 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, picker: &ModelPicker) 
                 let mut spans = vec![
                     marker(chosen),
                     Span::styled(format!("{:<8}", effort.to_string()), style),
-                    Span::styled(about(*effort).to_string(), theme.dim()),
+                    Span::styled(about(*effort, n == 0).to_string(), theme.dim()),
                 ];
                 if same_model && effort.to_string() == picker.effort {
                     spans.push(Span::styled("  now", theme.accent()));

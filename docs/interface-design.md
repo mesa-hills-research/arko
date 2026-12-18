@@ -180,10 +180,10 @@ Centre the 2 px rail under the marker.
 
 Exactly one line is live. Spin the indicator in the marker column.
 
-- Show "Working…" while waiting for the model or while a hidden call waits to join the preceding
-  row.
+- Show "Working…" while waiting for the model. Keep it in place when a call joins the preceding
+  row or waits to join it.
 - During thinking, use the thought itself as the live line. Its text grows in place.
-- While a call runs, show its running state and timer on its row. Omit the Working line unless
+- When a running call starts a row, show its timer there. Omit the Working line unless
   other rows follow the call.
 
 ### Spacing between rows
@@ -601,7 +601,7 @@ rule in `--warn-mark` beside command output that contains a warning.
 | Pressed | The same background, darker, at once |
 | Open | A trigger stays pressed while its menu or popover is open |
 | Focus | The focus ring above |
-| Selected | `--tint` fill on the item itself, never a side bar |
+| Selected | On the web page, use `--muted-bg` and a thin inset outline. Elsewhere use `--tint` on the item itself |
 | Disabled | `--secondary` fill and `--muted` text, no hover |
 | Loading | The control keeps its place and label, and refuses a second press |
 | Pending | A user's note the agent hasn't read is muted |

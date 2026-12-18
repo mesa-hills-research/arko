@@ -776,7 +776,7 @@ pub fn AttachButton() -> impl IntoView {
         input.set_value("");
     };
     view! {
-        <label class="btn ghost icon attach" title="Attach">
+        <label class="btn ghost icon attach" data-tooltip="Attach">
             <input type="file" multiple class="picker" aria-label="Attach" on:change=picked />
             <Paperclip size=18 />
         </label>
@@ -823,12 +823,12 @@ fn ChipView(chip: Chip) -> impl IntoView {
     view! {
         <li class="chip-file" class:failed=failed class:sending=sending aria-busy=move || sending().to_string()>
             {preview.map(|url| view! { <img class="chip-thumb" src=url alt="" /> })}
-            <span class="chip-name" title=name.clone()>{short_name(&name)}</span>
+            <span class="chip-name" data-tooltip=name.clone()>{short_name(&name)}</span>
             <span class="chip-meta" aria-label=busy>{move || state.get().words(bytes)}</span>
             {move || failed().then(|| view! {
                 <button type="button" class="btn ghost small" on:click=retry>"Retry"</button>
             })}
-            <button type="button" class="btn ghost icon chip-remove" aria-label=remove_label title="Remove"
+            <button type="button" class="btn ghost icon chip-remove" aria-label=remove_label data-tooltip="Remove"
                 on:click=move |_| remove(key, false)>
                 <X size=14 />
             </button>

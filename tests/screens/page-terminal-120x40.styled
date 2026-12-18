@@ -72,9 +72,9 @@ text 29 "                                │ on a network you don't trust, use a
 style 29 34 84 fg=yellow
 text 30 "                                │ Tailscale.                                           │"
 style 30 34 44 fg=yellow
-text 31 "                                └────────────────────── ← →  other links   Esc  close ─┘"
-style 31 55 60 reverse
-style 31 60 72 dim
+text 31 "                                └────────────────────────── c  copy link   Esc  close ─┘"
+style 31 59 62 reverse
+style 31 62 72 dim
 style 31 74 79 reverse
 style 31 79 85 dim
 text 32 ""

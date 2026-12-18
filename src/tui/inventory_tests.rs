@@ -1600,6 +1600,40 @@ fn page(app: &mut App, ctx: &Ctx, running: bool) {
     });
 }
 
+#[test]
+fn the_page_shows_how_to_copy_a_link_in_a_narrow_terminal() {
+    let mut app = app_tests::app();
+    let addr = "127.0.0.1:8765".parse().unwrap();
+    let mut links = crate::remote::links(addr, "sample").0;
+    let mut second = links[0].clone();
+    second.url = "http://[::1]:8765/#key=sample".into();
+    links.push(second);
+    app.reading.page = Some(Page {
+        addr,
+        links,
+        note: None,
+    });
+    app.overlay = Some(Overlay::Remote {
+        link: 1,
+        since: Instant::now(),
+        asked: None,
+    });
+    for symbols in [Symbols::Ascii, Symbols::Full] {
+        let _symbols = choose_symbols(symbols);
+        for width in [24, 40, 44, 60] {
+            let lines = rows(&mut app, (width, 24));
+            assert!(
+                lines.iter().any(|line| line.contains("c  copy")),
+                "{lines:?}"
+            );
+            assert!(
+                lines.concat().contains("http://[::1]:8765/#key=sample"),
+                "{lines:?}"
+            );
+        }
+    }
+}
+
 /// The web page served, with `count` devices waiting, in the overlay when
 /// `open`, else docked.
 fn page_devices(app: &mut App, ctx: &Ctx, count: usize, open: bool) {

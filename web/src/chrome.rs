@@ -183,17 +183,18 @@ pub fn Header() -> impl IntoView {
                 // cache timer, which give way first.
                 <span class="info">
                     {move || outside().then(|| view! {
-                        <span class="outside" title="The agents may work outside the workspace">
+                        <span class="outside" data-tooltip="The agents may work outside the workspace">
                             <ShieldOff size=16 />
                             <span class="outside-words">"outside access"</span>
                         </span>
                     })}
-                    <span class="figures" title=figures_title>{figures}</span>
+                    <span class="figures" data-tooltip=figures_title>{figures}</span>
                     {move || cache().map(|(label, warns, title)| view! {
-                        <button type="button" class="cache" class:warn=warns title=title
+                        <button type="button" class="cache" class:warn=warns data-tooltip=title
+                            aria-label=format!("Keep warm, {label}")
                             aria-haspopup="menu" aria-expanded=move || keep_menu.get().to_string()
                             on:click=move |_| keep_menu.update(|open| *open = !*open)>
-                            {label}
+                            {label.clone()}
                         </button>
                     })}
                 </span>
@@ -227,7 +228,8 @@ pub fn Header() -> impl IntoView {
                     let title = if busy { format!("{running} running") } else { "None running".to_string() };
                     (count > 0).then(|| view! {
                         <button type="button" class="btn ghost small workers-button" class:running=busy
-                            title=title
+                            data-tooltip=title
+                            aria-label=format!("{count} {}", crate::protocol::noun(count, "worker", "workers"))
                             aria-haspopup="dialog"
                             on:click=move |_| page.sheet.set(Some(Sheet::Workers))>
                             <Bot size=16 />
@@ -263,7 +265,7 @@ pub fn Header() -> impl IntoView {
                         </div>
                     </Show>
                 </div>
-                <button type="button" class="btn ghost icon" aria-label="Settings" title="Settings" aria-haspopup="dialog"
+                <button type="button" class="btn ghost icon" aria-label="Settings" data-tooltip="Settings" aria-haspopup="dialog"
                     on:click=move |_| page.sheet.set(Some(Sheet::Settings))>
                     <Settings size=18 />
                 </button>

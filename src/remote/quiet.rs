@@ -173,7 +173,7 @@ pub struct Words {
     pub live: Vec<String>,
     /// A call a stop or a compaction cut short, whose row is muted.
     pub muted: bool,
-    /// A call of it runs.
+    /// The first call in this row is running. Later calls leave the spinner on Working.
     pub running: bool,
 }
 
@@ -904,7 +904,7 @@ fn distinct<'a>(items: impl IntoIterator<Item = &'a str>) -> Vec<String> {
 /// What a row of `group` says.
 fn words(group: &Group) -> Words {
     let calls = &group.calls;
-    let running = calls.iter().any(Member::running);
+    let running = calls[0].running();
     // (A call that failed stays in its row, which shows one ✗, as does a
     // look or a wait that found its job failed.)
     let failed = calls.iter().any(Member::shows_failure);

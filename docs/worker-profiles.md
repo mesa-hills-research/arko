@@ -30,7 +30,7 @@ materials. Say what is wrong, in order of how much it matters.
 |---|---|
 | `description` | One line of up to 120 characters, shown in lists. Required |
 | `model` | Any name `/model` accepts, including `opus`, `sol`, `cc:haiku`, `agy:neon`, or `openrouter:<slug>`. Defaults to the session's worker model |
-| `effort` | `low`, `medium`, `high`, `xhigh`, or `max`, depending on the model |
+| `effort` | `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`, depending on the model |
 | `fast` | `true` for fast mode on models that support it |
 | `cache` | `long` or `short` for models with a long prompt cache. `1h` and `5m` are aliases for `long` and `short`. On Claude, long is an hour and short is 5 minutes. On OpenAI, long is 12 hours for GPT-5.6 and later with an API key. Short is 30 minutes |
 | `nested` | `true` lets a worker start workers up to the session's depth limit. The call takes precedence, so `nested: false` disables this for one worker |

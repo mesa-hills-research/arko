@@ -71,12 +71,9 @@ style 11 10 32 fg=#9d9d9d bg=#101010
 style 11 32 51 fg=#dedede bg=#101010
 style 11 51 52 fg=#303030 bg=#101010
 style 11 52 60 fg=#dedede bg=#131313
-text 12 "  Done. └────────── ← →  other links   Esc  close ─┘e"
+text 12 "  Done. └───────────────────────────── Esc  close ─┘e"
 style 12 0 8 fg=#dedede bg=#131313
-style 12 8 19 fg=#303030 bg=#101010
-style 12 19 24 fg=#dedede bg=#232323
-style 12 24 36 fg=#9d9d9d bg=#101010
-style 12 36 38 fg=#303030 bg=#101010
+style 12 8 38 fg=#303030 bg=#101010
 style 12 38 43 fg=#dedede bg=#232323
 style 12 43 49 fg=#9d9d9d bg=#101010
 style 12 49 52 fg=#303030 bg=#101010

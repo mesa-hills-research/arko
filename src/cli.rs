@@ -34,7 +34,7 @@ pub(crate) struct Args {
     #[arg(short, long)]
     pub(crate) model: Option<String>,
 
-    /// low, medium, high, xhigh (default), or max
+    /// minimal, low, medium, high, xhigh (default), or max
     #[arg(short, long, value_enum, default_value_t = Effort::Xhigh, value_name = "LEVEL", hide_default_value = true, hide_possible_values = true)]
     pub(crate) effort: Effort,
 

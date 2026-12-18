@@ -612,8 +612,8 @@ fn help(frame: &mut Frame, app: &App, area: Rect, scroll: usize) {
     footer(frame, rect, theme, &[("Esc", "close"), ("↑ ↓", "scroll")]);
 }
 
-/// Keys along the bottom border of `rect`, on the right.
-pub(super) fn footer(frame: &mut Frame, rect: Rect, theme: &Theme, pairs: &[(&str, &str)]) {
+/// Draws the keys along the bottom border and returns whether they fit.
+pub(super) fn footer(frame: &mut Frame, rect: Rect, theme: &Theme, pairs: &[(&str, &str)]) -> bool {
     let pairs: Vec<(String, &str)> = pairs
         .iter()
         .map(|(key, what)| (glyphs::render(key).into_owned(), *what))
@@ -628,7 +628,9 @@ pub(super) fn footer(frame: &mut Frame, rect: Rect, theme: &Theme, pairs: &[(&st
         frame
             .buffer_mut()
             .set_line(x, rect.bottom() - 1, &line, width);
+        return true;
     }
+    false
 }
 
 /// A row of choices, the current one marked.
@@ -1348,14 +1350,15 @@ fn flash_notice(frame: &mut Frame, app: &App, over: Rect, choice: usize) {
 }
 
 /// The web page's links, ranked, while it runs.
-pub fn page_links(app: &App) -> Option<Vec<remote::Link>> {
-    Some(app.reading.page.as_ref()?.links.clone())
+pub fn page_links(app: &App) -> &[remote::Link] {
+    app.reading.page.as_ref().map_or(&[], |page| &page.links)
 }
 
 fn page(frame: &mut Frame, app: &App, area: Rect, link: usize, since: Instant) {
     let theme = &app.theme;
     let mut lines: Vec<Line<'static>> = Vec::new();
     let links = page_links(app);
+    let mut url = None;
     let warning = Line::from(Span::styled(
         format!(
             "{} The page isn't encrypted, so on a network you don't trust, use an SSH tunnel or Tailscale.",
@@ -1364,7 +1367,7 @@ fn page(frame: &mut Frame, app: &App, area: Rect, link: usize, since: Instant) {
         theme.warning(),
     ));
     match links {
-        None => {
+        [] => {
             let text = if since.elapsed().as_secs() < 5 {
                 "Starting the web page…"
             } else {
@@ -1375,14 +1378,15 @@ fn page(frame: &mut Frame, app: &App, area: Rect, link: usize, since: Instant) {
                 theme.dim(),
             )));
         }
-        Some(links) => {
-            let link = link.min(links.len().saturating_sub(1));
+        links => {
+            let link = link.min(links.len() - 1);
             let shown = &links[link];
             let qr = (glyphs::symbols() != glyphs::Symbols::Ascii)
                 .then(|| remote::qr_lines(&shown.url))
                 .flatten();
             // The code, the link, and what it is, in its borders.
-            let room = area.height.saturating_sub(4) as usize;
+            let link_rows = shown.url.len().div_ceil(area.width.max(1) as usize);
+            let room = (area.height as usize).saturating_sub(3 + link_rows);
             let mut code_shown = false;
             match qr {
                 Some(code)
@@ -1408,6 +1412,7 @@ fn page(frame: &mut Frame, app: &App, area: Rect, link: usize, since: Instant) {
                 ))),
                 None => {}
             }
+            url = Some(lines.len());
             lines.push(Line::from(Span::styled(shown.url.clone(), theme.text())));
             // Ranked with the local network first, VPNs last.
             let mut about = vec![Span::styled(
@@ -1425,7 +1430,10 @@ fn page(frame: &mut Frame, app: &App, area: Rect, link: usize, since: Instant) {
                     theme.dim(),
                 ));
             }
-            lines.push(Line::from(about));
+            lines.push(match &app.link_copy {
+                Some(text) => Line::from(Span::styled(text.clone(), theme.accent())),
+                None => Line::from(about),
+            });
             // The warning, when there is room (the transcript has it too).
             if !code_shown || lines.len() + 2 + 4 <= area.height as usize {
                 lines.push(warning);
@@ -1444,22 +1452,31 @@ fn page(frame: &mut Frame, app: &App, area: Rect, link: usize, since: Instant) {
         .max()
         .unwrap_or(20) as u16;
     let width = (content + 4).clamp(44.min(area.width), area.width.max(1));
-    // A long line wraps.
+    // A selection across terminal rows includes every cell between its
+    // endpoints. A long link takes the full width without padding or borders.
     let inner_width = width.saturating_sub(4) as usize;
-    let lines: Vec<Line<'static>> = lines
-        .into_iter()
-        .flat_map(|line| {
-            if line.width() <= inner_width {
-                vec![line]
-            } else {
+    let mut wrapped = Vec::new();
+    let mut edge_to_edge = 0..0;
+    for (at, line) in lines.into_iter().enumerate() {
+        if line.width() <= inner_width {
+            wrapped.push(line);
+        } else if Some(at) == url {
+            let first = wrapped.len();
+            wrapped.extend(
+                wrap::wrap(&line.spans, width as usize, 0)
+                    .into_iter()
+                    .map(Line::from),
+            );
+            edge_to_edge = first..wrapped.len();
+        } else {
+            wrapped.extend(
                 wrap::wrap(&line.spans, inner_width, 0)
                     .into_iter()
-                    .map(Line::from)
-                    .collect()
-            }
-        })
-        .collect();
-    let height = (lines.len() as u16 + 2).min(area.height);
+                    .map(Line::from),
+            );
+        }
+    }
+    let height = (wrapped.len() as u16 + 2).min(area.height);
     let rect = centred(area, width, height);
     let inner = frame_box(frame, rect, theme, "Web page");
     let body = Rect::new(
@@ -1468,11 +1485,28 @@ fn page(frame: &mut Frame, app: &App, area: Rect, link: usize, since: Instant) {
         inner.width.saturating_sub(2),
         inner.height,
     );
-    put(frame, body, &lines, 0);
-    footer(
-        frame,
-        rect,
-        theme,
-        &[("← →", "other links"), ("Esc", "close")],
-    );
+    put(frame, body, &wrapped, 0);
+    for row in edge_to_edge.take_while(|row| *row < body.height as usize) {
+        let strip = Rect::new(rect.x, body.y + row as u16, rect.width, 1);
+        frame.render_widget(Clear, strip);
+        frame
+            .buffer_mut()
+            .set_style(strip, Style::new().bg(theme.raised));
+        put(frame, strip, &wrapped, row);
+    }
+    let close = ("Esc", "close");
+    let copy = ("c", "copy link");
+    if links.is_empty() {
+        footer(frame, rect, theme, &[close]);
+        return;
+    }
+    if links.len() > 1
+        && (footer(frame, rect, theme, &[("← →", "links"), copy, close])
+            || footer(frame, rect, theme, &[("←→", "links"), ("c", "copy"), close]))
+    {
+        return;
+    }
+    if !footer(frame, rect, theme, &[copy, close]) {
+        footer(frame, rect, theme, &[("c", "copy")]);
+    }
 }

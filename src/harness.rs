@@ -2233,22 +2233,12 @@ impl Harness {
             out.line(&lines.join("\n"));
             return page;
         }
-        let mut lines = Vec::new();
-        for (n, link) in links.iter().enumerate() {
-            let interface = link
-                .interface
-                .as_ref()
-                .map(|name| out.dim(&format!("  ({name}, {})", link.kind.label())))
-                .unwrap_or_default();
-            lines.push(format!(
-                "{} {}{interface}",
-                if n == 0 {
-                    out.bold("Web page")
-                } else {
-                    " ".repeat("Web page".len())
-                },
-                link.url
-            ));
+        let mut lines = vec![out.bold("Web page")];
+        for link in &links {
+            if let Some(label) = place(link) {
+                lines.push(out.dim(&label));
+            }
+            lines.push(link.url.clone());
         }
         out.line(&lines.join("\n"));
         if let Some(note) = note {
@@ -2271,7 +2261,7 @@ impl Harness {
             if others > 1 {
                 out.echo(&out.dim(&format!(
                     "The QR code opens the first link{}. /remote qr INTERFACE shows another.",
-                    place(link)
+                    place(link).map(|label| format!(" on {label}")).unwrap_or_default()
                 )));
             }
             // (The full-screen view shows it in an overlay that stays.)
@@ -2315,19 +2305,19 @@ impl Harness {
                 return;
             }
         };
-        if glyphs::symbols() == glyphs::Symbols::Ascii {
-            out.line(&format!(
-                "With ARKO_SYMBOLS=ascii the terminal shows no QR code. The link{} is {}",
-                place(link),
-                link.url
-            ));
+        let ascii = glyphs::symbols() == glyphs::Symbols::Ascii;
+        if ascii {
+            out.line("With ARKO_SYMBOLS=ascii the terminal shows no QR code.");
+        }
+        if let Some(label) = place(link) {
+            out.line(&out.dim(&label));
+        }
+        out.line(&link.url);
+        if ascii {
             return;
         }
         match remote::qr_lines(&link.url) {
-            Some(code) => {
-                out.line(&format!("{}{}", link.url, out.dim(&place(link))));
-                out.line(&code.join("\n"));
-            }
+            Some(code) => out.line(&code.join("\n")),
             None => out.line(&out.error("The link is too long for a QR code.")),
         }
     }
@@ -6102,12 +6092,11 @@ pub(crate) fn qr_link<'a>(
     })
 }
 
-/// Where a link leads, as the terminal says it, such as ` (ens33, LAN)`.
-pub(crate) fn place(link: &remote::Link) -> String {
+/// Returns the interface label for a link, such as `ens33 (LAN)`.
+fn place(link: &remote::Link) -> Option<String> {
     link.interface
         .as_ref()
-        .map(|name| format!(" ({name}, {})", link.kind.label()))
-        .unwrap_or_default()
+        .map(|name| format!("{name} ({})", link.kind.label()))
 }
 
 /// Shows `session`'s name as its folder holds it now, in `gauges`' status.

@@ -141,7 +141,7 @@ pub fn start(setup: Setup, output: &Arc<Output>) -> Option<Screen> {
     // Settled first, so its warning, if any, prints before the screen is taken.
     glyphs::symbols();
     let catalog = theme::Catalog::load(Some(&setup.root.join("themes")));
-    let mut terminal = match open() {
+    let terminal = match open() {
         Ok(terminal) => terminal,
         Err(error) => {
             // (The classic Windows console without escape codes takes the
@@ -190,9 +190,6 @@ pub fn start(setup: Setup, output: &Arc<Output>) -> Option<Screen> {
     };
     app.transcript.set_open_thinking(setup.show_thinking);
     app.shift_enter = shift_enter(terminal.capabilities().keyboard);
-    if !app.mouse {
-        let _ = terminal.set_mouse(MouseMode::Off);
-    }
     let (stop, stopped) = oneshot::channel();
     let input = setup.input.clone();
     let ended = input.clone();
@@ -730,19 +727,15 @@ async fn run(
                     Effect::Send(sending) => give(&setup.requests, &verdict_done, sending),
                     Effect::Input(input) => give(&setup.requests, &verdict_done, control(input)),
                     Effect::Copy { text, what } => {
-                        // The terminal's clipboard, where it takes copies, and
-                        // the system's. The status line says "Copied" only when
-                        // the system's took it.
-                        let sent = matches!(terminal.copy_to_clipboard(&text), Ok(true));
-                        app.say(copy_said(clipboard::copy(&text), sent, &what));
+                        app.say(copy_text(&mut terminal, &text, &what, None));
                     }
-                    Effect::Mouse(on) => {
-                        let mode = if on {
-                            MouseMode::ButtonsAndDrags
-                        } else {
-                            MouseMode::Off
-                        };
-                        let _ = terminal.set_mouse(mode);
+                    Effect::CopyLink(link) => {
+                        app.link_copy = Some(copy_text(
+                            &mut terminal,
+                            link.reveal(),
+                            "the link",
+                            Some("Select the link to copy it"),
+                        ));
                     }
                     // The next frame repaints every cell, also those that
                     // didn't change.
@@ -815,15 +808,20 @@ async fn run(
     let _ = terminal.close_with_tail(reply.as_bytes());
 }
 
-/// What the status line says of a copy of `what`, which the system's
-/// clipboard took or didn't (`copied`), and which went to the terminal's
-/// (`sent`) or didn't.
-fn copy_said(copied: clipboard::Copied, sent: bool, what: &str) -> String {
-    match copied {
-        clipboard::Copied::System => format!("Copied {what}"),
-        clipboard::Copied::Terminal if sent => "Sent to the terminal's clipboard".into(),
-        clipboard::Copied::Terminal => clipboard::NOT_SENT.into(),
-        clipboard::Copied::Failed(why) => why,
+/// Tries both the terminal and the system clipboard. Over SSH only the
+/// terminal can reach the user's clipboard.
+fn copy_text(terminal: &mut Terminal, text: &str, what: &str, fallback: Option<&str>) -> String {
+    let sent = matches!(terminal.copy_to_clipboard(text), Ok(true));
+    copy_said(clipboard::copy(text), sent, what, fallback)
+}
+
+fn copy_said(copied: clipboard::Copied, sent: bool, what: &str, fallback: Option<&str>) -> String {
+    match (copied, sent, fallback) {
+        (clipboard::Copied::System, _, _) => format!("Copied {what}"),
+        (clipboard::Copied::Failed(why), _, None) => why,
+        (_, true, _) => "Sent to the terminal's clipboard".into(),
+        (_, false, Some(hint)) => hint.into(),
+        (clipboard::Copied::Terminal, false, None) => clipboard::NOT_SENT.into(),
     }
 }
 
@@ -1019,7 +1017,7 @@ fn handle(
             Event::Key(key) => app.key(key),
             Event::Paste(text) => app.paste(&text),
             Event::Mouse(mouse) => {
-                if app.mouse {
+                if app.captures_mouse() {
                     app.mouse(mouse);
                 }
             }
@@ -1059,6 +1057,12 @@ fn draw_when_written(terminal: &mut Terminal, app: &mut App, title: &mut String)
 /// theme's first, so the margin around the cells matches (a theme that
 /// changed changes it, and `terminal` puts the terminal's back).
 fn draw(terminal: &mut Terminal, app: &mut App) -> bool {
+    let mode = if app.captures_mouse() {
+        MouseMode::ButtonsAndDrags
+    } else {
+        MouseMode::Off
+    };
+    let _ = terminal.set_mouse(mode);
     // (A terminal that takes no more output ends the loop at its next turn.)
     let _ = terminal.set_background(app.theme.terminal_background());
     match terminal.draw(|frame| screen::draw(frame, app)) {
@@ -1237,17 +1241,26 @@ mod tests {
     #[test]
     fn a_copy_says_where_it_went() {
         use clipboard::Copied;
-        assert_eq!(copy_said(Copied::System, false, "a line"), "Copied a line");
+        let line = |copied, sent| copy_said(copied, sent, "a line", None);
+        assert_eq!(line(Copied::System, false), "Copied a line");
         assert_eq!(
-            copy_said(Copied::Terminal, true, "a line"),
+            line(Copied::Terminal, true),
             "Sent to the terminal's clipboard"
         );
-        assert_eq!(
-            copy_said(Copied::Terminal, false, "a line"),
-            clipboard::NOT_SENT
-        );
+        assert_eq!(line(Copied::Terminal, false), clipboard::NOT_SENT);
         let failed = Copied::Failed("Couldn't copy".into());
-        assert_eq!(copy_said(failed, true, "a line"), "Couldn't copy");
+        assert_eq!(line(failed.clone(), false), "Couldn't copy");
+        assert_eq!(line(failed.clone(), true), "Couldn't copy");
+        let link =
+            |copied, sent| copy_said(copied, sent, "the link", Some("Select the link to copy it"));
+        assert_eq!(link(Copied::System, false), "Copied the link");
+        for copied in [Copied::Terminal, failed] {
+            assert_eq!(
+                link(copied.clone(), true),
+                "Sent to the terminal's clipboard"
+            );
+            assert_eq!(link(copied, false), "Select the link to copy it");
+        }
     }
 
     /// When the feed's subscription lags and the view starts over from the

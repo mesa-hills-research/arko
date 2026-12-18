@@ -259,7 +259,7 @@ fn an_effort_the_model_doesnt_take_is_refused() {
     // A word that isn't an effort says what the efforts are.
     assert_eq!(
         pick(&basis, &[("effort", "extreme")]).unwrap_err(),
-        "`extreme` isn't an effort. The efforts are low, medium, high, xhigh and max."
+        "`extreme` isn't an effort. The efforts are minimal, low, medium, high, xhigh, and max."
     );
 }
 

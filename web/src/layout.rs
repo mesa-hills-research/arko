@@ -662,16 +662,15 @@ pub fn live_line(
             && !item.pending
             && item.kind == Kind::Call
             && item.status == Some(CallStatus::Running)
-            && call_stands(rows, item.id) != Stands::Unshown
+            && matches!(call_stands(rows, item.id), Stands::Last | Stands::Above)
     });
     if tool && let Some(call) = shown_running.or_else(|| running(store, worker)) {
         let shown = match call_stands(rows, call.id) {
             Stands::Last => false,
             Stands::Above => true,
-            // (Messages counts it on its turn's line. Elsewhere it's a long
-            // call that waits to join the Quiet row before it, which shows
-            // nowhere yet.)
-            Stands::Unshown => working || view != View::Messages,
+            // Calls that join a row, wait to join it, or only count in
+            // Messages leave the live line below the group.
+            Stands::Joined | Stands::Unshown => true,
         };
         return (thinking, shown);
     }
@@ -686,22 +685,24 @@ enum Stands {
     Last,
     /// Rows came after it.
     Above,
-    /// The view shows no row of it.
+    /// The call joined a previous Quiet row.
+    Joined,
+    /// The call waits to join a row or only counts in Messages.
     Unshown,
 }
 
 fn call_stands(rows: &[Row], id: u64) -> Stands {
     let holds = |row: &Row| match row {
         Row::Item(item, Kind::Call) => *item == id,
-        Row::Quiet { row, .. } => row
-            .calls
-            .iter()
-            .any(|call| matches!(call, Row::Item(item, Kind::Call) if *item == id)),
+        Row::Quiet { row, .. } => row.calls.contains(&Row::Item(id, Kind::Call)),
         _ => false,
     };
     let Some(at) = rows.iter().rposition(holds) else {
         return Stands::Unshown;
     };
+    if matches!(rows[at], Row::Quiet { id: first, .. } if first != id) {
+        return Stands::Joined;
+    }
     // Parallel calls and results are part of the agent's work. A pending
     // note comes after that work. Place the Working row below the note
     // immediately so the note won't move when the call finishes.
@@ -717,13 +718,14 @@ fn call_stands(rows: &[Row], id: u64) -> Stands {
 /// What the "Working…" line says. While a call of the agent runs (which
 /// Messages shows the line for, as do the other views once rows came after
 /// the call's) it says what the call does, as its Quiet row would
-/// ("Waiting for r91…"), but for a long call that hasn't stood, which may
-/// wait to join the Quiet row before it, showing nowhere yet, outside
-/// Messages.
-pub fn working_label(store: &Store, worker: Option<&str>, view: View) -> String {
+/// ("Waiting for r91…"). A call that joins a Quiet row or waits to join
+/// one leaves the label alone.
+pub fn working_label(rows: &[Row], store: &Store, worker: Option<&str>, view: View) -> String {
     running(store, worker)
-        .filter(|item| {
-            view == View::Messages || item.stood || !item.act.as_ref().is_some_and(quiet::long)
+        .filter(|item| match call_stands(rows, item.id) {
+            Stands::Joined => false,
+            Stands::Unshown => view == View::Messages,
+            _ => true,
         })
         .and_then(|item| item.act.as_ref())
         .map_or_else(
@@ -1209,14 +1211,17 @@ mod tests {
             motion(&store, &status, View::Messages, None, || 0.0),
             (None, true)
         );
-        assert_eq!(working_label(&store, None, View::Messages), "Running ls…");
+        assert_eq!(
+            working_label(&[], &store, None, View::Messages),
+            "Running ls…"
+        );
         call.status = Some(CallStatus::Ok);
         store.change(call, 0.0);
         assert_eq!(
             motion(&store, &status, View::Full, None, || 0.0),
             (None, true)
         );
-        assert_eq!(working_label(&store, None, View::Messages), "Working…");
+        assert_eq!(working_label(&[], &store, None, View::Messages), "Working…");
         store.add(item(5, Kind::Reply, MAIN, "done"), 0.0);
         assert_eq!(
             motion(&store, &status, View::Full, None, || 0.0),
@@ -1411,6 +1416,9 @@ mod tests {
         };
         let mut store = Store::default();
         store.add(item(1, Kind::User, MAIN, "go"), 0.0);
+        let label = |store: &Store, view| {
+            working_label(&layout(&store.items, view, None), store, None, view)
+        };
         let line = |store: &Store, view| {
             let rows = layout(&store.items, view, None);
             live_line(&rows, store, &status, view, None, || 0.0).1
@@ -1425,17 +1433,20 @@ mod tests {
         }
         // (Messages counts it, so the Working row says what it does.)
         assert!(line(&store, View::Messages));
-        assert_eq!(working_label(&store, None, View::Messages), "Running ls…");
+        assert_eq!(
+            working_label(&[], &store, None, View::Messages),
+            "Running ls…"
+        );
         store.change(command(3, "ls", CallStatus::Ok), 0.0);
         assert!(line(&store, View::Quiet));
-        assert_eq!(working_label(&store, None, View::Quiet), "Working…");
+        assert_eq!(label(&store, View::Quiet), "Working…");
         // One that the row before it would take shows nowhere in Quiet
         // until it ends or stands, so the Working row stays, and says only
         // that the agent works. Full shows it as its own row.
         store.add(command(4, "cargo test", CallStatus::Running), 0.0);
         assert!(line(&store, View::Quiet), "it waits to join");
         assert!(!line(&store, View::Full));
-        assert_eq!(working_label(&store, None, View::Quiet), "Working…");
+        assert_eq!(label(&store, View::Quiet), "Working…");
         // Standing, it shows on its own row, the live line.
         let stood = |status| ItemData {
             stood: true,
@@ -1451,7 +1462,7 @@ mod tests {
         store.add(notice, 0.0);
         for view in [View::Quiet, View::Full] {
             assert!(line(&store, view), "{view:?}: a row came after it");
-            assert_eq!(working_label(&store, None, view), "Running cargo test…");
+            assert_eq!(label(&store, view), "Running cargo test…");
         }
         // A message to the agent, as its lead's to a worker, does the same.
         store.remove(5);
@@ -1461,10 +1472,7 @@ mod tests {
         for view in [View::Quiet, View::Full] {
             assert!(line(&store, view), "{view:?}: a message came after it");
         }
-        assert_eq!(
-            working_label(&store, None, View::Quiet),
-            "Running cargo test…"
-        );
+        assert_eq!(label(&store, View::Quiet), "Running cargo test…");
         // So does a note waiting at the end, below which the Working row
         // stands, and which keeps its place as the call ends, when only the
         // row's words change.
@@ -1477,12 +1485,12 @@ mod tests {
             let rows = with_working(layout(&store.items, view, None), true);
             assert_eq!(ids(&rows[rows.len() - 2..]), ["i7", "working"], "{view:?}");
         }
-        let running = working_label(&store, None, View::Quiet);
+        let running = label(&store, View::Quiet);
         store.change(stood(CallStatus::Ok), 0.0);
         for view in [View::Quiet, View::Full] {
             assert!(line(&store, view), "{view:?}");
         }
-        assert_ne!(working_label(&store, None, View::Quiet), running);
+        assert_ne!(label(&store, View::Quiet), running);
     }
 
     /// Played item by item, as the feed sends them, a call shows only once
@@ -1866,7 +1874,7 @@ mod tests {
             ids(&laid(&[10])),
             ["i1", "c1:2", "i6", "i8", "i9", "c2:10", "q10"]
         );
-        // A call that runs shows it in its row, where the count is open.
+        // With the count open, a second read joins the Quiet row.
         let mut running = read(11, "e.rs", 2);
         running.status = Some(CallStatus::Running);
         let mut all = items.to_vec();
@@ -1877,8 +1885,18 @@ mod tests {
             let (sealed, leads) = (HashSet::new(), HashMap::new());
             layout_sealed(&store.items, View::Messages, None, &sealed, &leads, &open)
         };
-        assert_eq!(call_stands(&laid(&[10]), 11), Stands::Last);
-        assert_eq!(call_stands(&laid(&[]), 11), Stands::Unshown);
+        let status = StatusData {
+            working: true,
+            ..StatusData::default()
+        };
+        for (rows, stands, label) in [
+            (laid(&[10]), Stands::Joined, "Working…"),
+            (laid(&[]), Stands::Unshown, "Reading e.rs…"),
+        ] {
+            assert_eq!(call_stands(&rows, 11), stands);
+            assert!(live_line(&rows, &store, &status, View::Messages, None, || 0.0).1);
+            assert_eq!(working_label(&rows, &store, None, View::Messages), label);
+        }
     }
 
     #[test]

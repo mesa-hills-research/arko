@@ -103,8 +103,8 @@ pub enum Effect {
     /// Copy `text`, which is `what` ("14 characters", "the last
     /// reply"). The status line says what became of it.
     Copy { text: String, what: String },
-    /// Turn mouse capture on or off.
-    Mouse(bool),
+    /// Send the one-time link to the terminal's clipboard.
+    CopyLink(Secret),
     /// Draw the whole screen again.
     Clear,
     /// The session saves `value` as `key` and uses it (the result comes to
@@ -395,6 +395,8 @@ pub struct App {
     pub devices_rung: u64,
     pub menu: Menu,
     pub overlay: Option<Overlay>,
+    /// Feedback for the link in the Web page window.
+    pub link_copy: Option<String>,
     /// A word in the status line for a moment, like "Copied", ...
     pub hint: Option<(String, Instant)>,
     /// The `/message` to a worker whose prompt cache expired that the
@@ -543,6 +545,7 @@ impl App {
             menu: Menu::default(),
             overlay: None,
             hint: None,
+            link_copy: None,
             continue_asked: None,
             last_interrupt: None,
             focused: true,
@@ -604,6 +607,9 @@ impl App {
         let questions = reading.questions != self.reading.questions;
         let approvals = reading.approvals != self.reading.approvals;
         let devices = reading.devices != self.reading.devices;
+        if devices || reading.page != self.reading.page {
+            self.link_copy = None;
+        }
         self.reading = reading;
         if devices {
             self.devices_changed();
@@ -887,6 +893,11 @@ impl App {
         }
     }
 
+    /// Leaves text selection to the terminal while it shows a one-time link.
+    pub fn captures_mouse(&self) -> bool {
+        self.mouse && !matches!(self.overlay, Some(Overlay::Remote { .. }))
+    }
+
     /// Shows `text` in the status line for a moment.
     pub fn say(&mut self, text: impl Into<String>) {
         self.hint = Some((text.into(), Instant::now()));
@@ -981,9 +992,8 @@ impl App {
                 .collect(),
             ("/remote", ["qr"]) => {
                 let mut names: Vec<String> = super::overlay::page_links(self)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter_map(|link| link.interface)
+                    .iter()
+                    .filter_map(|link| link.interface.clone())
                     .collect();
                 names.dedup();
                 names
@@ -1761,11 +1771,12 @@ impl App {
                         let link = interface
                             .filter(|name| !name.is_empty())
                             .and_then(|name| {
-                                super::overlay::page_links(self)?
+                                super::overlay::page_links(self)
                                     .iter()
                                     .position(|link| link.interface.as_deref() == Some(name))
                             })
                             .unwrap_or(0);
+                        self.link_copy = None;
                         self.overlay = Some(Overlay::Remote {
                             link,
                             since: Instant::now(),
@@ -1933,20 +1944,29 @@ impl App {
             Overlay::Remote { link, since, asked } if !self.devices().is_empty() => {
                 self.request_key(key, close, (link, since, asked))
             }
-            Overlay::Remote { link, since, asked } => match key.code {
-                _ if close => None,
-                KeyCode::Left => Some(Overlay::Remote {
-                    link: link.saturating_sub(1),
-                    since,
-                    asked,
-                }),
-                KeyCode::Right => Some(Overlay::Remote {
-                    link: link + 1,
-                    since,
-                    asked,
-                }),
-                _ => Some(Overlay::Remote { link, since, asked }),
-            },
+            Overlay::Remote { .. } if close => None,
+            Overlay::Remote { link, since, asked } => {
+                let links = super::overlay::page_links(self);
+                let last = links.len().saturating_sub(1);
+                let mut link = link.min(last);
+                match key.code {
+                    KeyCode::Left | KeyCode::Right => {
+                        self.link_copy = None;
+                        link = if key.code == KeyCode::Left {
+                            link.saturating_sub(1)
+                        } else {
+                            (link + 1).min(last)
+                        };
+                    }
+                    KeyCode::Char('c') if key.modifiers.is_empty() => {
+                        if let Some(shown) = links.get(link) {
+                            self.effects.push(Effect::CopyLink(Secret::new(&shown.url)));
+                        }
+                    }
+                    _ => {}
+                }
+                Some(Overlay::Remote { link, since, asked })
+            }
             Overlay::Settings { row, picker } => self.settings_key(key, row, picker, close),
             Overlay::Model(mut picker) => match picker.key(key, close) {
                 Outcome::Stay => Some(Overlay::Model(picker)),
@@ -2286,7 +2306,6 @@ impl App {
                     }
                     self.prefs.mouse = Some(self.mouse);
                     self.prefs.save(self.info.prefs.as_deref());
-                    self.effects.push(Effect::Mouse(self.mouse));
                 }
                 SettingsRow::ConfirmQuit => {
                     self.prefs.confirm_quit = Some(!self.confirms_quit());
@@ -5106,6 +5125,44 @@ pub(super) mod tests {
             press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
             assert_eq!(sent(&mut app), [expected]);
         }
+    }
+
+    #[test]
+    fn the_page_copies_only_the_link_on_screen() {
+        let mut app = app();
+        app.mouse = true;
+        app.overlay = Some(Overlay::Remote {
+            link: 0,
+            since: Instant::now(),
+            asked: None,
+        });
+        let copy = |app: &mut App| {
+            press(app, KeyCode::Char('c'), KeyModifiers::NONE);
+            app.take_effects()
+        };
+        assert!(copy(&mut app).is_empty());
+        let addr = "127.0.0.1:8765".parse().unwrap();
+        let first = crate::remote::links(addr, "sample").0.remove(0);
+        let mut second = first.clone();
+        second.url = "http://[::1]:8765/#key=sample".into();
+        app.reading.page = Some(crate::remote::Page {
+            addr,
+            links: vec![first.clone(), second.clone()],
+            note: None,
+        });
+        assert!(!app.captures_mouse());
+        for _ in 0..2 {
+            press(&mut app, KeyCode::Right, KeyModifiers::NONE);
+        }
+        let effects = copy(&mut app);
+        assert!(!format!("{effects:?}").contains("sample"));
+        assert_eq!(effects, [Effect::CopyLink(Secret::new(second.url))]);
+        press(&mut app, KeyCode::Left, KeyModifiers::NONE);
+        assert_eq!(copy(&mut app), [Effect::CopyLink(Secret::new(first.url))]);
+        press(&mut app, KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert!(app.take_effects().is_empty());
+        assert!(app.overlay.is_none());
+        assert!(app.captures_mouse());
     }
 
     /// The web page's overlay waits for the page until its status has it.

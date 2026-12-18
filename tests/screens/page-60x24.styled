@@ -159,11 +159,11 @@ style 20 4 7 fg=#9d9d9d bg=#101010
 style 20 7 57 fg=#dedede bg=#101010
 style 20 57 58 fg=#303030 bg=#101010
 style 20 58 60 fg=#dedede bg=#131313
-text 21 "──└────────────────────── ← →  other links   Esc  close ─┘──"
+text 21 "──└────────────────────────── c  copy link   Esc  close ─┘──"
 style 21 0 2 fg=#303030 bg=#131313
-style 21 2 25 fg=#303030 bg=#101010
-style 21 25 30 fg=#dedede bg=#232323
-style 21 30 42 fg=#9d9d9d bg=#101010
+style 21 2 29 fg=#303030 bg=#101010
+style 21 29 32 fg=#dedede bg=#232323
+style 21 32 42 fg=#9d9d9d bg=#101010
 style 21 42 44 fg=#303030 bg=#101010
 style 21 44 49 fg=#dedede bg=#232323
 style 21 49 55 fg=#9d9d9d bg=#101010

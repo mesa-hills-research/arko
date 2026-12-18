@@ -1165,9 +1165,9 @@ fn start_parameters() -> Vec<ToolParameterDefinition> {
         ),
         text(
             EFFORT_PARAM,
-            "low, medium, high, xhigh or max, as the model takes it. Overrides the profile's.",
+            "minimal, low, medium, high, xhigh, or max, depending on the model. Overrides the profile's effort.",
         )
-        .with_enum(["low", "medium", "high", "xhigh", "max"]),
+        .with_enum(crate::Effort::ALL.map(crate::Effort::name)),
         text(
             SKILLS_PARAM,
             "Skill names separated by commas, from your own. The worker gets only these, and none gives it no skills. Left out, it gets yours except those marked for the main agent alone.",
@@ -3330,6 +3330,7 @@ pub(crate) mod tests {
             config.start_parameters[3].enum_values.as_deref(),
             Some(
                 &[
+                    "minimal".to_string(),
                     "low".to_string(),
                     "medium".to_string(),
                     "high".to_string(),

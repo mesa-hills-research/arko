@@ -71,12 +71,9 @@ style 11 40 62 fg=#9d9d9d bg=#101010
 style 11 62 81 fg=#dedede bg=#101010
 style 11 81 82 fg=#303030 bg=#101010
 style 11 82 120 fg=#dedede bg=#131313
-text 12 "  Done. The README has an install sect└────────── ← →  other links   Esc  close ─┘"
+text 12 "  Done. The README has an install sect└───────────────────────────── Esc  close ─┘"
 style 12 0 38 fg=#dedede bg=#131313
-style 12 38 49 fg=#303030 bg=#101010
-style 12 49 54 fg=#dedede bg=#232323
-style 12 54 66 fg=#9d9d9d bg=#101010
-style 12 66 68 fg=#303030 bg=#101010
+style 12 38 68 fg=#303030 bg=#101010
 style 12 68 73 fg=#dedede bg=#232323
 style 12 73 79 fg=#9d9d9d bg=#101010
 style 12 79 82 fg=#303030 bg=#101010

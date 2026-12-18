@@ -24,6 +24,12 @@ use crate::{contents, fit, quiet, scroll, words};
 /// terminal draws it. One that opens has a triangle.
 const STILL: &str = "·";
 
+#[derive(Clone, Copy)]
+struct LiveLine {
+    thinking: Memo<Option<u64>>,
+    label: Memo<String>,
+}
+
 #[component]
 pub fn Transcript() -> impl IntoView {
     let page = page();
@@ -56,6 +62,16 @@ pub fn Transcript() -> impl IntoView {
     });
     let thinking = Memo::new(move |_| live.with(|(thinking, _)| *thinking));
     let working = Memo::new(move |_| live.with(|(_, shown)| *shown));
+    let label = Memo::new(move |_| {
+        page.version.track();
+        let worker = page.worker.get();
+        let view = page.view.get();
+        laid_out.with(|(_, rows)| {
+            STORE
+                .with(|store| layout::working_label(rows, &store.borrow(), worker.as_deref(), view))
+        })
+    });
+    let line = LiveLine { thinking, label };
     // The rows with the Working row where it stands.
     let rows = Memo::new(move |_| {
         let shown = working.get();
@@ -136,7 +152,7 @@ pub fn Transcript() -> impl IntoView {
                             rows.into_iter().map(move |row| (feed, row))
                         }
                         key=|(feed, row)| row_key(*feed, row)
-                        children=move |(_, row)| row_view(row, thinking)
+                        children=move |(_, row)| row_view(row, line)
                     />
                     {move || empty().map(|text| view! { <p class="empty">{text}</p> })}
                 </div>
@@ -224,21 +240,14 @@ fn row_key(feed: Option<u64>, row: &Row) -> (Option<u64>, String) {
 /// A row of the transcript. Each row says its item (`data-id`) and its own
 /// key among the rows shown (`data-row`, [`Row::key`]), which the reader's
 /// place keeps to ([`scroll::Anchor`]).
-fn row_view(row: Row, thinking: Memo<Option<u64>>) -> AnyView {
+fn row_view(row: Row, live: LiveLine) -> AnyView {
     let key = row.key();
     match row {
         // The live line while the agent waits on its model, its spinner in
         // the markers' column and its words where a thinking's start, so
         // the thinking that takes its place starts where it stood.
         Row::Working => {
-            let page = page();
-            // What the agent's call does while it runs, else "Working…".
-            let label = Memo::new(move |_| {
-                page.version.track();
-                let worker = page.worker.get();
-                let view = page.view.get();
-                STORE.with(|store| layout::working_label(&store.borrow(), worker.as_deref(), view))
-            });
+            let label = live.label;
             let spaced = Spaced::of(&key);
             view! {
                 <div class="row working" data-gap=spaced.gap() data-gap-open=spaced.gap_open() data-end=spaced.end() data-end-open=spaced.end_open()>
@@ -249,13 +258,13 @@ fn row_view(row: Row, thinking: Memo<Option<u64>>) -> AnyView {
             .into_any()
         }
         Row::Count { id, count, .. } => count_row(id, key, count),
-        Row::Quiet { id, row } => quiet_row(id, key, row, thinking),
+        Row::Quiet { id, row } => quiet_row(id, key, row, live),
         Row::Status(id) => match cell(id) {
             Some(cell) => status_row(id, key, cell.for_row()),
             None => ().into_any(),
         },
         Row::Item(id, _) => match cell(id) {
-            Some(cell) => item_row(id, key, cell.for_row(), thinking),
+            Some(cell) => item_row(id, key, cell.for_row(), live.thinking),
             None => ().into_any(),
         },
     }
@@ -336,7 +345,7 @@ fn holds_call(item: &ItemData, detail: Option<&str>) -> bool {
 /// A row with nothing more to show has no fold. Each of its calls keeps
 /// what its own row offers (Move to background, Stop) and the images its
 /// tool returned under the line, as Full does, whatever row it's in.
-fn quiet_row(id: u64, key: String, row: layout::QuietRow, thinking: Memo<Option<u64>>) -> AnyView {
+fn quiet_row(id: u64, key: String, row: layout::QuietRow, live: LiveLine) -> AnyView {
     let page = page();
     let spaced = Spaced::of(&key);
     let shared = QUIET.with(|quiet| {
@@ -486,7 +495,7 @@ fn quiet_row(id: u64, key: String, row: layout::QuietRow, thinking: Memo<Option<
                     key=|(row, results)| {
                         (row_key(None, row), results.iter().map(Row::key).collect::<Vec<_>>())
                     }
-                    children=move |(row, results)| quiet_member(row, results, data, thinking, whole)
+                    children=move |(row, results)| quiet_member(row, results, data, live, whole)
                 />
             }
         })
@@ -535,15 +544,15 @@ fn quiet_row(id: u64, key: String, row: layout::QuietRow, thinking: Memo<Option<
                                     <span
                                         class="what"
                                         class:long=room.get().is_none() && long_words(&words.text)
-                                        title=steady_words().said()
+                                        data-tooltip=steady_words().said()
                                     >
                                         {text}
                                     </span>
                                     {news.map(|news| view! { <span class="news">{format!("({news})")}</span> })}
-                                    {note.map(|note| view! { <span class="outcome" title=note.clone()>{note.clone()}</span> })}
+                                    {note.map(|note| view! { <span class="outcome" data-tooltip=note.clone()>{note.clone()}</span> })}
                                     {live
                                         .into_iter()
-                                        .map(|live| view! { <span class="outcome live" title=live.clone()>{live.clone()}</span> })
+                                        .map(|live| view! { <span class="outcome live" data-tooltip=live.clone()>{live.clone()}</span> })
                                         .collect_view()}
                                 </span>
                             }
@@ -601,17 +610,17 @@ fn quiet_member(
     row: Row,
     results: Vec<Row>,
     quiet: RwSignal<layout::QuietRow>,
-    thinking: Memo<Option<u64>>,
+    live: LiveLine,
     written: impl Fn() -> Option<AnyView> + Copy + Send + Sync + 'static,
 ) -> AnyView {
     let page = page();
     let Row::Item(id, Kind::Call) = row else {
         return match row {
             Row::Item(id, Kind::Thinking) => match cell(id) {
-                Some(cell) => thought_row(id, row.key(), cell.for_row(), thinking, true),
+                Some(cell) => thought_row(id, row.key(), cell.for_row(), live.thinking, true),
                 None => ().into_any(),
             },
-            row => row_view(row, thinking),
+            row => row_view(row, live),
         };
     };
     let Some(cell) = cell(id) else {
@@ -883,13 +892,6 @@ fn sync_quiet(rows: &[Row]) {
     });
 }
 
-fn local_time(at: i64) -> String {
-    js_sys::Date::new(&(at as f64).into())
-        .to_locale_time_string("default")
-        .as_string()
-        .unwrap_or_default()
-}
-
 fn item_row(id: u64, key: String, cell: RowCell, thinking: Memo<Option<u64>>) -> AnyView {
     let page = page();
     let spaced = Spaced::of(&key);
@@ -922,7 +924,6 @@ fn item_row(id: u64, key: String, cell: RowCell, thinking: Memo<Option<u64>>) ->
             class
         })
     };
-    let title = local_time(item.at);
     let body = match item.kind {
         Kind::User => {
             // A note that waited keeps the room of its "pending" tag once
@@ -1062,7 +1063,7 @@ fn item_row(id: u64, key: String, cell: RowCell, thinking: Memo<Option<u64>>) ->
         }
     });
     view! {
-        <div node_ref=row class=class data-id=id data-row=key title=title data-gap=spaced.gap() data-gap-open=spaced.gap_open() data-end=spaced.end() data-end-open=spaced.end_open()>
+        <div node_ref=row class=class data-id=id data-row=key data-gap=spaced.gap() data-gap-open=spaced.gap_open() data-end=spaced.end() data-end-open=spaced.end_open()>
             {body}
             {more}
         </div>
@@ -1224,7 +1225,7 @@ fn status_row(id: u64, key: String, cell: RowCell) -> AnyView {
                         <span class="mark">{move || if opens() { "▸" } else { STILL }}</span>
                         <span class="who">{agent}</span>
                         <span class="said" class:fitted=move || room.get().is_some()>
-                            <span class="what" class:long=move || room.get().is_none() && long_words(&said().text) title=move || said().said()>
+                            <span class="what" class:long=move || room.get().is_none() && long_words(&said().text) data-tooltip=move || said().said()>
                                 {move || fitted.get().map_or_else(|| said().text, |fitted| fitted.words)}
                             </span>
                             {move || {
@@ -1343,7 +1344,7 @@ fn call_line(
                         .filter(|_| shows_words)
                         .map(|words| view! { <span class="words">{words}</span> });
                     Some(
-                        view! { <span class="outcome" title=title>{glyph}{words}</span> }
+                        view! { <span class="outcome" data-tooltip=title>{glyph}{words}</span> }
                             .into_any(),
                     )
                 }
@@ -1364,7 +1365,7 @@ fn call_line(
                         _ => (file.folders.to_string(), file.name.to_string()),
                     };
                     view! {
-                        <span class="what file" title=item.text.clone()>
+                        <span class="what file" data-tooltip=item.text.clone()>
                             <span class="lead">{file.lead.to_string()}</span>
                             {(!folders.is_empty()).then(|| view! {
                                 <span class="folders"><span>{folders}</span></span>
@@ -1375,11 +1376,11 @@ fn call_line(
                     .into_any()
                 }
                 (None, Some(FitWords::Plain(words))) => view! {
-                    <span class="what" title=item.text.clone()>{words}</span>
+                    <span class="what" data-tooltip=item.text.clone()>{words}</span>
                 }
                 .into_any(),
                 (None, _) => view! {
-                    <span class="what" class:long=long_words(&item.text) title=item.text.clone()>{item.text.clone()}</span>
+                    <span class="what" class:long=long_words(&item.text) data-tooltip=item.text.clone()>{item.text.clone()}</span>
                 }
                 .into_any(),
             };
@@ -1656,7 +1657,7 @@ fn run_line(line: crate::protocol::CallLine) -> AnyView {
                     _ => (file.folders.to_string(), file.name.to_string()),
                 };
                 view! {
-                    <span class="what file" title=text.clone()>
+                    <span class="what file" data-tooltip=text.clone()>
                         <span class="lead">{file.lead.to_string()}</span>
                         {(!folders.is_empty()).then(|| view! {
                             <span class="folders"><span>{folders}</span></span>
@@ -1667,17 +1668,18 @@ fn run_line(line: crate::protocol::CallLine) -> AnyView {
                 .into_any()
             }
             (None, Some(FitWords::Plain(words))) => {
-                view! { <span class="what" title=text.clone()>{words}</span> }.into_any()
+                view! { <span class="what" data-tooltip=text.clone()>{words}</span> }.into_any()
             }
             (None, _) => {
-                view! { <span class="what" title=text.clone()>{text.clone()}</span> }.into_any()
+                view! { <span class="what" data-tooltip=text.clone()>{text.clone()}</span> }
+                    .into_any()
             }
         }
     };
     let outcome = (!running).then(|| {
         let words = words.clone();
         view! {
-            <span class="outcome" title=line.outcome.clone()>
+            <span class="outcome" data-tooltip=line.outcome.clone()>
                 <span class=if failed { "failed" } else { "ok" }>{if failed { "✗" } else { "✓" }}</span>
                 {move || {
                     words
@@ -1742,7 +1744,7 @@ fn run_calls(call: u64, content: RwSignal<ItemData>, full: bool) -> impl IntoVie
         // The summary stands where the first call that went well ended.)
         let summary = || {
             let title = calls.summary.clone();
-            view! { <div class="run-summary" title=title>{fitted_text(calls.summary.clone())}</div> }
+            view! { <div class="run-summary" data-tooltip=title>{fitted_text(calls.summary.clone())}</div> }
             .into_any()
         };
         let mut summed = calls.summary.is_empty();

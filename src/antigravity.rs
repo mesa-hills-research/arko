@@ -369,6 +369,7 @@ mod tests {
         let models = model_offers(vec![
             offer("gemini-4-neon", &["xhigh", "low", "high"]),
             offer("gemini-4-argon", &["high", "medium"]),
+            offer("gemini-helium", &["high", "xhigh", "medium", "low"]),
             offer("gpt-oss-120b-medium", &[]),
         ]);
         assert_eq!(
@@ -378,6 +379,10 @@ mod tests {
         assert_eq!(
             models["gemini-4-argon"].efforts,
             [Effort::Medium, Effort::High]
+        );
+        assert_eq!(
+            models["gemini-helium"].efforts,
+            [Effort::Low, Effort::Medium, Effort::High, Effort::Xhigh]
         );
         assert!(models["gpt-oss-120b-medium"].efforts.is_empty());
         assert!(!models.contains_key("gemini-3.8-flash"));
