@@ -2395,6 +2395,22 @@ async function pixelCases(cdp, agent) {
       await run.settle(null);
       return run.evaluate(`(() => {
         const neutral = getComputedStyle(document.querySelector('.views [aria-checked="true"]')).backgroundColor;
+        const track = document.querySelector('.switch[aria-label="Text replies"]');
+        const warning = document.querySelector('.switch[aria-label="Outside the workspace"]');
+        if (!track || !warning) return 'missing switch';
+        const token = name => {
+          track.style.color = 'var(' + name + ')';
+          return getComputedStyle(track).color;
+        };
+        track.setAttribute('aria-checked', 'false');
+        const off = getComputedStyle(track).backgroundColor;
+        if (new Set(off.slice(4, -1).split(', ')).size !== 1) return 'off track is not grey';
+        track.setAttribute('aria-checked', 'true');
+        warning.setAttribute('aria-checked', 'true');
+        if (getComputedStyle(track).backgroundColor !== token('--accent')) return 'switch lost its accent';
+        if (getComputedStyle(warning).backgroundColor !== token('--warn-mark')) return 'missing warning on workspace access';
+        const thumb = getComputedStyle(track.querySelector('span'));
+        if (thumb.backgroundColor !== 'rgb(255, 255, 255)' || thumb.borderRadius !== '50%') return 'switch thumb is not round and white';
         for (const selector of ['.option[aria-checked="true"]', '.select-list [aria-selected="true"]']) {
           const row = document.querySelector(selector);
           if (!row) return 'missing ' + selector;

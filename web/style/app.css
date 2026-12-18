@@ -24,6 +24,7 @@
   --r-sm: calc(var(--radius) / 2);
   --r-md: var(--radius);
   --selection-line: var(--outline, color-mix(in oklab, var(--muted) 50%, var(--line)));
+  --switch-thumb: white;
   --r-lg: var(--radius-lg);
   --r-xl: calc(var(--radius) * 2);
   /* A pill or circle, square in a theme with radius 0. */
@@ -1400,7 +1401,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.36); }
   left: 3px;
   width: 18px;
   height: 18px;
-  border-radius: var(--r-full);
+  border-radius: 50%;
   background: var(--switch-thumb);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
   transition: transform 0.15s;
