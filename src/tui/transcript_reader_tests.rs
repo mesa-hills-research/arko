@@ -707,6 +707,7 @@ fn a_follower_capped_by_a_thought_that_fits_at_another_width_follows() {
 /// and its live line are the same from one frame to the next.
 #[test]
 fn a_cap_kept_from_another_view_leaves_this_views_lines_as_they_are() {
+    let _frozen = crate::tui::inventory_tests::Frozen::new();
     let mut t = Transcript::new();
     let full = Filter::Main(View::Full);
     let messages = Filter::Main(View::Messages);
