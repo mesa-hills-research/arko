@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.27.1 (2026-12-18)
+
+- While dictation starts or the speech model loads, Ctrl+R and `/dictate` do nothing and Esc
+  cancels, as the status line says. Ctrl+R used to cancel too and left the status line blank. It
+  still cancels while Arko downloads or prepares the model.
+- Holding Ctrl+R counts as one press in terminals that report key repeats. The repeats used to
+  start, stop, or cancel dictation again. Other keys still repeat in the message box.
+- English dictation fixes punctuation and capitals with cleanup off, the default, and keeps
+  hesitations and repeats. The levels that take words out still rejoin more sentences split by a
+  pause ("The library stays open. Until nine." becomes "The library stays open until nine.").
+- Telmo 0.5.2 fixes sentence ends in English dictation. A plain lower-case word after a sentence
+  end gets a capital ("It's done. We can ship."), and keeps it when a later pass hears a comma
+  there instead. A period after a verb that can end a sentence stays before a capital ("We
+  could. Then again, maybe not."). A period the rules drop after "the" or "and" no longer leaves
+  the wrong case on the next word ("Try the GitHub repo." and "We tried and it's fine.", where
+  0.5.1 gave "the gitHub" and "and It's").
+- With `medium` cleanup, dictation keeps short words it doesn't know, such as "cpu", "git", "ssh",
+  and the "C" in "C code". Before Telmo 0.5.2 they were deleted as cut-off fragments.
+- The library builds without the `remote` feature again. With `default-features = false` and no
+  `remote`, 0.27.0 failed to compile with "no method named `create_file`".
+
 ## 0.27.0 (2026-12-15)
 
 - Attach audio or video on the web page for models that take it, including Gemini and
