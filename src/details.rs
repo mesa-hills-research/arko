@@ -574,7 +574,7 @@ impl Details {
                             let setup = crew.run_model(run.run_id)?;
                             providers::plan_of(&setup.llm_config.model, settings.openai_auth)
                         })
-                        .reduce(|a, b| if a == b { a } else { "subscription" })
+                        .reduce(|a, b| if a == b { a } else { providers::MULTIPLE_PLANS })
                 });
                 let (main, workers) = providers::run_costs(workflow);
                 providers::cost_shares(

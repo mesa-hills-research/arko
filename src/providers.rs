@@ -2095,6 +2095,9 @@ impl CostLine {
     }
 }
 
+/// The ledger can include calls from several plans before their runs end.
+pub(crate) const MULTIPLE_PLANS: &str = "multiple plans";
+
 /// Some agents' part of the costs (the main agent's, or the workers'), as
 /// `/cost` adds it up from the ledger.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -2422,10 +2425,17 @@ pub fn cost_lines(
             lines.push(line(
                 1,
                 false,
-                format!(
-                    "≈ {} at API prices, which the {plan} covers",
-                    protocol::dollars(total.api + workers.api)
-                ),
+                if plan == MULTIPLE_PLANS {
+                    format!(
+                        "≈ {} at API prices, covered by your plans",
+                        protocol::dollars(total.api + workers.api)
+                    )
+                } else {
+                    format!(
+                        "≈ {} at API prices, which the {plan} covers",
+                        protocol::dollars(total.api + workers.api)
+                    )
+                },
             ));
         }
         if workers.used() {
@@ -2456,11 +2466,18 @@ pub fn cost_lines(
                 1,
                 true,
                 match part.plan {
-                    Some(plan) => format!(
-                        "{name} ≈ {} at API prices, on the {plan} · {}",
-                        protocol::dollars(part.api),
-                        part.tokens()
-                    ),
+                    Some(plan) => {
+                        let payer = if plan == MULTIPLE_PLANS {
+                            "your plans".to_string()
+                        } else {
+                            format!("the {plan}")
+                        };
+                        format!(
+                            "{name} ≈ {} at API prices, on {payer} · {}",
+                            protocol::dollars(part.api),
+                            part.tokens()
+                        )
+                    }
                     None => format!(
                         "{name} {}, billed per token · {}",
                         protocol::dollars(part.billed),
@@ -4488,6 +4505,10 @@ mod tests {
                 call(WORKER, 50_000, 2_000, 0.9, 0.0),
             ],
         };
+        let (main, workers) = cost_shares(&ledger, &session, &[], &[], None, Some(MULTIPLE_PLANS));
+        let lines = cost_lines(&main, &workers, &[]);
+        assert!(lines.iter().any(|line| line.text
+            == "workers ≈ $3.90 at API prices, on your plans · 170k input and 10k output tokens"));
         let CostSource::Agent { usage, .. } = &ledger.entries[0].source else {
             unreachable!()
         };
