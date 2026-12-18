@@ -32,13 +32,13 @@ style 8 14 45 bold dim
 style 8 45 70 dim
 style 8 107 118 dim
 text 9 "            │                                                                                             │"
-text 10 "            │ OpenAI, on your ChatGPT plan  needs a ChatGPT login or OPENAI_API_KEY                       │"
+text 10 "            │ OpenAI, on your ChatGPT plan  needs a ChatGPT login                                         │"
 style 10 14 42 bold dim
-style 10 42 83 dim
+style 10 42 65 dim
 text 11 "            │                                                                                             │"
-text 12 "            │ OpenAI, with your API key  needs a ChatGPT login or OPENAI_API_KEY                          │"
+text 12 "            │ OpenAI, with your API key  needs OPENAI_API_KEY                                             │"
 style 12 14 39 bold dim
-style 12 39 80 dim
+style 12 39 61 dim
 text 13 "            │                                                                                             │"
 text 14 "            │ Google Gemini, billed per token  needs GEMINI_API_KEY                                       │"
 style 14 14 45 bold dim

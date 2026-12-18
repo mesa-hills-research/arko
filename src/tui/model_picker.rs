@@ -652,9 +652,41 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, picker: &ModelPicker) 
                 .max()
                 .unwrap_or(0)
                 + 2;
+            let compact = inner_width < name_width + alias_width + details_width;
+            let short_width = picker
+                .rows
+                .iter()
+                .filter_map(|row| match row {
+                    Row::Model { alias, .. } => Some(text_width(alias)),
+                    _ => None,
+                })
+                .max()
+                .unwrap_or(0)
+                + 1;
+            let row_width = |spans: &[Span<'_>]| {
+                spans
+                    .iter()
+                    .map(|span| text_width(&span.content))
+                    .sum::<usize>()
+            };
+            let fit = |spans: Vec<Span<'static>>| {
+                if row_width(&spans) <= inner_width {
+                    vec![Line::from(spans)]
+                } else {
+                    wrap::wrap(&spans, inner_width, 2)
+                        .into_iter()
+                        .map(Line::from)
+                        .collect()
+                }
+            };
             if picker.target == Target::Workers {
+                let text = "For workers started from now on. Running workers keep their model.";
                 lines.push(Line::from(Span::styled(
-                    "For workers started from now on. Running workers keep their model.",
+                    if text_width(text) > inner_width {
+                        "For new workers only."
+                    } else {
+                        text
+                    },
                     theme.dim(),
                 )));
                 lines.push(Line::default());
@@ -689,44 +721,70 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, picker: &ModelPicker) 
                         {
                             spans.push(Span::styled(format!("  {summary}"), theme.dim()));
                         }
-                        lines.push(Line::from(spans));
+                        lines.extend(fit(spans));
                     }
                     Row::Unavailable { group, needs } => {
                         if !lines.is_empty() {
                             lines.push(Line::default());
                         }
-                        lines.push(Line::from(vec![
-                            Span::styled(group.clone(), theme.dim().add_modifier(Modifier::BOLD)),
-                            Span::styled(format!("  needs {needs}"), theme.dim()),
-                        ]));
-                    }
-                    Row::Model { name, .. } => {
-                        let (label, alias) = row.labels();
-                        let current = !picker.follows && *name == picker.model;
-                        let short = name.starts_with(providers::ANTIGRAVITY)
-                            && !alias.is_empty()
-                            && inner_width < name_width + alias_width + 2;
-                        let mut spans = vec![marker(chosen)];
-                        if short {
-                            spans.push(Span::styled(format!("{alias:<alias_width$}"), style));
+                        let heading =
+                            Span::styled(group.clone(), theme.dim().add_modifier(Modifier::BOLD));
+                        let missing = Span::styled(format!("  needs {needs}"), theme.dim());
+                        if text_width(group) + text_width(&missing.content) <= inner_width {
+                            lines.push(Line::from(vec![heading, missing]));
                         } else {
+                            lines.extend(fit(vec![heading]));
+                            lines.extend(fit(vec![missing]));
+                        }
+                    }
+                    Row::Model { name, alias } => {
+                        let current = !picker.follows && *name == picker.model;
+                        let mut spans = vec![marker(chosen)];
+                        if compact {
+                            let short = if alias.is_empty() {
+                                name.as_str()
+                            } else {
+                                *alias
+                            };
+                            spans.push(Span::styled(format!("{short:<short_width$}"), style));
+                            let details = picker.details(name);
+                            if !details.is_empty() {
+                                let price =
+                                    if name.starts_with("gpt-") || name.starts_with("openai:") {
+                                        details.strip_prefix("API, ").unwrap_or(&details)
+                                    } else {
+                                        &details
+                                    };
+                                spans.push(Span::styled(
+                                    format!("{}  ", glyphs::render(price)),
+                                    theme.dim(),
+                                ));
+                            }
+                        } else {
+                            let (label, alias) = row.labels();
                             spans.push(Span::styled(format!("{label:<name_width$}"), style));
                             spans.push(Span::styled(format!("{alias:<alias_width$}"), theme.dim()));
-                        }
-                        if !short && details_width > 2 {
-                            let details = picker.details(name);
-                            spans.push(Span::styled(
-                                format!("{:<details_width$}", glyphs::render(&details)),
-                                theme.dim(),
-                            ));
+                            if details_width > 2 {
+                                let details = picker.details(name);
+                                spans.push(Span::styled(
+                                    format!("{:<details_width$}", glyphs::render(&details)),
+                                    theme.dim(),
+                                ));
+                            }
                         }
                         if current {
-                            spans.push(Span::styled(
-                                format!("now, {} effort", picker.effort),
-                                theme.accent(),
-                            ));
+                            let full = format!("now, {} effort", picker.effort);
+                            let room = inner_width.saturating_sub(row_width(&spans));
+                            let now = if text_width(&full) <= room {
+                                full
+                            } else if text_width(&picker.effort) + 5 <= room {
+                                format!("now, {}", picker.effort)
+                            } else {
+                                "now".to_string()
+                            };
+                            spans.push(Span::styled(now, theme.accent()));
                         }
-                        lines.push(Line::from(spans));
+                        lines.extend(fit(spans));
                         // What to know before choosing it, under its name.
                         if let Some(note) = providers::model_note(name) {
                             for line in wrap::wrap(
@@ -753,17 +811,19 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, picker: &ModelPicker) 
                         if count == 0 && picker.loading() {
                             spans.push(Span::styled("  loading", theme.dim()));
                         }
-                        lines.push(Line::from(spans));
+                        lines.extend(fit(spans));
                     }
                     Row::FollowMain { model } => {
-                        let mut spans = vec![
-                            marker(chosen),
-                            Span::styled(format!("Same as the main agent ({model})  "), style),
-                        ];
+                        let label = if compact {
+                            format!("Same as main ({})  ", providers::short_model_name(model))
+                        } else {
+                            format!("Same as the main agent ({model})  ")
+                        };
+                        let mut spans = vec![marker(chosen), Span::styled(label, style)];
                         if picker.follows {
                             spans.push(Span::styled("now", theme.accent()));
                         }
-                        lines.push(Line::from(spans));
+                        lines.extend(fit(spans));
                     }
                     Row::Other => {
                         lines.push(Line::default());

@@ -1447,11 +1447,14 @@ fn antigravity_picker(app: &mut App, effort: bool) {
         model: "agy:gemini-4-neon (high effort)".to_string(),
         ..banner()
     });
-    app.model_needs = |_, name| {
-        (!name.starts_with("agy:")).then(|| {
-            let model = crate::providers::resolve_model(name).unwrap();
-            crate::providers::credential_name(&model.provider).to_string()
-        })
+    app.model_needs = |models, name| {
+        if name.starts_with("agy:") {
+            None
+        } else if name.starts_with("cc:") {
+            Some(crate::providers::credential_name(&arko_ai::Provider::ClaudeCode).to_string())
+        } else {
+            crate::models::needs(models, name)
+        }
     };
     app.set_reading(Reading {
         models: Models {
@@ -1487,6 +1490,17 @@ fn both_openai_groups_leave_room_for_the_price_and_current_model() {
     for default in ["ChatGPT login", "OpenAI API key"] {
         let mut app = fresh(Look::Dark);
         openai_picker(&mut app, default);
+        let narrow = rows(&mut app, (40, 30));
+        assert!(
+            narrow.iter().any(|row| row.contains("$0.10/$0.50")),
+            "{narrow:#?}"
+        );
+        assert!(
+            narrow
+                .iter()
+                .any(|row| row.contains("luna") && row.contains("now")),
+            "{narrow:#?}"
+        );
         let rows = rows(&mut app, (60, 30));
         assert!(
             rows.iter().any(|row| row.contains("API, $0.10/$0.50")),
