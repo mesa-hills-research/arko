@@ -264,6 +264,9 @@ fn states() -> Vec<State> {
         s("quit-choice-no", |app, _| quit(app, 1, false)),
         s("quit-dont-ask", |app, _| quit(app, 2, true)),
         s("model-picker", |app, _| model_picker(app, false)),
+        s("model-picker-openai", |app, _| {
+            openai_picker(app, "ChatGPT login")
+        }),
         s("model-picker-efforts", |app, _| {
             model_picker(app, false);
             app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
@@ -1475,7 +1478,33 @@ fn antigravity_picker(app: &mut App, effort: bool) {
     }
 }
 
+fn openai_picker(app: &mut App, default: &str) {
+    model_picker_with(app, false, default, vec!["chatgpt".into(), "openai".into()]);
+}
+
+#[test]
+fn both_openai_groups_leave_room_for_the_price_and_current_model() {
+    for default in ["ChatGPT login", "OpenAI API key"] {
+        let mut app = fresh(Look::Dark);
+        openai_picker(&mut app, default);
+        let rows = rows(&mut app, (60, 30));
+        assert!(
+            rows.iter().any(|row| row.contains("API, $0.10/$0.50")),
+            "{rows:#?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("gpt-6-luna") && row.contains("now, high")),
+            "{rows:#?}"
+        );
+    }
+}
+
 fn model_picker(app: &mut App, workers: bool) {
+    model_picker_with(app, workers, "OpenAI API key", vec!["openai".into()]);
+}
+
+fn model_picker_with(app: &mut App, workers: bool, default: &str, reachable: Vec<String>) {
     backdrop(app);
     app.set_reading(Reading {
         models: Models {
@@ -1484,11 +1513,11 @@ fn model_picker(app: &mut App, workers: bool) {
             workers: "gpt-6-luna".into(),
             workers_effort: "high".into(),
             workers_follow: true,
-            banner_model: "gpt-6-luna (high effort) via OpenAI API key".into(),
+            banner_model: format!("gpt-6-luna (high effort) via {default}"),
             banner_workers: "parallel workers".into(),
-            reachable: vec!["openai".into()],
+            reachable,
             antigravity: true,
-            openai_auth: Some("OpenAI API key".into()),
+            openai_auth: Some(default.into()),
             has_workers: true,
             ..Models::default()
         },

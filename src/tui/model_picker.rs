@@ -45,6 +45,20 @@ pub enum Row {
 }
 
 impl Row {
+    /// A prefixed OpenAI alias names both the model and the account. Showing
+    /// the full name beside it pushes prices off narrow screens.
+    fn labels(&self) -> (&str, &str) {
+        match self {
+            Row::Model { alias, .. }
+                if alias.starts_with("chatgpt:") || alias.starts_with("openai:") =>
+            {
+                (alias, "")
+            }
+            Row::Model { name, alias } => (name, alias),
+            _ => ("", ""),
+        }
+    }
+
     fn selectable(&self) -> bool {
         matches!(
             self,
@@ -616,20 +630,14 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, picker: &ModelPicker) 
             let name_width = picker
                 .rows
                 .iter()
-                .map(|row| match row {
-                    Row::Model { name, .. } => text_width(name),
-                    _ => 0,
-                })
+                .map(|row| text_width(row.labels().0))
                 .max()
                 .unwrap_or(0)
                 + 2;
             let alias_width = picker
                 .rows
                 .iter()
-                .map(|row| match row {
-                    Row::Model { alias, .. } => text_width(alias),
-                    _ => 0,
-                })
+                .map(|row| text_width(row.labels().1))
                 .max()
                 .unwrap_or(0)
                 + 2;
@@ -692,7 +700,8 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, picker: &ModelPicker) 
                             Span::styled(format!("  needs {needs}"), theme.dim()),
                         ]));
                     }
-                    Row::Model { name, alias } => {
+                    Row::Model { name, .. } => {
+                        let (label, alias) = row.labels();
                         let current = !picker.follows && *name == picker.model;
                         let short = name.starts_with(providers::ANTIGRAVITY)
                             && !alias.is_empty()
@@ -701,7 +710,7 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, picker: &ModelPicker) 
                         if short {
                             spans.push(Span::styled(format!("{alias:<alias_width$}"), style));
                         } else {
-                            spans.push(Span::styled(format!("{name:<name_width$}"), style));
+                            spans.push(Span::styled(format!("{label:<name_width$}"), style));
                             spans.push(Span::styled(format!("{alias:<alias_width$}"), theme.dim()));
                         }
                         if !short && details_width > 2 {
