@@ -780,7 +780,7 @@ fn switch_cost(settings: &Settings, tokens: usize) -> SwitchCost {
             tokens,
             settings.main.fast,
             settings.main.cache_1h,
-            settings.openai_auth == Some(providers::OpenAiAuth::ChatGpt),
+            providers::way_of(&model, settings.openai_auth) == Some(providers::OpenAiAuth::ChatGpt),
         ),
         Err(_) => SwitchCost {
             tokens,

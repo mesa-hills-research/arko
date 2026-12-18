@@ -198,7 +198,7 @@ impl Harness {
     /// billing, as with Plans only, a model billed per token.
     fn plans_allow(&self, model: &Model) -> Result<(), String> {
         if self.settings.worker_billing != crate::billing::WorkerBilling::Plans
-            || providers::plan_of(model, self.providers.openai_auth.get()).is_some()
+            || providers::plan_of(model, self.providers.openai_auth.of(model)).is_some()
         {
             return Ok(());
         }
@@ -374,7 +374,13 @@ impl Harness {
     /// isn't installed and signed in.
     fn can_reach(&self, model: &Model) -> Result<(), String> {
         match self.needs(model) {
-            Some(needs) => Err(providers::needs_text(&providers::model_name(model), &needs)),
+            Some(needs) => {
+                let mut text = providers::needs_text(&providers::model_name(model), &needs);
+                if let Some(other) = self.keys.alternative(model) {
+                    text.push_str(&format!(" Or choose {other}."));
+                }
+                Err(text)
+            }
             None => Ok(()),
         }
     }
@@ -744,7 +750,9 @@ fn switched(
     ModelSettings {
         model: providers::model_name(model),
         effort,
-        fast: old.fast && providers::generation(model, effort, true, false, false).is_ok(),
+        fast: old.fast
+            && providers::check_openai_fast(model, openai_auth).is_ok()
+            && providers::generation(model, effort, true, false, false).is_ok(),
         cache_1h: wants_long && providers::takes_long_cache(model, openai_auth),
         handover_at,
     }
@@ -756,7 +764,11 @@ fn new_workers(
     basis: std::sync::Arc<crate::chooser::Basis>,
 ) -> NewWorkers {
     let chatgpt = worker_config.llm_config.model.provider == Provider::OpenAI
-        && basis.providers.openai_auth.get() == Some(OpenAiAuth::ChatGpt);
+        && basis
+            .providers
+            .openai_auth
+            .of(&worker_config.llm_config.model)
+            == Some(OpenAiAuth::ChatGpt);
     NewWorkers {
         basis,
         model: WorkerSetup::of(worker_config),

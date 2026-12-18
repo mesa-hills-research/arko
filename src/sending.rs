@@ -449,7 +449,8 @@ impl Harness {
     ) -> Result<(String, Option<String>, Vec<crate::attachments::SentFile>), String> {
         let chat = self.settings.mode == crate::session::Mode::Chat;
         let model = &self.main_config.llm_config.model;
-        let chatgpt = self.settings.openai_auth == Some(crate::providers::OpenAiAuth::ChatGpt);
+        let chatgpt = crate::providers::way_of(model, self.settings.openai_auth)
+            == Some(crate::providers::OpenAiAuth::ChatGpt);
         let routed = crate::attachments::route(model, chat, chatgpt, typed, files)?;
         for image in routed.images {
             let content = image.content.unwrap_or_else(|| std::sync::Arc::from([]));

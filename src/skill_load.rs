@@ -106,7 +106,14 @@ pub static NO_CHOICE: LoadSettings = LoadSettings {
 
 /// The ways of reaching a model that a pattern or a model name can start
 /// with, `claude-code:` read as `cc:`.
-const ROUTES: [&str; 4] = ["cc:", "claude-code:", "agy:", "openrouter:"];
+const ROUTES: [&str; 6] = [
+    "cc:",
+    "claude-code:",
+    "agy:",
+    "openrouter:",
+    "chatgpt:",
+    "openai:",
+];
 
 /// `text`'s way of reaching a model (its prefix, `cc:` for `claude-code:`, or
 /// none for the API) and the rest.
@@ -407,6 +414,7 @@ pub fn describe_pattern(pattern: &str) -> String {
     let (route, rest) = route(pattern);
     let way = match route {
         "cc:" => "on the Claude plan",
+        "chatgpt:" => "on the ChatGPT plan",
         "agy:" => "in Antigravity",
         "openrouter:" => "on OpenRouter",
         _ => "by API key",
@@ -420,6 +428,7 @@ pub fn route_name(pattern: &str) -> (&str, &'static str) {
     let (route, rest) = route(pattern);
     let way = match route {
         "cc:" => "Claude plan",
+        "chatgpt:" => "ChatGPT plan",
         "agy:" => "Antigravity",
         "openrouter:" => "OpenRouter",
         _ => "API key",

@@ -978,7 +978,7 @@ impl crate::Harness {
         let settings = self.conversation_settings();
         let model = crate::providers::resolve_model(&settings.model).ok()?;
         let chatgpt =
-            self.providers.openai_auth.get() == Some(crate::providers::OpenAiAuth::ChatGpt);
+            self.providers.openai_auth.of(&model) == Some(crate::providers::OpenAiAuth::ChatGpt);
         let plan = match model.provider {
             arko_ai::Provider::ClaudeCode => true,
             arko_ai::Provider::OpenAI => chatgpt,

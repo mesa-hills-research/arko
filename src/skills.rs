@@ -150,6 +150,12 @@ pub fn model_names(model: &Model) -> Vec<String> {
             )
             .collect()
     };
+    if let Some(route) = model.openai_route {
+        let prefix = providers::OpenAiAuth::from(route).prefix();
+        let names = plain(&model.id);
+        let routed = names.iter().map(|name| format!("{prefix}{name}"));
+        return names.iter().cloned().chain(routed).collect();
+    }
     match model.provider {
         Provider::ClaudeCode => {
             let names = plain(&model.id);

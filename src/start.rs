@@ -179,15 +179,17 @@ pub(crate) fn new_settings(
     // OpenAI models named without a prefix are all reached one way, which
     // the session keeps, also when its own models aren't OpenAI's, for the
     // workers it starts on one.
-    let uses_openai = std::iter::once(&main_model)
-        .chain(&worker_model)
-        .any(|id| resolve_model(id).is_ok_and(|model| model.provider == arko_ai::Provider::OpenAI));
+    let uses_openai = std::iter::once(&main_model).chain(&worker_model).any(|id| {
+        resolve_model(id).is_ok_and(|model| {
+            model.provider == arko_ai::Provider::OpenAI && model.openai_route.is_none()
+        })
+    });
     let (auth, both) =
         providers::choose_openai_auth(options.openai_auth, options.codex_auth.as_deref())?;
     if both && uses_openai {
         prompter.note(
             Level::Info,
-            "this session reaches OpenAI models over your ChatGPT login (your plan), which comes before OPENAI_API_KEY. --openai-auth api-key (or ARKO_OPENAI_AUTH=api-key in a .env file) starts sessions on the API key instead, billed per token",
+            "plain OpenAI model names use your ChatGPT plan. Use openai:sol to pay per token with OPENAI_API_KEY",
         );
     }
     let openai_auth = Some(auth);

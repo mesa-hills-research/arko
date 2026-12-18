@@ -140,6 +140,9 @@ fn lead(body: &str, step: &str) -> String {
             with(object, &[("profile", "judge"), ("model", "luna")])
         }
         "Start on haiku." => with(object, &[("model", "haiku")]),
+        "Start on sol." => with(object, &[("model", "sol")]),
+        "Start on openai:sol." => with(object, &[("model", "openai:sol")]),
+        "Start on chatgpt:sol." => with(object, &[("model", "chatgpt:sol")]),
         "Start on a bad effort." => with(
             object,
             &[("model", "gpt-5.4-nano-2026-03-17"), ("effort", "max")],
@@ -192,8 +195,17 @@ async fn setup_reading(
     Seen,
 ) {
     let seen: Seen = Arc::default();
-    let record = seen.clone();
-    let server = ModelServer::start(Arc::new(move |_, body: String| {
+    let server = worker_server(seen.clone(), worker).await;
+    let (harness, inputs, sender) = harness(temp, server.client(), true);
+    harness.start_new_workers();
+    (harness, inputs, sender, server, seen)
+}
+
+async fn worker_server(
+    record: Seen,
+    worker: impl Fn(&str, &str) -> String + Send + Sync + 'static,
+) -> ModelServer {
+    ModelServer::start(Arc::new(move |_, body: String| {
         let who = sender(&body);
         let (model, effort) = model_and_effort(&body);
         record
@@ -207,12 +219,10 @@ async fn setup_reading(
         };
         Box::pin(async move { answer })
     }))
-    .await;
-    let (harness, inputs, sender) = harness(temp, server.client(), true);
-    // As a session does once it is open.
-    harness.start_new_workers();
-    (harness, inputs, sender, server, seen)
+    .await
 }
+
+include!("openai_worker_tests.rs");
 
 /// The first request of the worker whose task is `task`, meaning its model, its
 /// effort, and its first message.

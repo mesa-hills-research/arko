@@ -737,7 +737,7 @@ fn plan_start(hook: &StartHook, draft: StartDraft) -> Result<StartPlan, String> 
         basis.billing,
         basis.api_budget,
         model,
-        basis.providers.openai_auth.get(),
+        basis.providers.openai_auth.of(model),
         family.depth > 1,
         hook.spending.allowed.has(model),
         || {
@@ -1058,7 +1058,7 @@ impl SubagentHook for StartHook {
     /// what it got and one that lost track of its workers sees what each is.
     /// A model billed per token says so.
     fn describe(&self, record: &SubagentRecord) -> Option<String> {
-        let openai_auth = self.openai_auth.get();
+        let openai_auth = self.openai_auth.default_auth();
         let models = self.models.lock().unwrap();
         let setup = models.runs.get(&record.run_id)?;
         let model = &setup.llm_config.model;
@@ -1599,10 +1599,11 @@ impl Crew {
         let mut found: Vec<arko_ai::Model> = Vec::new();
         for run in models.runs.values() {
             let model = &run.llm_config.model;
-            if !found
-                .iter()
-                .any(|known| known.id == model.id && known.provider == model.provider)
-            {
+            if !found.iter().any(|known| {
+                known.id == model.id
+                    && known.provider == model.provider
+                    && known.openai_route == model.openai_route
+            }) {
                 found.push(model.clone());
             }
         }
@@ -1654,7 +1655,7 @@ impl Crew {
                     &self.models,
                     workflow,
                     run,
-                    self.setup.openai_auth.get(),
+                    self.setup.openai_auth.default_auth(),
                 ));
                 feed.worker_restored_with_cache(
                     &run.handle,
@@ -1851,7 +1852,7 @@ impl Crew {
                 &self.models,
                 workflow.as_deref()?,
                 record,
-                self.setup.openai_auth.get(),
+                self.setup.openai_auth.default_auth(),
             ))
         });
         if ended {
@@ -2029,7 +2030,7 @@ impl Crew {
             &self.models,
             &workflow,
             &record,
-            self.setup.openai_auth.get(),
+            self.setup.openai_auth.default_auth(),
         )
     }
 
@@ -2057,7 +2058,7 @@ impl Crew {
                 &self.models,
                 &workflow,
                 &record,
-                self.setup.openai_auth.get(),
+                self.setup.openai_auth.default_auth(),
             ));
             feed.worker_cache(handle, cache.as_ref());
         }
@@ -2122,7 +2123,8 @@ impl Crew {
                 let started = self.run_model(run.run_id);
                 let other_model = match (&started, &new) {
                     (Some(started), Some(new))
-                        if started.llm_config.model.id != new.model.llm_config.model.id =>
+                        if crate::providers::model_name(&started.llm_config.model)
+                            != crate::providers::model_name(&new.model.llm_config.model) =>
                     {
                         Some(crate::providers::model_name(&started.llm_config.model))
                     }
@@ -2130,11 +2132,9 @@ impl Crew {
                 };
                 let mut lifetime = match (&started, &new) {
                     (Some(started), Some(new)) => {
-                        // (The ChatGPT login is the session's way to OpenAI
-                        // models, for every worker on one.)
                         let model = &started.llm_config.model;
                         let chatgpt = model.provider == arko_ai::Provider::OpenAI
-                            && new.basis.providers.openai_auth.get()
+                            && new.basis.providers.openai_auth.of(model)
                                 == Some(crate::providers::OpenAiAuth::ChatGpt);
                         arko_ai::prompt_cache::prompt_cache_lifetime(
                             model,
@@ -2159,7 +2159,7 @@ impl Crew {
                     let mut generation = config.llm_config.generation_config.clone();
                     generation.long_prompt_cache = Some(long);
                     let chatgpt = model.provider == arko_ai::Provider::OpenAI
-                        && self.setup.openai_auth.get()
+                        && self.setup.openai_auth.of(model)
                             == Some(crate::providers::OpenAiAuth::ChatGpt);
                     lifetime =
                         arko_ai::prompt_cache::prompt_cache_lifetime(model, &generation, chatgpt);

@@ -305,8 +305,9 @@ impl Settings {
     pub fn describe(&self, model: &ModelSettings) -> String {
         let mut text = model.describe();
         if let Some(auth) = self.openai_auth
-            && crate::providers::resolve_model(&model.model)
-                .is_ok_and(|resolved| resolved.provider == arko_ai::Provider::OpenAI)
+            && crate::providers::resolve_model(&model.model).is_ok_and(|resolved| {
+                resolved.provider == arko_ai::Provider::OpenAI && resolved.openai_route.is_none()
+            })
         {
             text.push_str(&format!(" via {}", auth.describe()));
         }

@@ -498,7 +498,8 @@ pub fn max_handover(
 
 /// Whether the session reaches `model` over the ChatGPT login.
 fn on_chatgpt(model: &Model, openai_auth: Option<OpenAiAuth>) -> bool {
-    model.provider == Provider::OpenAI && openai_auth == Some(OpenAiAuth::ChatGpt)
+    model.provider == Provider::OpenAI
+        && providers::way_of(model, openai_auth) == Some(OpenAiAuth::ChatGpt)
 }
 
 /// What an agent on `model` does at `tokens` of input. In Claude Code with
@@ -811,9 +812,11 @@ pub(crate) fn worker_setup(
     cc_compact: bool,
     (builtin, load): (&BuiltinSkills, &crate::skill_load::LoadSettings),
 ) -> Result<crew::WorkerSetup, String> {
-    let model_names = resolve_model(&worker.model)
-        .map(|model| skills::model_names(&model))
-        .unwrap_or_default();
+    let model = resolve_model(&worker.model)?;
+    if worker.fast {
+        providers::check_openai_fast(&model, providers.openai_auth.of(&model))?;
+    }
+    let model_names = skills::model_names(&model);
     Ok(crew::WorkerSetup {
         llm_config: worker.llm_config(thinking_text)?,
         claude_code: worker
@@ -1164,16 +1167,14 @@ fn uncached_continue_words() -> String {
 /// How a worker's prompt cache works on the session's worker model, for
 /// the main agent that chooses `start_agent`'s `cache`.
 fn cache_paragraph(settings: &AgentSettings) -> String {
-    let openai = settings.worker.provider() == Ok(Provider::OpenAI);
+    let auth = &settings.providers.openai_auth;
     if settings.worker.in_claude_code() {
         format!(
             "\nA worker runs in Claude Code and keeps a prompt cache of its conversation. Set `start_agent`'s `cache` to `long` (an hour) for a worker you will send more work to after it reports, and to `short` (5 minutes) for a one-off. Without `cache`, Claude Code uses an hour on a Claude plan. {}\n",
             uncached_continue_words()
         )
     } else if let Ok(model) = resolve_model(&settings.worker.model)
-        && settings
-            .worker
-            .takes_long_cache(settings.providers.openai_auth.get())
+        && settings.worker.takes_long_cache(auth.of(&model))
     {
         let choice = providers::CacheChoice::of(&model);
         format!(
@@ -1188,7 +1189,9 @@ fn cache_paragraph(settings: &AgentSettings) -> String {
             },
             uncached_continue_words()
         )
-    } else if openai && settings.providers.openai_auth.get() == Some(OpenAiAuth::ChatGpt) {
+    } else if resolve_model(&settings.worker.model)
+        .is_ok_and(|model| on_chatgpt(&model, auth.of(&model)))
+    {
         format!(
             "\nA worker keeps a prompt cache of its conversation for 30 minutes after its last step (ChatGPT's cache, which no setting changes). {}\n",
             uncached_continue_words()

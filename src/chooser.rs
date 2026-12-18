@@ -349,7 +349,7 @@ fn finish_choice(
         effort,
         fast,
         cache_1h: long_cache
-            && providers::takes_long_cache(&model, basis.providers.openai_auth.get()),
+            && providers::takes_long_cache(&model, basis.providers.openai_auth.of(&model)),
         handover_at: handover_for(basis, &model),
     };
     // Fast mode is checked as the settings are built, so a model without it
@@ -428,7 +428,7 @@ pub(crate) fn handover_for(basis: &Basis, model: &Model) -> Option<usize> {
         true => basis.worker.handover_at,
         false => Some(agents::configured_handover(
             model,
-            basis.providers.openai_auth.get(),
+            basis.providers.openai_auth.of(model),
         )),
     }
 }
@@ -465,7 +465,7 @@ pub fn named_profiles(roots: &profiles::Roots) -> Vec<agents::ProfileName> {
 /// `start_agent` takes them), for a refusal of one billed per token.
 /// `refuse` says why a model can't start (Claude Code isn't signed in).
 pub(crate) fn plan_models(basis: &Basis, refuse: Option<&Refuse>) -> Vec<String> {
-    let auth = basis.providers.openai_auth.get();
+    let auth = basis.providers.openai_auth.default_auth();
     let unusable = |sample: &str| {
         let model = providers::resolve_model(sample).ok()?;
         refuse.and_then(|refuse| crate::blocking(|| refuse(&model)))

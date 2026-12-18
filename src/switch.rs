@@ -725,7 +725,8 @@ impl Harness {
         }
         let model = &target.main_config.llm_config.model;
         let chatgpt = model.provider == arko_ai::Provider::OpenAI
-            && target.settings.openai_auth == Some(providers::OpenAiAuth::ChatGpt);
+            && providers::way_of(model, target.settings.openai_auth)
+                == Some(providers::OpenAiAuth::ChatGpt);
         let limit = self
             .providers
             .openai_auth

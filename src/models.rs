@@ -8,7 +8,7 @@ pub use crate::providers::ModelGroup;
 use crate::remote::Models;
 
 /// How the session of `models` reaches OpenAI models.
-fn openai_auth(models: &Models) -> Option<providers::OpenAiAuth> {
+pub(crate) fn openai_auth(models: &Models) -> Option<providers::OpenAiAuth> {
     match models.openai_auth.as_deref() {
         Some("OpenAI API key") => Some(providers::OpenAiAuth::ApiKey),
         Some(_) => Some(providers::OpenAiAuth::ChatGpt),

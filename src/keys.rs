@@ -201,7 +201,7 @@ impl Keys {
         static IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let openai: OpenAiWay = openai.into();
         // Keep the chosen route even if it lacks credentials.
-        if let Some(way) = openai.get() {
+        if let Some(way) = openai.default_auth() {
             client.set_openai_default_route(way.route());
         }
         Arc::new(Self {
@@ -343,6 +343,25 @@ impl Keys {
             && !(way == OpenAiAuth::ApiKey && self.state().withdrawn.contains(&Provider::OpenAI))
     }
 
+    /// Returns the other spelling only when the session can use it.
+    pub(crate) fn alternative(&self, model: &Model) -> Option<String> {
+        if model.provider != Provider::OpenAI {
+            return None;
+        }
+        let other = match self.openai.of(model)? {
+            OpenAiAuth::ChatGpt => OpenAiAuth::ApiKey,
+            OpenAiAuth::ApiKey => OpenAiAuth::ChatGpt,
+        };
+        self.reaches_openai(other).then(|| {
+            let name = format!("{}{}", other.prefix(), model.id);
+            let billing = match other {
+                OpenAiAuth::ChatGpt => "on the ChatGPT plan",
+                OpenAiAuth::ApiKey => "billed per token",
+            };
+            format!("{} ({billing})", providers::short_model_name(&name))
+        })
+    }
+
     /// The providers the session reaches, as `remote::Models::reachable`
     /// names them.
     pub fn reachable(&self) -> Vec<String> {
@@ -361,7 +380,7 @@ impl Keys {
     /// The way of OpenAI models named without a prefix, when the session has
     /// one.
     pub fn openai_auth(&self) -> Option<OpenAiAuth> {
-        self.openai.get()
+        self.openai.default_auth()
     }
 
     /// What `model` needs that this session doesn't have, which is Claude
@@ -373,7 +392,7 @@ impl Keys {
                 providers::missing_credential(&providers::model_name(model), None)
             }
             Provider::OpenAI => {
-                let way = self.openai.get();
+                let way = self.openai.of(model);
                 (!way.is_some_and(|way| self.reaches_openai(way)))
                     .then(|| providers::openai_credential(way).to_string())
             }
@@ -426,11 +445,14 @@ impl Keys {
         }
         let other = "choose a model that worker_options lists as usable now";
         if model.provider == Provider::OpenAI {
-            let way = self.openai.get();
+            let way = self.openai.of(model);
             if way.is_some_and(|way| self.reaches_openai(way)) {
                 return None;
             }
             let key = credentials::OPENAI_KEY;
+            let other = self
+                .alternative(model)
+                .map_or_else(|| other.to_string(), |name| format!("choose {name}"));
             return Some(match way {
                 Some(OpenAiAuth::ApiKey) if self.state().withdrawn.contains(&model.provider) => {
                     format!(

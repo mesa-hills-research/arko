@@ -156,6 +156,47 @@ async fn switch(harness: &mut Harness, inputs: &mut Inputs, command: &str) {
     }
 }
 
+#[tokio::test]
+async fn changing_openai_routes_starts_a_new_conversation_and_preserves_both_on_resume() {
+    let plan: Bodies = Arc::default();
+    let api: Bodies = Arc::default();
+    let login = ModelServer::start(reporting_model(plan.clone())).await;
+    let key = ModelServer::start(reporting_model(api.clone())).await;
+    let client = login.both_routes(&key, arko_ai::OpenAIRoute::ChatGpt);
+    let temp = tempfile::tempdir().unwrap();
+    let (mut h, mut inputs, _sender) = harness(temp.path(), client, true);
+    h.model_command("sol");
+    let meter = |h: &Harness| {
+        let read = remote::Meter::read(h.gauges.as_ref());
+        (read.models.conversation, read.context_window)
+    };
+    say(&mut h, &mut inputs, "Rename the parser module.").await;
+    let first = meter(&h);
+    assert_eq!(first.0, "gpt-6.2-sol");
+    switch(&mut h, &mut inputs, "/model openai:sol").await;
+    say(&mut h, &mut inputs, "Spell out every name.").await;
+    let second = meter(&h);
+    assert_eq!(second.0, "openai:gpt-6.2-sol");
+    assert!(second.1 > first.1);
+    assert!(turn_with(&api, "Spell out every name.").contains(REPORT));
+    h.resume_command("1").await;
+    say(&mut h, &mut inputs, "Go on.").await;
+    assert_eq!(meter(&h), first);
+    assert!(turn_with(&plan, "Go on.").contains("Rename the parser module."));
+    h.open(true).unwrap();
+    assert_eq!(meter(&h), first);
+    h.resume_command("2").await;
+    say(&mut h, &mut inputs, "Look again.").await;
+    assert_eq!(meter(&h), second);
+    assert!(turn_with(&api, "Look again.").contains("Spell out every name."));
+    login.assert_separate_credentials(&key);
+    let cost = h.details.cost();
+    assert_eq!(cost.main_parts.len(), 2);
+    assert_eq!(cost.main_parts[0].billed, 0.0);
+    assert!(cost.main_parts[1].billed > 0.0);
+    h.crew.as_ref().unwrap().shutdown().await;
+}
+
 /// `/model sol` once the conversation has started asks the old model for
 /// its report, then starts a new conversation on sol whose first message
 /// opens with the brief and the report, offered `earlier_conversation`.

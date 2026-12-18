@@ -433,7 +433,10 @@ impl remote::Meter for Gauges {
         let (outside, handover_at) = (self.outside.is_on(), self.handover.at());
         let chatgpt_window = providers::resolve_model(&models.main)
             .ok()
-            .filter(|_| self.keys.openai_auth() == Some(providers::OpenAiAuth::ChatGpt))
+            .filter(|model| {
+                providers::way_of(model, self.keys.openai_auth())
+                    == Some(providers::OpenAiAuth::ChatGpt)
+            })
             .and_then(|model| {
                 let window = crate::context_window::raisable(&model).ok()?;
                 Some(remote::WindowSetting {
@@ -536,7 +539,8 @@ fn main_plan(
     model: Option<&arko_ai::Model>,
     models: &remote::Models,
 ) -> Option<arko_ai::SubscriptionPlan> {
-    let chatgpt = models.openai_auth.as_deref() == Some(providers::OpenAiAuth::ChatGpt.describe());
+    let chatgpt = providers::way_of(model?, crate::models::openai_auth(models))
+        == Some(providers::OpenAiAuth::ChatGpt);
     match model.map(|model| &model.provider) {
         Some(arko_ai::Provider::ClaudeCode) => Some(arko_ai::SubscriptionPlan::ClaudeCode),
         Some(arko_ai::Provider::Antigravity) => Some(arko_ai::SubscriptionPlan::Antigravity),

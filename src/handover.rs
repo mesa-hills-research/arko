@@ -276,7 +276,7 @@ pub(crate) fn automatic(
     configured: usize,
     way: &OpenAiWay,
 ) -> Option<usize> {
-    let (auth, windows) = (way.get(), way.windows());
+    let (auth, windows) = (way.of(model), way.windows());
     if windows.get(&model.id).is_none() || configured != agents::configured_handover(model, auth) {
         return None;
     }
@@ -313,7 +313,7 @@ impl Handover {
             let auth = openai_auth.clone();
             threshold.with_most(move |config| {
                 let way = crate::lock(&auth).clone();
-                run_most(config, way.get(), way.windows())
+                run_most(config, way.of(&config.llm_config.model), way.windows())
             })
         };
         // Without a size set, a run whose configuration has its model's
@@ -429,7 +429,7 @@ impl Handover {
     /// is known.
     pub fn worker_most(&self, model: &arko_ai::Model) -> Option<usize> {
         let way = crate::lock(&self.openai_auth).clone();
-        agents::max_handover(model, way.get(), way.windows())
+        agents::max_handover(model, way.of(model), way.windows())
     }
 
     /// Publishes the session's per-model and per-worker sizes to the running workers.
@@ -528,7 +528,7 @@ impl Handover {
         let configured = self.configured.load(Ordering::SeqCst);
         self.configure(
             Some(configured),
-            agents::max_handover(&model, way.get(), way.windows()),
+            agents::max_handover(&model, way.of(&model), way.windows()),
         );
     }
 
@@ -625,7 +625,7 @@ impl Handover {
                 .and_then(|handover| handover.at_input_tokens),
             agents::max_handover(
                 &main.llm_config.model,
-                openai_auth.get(),
+                openai_auth.of(&main.llm_config.model),
                 openai_auth.windows(),
             ),
         );

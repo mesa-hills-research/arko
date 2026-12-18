@@ -114,6 +114,28 @@ impl ModelServer {
         )
     }
 
+    /// Uses this server for ChatGPT and `api` for requests billed per token.
+    pub fn both_routes(&self, api: &Self, route: arko_ai::OpenAIRoute) -> LLMClient {
+        self.chatgpt_client()
+            .with_openai_client(
+                arko_ai::providers::openai::OpenAIClient::new("test-key").with_base_url(api.url()),
+            )
+            .with_openai_default_route(route)
+    }
+
+    pub fn assert_separate_credentials(&self, api: &Self) {
+        for head in self.heads() {
+            assert!(head.contains("chatgpt-account-id: account"));
+            assert!(head.contains(".signature"));
+            assert!(!head.contains("test-key"));
+        }
+        for head in api.heads() {
+            assert!(head.contains("Bearer test-key"));
+            assert!(!head.contains(".signature"));
+            assert!(!head.contains("chatgpt-account-id"));
+        }
+    }
+
     /// A client of this server over a ChatGPT login (with a token that
     /// doesn't expire), where OpenAI models accept the backend's input
     /// limit.

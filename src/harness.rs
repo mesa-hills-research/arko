@@ -1317,20 +1317,22 @@ impl Harness {
     pub(crate) fn take_window(&self, config: &arko_agents::AgentConfig) {
         let model = &config.llm_config.model;
         let chatgpt = model.provider == arko_ai::Provider::OpenAI
-            && self.settings.openai_auth == Some(providers::OpenAiAuth::ChatGpt);
-        let mut stats = lock(&self.stats);
-        let changed = stats.main_model.as_deref() != Some(model.id.as_str());
-        stats.context_window = self
+            && providers::way_of(model, self.settings.openai_auth)
+                == Some(providers::OpenAiAuth::ChatGpt);
+        let context_window = self
             .providers
             .openai_auth
             .windows()
             .effective_max_input_tokens(model, chatgpt);
-        stats.main_model = Some(model.id.clone());
         let lifetime = arko_ai::prompt_cache::prompt_cache_lifetime(
             model,
             &config.llm_config.generation_config,
             chatgpt,
         );
+        let mut stats = lock(&self.stats);
+        let changed = stats.main_model.as_deref() != Some(model.id.as_str());
+        stats.context_window = context_window;
+        stats.main_model = Some(model.id.clone());
         stats.learns_cache_lifetime = model.provider == arko_ai::Provider::ClaudeCode;
         if !stats.learns_cache_lifetime || stats.cache_lifetime.is_none() || changed {
             stats.cache_lifetime = match lifetime {
@@ -3348,12 +3350,11 @@ impl Harness {
         let before = self.handover.at();
         windows.set(&model.id, tokens);
         self.handover.rewindow();
-        let chatgpt = way.get() == Some(providers::OpenAiAuth::ChatGpt);
-        {
-            let mut stats = lock(&self.stats);
-            if stats.main_model.as_deref() == Some(model.id.as_str()) {
-                stats.context_window = windows.effective_max_input_tokens(&model, chatgpt);
-            }
+        let chatgpt = way.of(&model) == Some(providers::OpenAiAuth::ChatGpt);
+        let active = &self.main_config.llm_config.model;
+        if active.id == model.id && way.of(active) == Some(providers::OpenAiAuth::ChatGpt) {
+            let size = windows.effective_max_input_tokens(active, true);
+            lock(&self.stats).context_window = size;
         }
         let name = handover::worker_model_label(&model);
         let now = handover::shown(windows.window(&model.id));
@@ -3369,13 +3370,13 @@ impl Harness {
             ),
         }];
         if !chatgpt {
-            lines.push("It applies on the ChatGPT login, which this session doesn't use.".into());
+            lines.push("This setting doesn't affect requests with an API key.".into());
         }
         let after = self.handover.at();
         if after != before {
             lines.extend(self.handover_set_lines(after, after));
         }
-        if chatgpt && let Some(most) = agents::max_handover(&model, way.get(), windows) {
+        if chatgpt && let Some(most) = agents::max_handover(&model, way.of(&model), windows) {
             lines.push(format!(
                 "/handover-at takes up to {} on it.",
                 handover::shown(most)
@@ -3537,7 +3538,7 @@ impl Harness {
                 (
                     Some(agents::configured_handover(
                         model,
-                        self.providers.openai_auth.get(),
+                        self.providers.openai_auth.of(model),
                     )),
                     model.provider == arko_ai::Provider::ClaudeCode && !self.settings.cc_handover,
                 )
@@ -3892,7 +3893,7 @@ impl Harness {
     pub(crate) fn daybreak_command(&mut self, argument: &str) {
         let mut result = crate::daybreak::change(&self.root, self.client.daybreak(), argument);
         if let Ok(text) = &mut result {
-            if self.providers.openai_auth.get() != Some(providers::OpenAiAuth::ChatGpt) {
+            if !self.client.has_openai_route(arko_ai::OpenAIRoute::ChatGpt) {
                 text.push_str(" This session doesn't use a ChatGPT login.");
             }
             self.client.prefetch_daybreak_catalogs();
@@ -7815,7 +7816,7 @@ pub(crate) mod tests {
         let model = main.llm_config.model.clone();
         let (id, name) = (model.id.clone(), handover::worker_model_label(&model));
         main.handover = Some(arko_agents::HandoverConfig::at_input_tokens(
-            agents::configured_handover(&model, way.get()),
+            agents::configured_handover(&model, way.of(&model)),
         ));
         harness.handover.configure_for(&main, &way);
         let sizes = |harness: &Harness| (harness.handover.at(), harness.handover.most());
@@ -7928,7 +7929,7 @@ pub(crate) mod tests {
         let openai = providers::OpenAiWay::new(keys::openai_way(&client))
             .with_windows(client.chatgpt_windows().clone());
         let settings = Settings {
-            openai_auth: openai.get(),
+            openai_auth: openai.default_auth(),
             ..Settings::for_test(&workspace, &luna)
         };
         let setup = providers::Setup::new(openai.clone());

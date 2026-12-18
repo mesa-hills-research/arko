@@ -232,7 +232,7 @@ impl Keys {
             ),
         };
         if let Some(root) = self.shared.get() {
-            credentials::announce_logins(root);
+            credentials::announce_logins_from(root, self.id());
         }
         Outcome::Done {
             said: format!("{said} {now}"),
@@ -279,12 +279,13 @@ impl Keys {
     /// Has this session use the logins another session or an app changed
     /// (see [`credentials::login_changes`]), and says so.
     pub(crate) fn share_logins(self: &Arc<Self>, root: PathBuf) {
-        let mut changes = credentials::login_changes();
+        let mut changes = credentials::session_logins().subscribe();
+        let id = self.id();
         let keys = Arc::downgrade(self);
         tokio::spawn(async move {
             loop {
                 match changes.recv().await {
-                    Ok(changed) if changed == root => {}
+                    Ok((changed, origin)) if changed == root && origin != id => {}
                     // (A change may have been missed, so the logins are read again.)
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                     Ok(_) => continue,

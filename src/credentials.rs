@@ -881,7 +881,21 @@ pub fn login_changes() -> tokio::sync::broadcast::Receiver<PathBuf> {
 /// Tells the open sessions of Arko's folder `root` that its ChatGPT logins
 /// changed.
 pub(crate) fn announce_logins(root: &Path) {
-    let _ = login_sender().send(crate::keyring::identity(root));
+    announce_logins_from(root, 0);
+}
+
+/// Sessions also need the origin so they can skip their own updates. Apps
+/// subscribe to the folder alone through `login_changes`.
+pub(crate) fn session_logins() -> &'static tokio::sync::broadcast::Sender<(PathBuf, u64)> {
+    static CHANGES: std::sync::OnceLock<tokio::sync::broadcast::Sender<(PathBuf, u64)>> =
+        std::sync::OnceLock::new();
+    CHANGES.get_or_init(|| tokio::sync::broadcast::channel(16).0)
+}
+
+pub(crate) fn announce_logins_from(root: &Path, origin: u64) {
+    let root = crate::keyring::identity(root);
+    let _ = session_logins().send((root.clone(), origin));
+    let _ = login_sender().send(root);
 }
 
 /// The ChatGPT login the sessions of Arko's folder `root` use, read from
@@ -903,8 +917,7 @@ pub enum Need {
     AnthropicKey { model: String },
     /// The model needs a ChatGPT login, and `problem` says what failed.
     ChatGptLogin { model: String, problem: String },
-    /// The model needs an OpenAI API key, since the session reaches OpenAI
-    /// models with one.
+    /// The model needs an OpenAI API key.
     OpenAiKey { model: String },
     /// The model needs a Google Gemini API key.
     GeminiKey { model: String },
@@ -938,7 +951,7 @@ impl Need {
             Need::GeminiKey { model } => key(model, "GEMINI_API_KEY (or GOOGLE_API_KEY)"),
             Need::OpenRouterKey { model } => key(model, OPENROUTER_KEY),
             Need::ChatGptLogin { model, problem } => format!(
-                "{model} needs a ChatGPT login (`codex login`). {}. Or {setup}. With --openai-auth api-key, a new session uses OPENAI_API_KEY instead",
+                "{model} needs a ChatGPT login (`codex login`). {}. Or {setup}",
                 crate::ui::sentence(problem)
             ),
             Need::ClaudeCode {
@@ -1411,7 +1424,7 @@ pub fn setup(need: Option<&Need>) -> Result<(), String> {
             "{model} needs an Anthropic API key, and ANTHROPIC_API_KEY isn't set in the environment or the keyring."
         )),
         Some(Need::OpenAiKey { model }) => out.line(&format!(
-            "{model} needs an OpenAI API key (this session reaches OpenAI models with one), and OPENAI_API_KEY isn't set in the environment or the keyring."
+            "{model} needs an OpenAI API key. Set OPENAI_API_KEY in the environment or the keyring."
         )),
         Some(Need::GeminiKey { model }) => out.line(&format!(
             "{model} needs a Gemini API key, and neither GEMINI_API_KEY nor GOOGLE_API_KEY is set in the environment or the keyring."
@@ -1425,7 +1438,7 @@ pub fn setup(need: Option<&Need>) -> Result<(), String> {
                 crate::ui::sentence(problem)
             ));
             out.line(&out.dim(
-                "(A new session started with arko --openai-auth api-key reaches OpenAI models with an API key instead.)",
+                "A model named with openai: uses an API key instead and bills per token.",
             ));
         }
         Some(Need::ClaudeCode { model, problem }) => out.line(&match problem {

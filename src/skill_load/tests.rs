@@ -92,6 +92,9 @@ fn a_pattern_names_one_way_of_reaching_a_model() {
         ("openrouter:*", "openrouter:anthropic/claude-opus-5.5", true),
         ("opus", "openrouter:anthropic/claude-opus-5.5", false),
         ("cc:", "cc:opus", false),
+        ("chatgpt:sol", "chatgpt:sol", true),
+        ("openai:*", "chatgpt:sol", false),
+        ("openai:sol", "openai:gpt-6.2-sol", true),
     ];
     for (pattern, model, matches) in cases {
         assert_eq!(

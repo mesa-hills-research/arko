@@ -2,12 +2,13 @@
 //! `gemini-4-carbon` selects a model at its own provider. Aliases like
 //! `opus`, `sol`, and `gemini` work the same way. Claude and Gemini use
 //! their providers' API keys. OpenAI uses a ChatGPT login or an OpenAI API
-//! key. Each session saves one [`OpenAiAuth`] setting for all OpenAI
-//! models.
+//! key. A plain name follows the session's saved [`OpenAiAuth`].
 //!
 //! IDs are unique across providers. Use a prefix to run a model through
 //! another account:
 //!
+//! - `chatgpt:<model>` uses the ChatGPT plan (`chatgpt:sol`).
+//! - `openai:<model>` bills the API key per token (`openai:sol`).
 //! - `openrouter:<slug>` uses an OpenRouter key for any model OpenRouter
 //!   serves (for example, `openrouter:anthropic/claude-opus-5.5`).
 //! - `cc:<model>` runs Claude in the Claude Code CLI on the user's Claude
@@ -205,10 +206,20 @@ pub const OPENROUTER_ROUTING_SUFFIXES: [&str; 3] = [":floor", ":nitro", ":free"]
 /// context window on OpenRouter.
 pub const UNKNOWN_LIMIT_HANDOVER: usize = 100_000;
 
-/// The model `name` names, a registry ID or alias, `openrouter:<slug>`,
-/// `cc:<model>`, or `agy:<model>`.
+/// Resolves a registry ID or alias with an optional route prefix.
 pub fn resolve_model(name: &str) -> Result<Model, String> {
     let name = name.trim();
+    for way in [OpenAiAuth::ChatGpt, OpenAiAuth::ApiKey] {
+        if let Some(id) = strip_prefix(name, way.prefix()) {
+            return registered(id)
+                .ok()
+                .filter(|model| model.provider == Provider::OpenAI)
+                .map(|model| model.with_openai_route(way.route()))
+                .ok_or_else(|| {
+                    format!("`{name}` isn't an OpenAI model. Try `{}sol`.", way.prefix())
+                });
+        }
+    }
     if let Some(slug) = strip_prefix(name, OPENROUTER) {
         if slug.is_empty() || slug.chars().any(char::is_whitespace) {
             return Err(format!(
@@ -335,6 +346,10 @@ pub(crate) fn strip_prefix<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
 /// route.
 pub fn model_name(model: &Model) -> String {
     match model.provider {
+        Provider::OpenAI => match model.openai_route {
+            Some(route) => format!("{}{}", OpenAiAuth::from(route).prefix(), model.id),
+            None => model.id.clone(),
+        },
         Provider::OpenRouter => format!("{OPENROUTER}{}", model.id),
         Provider::ClaudeCode => format!("{CLAUDE_CODE}{}", model.id),
         Provider::Antigravity => format!("{ANTIGRAVITY}{}", model.id),
@@ -349,14 +364,18 @@ pub fn short_model_name(name: &str) -> String {
     if let Some((_, short)) = AGY_MODELS.iter().find(|(full, _)| *full == name) {
         return (*short).to_string();
     }
-    let (prefix, id) = match name.strip_prefix(CLAUDE_CODE) {
-        Some(id) => (CLAUDE_CODE, id),
-        None => ("", name),
-    };
+    let (prefix, id) = [
+        CLAUDE_CODE,
+        OpenAiAuth::ChatGpt.prefix(),
+        OpenAiAuth::ApiKey.prefix(),
+    ]
+    .into_iter()
+    .find_map(|prefix| name.strip_prefix(prefix).map(|id| (prefix, id)))
+    .unwrap_or(("", name));
     if let Some((alias, _)) = ALIASES.iter().find(|(_, registry)| *registry == id) {
         return format!("{prefix}{alias}");
     }
-    if name.chars().count() > 28 {
+    if name.starts_with(OPENROUTER) && name.chars().count() > 28 {
         return format!("{}…", name.chars().take(27).collect::<String>());
     }
     name.to_string()
@@ -392,7 +411,8 @@ pub fn takes_long_cache(model: &Model, openai_auth: Option<OpenAiAuth>) -> bool 
         Provider::Anthropic | Provider::ClaudeCode => true,
         Provider::OpenRouter => is_claude_slug(&model.id),
         Provider::OpenAI => {
-            openai_auth == Some(OpenAiAuth::ApiKey) && model.supports_openai_prompt_cache_options()
+            way_of(model, openai_auth) == Some(OpenAiAuth::ApiKey)
+                && model.supports_openai_prompt_cache_options()
         }
         Provider::Google | Provider::Antigravity => false,
     }
@@ -650,6 +670,13 @@ impl OpenAiAuth {
         }
     }
 
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::ChatGpt => "chatgpt:",
+            Self::ApiKey => "openai:",
+        }
+    }
+
     /// The model client's route for this way.
     pub fn route(self) -> OpenAIRoute {
         match self {
@@ -769,6 +796,14 @@ fn choose_default(
             worker: None,
             reason: None,
         });
+    };
+    // A missing OpenAI route needs setup, not a different billing method.
+    let missing = |name: &str| {
+        if resolve_model(name).is_ok_and(|model| model.provider == Provider::OpenAI) {
+            None
+        } else {
+            missing(name)
+        }
     };
     match missing(&last.main) {
         None => {
@@ -929,7 +964,16 @@ pub fn missing_credential(name: &str, codex_auth: Option<&Path>) -> Option<Strin
     let missing = match model.provider {
         Provider::Anthropic => credentials::var(credentials::ANTHROPIC_KEY).is_none(),
         Provider::OpenAI => {
-            !has_chatgpt_login(codex_auth) && credentials::var(credentials::OPENAI_KEY).is_none()
+            let default = choose_openai_auth(None, codex_auth)
+                .ok()
+                .map(|(auth, _)| auth);
+            let way = way_of(&model, default);
+            let have = match way {
+                Some(OpenAiAuth::ChatGpt) => has_chatgpt_login(codex_auth),
+                Some(OpenAiAuth::ApiKey) => credentials::var(credentials::OPENAI_KEY).is_some(),
+                None => false,
+            };
+            return (!have).then(|| openai_credential(way).to_string());
         }
         Provider::Google => gemini_key().is_none(),
         Provider::OpenRouter => credentials::var(credentials::OPENROUTER_KEY).is_none(),
@@ -948,7 +992,6 @@ pub fn missing_credential(name: &str, codex_auth: Option<&Path>) -> Option<Strin
     missing.then(|| {
         match model.provider {
             Provider::Anthropic => "ANTHROPIC_API_KEY",
-            Provider::OpenAI => "a ChatGPT login or OPENAI_API_KEY",
             Provider::Google => "GEMINI_API_KEY",
             _ => "OPENROUTER_API_KEY",
         }
@@ -1370,20 +1413,23 @@ pub fn gemini_key() -> Option<String> {
 /// mode with an API key only on the models OpenAI offers it for. (Over the
 /// ChatGPT login arko checks it at the first request.)
 pub fn check_openai_choices(settings: &Settings) -> Result<(), String> {
-    if settings.openai_auth != Some(OpenAiAuth::ApiKey) {
-        return Ok(());
-    }
     for model in [&settings.main, &settings.worker] {
-        let resolved = resolve_model(&model.model)?;
-        if model.fast
-            && resolved.provider == Provider::OpenAI
-            && !resolved.pricing.offers_tier(&ServiceTier::Fast)
-        {
-            return Err(format!(
-                "{} has no Fast mode with an API key, because OpenAI doesn't offer it for this model",
-                resolved.id
-            ));
+        if model.fast {
+            check_openai_fast(&resolve_model(&model.model)?, settings.openai_auth)?;
         }
+    }
+    Ok(())
+}
+
+pub(crate) fn check_openai_fast(model: &Model, default: Option<OpenAiAuth>) -> Result<(), String> {
+    if model.provider == Provider::OpenAI
+        && way_of(model, default) == Some(OpenAiAuth::ApiKey)
+        && !model.pricing.offers_tier(&ServiceTier::Fast)
+    {
+        return Err(format!(
+            "{} has no Fast mode with an API key",
+            model_name(model)
+        ));
     }
     Ok(())
 }
@@ -1925,7 +1971,7 @@ pub fn plan_of(model: &Model, openai_auth: Option<OpenAiAuth>) -> Option<&'stati
     match model.provider {
         Provider::ClaudeCode => Some(plan_name(Some(SubscriptionPlan::ClaudeCode))),
         Provider::Antigravity => Some(plan_name(Some(SubscriptionPlan::Antigravity))),
-        Provider::OpenAI if openai_auth == Some(OpenAiAuth::ChatGpt) => {
+        Provider::OpenAI if way_of(model, openai_auth) == Some(OpenAiAuth::ChatGpt) => {
             Some(plan_name(Some(SubscriptionPlan::ChatGpt)))
         }
         _ => None,
@@ -2468,7 +2514,11 @@ impl OpenAiWay {
         self
     }
 
-    pub fn get(&self) -> Option<OpenAiAuth> {
+    pub fn of(&self, model: &Model) -> Option<OpenAiAuth> {
+        way_of(model, self.auth)
+    }
+
+    pub fn default_auth(&self) -> Option<OpenAiAuth> {
         self.auth
     }
 
@@ -2489,7 +2539,7 @@ impl From<Option<OpenAiAuth>> for OpenAiWay {
 /// besides their models.
 #[derive(Debug, Clone)]
 pub struct Setup {
-    /// How the session reaches OpenAI models, as it changes.
+    /// The session's OpenAI default and ChatGPT windows.
     pub openai_auth: OpenAiWay,
     /// How Claude Code runs, for the agents on `cc:` models.
     pub claude_code: arko_agents::ClaudeCodeSettings,
@@ -3579,6 +3629,47 @@ mod tests {
         // One that is missing is left out while another works.
         let missing = temp.path().join("none").join("auth.json");
         assert_eq!(labels(vec![missing, first]), ["first"]);
+    }
+
+    #[test]
+    fn openai_prefixes_round_trip_and_override_the_default() {
+        for model in Model::list(Provider::OpenAI) {
+            for way in [OpenAiAuth::ApiKey, OpenAiAuth::ChatGpt] {
+                let name = format!("{}{}", way.prefix(), model.id);
+                let routed = resolve_model(&name).unwrap();
+                assert_eq!(routed.openai_route, Some(way.route()));
+                assert_eq!(model_name(&routed), name);
+                assert_eq!(
+                    model_name(&resolve_model(&short_model_name(&name)).unwrap()),
+                    name
+                );
+            }
+        }
+        for bad in [
+            "openai:opus",
+            "chatgpt:cc:opus",
+            "chatgpt:openai:sol",
+            "openai:",
+        ] {
+            assert!(resolve_model(bad).is_err(), "{bad}");
+        }
+        for (name, default, billed) in [
+            ("openai:sol", OpenAiAuth::ChatGpt, true),
+            ("chatgpt:sol", OpenAiAuth::ApiKey, false),
+        ] {
+            let sol = resolve_model(name).unwrap();
+            assert_eq!(plan_of(&sol, Some(default)).is_none(), billed);
+            assert_eq!(takes_long_cache(&sol, Some(default)), billed);
+            assert_eq!(
+                crate::agents::configured_handover(&sol, Some(default)),
+                crate::agents::configured_handover(
+                    &resolve_model("sol").unwrap(),
+                    way_of(&sol, None)
+                )
+            );
+            let nano = resolve_model(&name.replace("sol", "gpt-5.4-nano-2026-03-17")).unwrap();
+            assert_eq!(check_openai_fast(&nano, Some(default)).is_err(), billed);
+        }
     }
 
     #[test]
