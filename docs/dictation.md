@@ -88,8 +88,8 @@ box. Cleanup applies when the language is English or the system reports no langu
 
 In English, Arko fixes punctuation and capitalization even with cleanup off. It keeps hesitations
 and repeats with that setting. The other levels rejoin more sentences split by pauses
-("a release. Build." becomes "a release build"). Cleanup keeps favoured words and protects words
-that resemble fillers or repetitions. Examples include:
+("The library stays open. Until nine." becomes "The library stays open until nine."). Cleanup
+keeps favoured words and protects words that resemble fillers or repetitions. Examples include:
 
 - Spoken symbols and adjacent words ("dash dash force")
 - Units after numbers ("5 mm")
