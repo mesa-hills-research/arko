@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.28.0 (2026-12-18)
 
 - Run OpenAI models on your ChatGPT plan and an API key in the same session. `chatgpt:sol`
   uses the plan and `openai:sol` bills per token. Plain `sol` keeps the session default.
@@ -15,8 +15,8 @@
 
 ### For apps
 
-- Use `arko_ai` 0.7, `arko_agents` 0.14, and `arko_workflows` 0.15. A `Model` literal needs
-  `openai_route`. Use `None` for the client's default.
+- Use `arko_ai` 0.7, `arko_agents` 0.14, `arko_workflows` 0.15, and `arko_index` 0.6.
+  A `Model` literal needs `openai_route`. Use `None` for the client's default.
 - `models::NewSessionModels::openai_auth` gives the default for plain OpenAI names. Both model
   groups can appear, so use this field instead of inferring the default from their headings.
 - `remote::Models::reachable` lists `chatgpt` for the login and `openai` only for the API key.

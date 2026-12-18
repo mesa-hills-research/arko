@@ -123,7 +123,7 @@ Enable `remote` to include the web page.
 
 ```toml
 [dependencies]
-arko-tui = { version = "=0.27.1", default-features = false, features = ["remote"] }
+arko-tui = { version = "=0.28.0", default-features = false, features = ["remote"] }
 ```
 
 Run `cargo doc --open` to build the API docs. The migration guides cover upgrades [from 0.21 to
