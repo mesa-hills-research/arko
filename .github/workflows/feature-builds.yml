@@ -1,0 +1,79 @@
+name: Feature builds
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "themes/**"
+      - "build.rs"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/feature-builds.yml"
+  push:
+    paths:
+      - "src/**"
+      - "themes/**"
+      - "build.rs"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/feature-builds.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check feature combinations
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Telmo, the speech engine, needs Rust 1.97.
+      - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
+      # Every combination of tui, remote, code-mode, and dictation (the
+      # defaults are tui, remote, and code-mode), then testing, dbg-snapshot,
+      # and all features. The binary needs tui. A failing set doesn't stop the
+      # others.
+      - name: cargo check
+        run: |
+          sets=(
+            "--lib --no-default-features"
+            "--lib --bins --no-default-features --features tui"
+            "--lib --no-default-features --features remote"
+            "--lib --no-default-features --features code-mode"
+            "--lib --no-default-features --features dictation"
+            "--lib --bins --no-default-features --features tui,remote"
+            "--lib --bins --no-default-features --features tui,code-mode"
+            "--lib --bins --no-default-features --features tui,dictation"
+            "--lib --no-default-features --features remote,code-mode"
+            "--lib --no-default-features --features remote,dictation"
+            "--lib --no-default-features --features code-mode,dictation"
+            "--lib --bins"
+            "--lib --bins --no-default-features --features tui,remote,dictation"
+            "--lib --bins --no-default-features --features tui,code-mode,dictation"
+            "--lib --no-default-features --features remote,code-mode,dictation"
+            "--lib --bins --no-default-features --features tui,remote,code-mode,dictation"
+            "--lib --no-default-features --features testing"
+            "--lib --bins --no-default-features --features testing,tui"
+            "--lib --bins --no-default-features --features dbg-snapshot"
+            "--lib --bins --all-features"
+          )
+          failed=0
+          for set in "${sets[@]}"; do
+            echo "::group::cargo check --locked $set"
+            # $set holds several arguments.
+            # shellcheck disable=SC2086
+            if ! cargo check --locked $set; then
+              echo "::error::cargo check --locked $set failed"
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$failed"
