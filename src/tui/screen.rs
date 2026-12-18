@@ -3333,6 +3333,7 @@ mod tests {
                     workers_effort: "high".into(),
                     workers_follow: true,
                     reachable: vec!["openai".into()],
+                    openai_auth: Some("OpenAI API key".into()),
                     has_workers: true,
                     ..Default::default()
                 },

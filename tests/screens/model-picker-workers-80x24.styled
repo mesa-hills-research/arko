@@ -118,13 +118,13 @@ style 15 2 3 fg=#303030 bg=#101010
 style 15 3 77 fg=#dedede bg=#101010
 style 15 77 78 fg=#303030 bg=#101010
 style 15 78 80 fg=#dedede bg=#131313
-text 16 "  │ Google Gemini, billed per token  needs GEMINI_API_KEY                    │"
+text 16 "  │ OpenAI, on your ChatGPT plan  needs a ChatGPT login                      │"
 style 16 0 2 fg=#dedede bg=#131313
 style 16 2 3 fg=#303030 bg=#101010
 style 16 3 4 fg=#dedede bg=#101010
-style 16 4 35 fg=#9d9d9d bg=#101010 bold
-style 16 35 57 fg=#9d9d9d bg=#101010
-style 16 57 77 fg=#dedede bg=#101010
+style 16 4 32 fg=#9d9d9d bg=#101010 bold
+style 16 32 55 fg=#9d9d9d bg=#101010
+style 16 55 77 fg=#dedede bg=#101010
 style 16 77 78 fg=#303030 bg=#101010
 style 16 78 80 fg=#dedede bg=#131313
 text 17 "  │                                                                          │"

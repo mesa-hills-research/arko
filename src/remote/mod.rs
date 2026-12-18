@@ -559,8 +559,9 @@ pub struct Models {
     /// The banner's rows for the main agent's model and the workers.
     pub banner_model: String,
     pub banner_workers: String,
-    /// The providers the session's client reaches (`anthropic`, `openai`,
-    /// `gemini`, `openrouter`), whose models `/model` offers.
+    /// The routes the session can use. `chatgpt` means the ChatGPT login
+    /// and `openai` means the API key. The others are `anthropic`, `gemini`,
+    /// and `openrouter`.
     pub reachable: Vec<String>,
     /// The app runs `agy:` models, since it set
     /// [`Options::antigravity_helper`](crate::Options::antigravity_helper).
@@ -569,8 +570,8 @@ pub struct Models {
     /// run them.
     #[serde(skip)]
     pub antigravity: bool,
-    /// How the session reaches OpenAI models (`ChatGPT login`, `OpenAI API
-    /// key`), when it can.
+    /// The session's default for plain OpenAI names (`ChatGPT login` or
+    /// `OpenAI API key`).
     pub openai_auth: Option<String>,
     /// The session has workers (not `--workers 0`).
     pub has_workers: bool,

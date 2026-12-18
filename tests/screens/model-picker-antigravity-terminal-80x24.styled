@@ -3,9 +3,9 @@ cursor 0 0 hidden
 text 0 "  ┌ Main agent's model ──────────────────────────────────────────────────────┐"
 style 0 3 23 bold
 text 1 "  │                                                                          │"
-text 2 "  │ OpenAI, on your ChatGPT plan  needs a ChatGPT login or OPENAI_API_KEY    │"
-style 2 4 32 bold dim
-style 2 32 73 dim
+text 2 "  │ OpenAI, with your API key  needs a ChatGPT login or OPENAI_API_KEY       │"
+style 2 4 29 bold dim
+style 2 29 70 dim
 text 3 "  │                                                                          │"
 text 4 "  │ Google Gemini, billed per token  needs GEMINI_API_KEY                    │"
 style 4 4 35 bold dim

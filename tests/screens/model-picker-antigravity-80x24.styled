@@ -12,13 +12,13 @@ style 1 2 3 fg=#303030 bg=#101010
 style 1 3 77 fg=#dedede bg=#101010
 style 1 77 78 fg=#303030 bg=#101010
 style 1 78 80 fg=#dedede bg=#131313
-text 2 "  │ OpenAI, on your ChatGPT plan  needs a ChatGPT login or OPENAI_API_KEY    │"
+text 2 "  │ OpenAI, with your API key  needs a ChatGPT login or OPENAI_API_KEY       │"
 style 2 0 2 fg=#dedede bg=#131313
 style 2 2 3 fg=#303030 bg=#101010
 style 2 3 4 fg=#dedede bg=#101010
-style 2 4 32 fg=#9d9d9d bg=#101010 bold
-style 2 32 73 fg=#9d9d9d bg=#101010
-style 2 73 77 fg=#dedede bg=#101010
+style 2 4 29 fg=#9d9d9d bg=#101010 bold
+style 2 29 70 fg=#9d9d9d bg=#101010
+style 2 70 77 fg=#dedede bg=#101010
 style 2 77 78 fg=#303030 bg=#101010
 style 2 78 80 fg=#dedede bg=#131313
 text 3 "  │                                                                          │"

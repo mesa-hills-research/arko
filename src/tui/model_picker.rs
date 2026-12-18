@@ -1242,8 +1242,8 @@ mod tests {
             main_effort: "high".into(),
             workers: "gpt-6-luna".into(),
             workers_effort: "high".into(),
-            reachable: vec!["openai".into(), "openrouter".into()],
-            openai_auth: Some("ChatGPT".into()),
+            reachable: vec!["chatgpt".into(), "openrouter".into()],
+            openai_auth: Some("ChatGPT login".into()),
             recent: recent.iter().map(|name| name.to_string()).collect(),
             ..Models::default()
         }

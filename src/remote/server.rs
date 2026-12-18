@@ -2383,8 +2383,8 @@ mod tests {
                 compacts: false,
             }],
             models: crate::remote::Models {
-                reachable: vec!["anthropic".into(), "openai".into()],
-                openai_auth: Some("ChatGPT".into()),
+                reachable: vec!["anthropic".into(), "chatgpt".into()],
+                openai_auth: Some("ChatGPT login".into()),
                 ..crate::remote::Models::default()
             },
             ..Reading::default()

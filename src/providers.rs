@@ -678,6 +678,13 @@ impl OpenAiAuth {
         }
     }
 
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::ChatGpt => "chatgpt",
+            Self::ApiKey => "openai",
+        }
+    }
+
     /// The model client's route for this way.
     pub fn route(self) -> OpenAIRoute {
         match self {
@@ -1197,23 +1204,70 @@ pub fn explain_error(message: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// The models `/model` offers, by the way they are reached, meaning Claude Code,
-/// the Anthropic API, OpenAI, Gemini, and OpenRouter, the ways that can be
-/// used first. `needs` says what a model (a way's first) needs that isn't
-/// there, and `openai_auth` how OpenAI models are reached. `current` (the
-/// agents' models now) are listed in their group when the list leaves
-/// them out. OpenRouter serves any model, so its group lists the ones
-/// picked (`recent`, up to [`crate::openrouter::RECENT`], newest first), and
-/// one to start with while there are none.
+/// Returns one OpenAI group. The default takes plain names unless the
+/// current model used the prefix, so the picker can mark it as selected.
+fn openai_group(
+    way: OpenAiAuth,
+    default: Option<OpenAiAuth>,
+    current: &[&str],
+    needs: &impl Fn(&str) -> Option<String>,
+) -> ModelGroup {
+    let name = match way {
+        OpenAiAuth::ChatGpt => "OpenAI, on your ChatGPT plan",
+        OpenAiAuth::ApiKey => "OpenAI, with your API key",
+    };
+    let plain = default.unwrap_or(OpenAiAuth::ChatGpt) == way;
+    let models = [
+        ("gpt-6.2-sol", "sol", "chatgpt:sol", "openai:sol"),
+        ("gpt-6.3-astra", "astra", "chatgpt:astra", "openai:astra"),
+        ("gpt-6.1-terra", "terra", "chatgpt:terra", "openai:terra"),
+        ("gpt-6-luna", "luna", "chatgpt:luna", "openai:luna"),
+    ]
+    .into_iter()
+    .map(|(id, alias, login, key)| {
+        let full = format!("{}{id}", way.prefix());
+        if plain && (!current.contains(&full.as_str()) || current.contains(&id)) {
+            (id.to_string(), alias)
+        } else {
+            (
+                full,
+                match way {
+                    OpenAiAuth::ChatGpt => login,
+                    OpenAiAuth::ApiKey => key,
+                },
+            )
+        }
+    })
+    .collect();
+    let sample = if default == Some(way) {
+        "gpt-6.2-sol"
+    } else {
+        match way {
+            OpenAiAuth::ChatGpt => "chatgpt:gpt-6.2-sol",
+            OpenAiAuth::ApiKey => "openai:gpt-6.2-sol",
+        }
+    };
+    ModelGroup {
+        name: name.to_string(),
+        needs: needs(sample),
+        models,
+    }
+}
+
+/// Returns the models `/model` offers with usable groups first. `needs`
+/// checks a sample from each group. `openai_auth` is the default for plain
+/// names. Each group includes any `current` models that belong to it.
+/// OpenRouter lists recent picks, newest first, or one model to start with.
 pub fn model_menu(
     needs: impl Fn(&str) -> Option<String>,
     openai_auth: Option<OpenAiAuth>,
     current: &[&str],
     recent: &[String],
 ) -> Vec<ModelGroup> {
-    let openai = match openai_auth {
-        Some(OpenAiAuth::ApiKey) => "OpenAI, with your API key",
-        _ => "OpenAI, on your ChatGPT plan",
+    let default = openai_auth.unwrap_or(OpenAiAuth::ChatGpt);
+    let other = match default {
+        OpenAiAuth::ChatGpt => OpenAiAuth::ApiKey,
+        OpenAiAuth::ApiKey => OpenAiAuth::ChatGpt,
     };
     // A group's name, a model that tells whether it is usable, and its models
     // with their aliases.
@@ -1222,7 +1276,7 @@ pub fn model_menu(
         &'static str,
         &'static [(&'static str, &'static str)],
     );
-    let groups: [Group; 6] = [
+    let groups: [Group; 5] = [
         (
             "Claude Code, on your Claude plan".to_string(),
             "cc:claude-opus-5-5",
@@ -1243,16 +1297,6 @@ pub fn model_menu(
                 ("claude-sonnet-5-5", "sonnet"),
                 ("claude-haiku-5-5", "haiku"),
                 ("claude-mythos-5-2", "mythos"),
-            ],
-        ),
-        (
-            openai.to_string(),
-            "gpt-6.2-sol",
-            &[
-                ("gpt-6.2-sol", "sol"),
-                ("gpt-6.3-astra", "astra"),
-                ("gpt-6.1-terra", "terra"),
-                ("gpt-6-luna", "luna"),
             ],
         ),
         (
@@ -1292,9 +1336,11 @@ pub fn model_menu(
                 .collect(),
         })
         .collect();
+    menu.insert(2, openai_group(default, openai_auth, current, &needs));
+    menu.insert(3, openai_group(other, openai_auth, current, &needs));
     // OpenRouter's models are the ones picked.
     if !recent.is_empty() {
-        menu[4].models = recent
+        menu[5].models = recent
             .iter()
             .take(crate::openrouter::RECENT)
             .map(|name| (name.clone(), ""))
@@ -1314,10 +1360,11 @@ pub fn model_menu(
         let group = match model.provider {
             Provider::ClaudeCode => 0,
             Provider::Anthropic => 1,
+            Provider::OpenAI if way_of(&model, openai_auth) == Some(other) => 3,
             Provider::OpenAI => 2,
-            Provider::Google => 3,
-            Provider::OpenRouter => 4,
-            Provider::Antigravity => 5,
+            Provider::Google => 4,
+            Provider::OpenRouter => 5,
+            Provider::Antigravity => 6,
         };
         menu[group].models.push((name.to_string(), ""));
     }

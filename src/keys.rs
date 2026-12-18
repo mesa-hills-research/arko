@@ -368,15 +368,21 @@ impl Keys {
     /// The providers the session reaches, as `remote::Models::reachable`
     /// names them.
     pub fn reachable(&self) -> Vec<String> {
+        let provider = |provider| {
+            self.reaches(&provider)
+                .then(|| providers::provider_key(&provider))
+        };
+        let openai = |way| self.reaches_openai(way).then(|| way.key());
         [
-            Provider::Anthropic,
-            Provider::OpenAI,
-            Provider::Google,
-            Provider::OpenRouter,
+            provider(Provider::Anthropic),
+            openai(OpenAiAuth::ChatGpt),
+            openai(OpenAiAuth::ApiKey),
+            provider(Provider::Google),
+            provider(Provider::OpenRouter),
         ]
-        .iter()
-        .filter(|provider| self.reaches(provider))
-        .map(|provider| providers::provider_key(provider).to_string())
+        .into_iter()
+        .flatten()
+        .map(str::to_string)
         .collect()
     }
 

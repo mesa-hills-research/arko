@@ -31,9 +31,9 @@ text 14 "  │ Anthropic API, billed per token  needs ANTHROPIC_API_KEY         
 style 14 4 35 bold dim
 style 14 35 60 dim
 text 15 "  │                                                                          │"
-text 16 "  │ Google Gemini, billed per token  needs GEMINI_API_KEY                    │"
-style 16 4 35 bold dim
-style 16 35 57 dim
+text 16 "  │ OpenAI, on your ChatGPT plan  needs a ChatGPT login                      │"
+style 16 4 32 bold dim
+style 16 32 55 dim
 text 17 "  │                                                                          │"
 text 18 "  └───────────────────────────────── ↑ ↓  choose   Enter  next   Esc  close ─┘"
 style 18 36 41 reverse

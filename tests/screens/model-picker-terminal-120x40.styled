@@ -14,65 +14,67 @@ style 3 116 118 dim
 text 4 "  │ Workspace  /home/ada/proj                                                                                        │"
 style 4 2 15 dim
 style 4 116 118 dim
-text 5 "  │ Session    20261110-101010-abcd                                                                                  │"
-style 5 2 15 dim
+text 5 "  │ Session ┌ Main agent's model ─────────────────────────────────────────────────────────────────────────┐          │"
+style 5 2 12 dim
+style 5 13 33 bold
 style 5 116 118 dim
-text 6 "  │ Project ┌ Main agent's model ─────────────────────────────────────────────────────────────────────────┐          │"
+text 6 "  │ Project │                                                                                             │          │"
 style 6 2 12 dim
-style 6 13 33 bold
 style 6 116 118 dim
-text 7 "  │ Tools   │                                                                                             │          │"
+text 7 "  │ Tools   │ OpenAI, with your API key                                                                   │          │"
 style 7 2 12 dim
+style 7 14 39 bold dim
 style 7 116 118 dim
-text 8 "  └─────────│ OpenAI, with your API key                                                                   │──────────┘"
+text 8 "  └─────────│   gpt-6.2-sol    sol    API, $2/$10                                                         │──────────┘"
 style 8 2 12 dim
-style 8 14 39 bold dim
+style 8 31 56 dim
 style 8 107 118 dim
-text 9 "            │   gpt-6.2-sol    sol    API, $2/$10                                                         │"
+text 9 "            │   gpt-6.3-astra  astra  API, $8/$40                                                         │"
 style 9 31 56 dim
-text 10 "▎ Add a READ│   gpt-6.3-astra  astra  API, $8/$40                                                         │"
+text 10 "▎ Add a READ│   gpt-6.1-terra  terra  API, $1/$5                                                          │"
 style 10 0 2 fg=cyan
 style 10 31 56 dim
-text 11 "            │   gpt-6.1-terra  terra  API, $1/$5                                                          │"
+text 11 "            │ ▸ gpt-6-luna     luna   API, $0.10/$0.50  now, high effort                                  │"
+style 11 14 16 fg=cyan
+style 11 16 31 fg=cyan bold
 style 11 31 56 dim
-text 12 "  Done. The │ ▸ gpt-6-luna     luna   API, $0.10/$0.50  now, high effort                                  │"
-style 12 14 16 fg=cyan
-style 12 16 31 fg=cyan bold
-style 12 31 56 dim
-style 12 56 72 fg=cyan
-text 13 "            │                                                                                             │"
-text 14 "            │ Claude Code, on your Claude plan  needs Claude Code signed in                               │"
-style 14 14 46 bold dim
-style 14 46 75 dim
-text 15 "            │                                                                                             │"
-text 16 "            │ Anthropic API, billed per token  needs ANTHROPIC_API_KEY                                    │"
-style 16 14 45 bold dim
-style 16 45 70 dim
-text 17 "            │                                                                                             │"
-text 18 "            │ Google Gemini, billed per token  needs GEMINI_API_KEY                                       │"
-style 18 14 45 bold dim
-style 18 45 67 dim
-text 19 "            │                                                                                             │"
-text 20 "            │ OpenRouter, billed per token  needs OPENROUTER_API_KEY                                      │"
-style 20 14 42 bold dim
-style 20 42 68 dim
-text 21 "            │                                                                                             │"
-text 22 "            │ Antigravity, on your Google AI plan  needs Antigravity installed                            │"
-style 22 14 49 bold dim
-style 22 49 78 dim
-text 23 "            │                                                                                             │"
-text 24 "            │ Another model                                                                               │"
-style 24 14 27 bold dim
-text 25 "            │ Type a model ID or alias…                                                                   │"
-text 26 "            │                                                                                             │"
-text 27 "            └──────────────────────────────────────────────────── ↑ ↓  choose   Enter  next   Esc  close ─┘"
-style 27 65 70 reverse
-style 27 70 77 dim
-style 27 79 86 reverse
-style 27 86 91 dim
-style 27 93 98 reverse
-style 27 98 104 dim
-text 28 ""
+style 11 56 72 fg=cyan
+text 12 "  Done. The │                                                                                             │"
+text 13 "            │ Claude Code, on your Claude plan  needs Claude Code signed in                               │"
+style 13 14 46 bold dim
+style 13 46 75 dim
+text 14 "            │                                                                                             │"
+text 15 "            │ Anthropic API, billed per token  needs ANTHROPIC_API_KEY                                    │"
+style 15 14 45 bold dim
+style 15 45 70 dim
+text 16 "            │                                                                                             │"
+text 17 "            │ OpenAI, on your ChatGPT plan  needs a ChatGPT login                                         │"
+style 17 14 42 bold dim
+style 17 42 65 dim
+text 18 "            │                                                                                             │"
+text 19 "            │ Google Gemini, billed per token  needs GEMINI_API_KEY                                       │"
+style 19 14 45 bold dim
+style 19 45 67 dim
+text 20 "            │                                                                                             │"
+text 21 "            │ OpenRouter, billed per token  needs OPENROUTER_API_KEY                                      │"
+style 21 14 42 bold dim
+style 21 42 68 dim
+text 22 "            │                                                                                             │"
+text 23 "            │ Antigravity, on your Google AI plan  needs Antigravity installed                            │"
+style 23 14 49 bold dim
+style 23 49 78 dim
+text 24 "            │                                                                                             │"
+text 25 "            │ Another model                                                                               │"
+style 25 14 27 bold dim
+text 26 "            │ Type a model ID or alias…                                                                   │"
+text 27 "            │                                                                                             │"
+text 28 "            └──────────────────────────────────────────────────── ↑ ↓  choose   Enter  next   Esc  close ─┘"
+style 28 65 70 reverse
+style 28 70 77 dim
+style 28 79 86 reverse
+style 28 86 91 dim
+style 28 93 98 reverse
+style 28 98 104 dim
 text 29 ""
 text 30 ""
 text 31 ""

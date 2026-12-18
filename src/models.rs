@@ -7,7 +7,7 @@ use crate::providers;
 pub use crate::providers::ModelGroup;
 use crate::remote::Models;
 
-/// How the session of `models` reaches OpenAI models.
+/// Returns the session default for plain OpenAI names.
 pub(crate) fn openai_auth(models: &Models) -> Option<providers::OpenAiAuth> {
     match models.openai_auth.as_deref() {
         Some("OpenAI API key") => Some(providers::OpenAiAuth::ApiKey),
@@ -92,6 +92,11 @@ pub fn needs(models: &Models, name: &str) -> Option<String> {
         arko_ai::Provider::ClaudeCode | arko_ai::Provider::Antigravity => {
             providers::missing_credential(name, None)
         }
+        arko_ai::Provider::OpenAI => {
+            let way = providers::way_of(&model, openai_auth(models));
+            (!way.is_some_and(|way| models.reachable.iter().any(|key| key == way.key())))
+                .then(|| providers::openai_credential(way).to_string())
+        }
         provider
             if models
                 .reachable
@@ -110,6 +115,8 @@ pub fn needs(models: &Models, name: &str) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewSessionModels {
     pub groups: Vec<ModelGroup>,
+    /// The default for OpenAI models named without a prefix.
+    pub openai_auth: Option<crate::OpenAiAuth>,
     /// The main agent's model a new session takes by default (the last
     /// session's, else one the credentials allow), or `None` without any
     /// credential.
@@ -158,6 +165,7 @@ fn models_for_new_session(root: &std::path::Path, antigravity: bool) -> NewSessi
     );
     NewSessionModels {
         groups: in_app(groups, antigravity),
+        openai_auth: auth,
         main: default.as_ref().map(|default| default.main.clone()),
         worker: default.as_ref().and_then(|default| default.worker.clone()),
         note: default.and_then(|default| default.reason),
@@ -356,6 +364,7 @@ mod tests {
         let cant = Some(crate::antigravity::UNSUPPORTED_HOST);
         let models = Models {
             reachable: vec!["openai".into()],
+            openai_auth: Some("OpenAI API key".into()),
             ..Models::default()
         };
         assert!(!has_group(&menu(&models, |name| needs(&models, name))));
@@ -372,6 +381,47 @@ mod tests {
         let before = |antigravity| for_new_session(root.path(), Some(root.path()), antigravity);
         assert!(!has_group(&before(false).groups));
         assert!(has_group(&before(true).groups));
+    }
+
+    #[test]
+    fn openai_groups_offer_each_route_with_its_own_price_and_credential() {
+        use providers::OpenAiAuth::{ApiKey, ChatGpt};
+        for (default, other) in [(ChatGpt, ApiKey), (ApiKey, ChatGpt)] {
+            let mut models = Models {
+                openai_auth: Some(default.describe().into()),
+                reachable: vec![default.key().into(), other.key().into()],
+                main: format!("{}gpt-6-luna", default.prefix()),
+                workers: format!("{}gpt-5.6-terra", other.prefix()),
+                ..Models::default()
+            };
+            let groups = menu(&models, |name| needs(&models, name));
+            let openai: Vec<_> = groups
+                .iter()
+                .filter(|g| g.name.starts_with("OpenAI,"))
+                .collect();
+            assert_eq!(openai.len(), 2);
+            assert!(openai.iter().all(|group| group.needs.is_none()));
+            assert_eq!(openai[0].models[0].1, "sol");
+            assert_eq!(openai[1].models[0].1, format!("{}sol", other.prefix()));
+            assert!(openai[0].models.iter().any(|(id, _)| id == &models.main));
+            assert_eq!(openai[0].models.len(), 4);
+            assert!(openai[1].models.iter().any(|(id, _)| id == &models.workers));
+            assert!(
+                billing(&models, "openai:sol")
+                    .unwrap()
+                    .starts_with("API, $")
+            );
+            assert_eq!(billing(&models, "chatgpt:sol"), None);
+            assert_eq!(billing(&models, "sol").is_some(), default == ApiKey);
+            models.reachable.remove(0);
+            assert_eq!(
+                needs(&models, "sol").as_deref(),
+                Some(providers::openai_credential(Some(default)))
+            );
+            let offered = names(&models, |name| needs(&models, name));
+            assert!(!offered.contains(&"sol".to_string()));
+            assert!(offered.contains(&format!("{}sol", other.prefix())));
+        }
     }
 
     /// A new session's models come grouped, before any session opens.
