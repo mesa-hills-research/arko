@@ -2347,6 +2347,46 @@ async function pixelCases(cdp, agent) {
   }
   const follows = (shot) => shot.choice === 'follow' && shot.following;
   const blankOf = (shot) => shot.bottom - shot.end;
+  for (const [ratio, width] of [[1, 1000], [2, 390]]) {
+    await play(ratio, 'Working stays mounted while reads join the last row', async (run) => {
+      await run.metrics(width, 520);
+      await run.fill(8);
+      await run.feed({ do: 'user', text: 'Read the files in src.' });
+      const read = (file) => run.feed({ do: 'call', tool: 'read_file', parameters: { path: `src/${file}.rs` } });
+      const finish = ({ call }) => run.feed({ do: 'result', call, tool: 'read_file', output: '1 | fn main() {}' });
+      await finish(await read('main'));
+      await run.settle(null);
+      const started = await run.evaluate(`(() => {
+        const row = document.querySelector('#rows > .working');
+        if (!row) return false;
+        const { top, left, height } = row.getBoundingClientRect();
+        const observer = new MutationObserver(records => {
+          for (const record of records) {
+            if ([...record.removedNodes].some(node => node.contains(row))) window.workingError = 'Working was detached';
+          }
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        function check() {
+          const rect = row.getBoundingClientRect();
+          if (!row.isConnected || row !== document.querySelector('#rows > .working')) window.workingError = 'Working was replaced';
+          else if (rect.top !== top || rect.left !== left || rect.height !== height) window.workingError = 'Working moved';
+          else if (row.textContent !== 'Working…') window.workingError = 'Working changed to ' + row.textContent;
+          requestAnimationFrame(check);
+        }
+        check();
+        return true;
+      })()`);
+      if (!started) return 'Working missing after the first read';
+      for (const file of ['lib', 'helper']) {
+        const call = await read(file);
+        await run.settle(null);
+        await finish(call);
+        await run.settle(null);
+      }
+      if (!await run.evaluate(`document.querySelector('#rows > .quiet:nth-last-child(2)')?.textContent.includes('Read 3 files in src')`)) return 'the reads did not merge';
+      return run.evaluate('window.workingError || null');
+    }, 'quiet');
+  }
   for (const view of ['quiet', 'full']) {
     for (const [when, working] of [['same frame', false], ['next frame', false], ['same frame', true], ['next frame', true]]) {
       await play(1, `a capped fold counts new lines delivered in the ${when} (${view}${working ? ', while working' : ''})`, async (run) => {

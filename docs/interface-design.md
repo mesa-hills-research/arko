@@ -180,10 +180,10 @@ Centre the 2 px rail under the marker.
 
 Exactly one line is live. Spin the indicator in the marker column.
 
-- Show "Working…" while waiting for the model or while a hidden call waits to join the preceding
-  row.
+- Show "Working…" while waiting for the model. Keep it in place when a call joins the preceding
+  row or waits to join it.
 - During thinking, use the thought itself as the live line. Its text grows in place.
-- While a call runs, show its running state and timer on its row. Omit the Working line unless
+- When a running call starts a row, show its timer there. Omit the Working line unless
   other rows follow the call.
 
 ### Spacing between rows

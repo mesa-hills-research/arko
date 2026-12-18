@@ -1661,10 +1661,13 @@ impl State {
         };
         let at = geometry.at(&line);
         let row = line.closest("[data-row]").ok().flatten();
-        let door = row.as_ref().filter(|_| line.class_list().contains("door")).and_then(|row| {
-            let doors = row.get_elements_by_class_name("door");
-            (0..doors.length()).find(|at| doors.item(*at).as_ref() == Some(&line))
-        });
+        let door = row
+            .as_ref()
+            .filter(|_| line.class_list().contains("door"))
+            .and_then(|row| {
+                let doors = row.get_elements_by_class_name("door");
+                (0..doors.length()).find(|at| doors.item(*at).as_ref() == Some(&line))
+            });
         let key = row.as_ref().and_then(|row| row.get_attribute("data-row"));
         let fold = match door.is_some() || line.class_list().contains("door") {
             true => None,

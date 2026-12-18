@@ -1564,23 +1564,11 @@ impl Transcript {
             .map(|act| format!("{}…", quiet::doing(act)))
     }
 
-    /// Whether rows came after the block among `blocks` that holds the
-    /// entry `at` (a call that runs), besides the agent's own work (its
-    /// other calls side by side with it and their results). A note waiting
-    /// at the end is such a row, as it is for the call's Quiet row
-    /// ([`quiet::Step::Aside`]), so the live line stands below it from the
-    /// start and the note keeps its row as the call ends. True where no
-    /// block holds it, as for a long call that waits to join the Quiet row
-    /// before it ([`quiet::STAND`]), so the line stands at the end.
-    fn came_after(&self, blocks: &[Block], at: usize) -> bool {
-        let Some(holder) = blocks.iter().rposition(|block| match &block.shown {
-            Shown::Entry(index) => *index == at,
-            Shown::Quiet(row) => row.members.contains(&at),
-            _ => false,
-        }) else {
-            return true;
-        };
-        blocks[holder + 1..].iter().any(|block| match &block.shown {
+    /// Returns whether anything besides other calls and their results
+    /// follows the running call. A queued note keeps its row because
+    /// the live line stays below it when the call ends.
+    fn came_after(&self, following: &[Block]) -> bool {
+        following.iter().any(|block| match &block.shown {
             Shown::Entry(index) => {
                 !matches!(self.entries[*index].item.kind, Kind::Call | Kind::Result)
             }
@@ -1599,32 +1587,21 @@ impl Transcript {
         })
     }
 
-    /// The entry of the latest call of `agent` that runs and that a block
-    /// among `blocks` shows, else of the latest that runs, which shows
-    /// nowhere yet ([`quiet::STAND`]). A row of the agent's that runs at the
-    /// end is the live line, also while a call beside it waits.
-    fn running_shown(&self, agent: &str, blocks: &[Block]) -> Option<usize> {
-        let shown: HashSet<usize> = blocks
-            .iter()
-            .flat_map(|block| match &block.shown {
-                Shown::Entry(index) => vec![*index],
-                Shown::Quiet(row) => row.members.clone(),
-                _ => Vec::new(),
-            })
-            .collect();
-        let running = |entry: &Entry| {
-            let item = &entry.item;
-            item.agent == agent
+    /// Returns the block and entry of the latest running call with a row
+    /// of its own. Only the first call in a Quiet row can replace Working.
+    fn running_shown(&self, agent: &str, blocks: &[Block]) -> Option<(usize, usize)> {
+        blocks.iter().enumerate().rev().find_map(|(at, block)| {
+            let entry = match &block.shown {
+                Shown::Entry(index) => *index,
+                Shown::Quiet(row) => *row.members.first()?,
+                _ => return None,
+            };
+            let item = &self.entries[entry].item;
+            (item.agent == agent
                 && item.kind == Kind::Call
-                && item.status == Some(CallStatus::Running)
-        };
-        self.entries
-            .iter()
-            .enumerate()
-            .rev()
-            .find(|(at, entry)| running(entry) && shown.contains(at))
-            .map(|(at, _)| at)
-            .or_else(|| self.running(agent))
+                && item.status == Some(CallStatus::Running))
+            .then_some((at, entry))
+        })
     }
 
     /// The agent of `filter`'s view and when its turn began (Unix
@@ -1830,22 +1807,22 @@ impl Transcript {
         }
         // Rows that came after the agent's call that runs (a lead's message,
         // a notice, a note waiting) leave its row above the end, so the live
-        // line at the end says what it does. A call that waits to join the
-        // row before it shows nowhere yet, so the line says only that the
-        // agent works, as it did before the call came.
+        // line at the end says what it does. Calls that join a row or wait
+        // to join it leave Working alone.
         if !self.motion.working
             && let Some((agent, since)) = self.under_way(filter)
             && self.busy(agent, since) == Busy::Tool
-            && let Some(at) = self.running_shown(agent, &blocks)
-            && self.came_after(&blocks, at)
         {
-            let waits = self.entries[at].item.act.as_ref().is_some_and(quiet::long)
-                && !self.entries[at].item.stood;
-            self.motion = Motion {
-                working: true,
-                label: self.doing(agent).filter(|_| !waits),
-                ..Motion::default()
-            };
+            let shown = self.running_shown(agent, &blocks);
+            if shown.is_none_or(|(at, _)| self.came_after(&blocks[at + 1..])) {
+                self.motion = Motion {
+                    working: true,
+                    label: shown
+                        .and_then(|(_, entry)| self.entries[entry].item.act.as_ref())
+                        .map(|act| format!("{}…", quiet::doing(act))),
+                    ..Motion::default()
+                };
+            }
         }
         if self.motion.working {
             // At the end, below the notes the agent hasn't read, so a note
@@ -9192,6 +9169,34 @@ mod tests {
 
         fn result(&mut self, call: uuid::Uuid, tool: &str, output: &str) {
             self.event(output, call_result(call, tool, output));
+        }
+    }
+
+    #[test]
+    fn working_keeps_its_line_as_reads_join_the_last_row() {
+        let feed = crate::remote::Feed::new(MAIN_AGENT);
+        feed.user(
+            "Read the files",
+            crate::remote::Source::Terminal,
+            Delivery::Turn,
+        );
+        feed.turn_started();
+        let mut frames = Frames::new(feed);
+        for file in ["main", "lib", "helper"] {
+            let read = frames.call(
+                "read_file",
+                serde_json::json!({"path": format!("src/{file}.rs")}),
+            );
+            frames.result(read, "read_file", "1 | fn main() {}");
+        }
+        let last = &frames.drawn.last().unwrap().1;
+        assert!(
+            last.iter().any(|line| line.contains("Read 3 files in src")),
+            "{last:?}"
+        );
+        let at = last.iter().position(|line| is_working(line)).unwrap();
+        for (step, lines) in &frames.drawn[1..] {
+            assert!(is_working(&lines[at]), "{step} {lines:?}");
         }
     }
 
