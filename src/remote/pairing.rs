@@ -18,11 +18,13 @@
 //! starts again each device opens a new link and is let in again.
 
 use std::collections::VecDeque;
+#[cfg(any(test, feature = "remote"))]
 use std::net::IpAddr;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+#[cfg(any(test, feature = "remote"))]
 use subtle::ConstantTimeEq;
 use tokio::sync::watch;
 
@@ -80,6 +82,7 @@ impl PageSession {
 
     /// The cookie's age limit from `now`, meaning the lifetime, or less near
     /// the cap.
+    #[cfg(any(test, feature = "remote"))]
     fn max_age(&self, now: u64) -> u64 {
         let left = SESSION_CAP
             .as_secs()
@@ -89,6 +92,7 @@ impl PageSession {
 }
 
 /// `text`'s SHA-256, in hex.
+#[cfg(any(test, feature = "remote"))]
 pub(crate) fn digest(text: &str) -> String {
     use sha2::Digest;
     sha2::Sha256::digest(text.as_bytes())
@@ -106,6 +110,7 @@ pub(crate) fn now_secs() -> u64 {
 
 /// Whether the two texts are equal, in a time that doesn't depend on where
 /// they differ.
+#[cfg(any(test, feature = "remote"))]
 pub(crate) fn same(a: &str, b: &str) -> bool {
     a.as_bytes().ct_eq(b.as_bytes()).into()
 }
@@ -150,6 +155,7 @@ impl Asking {
 }
 
 /// Where a cookie stands.
+#[cfg(any(test, feature = "remote"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Standing {
     /// Let in.
@@ -168,6 +174,7 @@ struct State {
     /// The devices waiting, oldest first.
     asked: Vec<Asking>,
     /// The last request's number.
+    #[cfg(any(test, feature = "remote"))]
     last: u64,
     /// The sessions let in, oldest first.
     sessions: VecDeque<PageSession>,
@@ -176,6 +183,7 @@ struct State {
 impl State {
     /// Forgets the waits that ran out at `now`, and the sessions ended at
     /// `secs`.
+    #[cfg(any(test, feature = "remote"))]
     fn prune(&mut self, now: Instant, secs: u64) {
         self.asked.retain(|asking| !asking.expired(now));
         self.sessions.retain(|session| session.alive(secs));
@@ -329,6 +337,7 @@ impl Pairing {
     /// the device whose cookie's hash is `hash` wait for the user. `agent` is
     /// its User-Agent header and `ip` its address. `None` when the code
     /// isn't the link's, which works only once.
+    #[cfg(any(test, feature = "remote"))]
     pub(crate) fn admit(
         &self,
         code: &str,
@@ -422,10 +431,12 @@ impl Pairing {
 
     /// Where the cookie whose hash is `hash` stands at `now`. Ended
     /// sessions are forgotten.
+    #[cfg(any(test, feature = "remote"))]
     pub(crate) fn standing(&self, hash: &str, now: u64) -> Standing {
         self.standing_at(hash, now, Instant::now())
     }
 
+    #[cfg(any(test, feature = "remote"))]
     fn standing_at(&self, hash: &str, now: u64, instant: Instant) -> Standing {
         let mut state = lock(&self.state);
         state.prune(instant, now);
@@ -444,6 +455,7 @@ impl Pairing {
 
     /// Whether the session with the cookie hash `hash` is let in at `now`.
     /// Ended sessions are forgotten.
+    #[cfg(any(test, feature = "remote"))]
     pub(crate) fn has(&self, hash: &str, now: u64) -> bool {
         let mut state = lock(&self.state);
         state.sessions.retain(|session| session.alive(now));
@@ -455,6 +467,7 @@ impl Pairing {
 
     /// Whether the session with the cookie hash `hash` is alive at `now`,
     /// forgetting none.
+    #[cfg(any(test, feature = "remote"))]
     pub(crate) fn is_alive(&self, hash: &str, now: u64) -> bool {
         lock(&self.state)
             .sessions
@@ -464,6 +477,7 @@ impl Pairing {
 
     /// Renews the session with the cookie hash `hash` at `now`, if it is
     /// alive, and returns the cookie's age limit.
+    #[cfg(any(test, feature = "remote"))]
     pub(crate) fn renew(&self, hash: &str, now: u64) -> Option<u64> {
         let mut state = lock(&self.state);
         state.sessions.retain(|session| session.alive(now));
@@ -516,6 +530,7 @@ impl Pairing {
 /// What a device's User-Agent header says it is, in words of Arko's own
 /// ("Safari on iPhone", "curl"), so no text a client chose reaches a screen
 /// but a program's plain name.
+#[cfg(any(test, feature = "remote"))]
 pub(crate) fn device_name(agent: &str) -> String {
     let has = |word: &str| agent.contains(word);
     let system = [
@@ -572,6 +587,7 @@ pub(crate) fn device_name(agent: &str) -> String {
 /// Returns the request's source address for display. Loopback requests
 /// appear as “this computer”, including requests from a local browser, SSH
 /// tunnel, or proxy.
+#[cfg(any(test, feature = "remote"))]
 fn place(ip: IpAddr) -> String {
     let ip = match ip {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
