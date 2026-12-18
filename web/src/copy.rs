@@ -101,7 +101,7 @@ pub fn CopyButton(label: &'static str, text: RwSignal<String>) -> impl IntoView 
             class="btn ghost small icon copy"
             class:copied=move || copied.get()
             aria-label=label
-            title="Copy"
+            data-tooltip="Copy"
             inner_html=ICONS
             on:click=move |_| {
                 if !copied.get_untracked() {
@@ -116,7 +116,7 @@ pub fn CopyButton(label: &'static str, text: RwSignal<String>) -> impl IntoView 
 /// it. [`listen_for_code_copies`] hears it.
 pub fn code_button() -> String {
     format!(
-        r#"<button type="button" class="btn ghost small icon copy code-copy" aria-label="Copy code" title="Copy">{ICONS}</button>"#
+        r#"<button type="button" class="btn ghost small icon copy code-copy" aria-label="Copy code" data-tooltip="Copy">{ICONS}</button>"#
     )
 }
 

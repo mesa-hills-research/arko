@@ -149,7 +149,7 @@ fn SentChip(file: FileData, image: Option<ImageData>) -> impl IntoView {
             {thumb}
             {move || {
                 let words = view! {
-                    <span class="chip-name" title=name.clone()>{shown_name.clone()}</span>
+                    <span class="chip-name" data-tooltip=name.clone()>{shown_name.clone()}</span>
                     <span class="chip-meta">
                         {if removed.get() { "Removed".to_string() } else { meta.clone() }}
                     </span>

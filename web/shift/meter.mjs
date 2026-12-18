@@ -2347,6 +2347,64 @@ async function pixelCases(cdp, agent) {
   }
   const follows = (shot) => shot.choice === 'follow' && shot.following;
   const blankOf = (shot) => shot.bottom - shot.end;
+  await play(1, 'tooltips follow the pointer and keyboard without covering a menu', async (run) => {
+    await run.metrics(390, 520);
+    await run.fill(2);
+    await run.press('Tab', 'Tab', 0, 9);
+    return run.evaluate(`(async () => {
+      const settings = document.querySelector('[aria-label="Settings"][aria-haspopup]');
+      const tip = () => document.querySelector('[role="tooltip"]');
+      const point = type => settings.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'mouse' }));
+      if (!settings || !document.querySelector('[aria-label="Attach"]')) return 'missing accessible name';
+      if (document.querySelector('[title], #rows > .row[data-tooltip]')) return 'native tooltip or message time';
+      // Run the scheduled callbacks without depending on the wall clock.
+      const later = window.setTimeout;
+      let pending = [];
+      window.setTimeout = fn => pending.push(fn);
+      const flush = () => pending.splice(0).forEach(fn => fn());
+      try {
+        point('pointerover');
+        if (tip()) return 'tooltip appeared immediately';
+        flush();
+        if (tip()?.textContent !== 'Settings') return 'no tooltip on hover';
+        const rect = tip().getBoundingClientRect();
+        if (rect.left < 4 || rect.right > innerWidth - 4 || rect.top < 4 || rect.bottom > innerHeight - 4) return 'tooltip off screen';
+        point('pointerout');
+        if (tip()) return 'tooltip stayed on pointer exit';
+        settings.focus();
+        flush();
+        if (tip()?.textContent !== 'Settings') return 'no keyboard tooltip';
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        if (tip()) return 'Escape left the tooltip open';
+        settings.click();
+        await new Promise(resolve => later(resolve, 0));
+        if (!document.querySelector('dialog[open]')) return 'Settings did not open';
+        point('pointerover');
+        flush();
+        if (tip()) return 'tooltip over an open dialog';
+      } finally { window.setTimeout = later; }
+      return null;
+    })()`);
+  });
+  for (const theme of ['light', 'dark']) {
+    await play(1, `selected rows have neutral fill and an inset edge in ${theme} mode`, async (run) => {
+      await run.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }, run.session);
+      await run.evaluate(`document.querySelector('[aria-label="Settings"][aria-haspopup]').click()`);
+      await run.settle(null);
+      await run.evaluate(`document.querySelector('button[aria-label="Theme"]').click()`);
+      await run.settle(null);
+      return run.evaluate(`(() => {
+        const neutral = getComputedStyle(document.querySelector('.views [aria-checked="true"]')).backgroundColor;
+        for (const selector of ['.option[aria-checked="true"]', '.select-list [aria-selected="true"]']) {
+          const row = document.querySelector(selector);
+          if (!row) return 'missing ' + selector;
+          const style = getComputedStyle(row);
+          if (style.backgroundColor !== neutral || !style.boxShadow.includes('inset')) return 'missing neutral selection on ' + selector;
+        }
+        return null;
+      })()`);
+    });
+  }
   for (const [ratio, width] of [[1, 1000], [2, 390]]) {
     await play(ratio, 'Working stays mounted while reads join the last row', async (run) => {
       await run.metrics(width, 520);

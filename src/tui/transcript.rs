@@ -8122,14 +8122,15 @@ mod tests {
             2,
             "one count a turn"
         );
-        // A call that runs shows it in its row there, so no line says it
-        // again, as one does while the count is closed.
+        // With the count open, a read joins the previous row and keeps
+        // Working in place. With it closed the line names the read.
         let mut running = read(9, "e.rs", 2);
         running.status = Some(CallStatus::Running);
         t.apply(Update::Item(running));
         t.working = Some(0);
         let shown = rows(&mut t, &messages, 40, 12);
-        assert!(!shown.iter().any(|row| is_working(row)), "{shown:?}");
+        assert!(shown.iter().any(|row| is_working(row)), "{shown:?}");
+        assert!(shown.iter().any(|row| row.contains("Read d.rs and e.rs")));
         t.open_focus(Some(false), &messages, &theme);
         let shown = rows(&mut t, &messages, 40, 12);
         assert!(
@@ -10726,8 +10727,8 @@ mod tests {
         assert_eq!(ends, 1, "{shown:?}");
     }
 
-    /// An open Quiet row draws again when an item it shows changes, such
-    /// as a read of the file it edits, which runs with it.
+    /// A read joins an open edit row. Working stays below both calls,
+    /// and the result updates the read in place.
     #[test]
     fn an_open_quiet_row_follows_its_items() {
         use crate::remote::{Act, ActKind};
@@ -10755,32 +10756,33 @@ mod tests {
             ActKind::Read,
             CallStatus::Running,
         )));
+        t.working = Some(0);
         let quiet = Filter::Main(View::Quiet);
         let theme = Theme::terminal();
-        rows(&mut t, &quiet, 50, 4);
+        rows(&mut t, &quiet, 50, 6);
         t.toggle(2, 0, &quiet, &theme);
-        let shown = rows(&mut t, &quiet, 50, 4);
+        let shown = rows(&mut t, &quiet, 50, 6);
         assert_eq!(
             shown[..3],
             [
-                // (The row's line says it runs.)
-                "▾ Read a.rs and made 1 edit …",
+                "▾ Read a.rs and made 1 edit",
                 "│ · edit a.rs · ✓",
                 "│ · read a.rs"
             ],
             "{shown:?}"
         );
+        let working = shown.iter().position(|row| is_working(row)).unwrap();
         let mut read = call(3, "read a.rs", ActKind::Read, CallStatus::Ok);
         read.outcome = Some("12 lines".into());
         t.apply(Update::Change(read));
-        let shown = rows(&mut t, &quiet, 50, 4);
+        let shown = rows(&mut t, &quiet, 50, 6);
+        assert!(is_working(&shown[working]), "{shown:?}");
         assert_eq!(
-            shown[..4],
+            shown[..3],
             [
                 "▾ Read a.rs and made 1 edit",
                 "│ · edit a.rs · ✓",
-                "│ · read a.rs · ✓ 12 lines",
-                ""
+                "│ · read a.rs · ✓ 12 lines"
             ],
             "{shown:?}"
         );

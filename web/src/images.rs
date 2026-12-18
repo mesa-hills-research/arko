@@ -50,7 +50,7 @@ fn Thumbnail(image: ImageData) -> impl IntoView {
         <button
             type="button"
             class="thumb"
-            title=caption.clone()
+            data-tooltip=caption.clone()
             aria-label=format!("Open image {caption}")
             disabled=move || gone.get()
             on:click=move |_| page.image.set(Some(image.clone()))
@@ -105,10 +105,10 @@ pub fn ImageViewer() -> impl IntoView {
                     <div class="viewer-head">
                         <span class="viewer-caption">{caption.clone()}</span>
                         <a class="btn ghost icon" href=image.url.clone() download=image.label.clone()
-                            aria-label="Download" title="Download">
+                            aria-label="Download" data-tooltip="Download">
                             <Download size=16 />
                         </a>
-                        <button type="button" class="btn ghost icon" aria-label="Close" title="Close" autofocus
+                        <button type="button" class="btn ghost icon" aria-label="Close" data-tooltip="Close" autofocus
                             on:click=move |_| page.image.set(None)>
                             <X size=16 />
                         </button>

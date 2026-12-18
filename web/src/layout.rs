@@ -662,14 +662,15 @@ pub fn live_line(
             && !item.pending
             && item.kind == Kind::Call
             && item.status == Some(CallStatus::Running)
-            && call_stands(rows, item.id) != Stands::Unshown
+            && matches!(call_stands(rows, item.id), Stands::Last | Stands::Above)
     });
     if tool && let Some(call) = shown_running.or_else(|| running(store, worker)) {
         let shown = match call_stands(rows, call.id) {
             Stands::Last => false,
             Stands::Above => true,
-            // Messages counts it. In Quiet it joined a row or waits to join it.
-            Stands::Unshown => working || view != View::Messages,
+            // Calls that join a row, wait to join it, or only count in
+            // Messages leave the live line below the group.
+            Stands::Joined | Stands::Unshown => true,
         };
         return (thinking, shown);
     }
@@ -684,21 +685,24 @@ enum Stands {
     Last,
     /// Rows came after it.
     Above,
-    /// The call has no row of its own.
+    /// The call joined a previous Quiet row.
+    Joined,
+    /// The call waits to join a row or only counts in Messages.
     Unshown,
 }
 
 fn call_stands(rows: &[Row], id: u64) -> Stands {
     let holds = |row: &Row| match row {
         Row::Item(item, Kind::Call) => *item == id,
-        // Only the call that started the row can replace Working. Calls
-        // that join it update the summary without taking another line.
-        Row::Quiet { id: first, .. } => *first == id,
+        Row::Quiet { row, .. } => row.calls.contains(&Row::Item(id, Kind::Call)),
         _ => false,
     };
     let Some(at) = rows.iter().rposition(holds) else {
         return Stands::Unshown;
     };
+    if matches!(rows[at], Row::Quiet { id: first, .. } if first != id) {
+        return Stands::Joined;
+    }
     // Parallel calls and results are part of the agent's work. A pending
     // note comes after that work. Place the Working row below the note
     // immediately so the note won't move when the call finishes.
@@ -718,7 +722,11 @@ fn call_stands(rows: &[Row], id: u64) -> Stands {
 /// one leaves the label alone.
 pub fn working_label(rows: &[Row], store: &Store, worker: Option<&str>, view: View) -> String {
     running(store, worker)
-        .filter(|item| view == View::Messages || call_stands(rows, item.id) != Stands::Unshown)
+        .filter(|item| match call_stands(rows, item.id) {
+            Stands::Joined => false,
+            Stands::Unshown => view == View::Messages,
+            _ => true,
+        })
         .and_then(|item| item.act.as_ref())
         .map_or_else(
             || "Working…".to_string(),
@@ -1866,7 +1874,7 @@ mod tests {
             ids(&laid(&[10])),
             ["i1", "c1:2", "i6", "i8", "i9", "c2:10", "q10"]
         );
-        // A call that runs shows it in its row, where the count is open.
+        // With the count open, a second read joins the Quiet row.
         let mut running = read(11, "e.rs", 2);
         running.status = Some(CallStatus::Running);
         let mut all = items.to_vec();
@@ -1877,8 +1885,18 @@ mod tests {
             let (sealed, leads) = (HashSet::new(), HashMap::new());
             layout_sealed(&store.items, View::Messages, None, &sealed, &leads, &open)
         };
-        assert_eq!(call_stands(&laid(&[10]), 11), Stands::Last);
-        assert_eq!(call_stands(&laid(&[]), 11), Stands::Unshown);
+        let status = StatusData {
+            working: true,
+            ..StatusData::default()
+        };
+        for (rows, stands, label) in [
+            (laid(&[10]), Stands::Joined, "Working…"),
+            (laid(&[]), Stands::Unshown, "Reading e.rs…"),
+        ] {
+            assert_eq!(call_stands(&rows, 11), stands);
+            assert!(live_line(&rows, &store, &status, View::Messages, None, || 0.0).1);
+            assert_eq!(working_label(&rows, &store, None, View::Messages), label);
+        }
     }
 
     #[test]

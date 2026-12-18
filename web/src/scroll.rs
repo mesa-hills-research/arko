@@ -2287,7 +2287,7 @@ mod tests {
         assert_eq!(closed(500.0, 1100.0, 600.0), 500.0);
         assert_eq!(closed(500.0, 1300.0, 600.0), 500.0);
         // Float noise from sums of heights is no blank.
-        assert_eq!(closed(500.0, 1099.999_999_9, 600.0), 500.0);
+        assert_eq!(closed(500.0, 1_099.999_999_9, 600.0), 500.0);
         // A transcript shorter than the view shows from its start.
         assert_eq!(closed(50.0, 500.0, 600.0), 0.0);
         // With nothing hidden above, there's nothing to bring down.

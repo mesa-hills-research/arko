@@ -568,7 +568,7 @@ pub fn AnswerPanel() -> impl IntoView {
                 <section class="answers ended" role="status" style=("--room", room)>
                     <div class="answers-head">
                         <p class="answers-title">{note}</p>
-                        <button type="button" class="btn ghost icon small" aria-label="Close" title="Close" on:click=move |_| ask.release()>
+                        <button type="button" class="btn ghost icon small" aria-label="Close" data-tooltip="Close" on:click=move |_| ask.release()>
                             <X size=16 />
                         </button>
                     </div>
@@ -587,7 +587,7 @@ pub fn AnswerPanel() -> impl IntoView {
                 }>
                 <div class="answers-head">
                     <h2 class="answers-title">{move || open.with(|open| asks_text(open))}</h2>
-                    <button type="button" class="btn ghost icon small" aria-label="Close" title="Close" on:click=move |_| close_panel()>
+                    <button type="button" class="btn ghost icon small" aria-label="Close" data-tooltip="Close" on:click=move |_| close_panel()>
                         <X size=16 />
                     </button>
                 </div>
@@ -597,7 +597,7 @@ pub fn AnswerPanel() -> impl IntoView {
                     </For>
                 </div>
                 <div class="answers-foot">
-                    <button type="button" class="btn ghost small" title="Answer in chat (Esc)" on:click=move |_| answer_in_chat()>
+                    <button type="button" class="btn ghost small" data-tooltip="Answer in chat (Esc)" on:click=move |_| answer_in_chat()>
                         "Answer in chat"
                     </button>
                     <button type="button" class="btn primary small" disabled=move || !can_send() on:click=move |_| send()>
@@ -775,11 +775,11 @@ pub fn QuestionsChip() -> impl IntoView {
     view! {
         <Show when=move || !waiting.with(Vec::is_empty)>
             <div class="qchip">
-                <button type="button" class="btn ghost small qchip-open" class:new=new title="Answer (Alt+Q)" on:click=move |_| open_panel(None)>
+                <button type="button" class="btn ghost small qchip-open" class:new=new data-tooltip="Answer (Alt+Q)" on:click=move |_| open_panel(None)>
                     <MessageCircleQuestionMark size=16 />
                     {move || waiting.with(|waiting| if new() { asks_text(waiting) } else { open_text(waiting.len()) })}
                 </button>
-                <button type="button" class="btn ghost small" title="Arko goes on without your answers"
+                <button type="button" class="btn ghost small" data-tooltip="Arko goes on without your answers"
                     on:click=move |_| not_now(waiting.get_untracked().into_iter().map(|question| question.id).collect())>
                     "Not now"
                 </button>
@@ -798,7 +798,7 @@ pub fn Replying() -> impl IntoView {
             <div class="replying">
                 <MessageCircleQuestionMark size=14 />
                 <span>{move || ask.attached.with(|attached| replying_text(attached.len()))}</span>
-                <button type="button" class="btn ghost icon small" aria-label="Don’t answer them" title="Don’t answer them"
+                <button type="button" class="btn ghost icon small" aria-label="Don’t answer them" data-tooltip="Don’t answer them"
                     on:click=move |_| ask.attached.set(Vec::new())>
                     <X size=14 />
                 </button>
@@ -888,7 +888,7 @@ pub fn card_view(id: u64, cell: RowCell) -> AnyView {
             .into_any();
         }
         view! {
-            <button type="button" class="asked" disabled=move || !asking.get() title=move || if asking.get() { "Answer (Alt+Q)" } else { "" }
+            <button type="button" class="asked" disabled=move || !asking.get() data-tooltip=move || if asking.get() { "Answer (Alt+Q)" } else { "" }
                 on:click=move |_| open_panel(Some(id))>
                 <MessageCircleQuestionMark size=16 />
                 <span>{move || data.with(|item| item.text.clone())}</span>
@@ -1005,7 +1005,7 @@ fn RecordQuestion(
                     role=move || button.get().then_some("button")
                     tabindex=move || button.get().then_some("0")
                     aria-expanded=move || button.get().then(|| shows_whole.get().to_string())
-                    title=move || (button.get() && !shows_whole.get()).then(|| said.with(|said| said.0.clone()))
+                    data-tooltip=move || (button.get() && !shows_whole.get()).then(|| said.with(|said| said.0.clone()))
                     on:keydown=keys>
                     {move || if shows_whole.get() { said.with(|said| said.0.clone()) } else { shown.get() }}
                 </span>

@@ -544,15 +544,15 @@ fn quiet_row(id: u64, key: String, row: layout::QuietRow, live: LiveLine) -> Any
                                     <span
                                         class="what"
                                         class:long=room.get().is_none() && long_words(&words.text)
-                                        title=steady_words().said()
+                                        data-tooltip=steady_words().said()
                                     >
                                         {text}
                                     </span>
                                     {news.map(|news| view! { <span class="news">{format!("({news})")}</span> })}
-                                    {note.map(|note| view! { <span class="outcome" title=note.clone()>{note.clone()}</span> })}
+                                    {note.map(|note| view! { <span class="outcome" data-tooltip=note.clone()>{note.clone()}</span> })}
                                     {live
                                         .into_iter()
-                                        .map(|live| view! { <span class="outcome live" title=live.clone()>{live.clone()}</span> })
+                                        .map(|live| view! { <span class="outcome live" data-tooltip=live.clone()>{live.clone()}</span> })
                                         .collect_view()}
                                 </span>
                             }
@@ -892,13 +892,6 @@ fn sync_quiet(rows: &[Row]) {
     });
 }
 
-fn local_time(at: i64) -> String {
-    js_sys::Date::new(&(at as f64).into())
-        .to_locale_time_string("default")
-        .as_string()
-        .unwrap_or_default()
-}
-
 fn item_row(id: u64, key: String, cell: RowCell, thinking: Memo<Option<u64>>) -> AnyView {
     let page = page();
     let spaced = Spaced::of(&key);
@@ -931,7 +924,6 @@ fn item_row(id: u64, key: String, cell: RowCell, thinking: Memo<Option<u64>>) ->
             class
         })
     };
-    let title = local_time(item.at);
     let body = match item.kind {
         Kind::User => {
             // A note that waited keeps the room of its "pending" tag once
@@ -1071,7 +1063,7 @@ fn item_row(id: u64, key: String, cell: RowCell, thinking: Memo<Option<u64>>) ->
         }
     });
     view! {
-        <div node_ref=row class=class data-id=id data-row=key title=title data-gap=spaced.gap() data-gap-open=spaced.gap_open() data-end=spaced.end() data-end-open=spaced.end_open()>
+        <div node_ref=row class=class data-id=id data-row=key data-gap=spaced.gap() data-gap-open=spaced.gap_open() data-end=spaced.end() data-end-open=spaced.end_open()>
             {body}
             {more}
         </div>
@@ -1233,7 +1225,7 @@ fn status_row(id: u64, key: String, cell: RowCell) -> AnyView {
                         <span class="mark">{move || if opens() { "▸" } else { STILL }}</span>
                         <span class="who">{agent}</span>
                         <span class="said" class:fitted=move || room.get().is_some()>
-                            <span class="what" class:long=move || room.get().is_none() && long_words(&said().text) title=move || said().said()>
+                            <span class="what" class:long=move || room.get().is_none() && long_words(&said().text) data-tooltip=move || said().said()>
                                 {move || fitted.get().map_or_else(|| said().text, |fitted| fitted.words)}
                             </span>
                             {move || {
@@ -1352,7 +1344,7 @@ fn call_line(
                         .filter(|_| shows_words)
                         .map(|words| view! { <span class="words">{words}</span> });
                     Some(
-                        view! { <span class="outcome" title=title>{glyph}{words}</span> }
+                        view! { <span class="outcome" data-tooltip=title>{glyph}{words}</span> }
                             .into_any(),
                     )
                 }
@@ -1373,7 +1365,7 @@ fn call_line(
                         _ => (file.folders.to_string(), file.name.to_string()),
                     };
                     view! {
-                        <span class="what file" title=item.text.clone()>
+                        <span class="what file" data-tooltip=item.text.clone()>
                             <span class="lead">{file.lead.to_string()}</span>
                             {(!folders.is_empty()).then(|| view! {
                                 <span class="folders"><span>{folders}</span></span>
@@ -1384,11 +1376,11 @@ fn call_line(
                     .into_any()
                 }
                 (None, Some(FitWords::Plain(words))) => view! {
-                    <span class="what" title=item.text.clone()>{words}</span>
+                    <span class="what" data-tooltip=item.text.clone()>{words}</span>
                 }
                 .into_any(),
                 (None, _) => view! {
-                    <span class="what" class:long=long_words(&item.text) title=item.text.clone()>{item.text.clone()}</span>
+                    <span class="what" class:long=long_words(&item.text) data-tooltip=item.text.clone()>{item.text.clone()}</span>
                 }
                 .into_any(),
             };
@@ -1665,7 +1657,7 @@ fn run_line(line: crate::protocol::CallLine) -> AnyView {
                     _ => (file.folders.to_string(), file.name.to_string()),
                 };
                 view! {
-                    <span class="what file" title=text.clone()>
+                    <span class="what file" data-tooltip=text.clone()>
                         <span class="lead">{file.lead.to_string()}</span>
                         {(!folders.is_empty()).then(|| view! {
                             <span class="folders"><span>{folders}</span></span>
@@ -1676,17 +1668,18 @@ fn run_line(line: crate::protocol::CallLine) -> AnyView {
                 .into_any()
             }
             (None, Some(FitWords::Plain(words))) => {
-                view! { <span class="what" title=text.clone()>{words}</span> }.into_any()
+                view! { <span class="what" data-tooltip=text.clone()>{words}</span> }.into_any()
             }
             (None, _) => {
-                view! { <span class="what" title=text.clone()>{text.clone()}</span> }.into_any()
+                view! { <span class="what" data-tooltip=text.clone()>{text.clone()}</span> }
+                    .into_any()
             }
         }
     };
     let outcome = (!running).then(|| {
         let words = words.clone();
         view! {
-            <span class="outcome" title=line.outcome.clone()>
+            <span class="outcome" data-tooltip=line.outcome.clone()>
                 <span class=if failed { "failed" } else { "ok" }>{if failed { "✗" } else { "✓" }}</span>
                 {move || {
                     words
@@ -1751,7 +1744,7 @@ fn run_calls(call: u64, content: RwSignal<ItemData>, full: bool) -> impl IntoVie
         // The summary stands where the first call that went well ended.)
         let summary = || {
             let title = calls.summary.clone();
-            view! { <div class="run-summary" title=title>{fitted_text(calls.summary.clone())}</div> }
+            view! { <div class="run-summary" data-tooltip=title>{fitted_text(calls.summary.clone())}</div> }
             .into_any()
         };
         let mut summed = calls.summary.is_empty();

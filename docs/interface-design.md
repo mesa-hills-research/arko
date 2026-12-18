@@ -601,7 +601,7 @@ rule in `--warn-mark` beside command output that contains a warning.
 | Pressed | The same background, darker, at once |
 | Open | A trigger stays pressed while its menu or popover is open |
 | Focus | The focus ring above |
-| Selected | `--tint` fill on the item itself, never a side bar |
+| Selected | On the web page, use `--muted-bg` and a thin inset outline. Elsewhere use `--tint` on the item itself |
 | Disabled | `--secondary` fill and `--muted` text, no hover |
 | Loading | The control keeps its place and label, and refuses a second press |
 | Pending | A user's note the agent hasn't read is muted |

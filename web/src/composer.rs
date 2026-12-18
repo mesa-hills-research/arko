@@ -697,7 +697,7 @@ pub fn Composer() -> impl IntoView {
                             class="btn ghost icon expand"
                             class:shown=move || tall.get() || expanded.get()
                             aria-label=move || if expanded.get() { "Collapse" } else { "Expand" }
-                            title=move || if expanded.get() { "Collapse" } else { "Expand" }
+                            data-tooltip=move || if expanded.get() { "Collapse" } else { "Expand" }
                             on:click=move |_| {
                                 expanded.update(|open| *open = !*open);
                                 if let Some(area) = input.get_untracked() {
@@ -751,7 +751,7 @@ fn SendSlot(
                 class="btn primary icon send"
                 class:shown=move || !stop_shown.get()
                 aria-label=send_label
-                title=send_title
+                data-tooltip=send_title
                 disabled=send_disabled
             >
                 <ArrowUp size=20 />
@@ -761,7 +761,7 @@ fn SendSlot(
                 class="btn icon stop"
                 class:shown=stop_shown
                 aria-label="Stop"
-                title=stop_title
+                data-tooltip=stop_title
                 disabled=stopping
                 on:click=on_stop
             >
@@ -955,7 +955,7 @@ mod tests {
                 );
                 assert_eq!(html.matches("<button").count(), 2, "{html}");
                 assert!(
-                    html.contains("aria-label=\"Stop\" title=\"Stop the turn\""),
+                    html.contains("aria-label=\"Stop\" data-tooltip=\"Stop the turn\""),
                     "{html}"
                 );
                 assert_eq!(
