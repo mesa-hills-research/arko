@@ -818,10 +818,10 @@ fn copy_text(terminal: &mut Terminal, text: &str, what: &str, fallback: Option<&
 fn copy_said(copied: clipboard::Copied, sent: bool, what: &str, fallback: Option<&str>) -> String {
     match (copied, sent, fallback) {
         (clipboard::Copied::System, _, _) => format!("Copied {what}"),
+        (clipboard::Copied::Failed(why), _, None) => why,
         (_, true, _) => "Sent to the terminal's clipboard".into(),
-        (_, _, Some(hint)) => hint.into(),
-        (clipboard::Copied::Terminal, _, _) => clipboard::NOT_SENT.into(),
-        (clipboard::Copied::Failed(why), _, _) => why,
+        (_, false, Some(hint)) => hint.into(),
+        (clipboard::Copied::Terminal, false, None) => clipboard::NOT_SENT.into(),
     }
 }
 
@@ -1250,6 +1250,7 @@ mod tests {
         assert_eq!(line(Copied::Terminal, false), clipboard::NOT_SENT);
         let failed = Copied::Failed("Couldn't copy".into());
         assert_eq!(line(failed.clone(), false), "Couldn't copy");
+        assert_eq!(line(failed.clone(), true), "Couldn't copy");
         let link =
             |copied, sent| copy_said(copied, sent, "the link", Some("Select the link to copy it"));
         assert_eq!(link(Copied::System, false), "Copied the link");
