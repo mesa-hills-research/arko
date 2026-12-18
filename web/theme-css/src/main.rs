@@ -18,6 +18,11 @@
 //! same mode. Files are written only when they change, so a build that runs
 //! this each time doesn't rebuild the page for nothing.
 
+#![allow(
+    clippy::disallowed_macros,
+    reason = "The theme compiler runs at build time, outside the full-screen view"
+)]
+
 use std::path::Path;
 
 use serde_json::Value;
@@ -442,9 +447,8 @@ mod tests {
         (set, read)
     }
 
-    /// Every variable the page's styles read is set by its own rules or by
-    /// every theme, such as the muted and text colors a shimmer sweeps
-    /// between, so a leftover name can't leave a color unset.
+    /// Every variable the page reads has a value in CSS, in an inline
+    /// style, or in every theme.
     #[test]
     fn the_page_reads_only_variables_that_something_sets() {
         let themes = read_themes(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes"));
@@ -455,6 +459,11 @@ mod tests {
                 .unwrap()
         };
         let (app, read) = properties(include_str!("../../style/app.css"));
+        let inline = |name: &str| {
+            include_str!("../../src/viewport.rs").contains(&format!(".set_property(\"--{name}\","))
+                || include_str!("../../src/questions.rs").contains(&format!("style=(\"--{name}\","))
+                || include_str!("../../boot.js").contains(&format!(".setProperty(\"--{name}\","))
+        };
         for theme in &themes {
             let block = block(theme, find(theme.dark), "");
             let (set, _) = properties(&block);
@@ -467,7 +476,10 @@ mod tests {
             for name in &read {
                 // The syntax colors come from the highlight rules, not the block.
                 assert!(
-                    app.contains(name) || set.contains(name) || name.starts_with("syn-"),
+                    app.contains(name)
+                        || set.contains(name)
+                        || name.starts_with("syn-")
+                        || inline(name),
                     "--{name} is set by neither the page's styles nor {}",
                     theme.name
                 );
