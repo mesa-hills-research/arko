@@ -93,7 +93,7 @@ style 11 31 45 fg=#9d9d9d bg=#101010
 style 11 45 57 fg=#dedede bg=#101010
 style 11 57 58 fg=#303030 bg=#101010
 style 11 58 60 fg=#dedede bg=#131313
-text 12 "  │   agy:gemini-3.8-flash     agy:flash                 │"
+text 12 "  │   agy:gemini-helium        agy:helium                │"
 style 12 0 2 fg=#dedede bg=#131313
 style 12 2 3 fg=#303030 bg=#101010
 style 12 3 31 fg=#dedede bg=#101010
@@ -101,7 +101,7 @@ style 12 31 45 fg=#9d9d9d bg=#101010
 style 12 45 57 fg=#dedede bg=#101010
 style 12 57 58 fg=#303030 bg=#101010
 style 12 58 60 fg=#dedede bg=#131313
-text 13 "  │   agy:claude-opus-5-5      agy:opus                  │"
+text 13 "  │   agy:gemini-3.8-flash     agy:flash                 │"
 style 13 0 2 fg=#dedede bg=#131313
 style 13 2 3 fg=#303030 bg=#101010
 style 13 3 31 fg=#dedede bg=#101010
@@ -109,7 +109,7 @@ style 13 31 45 fg=#9d9d9d bg=#101010
 style 13 45 57 fg=#dedede bg=#101010
 style 13 57 58 fg=#303030 bg=#101010
 style 13 58 60 fg=#dedede bg=#131313
-text 14 "  │   agy:claude-sonnet-5-5    agy:sonnet                │"
+text 14 "  │   agy:claude-opus-5-5      agy:opus                  │"
 style 14 0 2 fg=#dedede bg=#131313
 style 14 2 3 fg=#303030 bg=#101010
 style 14 3 31 fg=#dedede bg=#101010
@@ -117,7 +117,7 @@ style 14 31 45 fg=#9d9d9d bg=#101010
 style 14 45 57 fg=#dedede bg=#101010
 style 14 57 58 fg=#303030 bg=#101010
 style 14 58 60 fg=#dedede bg=#131313
-text 15 "  │   agy:gpt-oss-120b-medium  agy:gpt-oss               │"
+text 15 "  │   agy:claude-sonnet-5-5    agy:sonnet                │"
 style 15 0 2 fg=#dedede bg=#131313
 style 15 2 3 fg=#303030 bg=#101010
 style 15 3 31 fg=#dedede bg=#101010
@@ -125,10 +125,12 @@ style 15 31 45 fg=#9d9d9d bg=#101010
 style 15 45 57 fg=#dedede bg=#101010
 style 15 57 58 fg=#303030 bg=#101010
 style 15 58 60 fg=#dedede bg=#131313
-text 16 "  │                                                      │"
+text 16 "  │   agy:gpt-oss-120b-medium  agy:gpt-oss               │"
 style 16 0 2 fg=#dedede bg=#131313
 style 16 2 3 fg=#303030 bg=#101010
-style 16 3 57 fg=#dedede bg=#101010
+style 16 3 31 fg=#dedede bg=#101010
+style 16 31 45 fg=#9d9d9d bg=#101010
+style 16 45 57 fg=#dedede bg=#101010
 style 16 57 58 fg=#303030 bg=#101010
 style 16 58 60 fg=#dedede bg=#131313
 text 17 "  │                                                      │"

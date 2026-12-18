@@ -34,6 +34,7 @@ pub const WORKER: &str = "worker";
 #[cfg_attr(feature = "tui", derive(clap::ValueEnum))]
 #[serde(rename_all = "lowercase")]
 pub enum Effort {
+    Minimal,
     Low,
     Medium,
     High,
@@ -41,26 +42,43 @@ pub enum Effort {
     Max,
 }
 
+impl Effort {
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Minimal,
+        Self::Low,
+        Self::Medium,
+        Self::High,
+        Self::Xhigh,
+        Self::Max,
+    ];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Minimal => "minimal",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Xhigh => "xhigh",
+            Self::Max => "max",
+        }
+    }
+}
+
 impl std::str::FromStr for Effort {
     type Err = ();
 
-    /// Its name as the flags take it, in any case.
     fn from_str(text: &str) -> Result<Self, ()> {
-        match text.to_ascii_lowercase().as_str() {
-            "low" => Ok(Effort::Low),
-            "medium" => Ok(Effort::Medium),
-            "high" => Ok(Effort::High),
-            "xhigh" => Ok(Effort::Xhigh),
-            "max" => Ok(Effort::Max),
-            _ => Err(()),
-        }
+        Self::ALL
+            .into_iter()
+            .find(|effort| effort.name().eq_ignore_ascii_case(text))
+            .ok_or(())
     }
 }
 
 impl From<Effort> for AnthropicReasoningEffort {
     fn from(effort: Effort) -> Self {
         match effort {
-            Effort::Low => Self::Low,
+            Effort::Minimal | Effort::Low => Self::Low,
             Effort::Medium => Self::Medium,
             Effort::High => Self::High,
             Effort::Xhigh => Self::XHigh,
@@ -72,7 +90,7 @@ impl From<Effort> for AnthropicReasoningEffort {
 impl From<Effort> for OpenAIEffort {
     fn from(effort: Effort) -> Self {
         match effort {
-            Effort::Low => Self::Low,
+            Effort::Minimal | Effort::Low => Self::Low,
             Effort::Medium => Self::Medium,
             Effort::High => Self::High,
             Effort::Xhigh => Self::XHigh,
@@ -83,13 +101,7 @@ impl From<Effort> for OpenAIEffort {
 
 impl std::fmt::Display for Effort {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Effort::Low => "low",
-            Effort::Medium => "medium",
-            Effort::High => "high",
-            Effort::Xhigh => "xhigh",
-            Effort::Max => "max",
-        })
+        f.write_str(self.name())
     }
 }
 
@@ -1401,6 +1413,7 @@ mod tests {
         assert_eq!(resolve_model("Carbon").unwrap().id, "gemini-4-carbon");
         assert_eq!(resolve_model("argon").unwrap().id, "gemini-4-argon");
         assert_eq!(resolve_model("neon").unwrap().id, "gemini-4-neon");
+        assert_eq!(resolve_model("helium").unwrap().id, "gemini-helium");
         assert_eq!(resolve_model("hydrogen").unwrap().id, "gemini-4-hydrogen");
         assert_eq!(resolve_model("flash").unwrap().id, "gemini-4-hydrogen");
         assert_eq!(

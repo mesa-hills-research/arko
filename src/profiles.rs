@@ -38,7 +38,7 @@
 //! |---|---|
 //! | `description` | One line of up to 120 characters, shown in lists |
 //! | `model` | A model as `/model` takes it. Without one, the session's worker model |
-//! | `effort` | `low`, `medium`, `high`, `xhigh`, or `max`, checked against the model |
+//! | `effort` | `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`, depending on the model |
 //! | `fast` | `true` for fast mode where the model has it. Off by default |
 //! | `cache` | `long` (`1h`) or `short` (`5m`) for Claude workers on an API key, on OpenRouter, or in Claude Code. OpenAI GPT-5.6 and later with an API key use 12 hours for `long` and 30 minutes for `short` |
 //! | `nested` | `true` lets the worker start workers of its own |
@@ -302,7 +302,7 @@ impl Profile {
                         "" => None,
                         other => Some(other.parse::<Effort>().map_err(|()| {
                             format!(
-                                "`effort: {}` isn't an effort (low, medium, high, xhigh or max)",
+                                "`effort: {}` isn't an effort (minimal, low, medium, high, xhigh, or max)",
                                 cut(other, 40)
                             )
                         })?),

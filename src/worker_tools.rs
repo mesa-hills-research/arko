@@ -326,15 +326,13 @@ fn profiles_text(basis: &Basis, needs: &dyn Fn(&Model) -> Option<String>) -> Str
 
 /// The efforts a model takes as a range, such as `low to max`.
 fn efforts_range(model: &Model) -> String {
-    const ORDER: [Effort; 5] = [
-        Effort::Low,
-        Effort::Medium,
-        Effort::High,
-        Effort::Xhigh,
-        Effort::Max,
-    ];
     let takes = providers::efforts(model);
-    let place = |effort: &Effort| ORDER.iter().position(|other| other == effort).unwrap_or(0);
+    let place = |effort: &Effort| {
+        Effort::ALL
+            .iter()
+            .position(|other| other == effort)
+            .unwrap_or(0)
+    };
     match takes.as_slice() {
         [] => "no effort".to_string(),
         [one] => one.to_string(),
@@ -813,10 +811,10 @@ fn save_worker_profile_definition() -> ToolDefinition {
             ),
             text_parameter(
                 "effort",
-                "low, medium, high, xhigh or max, as the model takes it.",
+                "minimal, low, medium, high, xhigh, or max, depending on the model.",
                 false,
             )
-            .with_enum(["low", "medium", "high", "xhigh", "max"]),
+            .with_enum(Effort::ALL.map(Effort::name)),
             text_parameter(
                 "instructions",
                 "Standing instructions for workers with this profile, up to 4000 characters. Per-run work goes in start_agent's task.",

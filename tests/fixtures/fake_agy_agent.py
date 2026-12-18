@@ -205,6 +205,8 @@ MODELS = [
     {"value": "gemini-4-argon", "name": "Gemini 4 Argon", "levels": ["low", "medium", "high"]},
     {"value": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen",
      "levels": ["low", "medium", "high", "xhigh"]},
+    {"value": "gemini-helium", "name": "Gemini Helium",
+     "levels": ["low", "medium", "high", "xhigh"]},
     {"value": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)", "levels": []},
     {"value": "gemini-pro-orchestrator-g1-pro", "name": "Orchestrator (Argon)", "levels": []},
     {"value": "gemini-3.8-flash", "name": "Gemini 3.8 Flash", "levels": ["low", "medium", "high"]},

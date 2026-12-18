@@ -57,6 +57,7 @@ models and choose an effort. The picker remembers the last effort for each model
 | `argon` | `gemini-4-argon` |
 | `neon` | `gemini-4-neon` |
 | `hydrogen`, `flash` | `gemini-4-hydrogen` |
+| `helium` | `gemini-helium` |
 
 Claude Mythos 5.2 requires access through Anthropic's Cyber Verification Program.
 
@@ -66,8 +67,8 @@ A prefix selects another provider:
   Sign in with `claude auth login`. For example, `cc:opus`, `cc:fable`, and `cc:haiku` use
   your plan instead of `ANTHROPIC_API_KEY`.
 - `agy:` runs [Antigravity](antigravity.md) on your Google AI plan. Run `agy` to sign in.
-  The aliases are `agy:neon`, `agy:argon`, `agy:hydrogen`, `agy:flash`, `agy:opus`, `agy:sonnet`,
-  and `agy:gpt-oss`. Unlike `flash`, `agy:flash` selects Gemini 3.8 Flash.
+  The aliases are `agy:neon`, `agy:argon`, `agy:hydrogen`, `agy:helium`, `agy:flash`, `agy:opus`,
+  `agy:sonnet`, and `agy:gpt-oss`. Unlike `flash`, `agy:flash` selects Gemini 3.8 Flash.
 - `openrouter:` takes any [OpenRouter](openrouter.md) slug, for example
   `openrouter:anthropic/claude-opus-5.5`. Use `/openrouter` for routing and privacy settings.
 
@@ -119,8 +120,9 @@ limit, Arko tries the next. See [context windows](chatgpt-logins.md#context-wind
 ### Effort, speed, and cost
 
 `-e` (`--effort`) sets reasoning effort to `low`, `medium`, `high`, `xhigh` (the default), or
-`max`. Gemini uses up to `high`, or `xhigh` on Gemini 4 Neon and Hydrogen. Gemini 3 Pro treats
-`medium` as `high`. On Antigravity the choices depend on the model.
+`max`. Gemini Helium also accepts `minimal` with an API key. Gemini uses up to `high`, or
+`xhigh` on Helium, Gemini 4 Neon, and Gemini 4 Hydrogen. Gemini 3 Pro treats `medium` as `high`.
+On Antigravity the choices depend on the model.
 
 `--fast` costs twice the standard API price on Claude Opus 5.5 and supported OpenAI models.
 On a ChatGPT login it uses more of your plan. `cc:` models use Claude Code's fast mode.

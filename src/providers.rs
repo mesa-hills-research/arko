@@ -51,6 +51,7 @@ pub(crate) const AGY_MODELS: &[(&str, &str)] = &[
     ("agy:gemini-4-neon", "agy:neon"),
     ("agy:gemini-4-argon", "agy:argon"),
     ("agy:gemini-4-hydrogen", "agy:hydrogen"),
+    ("agy:gemini-helium", "agy:helium"),
     ("agy:gemini-3.8-flash", "agy:flash"),
     ("agy:claude-opus-5-5", "agy:opus"),
     ("agy:claude-sonnet-5-5", "agy:sonnet"),
@@ -61,7 +62,7 @@ pub(crate) const AGY_MODELS: &[(&str, &str)] = &[
 /// the first in short (`carbon`, `hydrogen`). `gemini` names Google's most
 /// capable Gemini 4 model, and `flash` Gemini 4 Hydrogen, which Google names
 /// the upgrade from Gemini 3.8 Flash.
-pub const ALIASES: [(&str, &str); 15] = [
+pub const ALIASES: [(&str, &str); 16] = [
     ("opus", "claude-opus-5-5"),
     ("fable", "claude-fable-5-2"),
     ("sonnet", "claude-sonnet-5-5"),
@@ -77,6 +78,7 @@ pub const ALIASES: [(&str, &str); 15] = [
     ("neon", "gemini-4-neon"),
     ("hydrogen", "gemini-4-hydrogen"),
     ("flash", "gemini-4-hydrogen"),
+    ("helium", "gemini-helium"),
 ];
 
 /// Registry models and the exact slug each has on OpenRouter, one row for
@@ -151,6 +153,7 @@ pub const OPENROUTER_EQUIVALENTS: &[(&str, &str)] = &[
     ("gemini-4-argon", "google/gemini-4-argon"),
     ("gemini-4-neon", "google/gemini-4-neon"),
     ("gemini-4-hydrogen", "google/gemini-4-hydrogen"),
+    ("gemini-helium", "google/gemini-helium"),
     ("gemini-3.1-pro-preview", "google/gemini-3.1-pro-preview"),
     (
         "gemini-3.1-pro-preview-customtools",
@@ -588,12 +591,12 @@ fn generation_of(model: &Model, effort: Effort, thinking_text: bool) -> Option<G
     generation(model, effort, false, false, thinking_text).ok()
 }
 
-/// Gemini thinks at low, medium, or high, and Gemini 4 Neon and Hydrogen also
-/// at xhigh. Higher efforts are the highest level the model takes, and Gemini
-/// 3 Pro, which has no medium, thinks high at medium.
+/// Maps Arko's effort to a supported Gemini thinking level. Helium also
+/// accepts minimal. Gemini 3 Pro uses high for medium.
 fn gemini_level(model: &Model, effort: Effort) -> GeminiThinkingLevel {
     match effort {
-        Effort::Low => GeminiThinkingLevel::Low,
+        Effort::Minimal if model.is_gemini_helium() => GeminiThinkingLevel::Minimal,
+        Effort::Minimal | Effort::Low => GeminiThinkingLevel::Low,
         Effort::Medium if !model.is_gemini_3_pro() => GeminiThinkingLevel::Medium,
         Effort::Xhigh | Effort::Max if model.supports_gemini_xhigh_thinking() => {
             GeminiThinkingLevel::XHigh
@@ -604,7 +607,7 @@ fn gemini_level(model: &Model, effort: Effort) -> GeminiThinkingLevel {
 
 fn reasoning_effort(effort: Effort) -> ReasoningEffort {
     match effort {
-        Effort::Low => ReasoningEffort::Low,
+        Effort::Minimal | Effort::Low => ReasoningEffort::Low,
         Effort::Medium => ReasoningEffort::Medium,
         Effort::High => ReasoningEffort::High,
         Effort::Xhigh => ReasoningEffort::XHigh,
@@ -959,12 +962,10 @@ pub fn spare_openai_auth(codex_auth: Option<&Path>) -> Option<OpenAiAuth> {
     available_openai_auth(&credentials::var, &credentials::codex_auths(codex_auth))
 }
 
-/// The reasoning efforts `model` takes, from Arko's five, lowest first, meaning
-/// those the provider accepts for it (arko checks OpenAI's per model as it
-/// builds a request, and these follow its rules). Empty for a model that
-/// doesn't reason.
+/// Returns the reasoning efforts the provider accepts for `model`, lowest
+/// first. Models without reasoning have an empty list.
 pub fn efforts(model: &Model) -> Vec<Effort> {
-    use Effort::{High, Low, Max, Medium, Xhigh};
+    use Effort::{High, Low, Max, Medium, Minimal, Xhigh};
     let all = vec![Low, Medium, High, Xhigh, Max];
     match model.provider {
         Provider::Anthropic | Provider::ClaudeCode => {
@@ -1004,6 +1005,7 @@ pub fn efforts(model: &Model) -> Vec<Effort> {
         }
         Provider::Google if model.model_type != ModelType::Reasoning => Vec::new(),
         Provider::Google if model.is_gemini_3_pro() => vec![Low, High],
+        Provider::Google if model.is_gemini_helium() => vec![Minimal, Low, Medium, High, Xhigh],
         Provider::Google if model.supports_gemini_xhigh_thinking() => {
             vec![Low, Medium, High, Xhigh]
         }
@@ -1031,10 +1033,12 @@ pub fn fit_effort(model: &Model, wanted: Effort) -> Effort {
         .unwrap_or(wanted)
 }
 
-/// An effort's name (`low` … `max`), or what the names are.
+/// Parses an effort name or lists the choices.
 pub fn parse_effort(text: &str) -> Result<Effort, String> {
     text.trim().parse::<Effort>().map_err(|_| {
-        format!("`{text}` isn't an effort. The efforts are low, medium, high, xhigh and max.")
+        format!(
+            "`{text}` isn't an effort. The efforts are minimal, low, medium, high, xhigh, and max."
+        )
     })
 }
 
@@ -1176,6 +1180,7 @@ pub fn model_menu(
                 ("gemini-4-argon", "argon"),
                 ("gemini-4-neon", "neon"),
                 ("gemini-4-hydrogen", "hydrogen"),
+                ("gemini-helium", "helium"),
             ],
         ),
         (
@@ -2638,6 +2643,7 @@ mod tests {
             ("neon", Provider::Google, "gemini-4-neon"),
             ("hydrogen", Provider::Google, "gemini-4-hydrogen"),
             ("flash", Provider::Google, "gemini-4-hydrogen"),
+            ("helium", Provider::Google, "gemini-helium"),
             (
                 "gemini-3.1-pro-preview",
                 Provider::Google,
@@ -2812,10 +2818,19 @@ mod tests {
             Some(GeminiThinkingLevel::Medium)
         );
         assert_eq!(level("flash", Effort::Low), Some(GeminiThinkingLevel::Low));
-        // Gemini 4 Neon and Hydrogen think at xhigh, also at max, and Carbon at most high.
+        assert_eq!(
+            level("helium", Effort::Minimal),
+            Some(GeminiThinkingLevel::Minimal)
+        );
+        assert_eq!(
+            level("flash", Effort::Minimal),
+            Some(GeminiThinkingLevel::Low)
+        );
+        // Requests above the model's highest level use that level.
         for effort in [Effort::Xhigh, Effort::Max] {
             assert_eq!(level("neon", effort), Some(GeminiThinkingLevel::XHigh));
             assert_eq!(level("hydrogen", effort), Some(GeminiThinkingLevel::XHigh));
+            assert_eq!(level("helium", effort), Some(GeminiThinkingLevel::XHigh));
             assert_eq!(level("carbon", effort), Some(GeminiThinkingLevel::High));
         }
         assert_eq!(
@@ -4251,7 +4266,7 @@ mod tests {
     /// switched to without one gets the nearest to the effort before.
     #[test]
     fn each_model_takes_its_own_efforts() {
-        use Effort::{High, Low, Max, Medium, Xhigh};
+        use Effort::{High, Low, Max, Medium, Minimal, Xhigh};
         let efforts = |name: &str| efforts(&resolve_model(name).unwrap());
         assert_eq!(efforts("opus"), [Low, Medium, High, Xhigh, Max]);
         assert_eq!(efforts("cc:fable"), [Low, Medium, High, Xhigh, Max]);
@@ -4268,6 +4283,8 @@ mod tests {
         assert_eq!(efforts("argon"), [Low, Medium, High]);
         assert_eq!(efforts("neon"), [Low, Medium, High, Xhigh]);
         assert_eq!(efforts("hydrogen"), [Low, Medium, High, Xhigh]);
+        assert_eq!(efforts("helium"), [Minimal, Low, Medium, High, Xhigh]);
+        assert_eq!(parse_effort("Minimal"), Ok(Minimal));
         assert_eq!(efforts("gemini-3.1-pro-preview"), [Low, Medium, High]);
         assert_eq!(efforts("gemini-3-pro-preview"), [Low, High]);
         assert!(efforts("gemini-2.0-flash").is_empty(), "it doesn't reason");
@@ -4276,6 +4293,8 @@ mod tests {
         assert_eq!(fit("gemini", Xhigh), High);
         assert_eq!(fit("neon", Max), Xhigh);
         assert_eq!(fit("hydrogen", Max), Xhigh);
+        assert_eq!(fit("hydrogen", Minimal), Low);
+        assert_eq!(fit("helium", Max), Xhigh);
         assert_eq!(fit("gemini-3-pro-preview", Medium), Low);
         assert_eq!(fit("opus", Medium), Medium);
         assert_eq!(
@@ -4286,7 +4305,7 @@ mod tests {
         assert!(
             parse_effort("extreme")
                 .unwrap_err()
-                .contains("low, medium, high, xhigh and max")
+                .contains("minimal, low, medium, high, xhigh, and max")
         );
     }
 
@@ -4301,14 +4320,16 @@ mod tests {
                 assert_eq!(plan_of(&model, None), Some("Google AI plan"));
             }
         }
-        let google = resolve_model("neon").unwrap();
-        let agy = resolve_model("agy:neon").unwrap();
-        assert_eq!(
-            serde_json::to_value(agy.pricing).unwrap(),
-            serde_json::to_value(google.pricing).unwrap()
-        );
-        assert_eq!(agy.max_input_tokens, google.max_input_tokens);
-        assert_eq!(agy.max_output_tokens, google.max_output_tokens);
+        for alias in ["neon", "helium"] {
+            let google = resolve_model(alias).unwrap();
+            let agy = resolve_model(&format!("agy:{alias}")).unwrap();
+            assert_eq!(
+                serde_json::to_value(agy.pricing).unwrap(),
+                serde_json::to_value(google.pricing).unwrap()
+            );
+            assert_eq!(agy.max_input_tokens, google.max_input_tokens);
+            assert_eq!(agy.max_output_tokens, google.max_output_tokens);
+        }
         assert_eq!(resolve_model("flash").unwrap().id, "gemini-4-hydrogen");
         assert_eq!(resolve_model("agy:flash").unwrap().id, "gemini-3.8-flash");
         assert!(resolve_model("agy:carbon").is_err());
@@ -4519,6 +4540,7 @@ mod tests {
         assert_eq!(short_model_name("gemini-4-carbon"), "carbon");
         assert_eq!(short_model_name("gemini-4-neon"), "neon");
         assert_eq!(short_model_name("gemini-4-hydrogen"), "hydrogen");
+        assert_eq!(short_model_name("gemini-helium"), "helium");
         assert_eq!(short_model_name("claude-opus-5-5"), "opus");
         assert_eq!(short_model_name("cc:claude-haiku-5-5"), "cc:haiku");
         assert_eq!(

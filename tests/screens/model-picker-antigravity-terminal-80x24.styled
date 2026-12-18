@@ -27,15 +27,16 @@ text 10 "  │   agy:gemini-4-argon       agy:argon                             
 style 10 31 45 dim
 text 11 "  │   agy:gemini-4-hydrogen    agy:hydrogen                                  │"
 style 11 31 45 dim
-text 12 "  │   agy:gemini-3.8-flash     agy:flash                                     │"
+text 12 "  │   agy:gemini-helium        agy:helium                                    │"
 style 12 31 45 dim
-text 13 "  │   agy:claude-opus-5-5      agy:opus                                      │"
+text 13 "  │   agy:gemini-3.8-flash     agy:flash                                     │"
 style 13 31 45 dim
-text 14 "  │   agy:claude-sonnet-5-5    agy:sonnet                                    │"
+text 14 "  │   agy:claude-opus-5-5      agy:opus                                      │"
 style 14 31 45 dim
-text 15 "  │   agy:gpt-oss-120b-medium  agy:gpt-oss                                   │"
+text 15 "  │   agy:claude-sonnet-5-5    agy:sonnet                                    │"
 style 15 31 45 dim
-text 16 "  │                                                                          │"
+text 16 "  │   agy:gpt-oss-120b-medium  agy:gpt-oss                                   │"
+style 16 31 45 dim
 text 17 "  │                                                                          │"
 text 18 "  └───────────────────────────────── ↑ ↓  choose   Enter  next   Esc  close ─┘"
 style 18 36 41 reverse
