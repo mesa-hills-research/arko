@@ -13,6 +13,18 @@
 - The web page shows compact tooltips on hover or keyboard focus and marks selected options in
   neutral colours.
 
+### For apps
+
+- Use `arko_ai` 0.7, `arko_agents` 0.14, and `arko_workflows` 0.15. A `Model` literal needs
+  `openai_route`. Use `None` for the client's default.
+- `models::NewSessionModels::openai_auth` gives the default for plain OpenAI names. Both model
+  groups can appear, so use this field instead of inferring the default from their headings.
+- `remote::Models::reachable` lists `chatgpt` for the login and `openai` only for the API key.
+  A session with just a login now lists `chatgpt` instead of `openai`. `Keys::reaches_openai`
+  checks one route. `Request::SaveOpenAiDefault` saves the first route a running session adopts.
+- `details::CostReport::worker_parts` separates worker costs by plan and per-token billing.
+  `workers` holds their sum. Its `plan` is `None` when workers were paid for in different ways.
+
 ## 0.27.1 (2026-12-18)
 
 - While dictation starts or the speech model loads, Ctrl+R and `/dictate` do nothing and Esc
