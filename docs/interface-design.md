@@ -354,7 +354,7 @@ defines.
 | `--warn-mark` | `base.yellow` | A question's bar and marks (not text) |
 | `--error` | `base.red`, `danger.background` | Failures, destructive actions |
 | `--success` | `success.background`, `base.green` | A call that succeeded in Full, an added line in a diff, used sparingly |
-| `--switch-off`, `--switch-thumb` | `switch.background`, `switch.thumb.background` | A switch that is off, and its knob |
+| `--switch-off` | `switch.background`, `secondary.background` | Switch tracks when off. When on, they use `--accent`, except for `--warn-mark` on Outside the workspace |
 | `--thumb`, `--thumb-hover` | `scrollbar.thumb.background`, `…hover.background` | Scrollbars |
 | `--popover`, `--popover-text` | `popover.background`, `popover.foreground` | Menus, popovers, sheets |
 | `--outline` | `input.border` where it isn't `border`, else `muted.foreground` mixed half into `border` | A chosen segment's outline, a medium grey |
@@ -394,7 +394,7 @@ margin.
 
 Use tokens for every color on the page. When porting an element from another interface or an
 earlier page, keep its shape and use the equivalent tokens so it follows the chosen theme. The
-only fixed color is the white behind a QR code because the code must be dark on light.
+only fixed color is white for the round switch thumb and the background of a QR code.
 
 Reserve status colors for their assigned meanings and pair them with another cue. A failed call
 has a red mark and text ("exit 1"). Use the warning color for items needing attention, including
