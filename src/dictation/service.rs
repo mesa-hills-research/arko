@@ -67,8 +67,10 @@ struct Job {
     idle: Duration,
     /// The settings favour the session's words, when they come.
     session_words: bool,
-    /// What to take out of the speech, for its language.
+    /// What to take out of the speech.
     cleanup: Cleanup,
+    /// The language for punctuation, even when cleanup and symbols are off.
+    language: String,
     /// The spoken symbols to write, for its language, which dictated paths
     /// snap with.
     symbols: Option<Symbols>,
@@ -219,6 +221,7 @@ impl DictationService {
             idle: settings.idle(),
             session_words: settings.session_words,
             cleanup: cleanup(&settings),
+            language: settings.language().unwrap_or_else(|| "en".into()),
             symbols: symbols(&settings),
         };
         let dictation = Dictation {
@@ -539,7 +542,7 @@ fn run(
         return;
     }
     send(DictationEvent::Listening);
-    let base = cleaned(job.cleanup, job.symbols, tagger.clone());
+    let base = cleaned(&job.language, job.cleanup, job.symbols, tagger.clone());
     listen(
         &job.audio,
         &intake,
@@ -583,13 +586,10 @@ fn load_tagger(root: &Path, slot: &mut Option<Arc<Tagger>>) -> Result<(), String
     Ok(())
 }
 
-/// The list every pass starts from, which writes `symbols` and leaves out
-/// what `cleanup` takes out, full cleanup with `tagger`. Every level keeps
-/// what Telmo's guards protect, such as a spoken symbol or a unit after a
-/// number, and tidies the punctuation and capitals the words that went
-/// leave, joining more sentences a pause split ("a release. Build." is "a
-/// release build").
+/// Builds the word list for each pass. In English, every level fixes punctuation
+/// and capitals. The levels that remove words also join more sentences split by pauses.
 fn cleaned(
+    language: &str,
     cleanup: Cleanup,
     symbols: Option<Symbols>,
     tagger: Option<Arc<Tagger>>,
@@ -597,13 +597,17 @@ fn cleaned(
     let mut list = SpecialWords::new();
     list.set_symbols(symbols);
     match cleanup {
-        Cleanup::Off => return list,
-        Cleanup::Light => list.set_fillers(Fillers::for_language("en")),
+        Cleanup::Off => {}
+        Cleanup::Light => list.set_fillers(Fillers::for_language(language)),
         Cleanup::Medium => list.set_disfluencies(Some(Arc::new(Tagger::hand_written()))),
         Cleanup::Full => list.set_disfluencies(tagger),
     }
-    list.set_guards(Guards::for_language("en"));
-    list.set_punctuation(Punctuation::for_language("en").map(Punctuation::joining_more));
+    list.set_guards(Guards::for_language(language));
+    let rules = Punctuation::for_language(language);
+    list.set_punctuation(match cleanup {
+        Cleanup::Off => rules,
+        _ => rules.map(Punctuation::joining_more),
+    });
     list
 }
 

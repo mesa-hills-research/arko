@@ -86,9 +86,10 @@ Cleanup takes hesitations, repeats, and false starts out of what you dictate in 
 With `medium` and `full`, words stay dimmed until you pause. The cleaned text then goes into the
 box. Cleanup applies when the language is English or the system reports no language.
 
-After deleting words, cleanup repairs punctuation and capitalization. It rejoins sentences split
-by a pause ("a release. Build." becomes "a release build"). It always keeps favoured words and
-preserves other words that resemble fillers or repetitions. Examples include:
+In English, Arko fixes punctuation and capitalization even with cleanup off. It keeps hesitations
+and repeats with that setting. The other levels rejoin more sentences split by pauses
+("a release. Build." becomes "a release build"). Cleanup keeps favoured words and protects words
+that resemble fillers or repetitions. Examples include:
 
 - Spoken symbols and adjacent words ("dash dash force")
 - Units after numbers ("5 mm")

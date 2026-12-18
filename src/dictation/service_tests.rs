@@ -407,7 +407,8 @@ fn a_dictated_path_snaps_to_the_workspace() {
     let paths = Arc::new(Paths::scan(workspace.path(), &PathLimits::default()).unwrap());
     let list = |settings: &str| {
         let settings: Settings = serde_json::from_str(settings).unwrap();
-        let mut base = cleaned(cleanup(&settings), symbols(&settings), None);
+        let language = settings.language().unwrap_or_else(|| "en".into());
+        let mut base = cleaned(&language, cleanup(&settings), symbols(&settings), None);
         let took = take_paths(&mut base, paths.clone());
         let favoured = [SessionWord {
             text: "Telmo".into(),
@@ -489,12 +490,31 @@ fn cleanup_is_for_english() {
     assert_eq!(cleanup(&settings(r#"{"language": "en"}"#)), Cleanup::Off);
 }
 
+#[test]
+fn punctuation_follows_the_language_even_with_cleanup_and_paths_off() {
+    let off = |language| cleaned(language, Cleanup::Off, None, None);
+    assert_eq!(off("fr"), SpecialWords::new());
+    let english = off("en_GB");
+    assert!(english.fillers().is_none());
+    assert!(english.disfluencies().is_none());
+    assert!(english.symbols().is_none());
+    assert_eq!(english.punctuation(), Punctuation::for_language("en"));
+    let rules = english.punctuation().unwrap();
+    assert_eq!(
+        rules.apply(&["Done.", "we", "can", "um", "ship", "the", "the", "build."]),
+        ["Done.", "We", "can", "um", "ship", "the", "the", "build."]
+    );
+    let sentences = [
+        "Run", "the", "tests", "now.", "Before", "lunch,", "call", "me.",
+    ];
+    assert_eq!(rules.apply(&sentences), sentences);
+}
+
 /// Each level's list leaves out what it takes out, and keeps doing so once
 /// the session's words are added to it.
 #[test]
 fn the_list_leaves_out_what_the_cleanup_takes_out() {
-    assert_eq!(cleaned(Cleanup::Off, None, None), SpecialWords::new());
-    let base = cleaned(Cleanup::Light, None, None);
+    let base = cleaned("en", Cleanup::Light, None, None);
     assert_eq!(base.fillers(), Fillers::for_language("en"));
     let word = SessionWord {
         text: "Telmo".into(),
@@ -505,19 +525,18 @@ fn the_list_leaves_out_what_the_cleanup_takes_out() {
     assert_eq!(list.words().collect::<Vec<_>>(), ["Telmo"]);
     // Medium's tagger is built in.
     assert!(
-        cleaned(Cleanup::Medium, None, None)
+        cleaned("en", Cleanup::Medium, None, None)
             .disfluencies()
             .is_some()
     );
-    // Every level keeps what the guards protect, and tidies the
-    // punctuation.
+    // The levels that remove words also join more sentences.
     let punctuation = Punctuation::for_language("en").map(Punctuation::joining_more);
     for level in [Cleanup::Light, Cleanup::Medium, Cleanup::Full] {
         assert_eq!(
-            cleaned(level, None, None).guards(),
+            cleaned("en", level, None, None).guards(),
             Guards::for_language("en")
         );
-        assert_eq!(cleaned(level, None, None).punctuation(), punctuation);
+        assert_eq!(cleaned("en", level, None, None).punctuation(), punctuation);
     }
 }
 
