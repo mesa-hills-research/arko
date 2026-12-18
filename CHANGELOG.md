@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Run OpenAI models on your ChatGPT plan and an API key in the same session. `chatgpt:sol`
+  uses the plan and `openai:sol` bills per token. Plain `sol` keeps the session default.
+  `/model` and `worker_options` list both ways. `/cost` separates the workers' charges by plan
+  and per-token billing.
+- Gemini Helium runs with a Gemini API key as `helium` or on Antigravity as `agy:helium`.
+  The API also accepts `minimal` effort.
+- In `/remote`, press `c` to copy the one-time link or select it in the terminal.
+- The Working line stays put when tool calls share a row.
+- The web page shows compact tooltips on hover or keyboard focus and marks selected options in
+  neutral colours.
+
 ## 0.27.1 (2026-12-18)
 
 - While dictation starts or the speech model loads, Ctrl+R and `/dictate` do nothing and Esc

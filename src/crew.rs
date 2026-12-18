@@ -976,8 +976,7 @@ struct StartHook {
     refuse: Option<Refuse>,
     default_long: bool,
     spending: Arc<Spending>,
-    /// How the session reaches OpenAI models, which says whether one is
-    /// billed per token.
+    /// The default for OpenAI workers named without a prefix.
     openai_auth: crate::providers::OpenAiWay,
     /// The session's MCP servers, once it has them (see [`Crew::set_mcp_hub`]).
     hub: HubSlot,

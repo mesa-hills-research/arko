@@ -1,7 +1,8 @@
 # ChatGPT logins
 
 Arko signs in to ChatGPT with a Codex `auth.json` file. If you provide several logins, Arko
-tries them in order.
+tries them in order. Use `chatgpt:sol` to run Sol on your plan even in a session that uses an
+[API key](api-keys.md) for plain OpenAI names. `openai:sol` bills per token instead.
 
 ## Setting them
 
@@ -21,7 +22,8 @@ Tokens stay in the Codex `auth.json` files. Both Codex and Arko refresh them.
 | `/chatgpt first N` | Puts login N first. |
 
 `/settings` shows the list. Changes take effect on the next request from each agent, including
-workers. The list on the web page is read-only.
+workers. Adding a login makes `chatgpt:` models available immediately. It leaves any existing
+default for plain OpenAI names in place. The list on the web page is read-only.
 
 ## Taking over
 
@@ -29,7 +31,7 @@ Arko sends requests to the first login. If the backend reports that the login re
 limit or ran out of credits or quota, Arko sets it aside and immediately switches to the next
 one. It returns to the first after the reset. A login with credits left keeps serving requests
 on those credits. When every login is set aside, the agents wait for the earliest reset, just as
-they do with one login.
+they do with one login. They don't switch to an API key.
 
 Switching logins doesn't interrupt the conversation. Arko keeps all reasoning but sends each
 login only the reasoning it produced during the run. When you resume a conversation, Arko treats

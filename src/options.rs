@@ -131,6 +131,7 @@ pub struct Options {
     pub hide_thinking: bool,
     /// The Codex auth file of the ChatGPT login.
     pub codex_auth: Option<PathBuf>,
+    /// The default for OpenAI names without a `chatgpt:` or `openai:` prefix.
     pub openai_auth: Option<OpenAiAuth>,
     /// The shell on Windows, by default `ARKO_SHELL`, else PowerShell.
     pub shell: Option<WindowsShell>,

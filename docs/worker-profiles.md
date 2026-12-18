@@ -196,9 +196,14 @@ prompt as "r1 to you".
 
 ## Worker billing
 
-`cc:` models run on your Claude plan and `agy:` models on your Google AI plan. OpenAI models run on
-your ChatGPT plan when the session uses the ChatGPT login. Models on an API key and OpenRouter
-models are billed per token.
+`cc:` models run on your Claude plan, `agy:` models on your Google AI plan, and `chatgpt:`
+models on your ChatGPT plan. Models on API keys, including `openai:` and `openrouter:`, are
+billed per token.
+
+A profile can set `model: chatgpt:sol` or `model: openai:sol` regardless of how the main agent
+runs. Plain `sol` uses the [session default](cli.md#models-and-credentials). The main agent
+sees both choices in `worker_options`. Approving `openai:sol` for the session covers that name
+only. `/cost` shows workers on plans separately from workers billed per token.
 
 Use `/worker-billing` or `--worker-billing` to control whether workers can use models billed per
 token. For new sessions you can also set `ARKO_WORKER_BILLING`. The setting appears as "Worker

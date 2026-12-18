@@ -207,7 +207,7 @@ pub(crate) struct Args {
     #[arg(long, value_name = "FILE")]
     pub(crate) codex_auth: Option<PathBuf>,
 
-    /// Use your plan or pay per token
+    /// Default for plain OpenAI names. Use chatgpt:sol or openai:sol to override it
     #[arg(
         long,
         value_enum,

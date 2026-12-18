@@ -60,8 +60,12 @@ models and choose an effort. The picker remembers the last effort for each model
 
 Claude Mythos 5.2 requires access through Anthropic's Cyber Verification Program.
 
-A prefix selects another provider:
+A prefix selects the account to use:
 
+- `chatgpt:sol` uses your ChatGPT plan. `openai:sol` uses `OPENAI_API_KEY` and bills per token.
+  Both prefixes work with any OpenAI model in the registry, including `chatgpt:gpt-6.2-sol`.
+  For example, `arko -m chatgpt:sol --worker-model openai:sol` runs the main agent on your plan
+  and, by default, asks before starting a [worker billed per token](worker-profiles.md#worker-billing).
 - `cc:` or `claude-code:` runs a Claude model in your installed Claude Code on your Claude plan.
   Sign in with `claude auth login`. For example, `cc:opus`, `cc:fable`, and `cc:haiku` use
   your plan instead of `ANTHROPIC_API_KEY`.
@@ -78,7 +82,8 @@ it also reuses a separate worker model while its credentials are available. Othe
 follow the main model. Runs with `-p` don't change the next default.
 
 If there's no previous model or Arko lacks its credentials, Arko uses the first available
-option below and tells you which model it chose.
+option below and tells you which model it chose. If that would replace one OpenAI login method
+with the other, Arko asks for the missing credential instead.
 
 | Credential | Model |
 |---|---|
@@ -105,9 +110,14 @@ Arko looks in the system keyring first, then the environment. It never reads API
 keyring is unavailable, set the key in the environment instead. For Gemini, `GOOGLE_API_KEY`
 takes precedence over `GEMINI_API_KEY` in the environment.
 
-A session uses one login method for OpenAI models. `--openai-auth chatgpt` uses your plan and
+For plain OpenAI names such as `sol`, `--openai-auth chatgpt` uses your plan and
 `--openai-auth api-key` bills per token. Without the flag, Arko uses `ARKO_OPENAI_AUTH`, then
-prefers a ChatGPT login over an API key.
+prefers a ChatGPT login over an API key. A session on other providers with neither credential
+takes the first one you add. The session keeps this default when you resume. If the credential
+is missing, Arko asks for it instead of switching between your plan and your key.
+
+`/model` lists the two ways separately. Switching from `sol` on your plan to `openai:sol`
+starts a new conversation with a brief. `/model worker openai:sol` affects new workers only.
 
 For a [ChatGPT login](chatgpt-logins.md), Arko checks `--codex-auth FILE`, `ARKO_CODEX_AUTH`,
 logins saved with `/chatgpt` or setup, and finally the file `codex login` writes

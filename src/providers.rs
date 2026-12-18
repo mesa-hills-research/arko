@@ -663,7 +663,7 @@ impl std::str::FromStr for OpenAiAuth {
 }
 
 impl OpenAiAuth {
-    /// How the session reaches OpenAI models, as the banner says it.
+    /// Returns the name of the credential shown in the banner.
     pub fn describe(self) -> &'static str {
         match self {
             OpenAiAuth::ChatGpt => "ChatGPT login",
@@ -3533,8 +3533,7 @@ mod tests {
         }
     }
 
-    /// A session asks for exactly the credential its models lack, and
-    /// reaches OpenAI models only the way it chose.
+    /// A session asks for the credential each model needs.
     #[tokio::test]
     async fn each_model_asks_for_its_own_credential() {
         let gemini = settings(model("gemini"), model("gemini"));

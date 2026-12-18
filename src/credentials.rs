@@ -46,7 +46,7 @@ use crate::{antigravity, claude_code};
 
 /// The Anthropic API key.
 pub const ANTHROPIC_KEY: &str = "ANTHROPIC_API_KEY";
-/// The OpenAI API key, for sessions that reach OpenAI models with one.
+/// The OpenAI API key for calls billed per token.
 pub const OPENAI_KEY: &str = "OPENAI_API_KEY";
 /// The Google Gemini API key, as Google names it now.
 pub const GEMINI_KEY: &str = "GEMINI_API_KEY";

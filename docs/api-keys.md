@@ -65,7 +65,12 @@ If you export keys in the shell before starting Arko, they become part of Arko's
 Commands the agents run, MCP servers, and other programs Arko starts inherit them. To keep keys
 out of that environment, save them with `/keys` instead of exporting them.
 
-## The ChatGPT login
+## OpenAI
+
+Adding `OPENAI_API_KEY` with `/keys` lets you use `openai:sol` right away, even if `sol` uses
+your ChatGPT plan. `openai:` models bill per token. If you remove the key and no other key is
+available, agents already using it keep running. New agents need a key. `chatgpt:` models keep
+using the login.
 
 A ChatGPT login is a Codex `auth.json` file. Codex writes it and both Codex and Arko refresh it.
 Tokens stay in that file. Arko saves only the paths to your chosen logins in
