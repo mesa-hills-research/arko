@@ -75,6 +75,26 @@ async fn openai_workers_use_their_own_route_and_only_api_workers_need_approval()
         if default == ChatGpt {
             assert!(refusal.contains("sol"), "{refusal}");
         }
+        let report = h.details.cost();
+        assert_eq!(report.worker_parts.len(), 2);
+        let plan = &report.worker_parts[0];
+        let api = &report.worker_parts[1];
+        assert_eq!(plan.plan, Some("ChatGPT plan"));
+        assert_eq!(plan.billed, 0.0);
+        assert!(plan.api > 0.0);
+        assert_eq!(api.plan, None);
+        assert!(api.billed > 0.0);
+        assert_eq!(report.workers.billed, api.billed);
+        assert_eq!(report.workers.input, plan.input + api.input);
+        let lines = providers::cost_lines(&report.main_parts, &report.worker_parts, &report.plans);
+        assert!(
+            lines.iter().any(
+                |line| line.text.starts_with("workers ≈") && line.text.contains("ChatGPT plan")
+            )
+        );
+        assert!(lines.iter().any(
+            |line| line.text.starts_with("workers $") && line.text.contains("billed per token")
+        ));
         login.assert_separate_credentials(&key);
         h.crew.as_ref().unwrap().shutdown().await;
     }

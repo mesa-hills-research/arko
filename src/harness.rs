@@ -4109,7 +4109,7 @@ impl Harness {
             "/cost" => {
                 self.publish_details();
                 let report = self.details.cost();
-                for line in providers::cost_lines(&report.main_parts, &report.workers, &report.plans)
+                for line in providers::cost_lines(&report.main_parts, &report.worker_parts, &report.plans)
                 {
                     let text = line.indented();
                     match line.detail {
@@ -12985,7 +12985,7 @@ pub(crate) mod tests {
         let lines = providers::cost_report(
             &harness.workflow().cost_ledger(),
             &harness.settings,
-            &providers::main_run_costs(harness.workflow()),
+            &providers::run_costs(harness.workflow()).0,
             &plans,
         );
         assert_eq!(
@@ -13110,7 +13110,7 @@ pub(crate) mod tests {
         let lines = providers::cost_report(
             &harness.workflow().cost_ledger(),
             &harness.settings,
-            &providers::main_run_costs(harness.workflow()),
+            &providers::run_costs(harness.workflow()).0,
             &[],
         );
         assert_eq!(
@@ -13185,7 +13185,7 @@ pub(crate) mod tests {
         let lines = providers::cost_report(
             &harness.workflow().cost_ledger(),
             &harness.settings,
-            &providers::main_run_costs(harness.workflow()),
+            &providers::run_costs(harness.workflow()).0,
             &[],
         );
         let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();

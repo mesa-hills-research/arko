@@ -280,6 +280,8 @@ pub struct CostReport {
     /// after a switch to a model paid for in another way (from Claude Code
     /// to the ChatGPT login, say), each by its runs' own model, else one.
     pub main_parts: Vec<CostShare>,
+    /// The workers' calls grouped by plan or per-token billing.
+    pub worker_parts: Vec<CostShare>,
     /// Each plan's usage windows, as last reported.
     pub plans: Vec<remote::PlanStatus>,
     /// What the search indexes' embeddings cost while Arko ran, in tokens
@@ -558,21 +560,36 @@ impl Details {
     pub fn cost(&self) -> CostReport {
         let workflow = lock(&self.gauges.workflow).clone();
         let stats = lock(&self.gauges.stats).clone();
-        let (main_parts, workers) = match (&workflow, self.settings()) {
+        let (main_parts, worker_parts) = match (&workflow, self.settings()) {
             (Some(workflow), Some(settings)) => {
                 // (The current conversation's, which a turn under way uses.)
                 let conversation = lock(&self.gauges.models).conversation.clone();
                 let current = providers::resolve_model(&conversation).ok();
+                let crew = lock(&self.gauges.crew).clone();
+                let active_plan = crew.and_then(|crew| {
+                    workflow
+                        .active_subagents()
+                        .into_iter()
+                        .filter_map(|run| {
+                            let setup = crew.run_model(run.run_id)?;
+                            providers::plan_of(&setup.llm_config.model, settings.openai_auth)
+                        })
+                        .reduce(|a, b| if a == b { a } else { "subscription" })
+                });
+                let (main, workers) = providers::run_costs(workflow);
                 providers::cost_shares(
                     &workflow.cost_ledger(),
                     &settings,
-                    &providers::main_run_costs(workflow),
+                    &main,
+                    &workers,
                     current.as_ref(),
+                    active_plan,
                 )
             }
-            _ => (vec![CostShare::default()], CostShare::default()),
+            _ => (vec![CostShare::default()], vec![]),
         };
         let main = CostShare::sum(&main_parts);
+        let workers = CostShare::sum(&worker_parts);
         let plans = stats.plan_status.values().cloned().collect();
         let embeddings = self
             .indexes
@@ -583,6 +600,7 @@ impl Details {
             main,
             workers,
             main_parts,
+            worker_parts,
             plans,
             embeddings,
         }

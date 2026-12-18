@@ -425,8 +425,7 @@ mod tests {
         usage.record(event(&gemini, &gemini));
         let status = usage.plan_status().unwrap();
         assert_eq!(status.text, "Google AI plan 7 d 3%, 5 h 9%");
-        let lines =
-            crate::providers::cost_lines(&[], &Default::default(), std::slice::from_ref(&status));
+        let lines = crate::providers::cost_lines(&[], &[], std::slice::from_ref(&status));
         assert_eq!(
             lines[1].text,
             "3% of the Google AI plan's week used and 9% of its 5 hours used"
@@ -447,7 +446,7 @@ mod tests {
             status.text,
             "Google AI plan Gemini Models 7 d 17%, 5 h 34% · Claude and GPT models 7 d 25%, 5 h 32%"
         );
-        let lines = crate::providers::cost_lines(&[], &Default::default(), &[status]);
+        let lines = crate::providers::cost_lines(&[], &[], &[status]);
         assert_eq!(
             lines[1].text,
             "Gemini Models. 17% of the Google AI plan's week used and 34% of its 5 hours used · Claude and GPT models. 25% of the Google AI plan's week used and 32% of its 5 hours used"

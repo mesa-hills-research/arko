@@ -2041,10 +2041,8 @@ pub(crate) fn at_api_prices(usage: &UsageInfo, billed: f64) -> f64 {
 /// models by now (a run saved on the ChatGPT login stays the ChatGPT plan's
 /// after the session moved to an API key). `None` for calls billed per
 /// token.
-// Attribute mixed billing to the plan here. Totals don't separate plan and
-// API tokens, so splitting the cost would require individual calls. Current
-// sessions can't mix them on one plan provider. Claude Code bills the plan,
-// and OpenAI uses one login or API key per session.
+// A run keeps its route. Older mixed totals don't separate plan and API
+// tokens, so attribute those to the plan.
 fn plan_that_paid(model: &Model, billing: BillingKind) -> Option<&'static str> {
     if !matches!(billing, BillingKind::Subscription | BillingKind::Mixed) {
         return None;
@@ -2158,33 +2156,43 @@ impl CostShare {
     }
 }
 
-/// What one of the main agent's runs used, its calls added up, on the model
-/// it ran, which is what `/cost` splits the main agent's part by.
+/// A run's model and total usage.
 #[derive(Debug, Clone)]
 pub struct RunCost {
     pub model: Model,
     pub usage: UsageInfo,
 }
 
-/// What each of the main agent's runs in `workflow` used, oldest first.
-pub fn main_run_costs(workflow: &arko_workflows::Workflow) -> Vec<RunCost> {
-    let results = workflow.context().agent_results.read();
-    let mut runs: Vec<(chrono::DateTime<chrono::Utc>, RunCost)> = results
+/// Returns the main agent's runs and the workers' runs, oldest first.
+pub fn run_costs(workflow: &arko_workflows::Workflow) -> (Vec<RunCost>, Vec<RunCost>) {
+    let mut results: Vec<_> = workflow
+        .context()
+        .agent_results
+        .read()
         .iter()
-        .filter(|result| result.agent_name == crate::agents::MAIN)
         .map(|result| {
             let info = result.info();
+            let run = RunCost {
+                model: info.agent_config.llm_config.model.clone(),
+                usage: info.usage.clone(),
+            };
             (
                 info.start_time,
-                RunCost {
-                    model: info.agent_config.llm_config.model.clone(),
-                    usage: info.usage.clone(),
-                },
+                result.agent_name == crate::agents::MAIN,
+                run,
             )
         })
         .collect();
-    runs.sort_by_key(|(started, _)| *started);
-    runs.into_iter().map(|(_, run)| run).collect()
+    results.sort_by_key(|(start, ..)| *start);
+    let (mut main, mut workers) = (Vec::new(), Vec::new());
+    for (_, is_main, run) in results {
+        if is_main {
+            main.push(run);
+        } else {
+            workers.push(run);
+        }
+    }
+    (main, workers)
 }
 
 /// What the run `handle` used (`usage`, its calls added up), in one line that
@@ -2243,26 +2251,21 @@ pub fn cost_report(
     main_runs: &[RunCost],
     plans: &[crate::remote::PlanStatus],
 ) -> Vec<CostLine> {
-    let (main, workers) = cost_shares(ledger, settings, main_runs, None);
+    let (main, workers) = cost_shares(ledger, settings, main_runs, &[], None, None);
     cost_lines(&main, &workers, plans)
 }
 
-/// The main agent's part of the costs in `ledger`, one for each way its
-/// calls were paid for (a plan, or per token) in the order its runs first
-/// used it, and the workers' part. The ledger says what the main agent
-/// used in all, its calls under way included. Its runs `main_runs` say
-/// which plan paid for what, each by its own model and billing, as
-/// conversations can run on different models. What the ledger has beyond
-/// what the runs recorded so far (a turn under way) is the current
-/// conversation's, on `current` (its model), paid for as the session pays
-/// for that model now. Without runs its calls go by `current`, else the
-/// session's main model.
+/// Splits the main agent's and workers' costs by how their calls were paid.
+/// The ledger includes calls in progress. A run's model identifies the plan
+/// that paid for it, even after the session switches models.
 pub fn cost_shares(
     ledger: &CostLedger,
     settings: &Settings,
     main_runs: &[RunCost],
+    worker_runs: &[RunCost],
     current: Option<&Model>,
-) -> (Vec<CostShare>, CostShare) {
+    active_plan: Option<&'static str>,
+) -> (Vec<CostShare>, Vec<CostShare>) {
     let plan_of_settings = |model: &ModelSettings| {
         resolve_model(&model.model)
             .ok()
@@ -2273,7 +2276,8 @@ pub fn cost_shares(
         None => plan_of_settings(&settings.main),
     };
     let mut main = CostShare::default();
-    let mut workers = CostShare::default();
+    let mut on_plan = CostShare::default();
+    let mut metered = CostShare::default();
     let mut main_on_plan = false;
     for entry in &ledger.entries {
         let CostSource::Agent { agent_name, usage } = &entry.source else {
@@ -2282,13 +2286,42 @@ pub fn cost_shares(
         if agent_name == crate::agents::MAIN {
             main.add(usage, entry.amount);
             main_on_plan |= usage.billing == BillingKind::Subscription;
+        } else if usage.billing == BillingKind::Subscription {
+            on_plan.add(usage, entry.amount);
         } else {
-            workers.add(usage, entry.amount);
-            if usage.billing == BillingKind::Subscription {
-                workers.plan = plan_of_settings(&settings.worker);
-            }
+            metered.add(usage, entry.amount);
         }
     }
+    if main_on_plan {
+        main.plan = current_plan;
+    }
+    let main = split_by_run(main, main_runs.iter(), current_plan);
+    // Several workers can have calls in progress at once. Keep per-token
+    // calls separate even before the workflow records their runs.
+    let mut workers = Vec::new();
+    if on_plan.used() || on_plan.api > 0.0 {
+        let plan = active_plan
+            .or_else(|| plan_of_settings(&settings.worker))
+            .or(Some("subscription"));
+        on_plan.plan = plan;
+        let runs = worker_runs
+            .iter()
+            .filter(|run| run.usage.billing == BillingKind::Subscription);
+        workers = split_by_run(on_plan, runs, plan);
+    }
+    if metered.used() || metered.billed > 0.0 {
+        workers.push(metered);
+    }
+    (main, workers)
+}
+
+/// Divides a ledger total among the runs that contributed to it. Calls not
+/// yet in the runs count toward the current model.
+fn split_by_run<'a>(
+    total: CostShare,
+    runs: impl Iterator<Item = &'a RunCost>,
+    current_plan: Option<&'static str>,
+) -> Vec<CostShare> {
     let mut parts: Vec<CostShare> = Vec::new();
     let part_of = |parts: &mut Vec<CostShare>, plan: Option<&'static str>| -> usize {
         match parts.iter().position(|part| part.plan == plan) {
@@ -2302,26 +2335,20 @@ pub fn cost_shares(
             }
         }
     };
-    for run in main_runs
-        .iter()
-        .filter(|run| run.usage.input_tokens + run.usage.output_tokens > 0)
-    {
+    for run in runs.filter(|run| run.usage.input_tokens + run.usage.output_tokens > 0) {
         let at = part_of(&mut parts, plan_that_paid(&run.model, run.usage.billing));
         parts[at].add(&run.usage, run.usage.billed());
     }
     if parts.is_empty() {
-        main.plan = if main_on_plan { current_plan } else { None };
-        return (vec![main], workers);
+        return vec![total];
     }
-    // The runs split the ledger's total. What it has beyond them is the
-    // current conversation's, and a total the runs go past (they never do,
-    // as both count the same calls) holds them to it.
+    // The ledger and run snapshots can straddle the end of a turn.
     let recorded = CostShare::sum(&parts);
     let rest = CostShare {
-        billed: (main.billed - recorded.billed).max(0.0),
-        api: (main.api - recorded.api).max(0.0),
-        input: main.input.saturating_sub(recorded.input),
-        output: main.output.saturating_sub(recorded.output),
+        billed: (total.billed - recorded.billed).max(0.0),
+        api: (total.api - recorded.api).max(0.0),
+        input: total.input.saturating_sub(recorded.input),
+        output: total.output.saturating_sub(recorded.output),
         plan: None,
     };
     if rest.used() || rest.billed > 0.0 || rest.api > 0.0 {
@@ -2340,8 +2367,8 @@ pub fn cost_shares(
         }
     };
     let (billed, api) = (
-        scale(main.billed, recorded.billed),
-        scale(main.api, recorded.api),
+        scale(total.billed, recorded.billed),
+        scale(total.api, recorded.api),
     );
     let tokens = |total: usize, sum: usize, part: usize| match sum > total {
         true => (part as f64 * total as f64 / sum as f64).round() as usize,
@@ -2350,20 +2377,20 @@ pub fn cost_shares(
     for part in &mut parts {
         part.billed *= billed;
         part.api *= api;
-        part.input = tokens(main.input, recorded.input, part.input);
-        part.output = tokens(main.output, recorded.output, part.output);
+        part.input = tokens(total.input, recorded.input, part.input);
+        part.output = tokens(total.output, recorded.output, part.output);
     }
-    (parts, workers)
+    parts
 }
 
 /// `/cost`'s lines for the main agent's parts `main` (see [`cost_shares`])
-/// and the workers' part `workers`, with the plans' usage (`plans`). The
+/// and the workers' parts, with the plans' usage (`plans`). The
 /// headline comes first, and each line below it that belongs to another
 /// (what the session would cost at API prices, its parts, the plan's usage)
 /// is one level further in.
 pub fn cost_lines(
     main: &[CostShare],
-    workers: &CostShare,
+    worker_parts: &[CostShare],
     plans: &[crate::remote::PlanStatus],
 ) -> Vec<CostLine> {
     let line = |level: usize, detail: bool, text: String| CostLine {
@@ -2372,6 +2399,7 @@ pub fn cost_lines(
         detail,
     };
     let total = CostShare::sum(main);
+    let workers = CostShare::sum(worker_parts);
     let mut lines = vec![line(
         0,
         false,
@@ -2384,7 +2412,7 @@ pub fn cost_lines(
     let parts: Vec<(&str, &CostShare)> = main
         .iter()
         .map(|part| ("main agent", part))
-        .chain([("workers", workers)])
+        .chain(worker_parts.iter().map(|part| ("workers", part)))
         .collect();
     let used: Vec<&(&str, &CostShare)> = parts.iter().filter(|(_, part)| part.used()).collect();
     let paid_alike = used.windows(2).all(|pair| pair[0].1.plan == pair[1].1.plan);
@@ -4192,7 +4220,7 @@ mod tests {
         );
         let workers = share(0.0, 200.0, 51_855_000, 31_000_000, Some("Claude plan"));
         let plans = [plan_status_of("Claude plan", &[("7 d", 95.0)])];
-        let lines = cost_lines(&[main], &workers, &plans);
+        let lines = cost_lines(&[main], &[workers], &plans);
         assert_eq!(
             lines.iter().map(CostLine::indented).collect::<Vec<_>>(),
             [
@@ -4208,7 +4236,11 @@ mod tests {
         );
         // Billed per token, its dollars are grouped too.
         let billed = share(1_234.5, 1_234.5, 940_300, 8_200, None);
-        let lines = cost_lines(std::slice::from_ref(&billed), &billed, &[]);
+        let lines = cost_lines(
+            std::slice::from_ref(&billed),
+            std::slice::from_ref(&billed),
+            &[],
+        );
         assert_eq!(
             lines.iter().map(CostLine::indented).collect::<Vec<_>>(),
             [
@@ -4414,7 +4446,14 @@ mod tests {
             entries: entries.iter().map(|entry| (*entry).clone()).collect(),
         };
         let both = [run("cc:opus", &on_claude), run("cc:fable", &on_claude)];
-        let (parts, _) = cost_shares(&ledger(&[&on_claude, &on_claude]), &switched, &both, None);
+        let (parts, _) = cost_shares(
+            &ledger(&[&on_claude, &on_claude]),
+            &switched,
+            &both,
+            &[],
+            None,
+            None,
+        );
         assert_eq!(parts.len(), 1);
         assert_eq!(parts[0].plan, Some("Claude plan"));
         assert_eq!(parts[0].input, 240_000);
@@ -4422,7 +4461,14 @@ mod tests {
         let per_token = call(MAIN, 10_000, 1_000, 0.2, 0.2);
         let runs = [run("cc:opus", &on_claude), run("opus", &per_token)];
         let opus = settings(model("opus"), model("opus"));
-        let (parts, _) = cost_shares(&ledger(&[&on_claude, &per_token]), &opus, &runs, None);
+        let (parts, _) = cost_shares(
+            &ledger(&[&on_claude, &per_token]),
+            &opus,
+            &runs,
+            &[],
+            None,
+            None,
+        );
         assert_eq!(
             parts.iter().map(|part| part.plan).collect::<Vec<_>>(),
             [Some("Claude plan"), None]
@@ -4430,6 +4476,40 @@ mod tests {
         let total = CostShare::sum(&parts);
         assert!((total.billed - 0.2).abs() < 1e-9 && (total.api - 3.2).abs() < 1e-9);
         assert_eq!(total.plan, None);
+    }
+
+    #[test]
+    fn worker_calls_in_progress_keep_their_billing_before_the_run_is_saved() {
+        use crate::agents::WORKER;
+        let session = settings(model("openai:sol"), model("openai:sol"));
+        let ledger = CostLedger {
+            entries: vec![
+                call(WORKER, 120_000, 8_000, 3.0, 0.0),
+                call(WORKER, 25_000, 1_000, 0.6, 0.6),
+                call(WORKER, 50_000, 2_000, 0.9, 0.0),
+            ],
+        };
+        let CostSource::Agent { usage, .. } = &ledger.entries[0].source else {
+            unreachable!()
+        };
+        let runs = [RunCost {
+            model: resolve_model("cc:opus").unwrap(),
+            usage: (**usage).clone(),
+        }];
+        let (_, workers) = cost_shares(&ledger, &session, &[], &runs, None, Some("ChatGPT plan"));
+        assert_eq!(workers.len(), 3);
+        let shares: Vec<_> = workers
+            .iter()
+            .map(|share| (share.plan, share.input, share.billed))
+            .collect();
+        assert_eq!(
+            shares,
+            [
+                (Some("Claude plan"), 120_000, 0.0),
+                (Some("ChatGPT plan"), 50_000, 0.0),
+                (None, 25_000, 0.6)
+            ]
+        );
     }
 
     /// The ledger says what the main agent used, calls under way included,
@@ -4454,7 +4534,7 @@ mod tests {
         };
         let runs = [run("cc:opus", &on_claude), run("sol", &on_chatgpt)];
         let sol = resolve_model("sol").unwrap();
-        let (parts, _) = cost_shares(&ledger, &switched, &runs, Some(&sol));
+        let (parts, _) = cost_shares(&ledger, &switched, &runs, &[], Some(&sol), None);
         let shown: Vec<(Option<&str>, usize)> =
             parts.iter().map(|part| (part.plan, part.input)).collect();
         assert_eq!(
@@ -4470,7 +4550,7 @@ mod tests {
         );
         // Back in the Claude Code conversation, its turn under way is its.
         let opus = resolve_model("cc:opus").unwrap();
-        let (parts, _) = cost_shares(&ledger, &switched, &runs, Some(&opus));
+        let (parts, _) = cost_shares(&ledger, &switched, &runs, &[], Some(&opus), None);
         assert_eq!(parts[0].input, 140_000);
         assert_eq!(parts[1].input, 50_000);
     }
@@ -4495,7 +4575,7 @@ mod tests {
         let ledger = CostLedger {
             entries: vec![entry.clone()],
         };
-        let (parts, _) = cost_shares(&ledger, &on_key, &runs, None);
+        let (parts, _) = cost_shares(&ledger, &on_key, &runs, &[], None, None);
         assert_eq!(parts.len(), 1);
         assert_eq!(parts[0].plan, Some("ChatGPT plan"));
         assert!((parts[0].api - 0.9).abs() < 1e-9);
@@ -4511,7 +4591,7 @@ mod tests {
             model: resolve_model("cc:opus").unwrap(),
             usage: mixed,
         }];
-        let (parts, _) = cost_shares(&CostLedger::default(), &on_key, &runs, None);
+        let (parts, _) = cost_shares(&CostLedger::default(), &on_key, &runs, &[], None, None);
         assert_eq!(parts[0].plan, Some("Claude plan"));
     }
 
