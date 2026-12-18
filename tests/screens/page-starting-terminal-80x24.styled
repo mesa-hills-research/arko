@@ -31,9 +31,7 @@ style 10 0 2 fg=cyan
 style 10 19 29 bold
 text 11 "                  │ Starting the web page…                   │"
 style 11 20 42 dim
-text 12 "  Done. The README└────────── ← →  other links   Esc  close ─┘"
-style 12 29 34 reverse
-style 12 34 46 dim
+text 12 "  Done. The README└───────────────────────────── Esc  close ─┘"
 style 12 48 53 reverse
 style 12 53 59 dim
 text 13 ""

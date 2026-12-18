@@ -141,7 +141,7 @@ pub fn start(setup: Setup, output: &Arc<Output>) -> Option<Screen> {
     // Settled first, so its warning, if any, prints before the screen is taken.
     glyphs::symbols();
     let catalog = theme::Catalog::load(Some(&setup.root.join("themes")));
-    let mut terminal = match open() {
+    let terminal = match open() {
         Ok(terminal) => terminal,
         Err(error) => {
             // (The classic Windows console without escape codes takes the
@@ -190,9 +190,6 @@ pub fn start(setup: Setup, output: &Arc<Output>) -> Option<Screen> {
     };
     app.transcript.set_open_thinking(setup.show_thinking);
     app.shift_enter = shift_enter(terminal.capabilities().keyboard);
-    if !app.mouse {
-        let _ = terminal.set_mouse(MouseMode::Off);
-    }
     let (stop, stopped) = oneshot::channel();
     let input = setup.input.clone();
     let ended = input.clone();
@@ -736,13 +733,9 @@ async fn run(
                         let sent = matches!(terminal.copy_to_clipboard(&text), Ok(true));
                         app.say(copy_said(clipboard::copy(&text), sent, &what));
                     }
-                    Effect::Mouse(on) => {
-                        let mode = if on {
-                            MouseMode::ButtonsAndDrags
-                        } else {
-                            MouseMode::Off
-                        };
-                        let _ = terminal.set_mouse(mode);
+                    Effect::CopyLink(link) => {
+                        let sent = matches!(terminal.copy_to_clipboard(link.reveal()), Ok(true));
+                        app.link_copy = Some(link_copy_feedback(sent));
                     }
                     // The next frame repaints every cell, also those that
                     // didn't change.
@@ -824,6 +817,14 @@ fn copy_said(copied: clipboard::Copied, sent: bool, what: &str) -> String {
         clipboard::Copied::Terminal if sent => "Sent to the terminal's clipboard".into(),
         clipboard::Copied::Terminal => clipboard::NOT_SENT.into(),
         clipboard::Copied::Failed(why) => why,
+    }
+}
+
+fn link_copy_feedback(sent: bool) -> &'static str {
+    if sent {
+        "Sent to the terminal's clipboard"
+    } else {
+        "Select the link to copy it"
     }
 }
 
@@ -1019,7 +1020,7 @@ fn handle(
             Event::Key(key) => app.key(key),
             Event::Paste(text) => app.paste(&text),
             Event::Mouse(mouse) => {
-                if app.mouse {
+                if app.captures_mouse() {
                     app.mouse(mouse);
                 }
             }
@@ -1059,6 +1060,12 @@ fn draw_when_written(terminal: &mut Terminal, app: &mut App, title: &mut String)
 /// theme's first, so the margin around the cells matches (a theme that
 /// changed changes it, and `terminal` puts the terminal's back).
 fn draw(terminal: &mut Terminal, app: &mut App) -> bool {
+    let mode = if app.captures_mouse() {
+        MouseMode::ButtonsAndDrags
+    } else {
+        MouseMode::Off
+    };
+    let _ = terminal.set_mouse(mode);
     // (A terminal that takes no more output ends the loop at its next turn.)
     let _ = terminal.set_background(app.theme.terminal_background());
     match terminal.draw(|frame| screen::draw(frame, app)) {
@@ -1236,6 +1243,8 @@ mod tests {
     /// when it did.
     #[test]
     fn a_copy_says_where_it_went() {
+        assert_eq!(link_copy_feedback(false), "Select the link to copy it");
+        assert_eq!(link_copy_feedback(true), "Sent to the terminal's clipboard");
         use clipboard::Copied;
         assert_eq!(copy_said(Copied::System, false, "a line"), "Copied a line");
         assert_eq!(

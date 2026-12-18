@@ -39,9 +39,7 @@ text 18 "                                      ┌ Web page ──────�
 style 18 39 49 bold
 text 19 "                                      │ Starting the web page…                   │"
 style 19 40 62 dim
-text 20 "                                      └────────── ← →  other links   Esc  close ─┘"
-style 20 49 54 reverse
-style 20 54 66 dim
+text 20 "                                      └───────────────────────────── Esc  close ─┘"
 style 20 68 73 reverse
 style 20 73 79 dim
 text 21 ""

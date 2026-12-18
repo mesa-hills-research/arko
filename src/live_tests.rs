@@ -1290,6 +1290,17 @@ fn the_qr_code_shows_the_first_link_or_the_one_named() {
     }
 }
 
+#[tokio::test]
+async fn a_line_prompt_shows_the_one_time_link_on_its_own_line() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+    let page = harness.mirrored(|harness| {
+        harness.announce_remote("127.0.0.1:8765".parse().unwrap(), "sample")
+    });
+    let output = texts(&harness.feed, "output").join("\n");
+    assert!(output.lines().any(|line| line == page.links[0].url));
+}
+
 /// `/remote qr` at the terminal, with the page off, on this machine only,
 /// and on every interface, where it draws the code of the first link,
 /// and says so for a name that has no link.
@@ -1327,8 +1338,8 @@ async fn remote_qr_draws_the_code_or_says_why_not() {
     match links.iter().find(|link| !link.loopback) {
         // This machine has a network, so the code of its best link.
         Some(link) => {
-            assert!(code.starts_with(&link.url), "{code}");
-            assert!(code.lines().count() > 10, "{code}");
+            assert!(code.lines().next() == Some(link.url.as_str()));
+            assert!(code.lines().count() > 10);
         }
         None => assert!(code.starts_with("Only this machine"), "{code}"),
     }

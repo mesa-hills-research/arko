@@ -2231,22 +2231,12 @@ impl Harness {
             out.line(&lines.join("\n"));
             return page;
         }
-        let mut lines = Vec::new();
-        for (n, link) in links.iter().enumerate() {
-            let interface = link
-                .interface
-                .as_ref()
-                .map(|name| out.dim(&format!("  ({name}, {})", link.kind.label())))
-                .unwrap_or_default();
-            lines.push(format!(
-                "{} {}{interface}",
-                if n == 0 {
-                    out.bold("Web page")
-                } else {
-                    " ".repeat("Web page".len())
-                },
-                link.url
-            ));
+        let mut lines = vec![out.bold("Web page")];
+        for link in &links {
+            if let Some(name) = &link.interface {
+                lines.push(out.dim(&format!("{name} ({})", link.kind.label())));
+            }
+            lines.push(link.url.clone());
         }
         out.line(&lines.join("\n"));
         if let Some(note) = note {
@@ -2315,7 +2305,7 @@ impl Harness {
         };
         if glyphs::symbols() == glyphs::Symbols::Ascii {
             out.line(&format!(
-                "With ARKO_SYMBOLS=ascii the terminal shows no QR code. The link{} is {}",
+                "With ARKO_SYMBOLS=ascii the terminal shows no QR code.\nWeb page{}\n{}",
                 place(link),
                 link.url
             ));
@@ -2323,7 +2313,10 @@ impl Harness {
         }
         match remote::qr_lines(&link.url) {
             Some(code) => {
-                out.line(&format!("{}{}", link.url, out.dim(&place(link))));
+                out.line(&link.url);
+                if let Some(name) = &link.interface {
+                    out.line(&out.dim(&format!("{name} ({})", link.kind.label())));
+                }
                 out.line(&code.join("\n"));
             }
             None => out.line(&out.error("The link is too long for a QR code.")),

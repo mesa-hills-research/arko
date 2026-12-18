@@ -71,12 +71,9 @@ style 11 20 42 fg=#9d9d9d bg=#101010
 style 11 42 61 fg=#dedede bg=#101010
 style 11 61 62 fg=#303030 bg=#101010
 style 11 62 80 fg=#dedede bg=#131313
-text 12 "  Done. The README└────────── ← →  other links   Esc  close ─┘"
+text 12 "  Done. The README└───────────────────────────── Esc  close ─┘"
 style 12 0 18 fg=#dedede bg=#131313
-style 12 18 29 fg=#303030 bg=#101010
-style 12 29 34 fg=#dedede bg=#232323
-style 12 34 46 fg=#9d9d9d bg=#101010
-style 12 46 48 fg=#303030 bg=#101010
+style 12 18 48 fg=#303030 bg=#101010
 style 12 48 53 fg=#dedede bg=#232323
 style 12 53 59 fg=#9d9d9d bg=#101010
 style 12 59 62 fg=#303030 bg=#101010

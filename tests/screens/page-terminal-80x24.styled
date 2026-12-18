@@ -62,10 +62,10 @@ style 19 68 80 dim
 text 20 " last turn 3│ LAN                                                  │"
 style 20 1 12 dim
 style 20 14 17 dim
-text 21 "────────────└────────────────────── ← →  other links   Esc  close ─┘────────────"
+text 21 "────────────└────────────────────────── c  copy link   Esc  close ─┘────────────"
 style 21 0 12 dim
-style 21 35 40 reverse
-style 21 40 52 dim
+style 21 39 42 reverse
+style 21 42 52 dim
 style 21 54 59 reverse
 style 21 59 65 dim
 style 21 68 80 dim

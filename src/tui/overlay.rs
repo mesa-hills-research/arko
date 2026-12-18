@@ -1348,8 +1348,8 @@ fn flash_notice(frame: &mut Frame, app: &App, over: Rect, choice: usize) {
 }
 
 /// The web page's links, ranked, while it runs.
-pub fn page_links(app: &App) -> Option<Vec<remote::Link>> {
-    Some(app.reading.page.as_ref()?.links.clone())
+pub fn page_links(app: &App) -> &[remote::Link] {
+    app.reading.page.as_ref().map_or(&[], |page| &page.links)
 }
 
 fn page(frame: &mut Frame, app: &App, area: Rect, link: usize, since: Instant) {
@@ -1364,7 +1364,7 @@ fn page(frame: &mut Frame, app: &App, area: Rect, link: usize, since: Instant) {
         theme.warning(),
     ));
     match links {
-        None => {
+        [] => {
             let text = if since.elapsed().as_secs() < 5 {
                 "Starting the web page…"
             } else {
@@ -1375,14 +1375,18 @@ fn page(frame: &mut Frame, app: &App, area: Rect, link: usize, since: Instant) {
                 theme.dim(),
             )));
         }
-        Some(links) => {
-            let link = link.min(links.len().saturating_sub(1));
+        links => {
+            let link = link.min(links.len() - 1);
             let shown = &links[link];
             let qr = (glyphs::symbols() != glyphs::Symbols::Ascii)
                 .then(|| remote::qr_lines(&shown.url))
                 .flatten();
             // The code, the link, and what it is, in its borders.
-            let room = area.height.saturating_sub(4) as usize;
+            let link_rows = shown
+                .url
+                .len()
+                .div_ceil(area.width.saturating_sub(4).max(1) as usize);
+            let room = (area.height as usize).saturating_sub(3 + link_rows);
             let mut code_shown = false;
             match qr {
                 Some(code)
@@ -1425,7 +1429,10 @@ fn page(frame: &mut Frame, app: &App, area: Rect, link: usize, since: Instant) {
                     theme.dim(),
                 ));
             }
-            lines.push(Line::from(about));
+            lines.push(match app.link_copy {
+                Some(text) => Line::from(Span::styled(text, theme.accent())),
+                None => Line::from(about),
+            });
             // The warning, when there is room (the transcript has it too).
             if !code_shown || lines.len() + 2 + 4 <= area.height as usize {
                 lines.push(warning);
@@ -1469,10 +1476,14 @@ fn page(frame: &mut Frame, app: &App, area: Rect, link: usize, since: Instant) {
         inner.height,
     );
     put(frame, body, &lines, 0);
-    footer(
-        frame,
-        rect,
-        theme,
-        &[("← →", "other links"), ("Esc", "close")],
-    );
+    let mut keys = Vec::new();
+    if links.len() > 1 && width >= 40 {
+        keys.push(("← →", "links"));
+    }
+    if !links.is_empty() {
+        let short = links.len() > 1 && width < 44;
+        keys.push(("c", if short { "copy" } else { "copy link" }));
+    }
+    keys.push(("Esc", "close"));
+    footer(frame, rect, theme, &keys);
 }
