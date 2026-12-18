@@ -51,7 +51,7 @@ pub async fn describe(client: &arko_ai::LLMClient) -> String {
     for (id, on) in settings.model_settings() {
         lines.push(format!("{id}: {}", state(on)));
     }
-    lines.push(if client.openai_uses_chatgpt_oauth().await {
+    lines.push(if client.has_openai_route(arko_ai::OpenAIRoute::ChatGpt) {
         match client.daybreak_models().await {
             Some(models) if models.is_empty() => "This login offers Daybreak on no models.".into(),
             Some(models) => format!("Offered on this login: {}", models.join(", ")),

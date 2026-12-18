@@ -193,12 +193,8 @@ async fn message_agent_asks_before_continuing_a_large_worker_whose_cache_expired
     let release = Arc::new(tokio::sync::Notify::new());
     let server = serve(seen.clone(), held.clone(), release.clone()).await;
     let temp = tempfile::tempdir().unwrap();
-    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
     // On the ChatGPT login, whose plan pays for continuing.
-    harness
-        .providers
-        .openai_auth
-        .set(Some(crate::providers::OpenAiAuth::ChatGpt));
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.chatgpt_client(), true);
     turn(&mut harness, &mut inputs, "Start r1.").await;
     turn(&mut harness, &mut inputs, "Start r2.").await;
     assert!(got(&seen, "r1", "The big task.") && got(&seen, "r2", "The small task."));
@@ -298,12 +294,8 @@ async fn message_asks_the_user_before_continuing_a_large_worker_whose_cache_expi
     let notify = Arc::new(tokio::sync::Notify::new());
     let server = serve(seen.clone(), notify.clone(), notify).await;
     let temp = tempfile::tempdir().unwrap();
-    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.client(), true);
     // On the ChatGPT login, whose plan pays for continuing.
-    harness
-        .providers
-        .openai_auth
-        .set(Some(crate::providers::OpenAiAuth::ChatGpt));
+    let (mut harness, mut inputs, _sender) = harness(temp.path(), server.chatgpt_client(), true);
     turn(&mut harness, &mut inputs, "Start r1.").await;
     expire(&harness, &["r1"]).await;
     let summary = harness.feed.worker_summary("r1").unwrap();

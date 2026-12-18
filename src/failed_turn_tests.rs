@@ -444,7 +444,7 @@ type Bodies = Arc<std::sync::Mutex<Vec<String>>>;
 async fn daybreak_server(programs: serde_json::Value) -> (ModelServer, Bodies) {
     let bodies: Bodies = Arc::default();
     let kept = bodies.clone();
-    let server = ModelServer::start(Arc::new(move |_, body: String| {
+    let server = ModelServer::start_with_catalog(Arc::new(move |_, body: String| {
         let (bodies, programs) = (kept.clone(), programs.clone());
         Box::pin(async move {
             if body.is_empty() {
@@ -518,7 +518,6 @@ async fn a_worker_uses_its_own_models_daybreak_setting() {
         let (server, bodies) = daybreak_server(serde_json::json!(["standard", "daybreak_blue"])).await;
         let temp = tempfile::tempdir().unwrap();
         let (mut harness, mut inputs, _sender) = harness(temp.path(), server.chatgpt_client(), true);
-        harness.providers.openai_auth.set(Some(providers::OpenAiAuth::ChatGpt));
         harness.daybreak_at_start().await;
         harness.model_command(&format!("worker {worker}"));
         for command in commands {
@@ -554,7 +553,6 @@ async fn daybreak_lists_the_default_model_settings_and_catalog() {
     let (server, bodies) = daybreak_server(serde_json::json!(["standard", "daybreak_blue"])).await;
     let temp = tempfile::tempdir().unwrap();
     let (mut first, mut inputs, _sender) = harness(temp.path(), server.chatgpt_client(), true);
-    first.providers.openai_auth.set(Some(providers::OpenAiAuth::ChatGpt));
     first.daybreak_at_start().await;
     for command in [
         "/daybreak",
@@ -574,7 +572,6 @@ async fn daybreak_lists_the_default_model_settings_and_catalog() {
     let listing = "Daybreak is on by default.\ngpt-6-sol: on\ngpt-6.3-astra: off\nOffered on this login: gpt-6-luna, gpt-6-sol";
     assert!(has(&first.feed, "output", listing, ""));
     let (mut next, _, _) = harness(temp.path(), server.chatgpt_client(), true);
-    next.providers.openai_auth.set(Some(providers::OpenAiAuth::ChatGpt));
     next.daybreak_at_start().await;
     assert_eq!(crate::daybreak::describe(&next.client).await, listing);
     assert!(next.client.daybreak().enabled_for("gpt-6-luna"));

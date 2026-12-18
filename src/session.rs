@@ -103,12 +103,8 @@ pub struct Settings {
     /// before it could be chosen, which ran PowerShell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub windows_shell: Option<WindowsShell>,
-    /// How the session reaches OpenAI models, meaning the ChatGPT login or an
-    /// API key, and `None` when it doesn't reach them. A session takes the
-    /// way its client reaches them each time it opens, also one whose main
-    /// agent and workers aren't on OpenAI models, for the workers it starts on
-    /// one. A session saved before it could be chosen loads with the ChatGPT
-    /// login, which it used.
+    /// The default for plain OpenAI names. A session keeps it even if the
+    /// credential goes away. Older sessions with OpenAI models used ChatGPT.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub openai_auth: Option<OpenAiAuth>,
     /// The workers' model was chosen on its own (`--worker-model`, `/model
@@ -261,7 +257,8 @@ impl Settings {
             switched_mode: false,
             branched_from: None,
             windows_shell: None,
-            openai_auth: None,
+            // (The mock model server's client is an API key's.)
+            openai_auth: Some(OpenAiAuth::ApiKey),
             own_worker_model: false,
             text_replies: false,
             cc_handover: false,
@@ -1292,6 +1289,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let session = Session::create(root.path()).unwrap();
         let mut settings = settings(root.path(), Utc::now());
+        settings.openai_auth = None;
         session.save_settings(&settings).unwrap();
         let text = std::fs::read_to_string(session.dir.join(SETTINGS_FILE)).unwrap();
         assert!(!text.contains("openai_auth"), "{text}");

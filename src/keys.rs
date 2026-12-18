@@ -96,8 +96,7 @@ pub struct Keys {
     /// ([`use_codex_auth`](Self::use_codex_auth)).
     pub(crate) codex_auth: std::sync::OnceLock<std::path::PathBuf>,
     state: Mutex<State>,
-    /// How the client reaches OpenAI models, as keys are added and removed,
-    /// which the session's setup shares (`None` when it doesn't reach them).
+    /// The default route for plain OpenAI names.
     openai: OpenAiWay,
     /// The key and options of the OpenRouter client last installed (tests).
     #[cfg(test)]
@@ -106,6 +105,7 @@ pub struct Keys {
 
 struct State {
     /// The providers whose key was removed with no other to take its place.
+    /// For OpenAI that is the API key's way, and the ChatGPT login stays.
     withdrawn: Vec<Provider>,
     /// The OpenRouter key added or replaced while Arko runs, which the client
     /// is built again with when the OpenRouter settings change.
@@ -199,6 +199,11 @@ impl Keys {
         feed: Option<remote::Feed>,
     ) -> Arc<Self> {
         static IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let openai: OpenAiWay = openai.into();
+        // Keep the chosen route even if it lacks credentials.
+        if let Some(way) = openai.get() {
+            client.set_openai_default_route(way.route());
+        }
         Arc::new(Self {
             id: IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             shared: std::sync::OnceLock::new(),
@@ -208,7 +213,7 @@ impl Keys {
             context: crate::context::handle(),
             local: std::sync::OnceLock::new(),
             codex_auth: std::sync::OnceLock::new(),
-            openai: openai.into(),
+            openai,
             state: Mutex::new(State {
                 withdrawn: Vec::new(),
                 openrouter: None,
@@ -321,9 +326,21 @@ impl Keys {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Whether the session reaches `provider` for anything that starts now.
+    /// Whether the session reaches `provider` for anything that starts now,
+    /// OpenAI either way.
     pub fn reaches(&self, provider: &Provider) -> bool {
+        if *provider == Provider::OpenAI {
+            return self.reaches_openai(OpenAiAuth::ChatGpt)
+                || self.reaches_openai(OpenAiAuth::ApiKey);
+        }
         self.client.has_provider(provider) && !self.state().withdrawn.contains(provider)
+    }
+
+    /// Whether the session reaches OpenAI models `way` for anything that
+    /// starts now.
+    pub fn reaches_openai(&self, way: OpenAiAuth) -> bool {
+        self.client.has_openai_route(way.route())
+            && !(way == OpenAiAuth::ApiKey && self.state().withdrawn.contains(&Provider::OpenAI))
     }
 
     /// The providers the session reaches, as `remote::Models::reachable`
@@ -341,7 +358,8 @@ impl Keys {
         .collect()
     }
 
-    /// How the session reaches OpenAI models, when it does.
+    /// The way of OpenAI models named without a prefix, when the session has
+    /// one.
     pub fn openai_auth(&self) -> Option<OpenAiAuth> {
         self.openai.get()
     }
@@ -353,6 +371,11 @@ impl Keys {
         match &model.provider {
             Provider::ClaudeCode | Provider::Antigravity => {
                 providers::missing_credential(&providers::model_name(model), None)
+            }
+            Provider::OpenAI => {
+                let way = self.openai.get();
+                (!way.is_some_and(|way| self.reaches_openai(way)))
+                    .then(|| providers::openai_credential(way).to_string())
             }
             provider if self.reaches(provider) => None,
             provider => Some(providers::credential_name(provider).to_string()),
@@ -401,6 +424,30 @@ impl Keys {
                 }
             });
         }
+        let other = "choose a model that worker_options lists as usable now";
+        if model.provider == Provider::OpenAI {
+            let way = self.openai.get();
+            if way.is_some_and(|way| self.reaches_openai(way)) {
+                return None;
+            }
+            let key = credentials::OPENAI_KEY;
+            return Some(match way {
+                Some(OpenAiAuth::ApiKey) if self.state().withdrawn.contains(&model.provider) => {
+                    format!(
+                        "Can't start a worker on {name}. The user removed its API key ({key}) while Arko runs. Ask the user to add it back with /keys, or {other}."
+                    )
+                }
+                Some(OpenAiAuth::ApiKey) => format!(
+                    "Can't start a worker on {name}. It needs {key}, and this session has none. Ask the user to add it with /keys, or {other}."
+                ),
+                Some(OpenAiAuth::ChatGpt) => format!(
+                    "Can't start a worker on {name}. It needs a ChatGPT login, and this session has none. Ask the user to sign in to Codex with `codex login` and add the login with /chatgpt add, or {other}."
+                ),
+                None => format!(
+                    "Can't start a worker on {name}. It needs a ChatGPT login or {key}, and this session has neither. Ask the user to add {key} with /keys or sign in to Codex with `codex login`, or {other}."
+                ),
+            });
+        }
         if self.reaches(&model.provider) {
             return None;
         }
@@ -410,14 +457,9 @@ impl Keys {
             Provider::Google => credentials::GEMINI_KEY,
             _ => credentials::OPENROUTER_KEY,
         };
-        let other = "choose a model that worker_options lists as usable now";
         Some(if self.state().withdrawn.contains(&model.provider) {
             format!(
                 "Can't start a worker on {name}. The user removed its API key ({key}) while Arko runs. Ask the user to add it back with /keys, or {other}."
-            )
-        } else if model.provider == Provider::OpenAI {
-            format!(
-                "Can't start a worker on {name}. It needs a ChatGPT login or {key}, and this session has neither. Ask the user to add {key} with /keys or sign in to Codex with `codex login`, or {other}."
             )
         } else {
             // A Claude model is one word away on the user's Claude plan.
@@ -538,22 +580,28 @@ impl Keys {
                     .map(|root| crate::openrouter::lock_root(root))
             })
             .flatten();
-        let mut state = self.state();
-        if provider == Provider::OpenAI && self.openai.get() == Some(OpenAiAuth::ChatGpt) {
-            return match value {
-                Some(_) => "This session reaches OpenAI models with your ChatGPT login. A new session started with --openai-auth api-key uses the key.",
-                None => "This session reaches OpenAI models with your ChatGPT login.",
-            }
-            .to_string();
+        if provider == Provider::OpenAI
+            && let Some(value) = value
+        {
+            self.client.set_openai_route_client(self.local_url(
+                arko_ai::providers::openai::OpenAIClient::new(value),
+                arko_ai::providers::openai::OpenAIClient::with_base_url,
+            ));
+            self.state()
+                .withdrawn
+                .retain(|withdrawn| *withdrawn != provider);
+            return "Models named with openai: can use it now.".to_string();
         }
+        let reached = match provider {
+            Provider::OpenAI => self.client.has_openai_route(arko_ai::OpenAIRoute::ApiKey),
+            _ => self.client.has_provider(&provider),
+        };
+        let mut state = self.state();
         let Some(value) = value else {
             if provider == Provider::OpenRouter {
                 state.openrouter = None;
             }
-            if provider == Provider::OpenAI {
-                self.openai.set(None);
-            }
-            if self.client.has_provider(&provider) && !state.withdrawn.contains(&provider) {
+            if reached && !state.withdrawn.contains(&provider) {
                 state.withdrawn.push(provider);
             }
             return "Agents already using it keep it until Arko quits.".to_string();
@@ -563,13 +611,6 @@ impl Keys {
                 arko_ai::providers::anthropic::AnthropicClient::new(value),
                 arko_ai::providers::anthropic::AnthropicClient::with_base_url,
             )),
-            Provider::OpenAI => {
-                self.client.set_openai_client(self.local_url(
-                    arko_ai::providers::openai::OpenAIClient::new(value),
-                    arko_ai::providers::openai::OpenAIClient::with_base_url,
-                ));
-                self.openai.set(Some(OpenAiAuth::ApiKey));
-            }
             Provider::Google => self.client.set_google_client(self.local_url(
                 arko_ai::providers::google::GoogleClient::new(value),
                 arko_ai::providers::google::GoogleClient::with_base_url,
@@ -708,13 +749,9 @@ impl Keys {
     }
 }
 
-/// How `client` reaches OpenAI models, when it does.
-pub async fn openai_way(client: &LLMClient) -> Option<OpenAiAuth> {
-    match client.has_provider(&Provider::OpenAI) {
-        false => None,
-        true if client.is_openai_chatgpt_oauth().await => Some(OpenAiAuth::ChatGpt),
-        true => Some(OpenAiAuth::ApiKey),
-    }
+/// Returns the client's default even if the route lacks credentials.
+pub fn openai_way(client: &LLMClient) -> Option<OpenAiAuth> {
+    client.openai_default_route().map(OpenAiAuth::from)
 }
 
 /// A provider's models, as a sentence names them.
@@ -953,6 +990,71 @@ mod tests {
             keys.refusal(&model("sol")).unwrap(),
             "Can't start a worker on gpt-6.2-sol. The user removed its API key (OPENAI_API_KEY) while Arko runs. Ask the user to add it back with /keys, or choose a model that worker_options lists as usable now."
         );
+    }
+
+    /// An OpenAI key added to a session on the ChatGPT login is set beside
+    /// the login, which OpenAI models named without a prefix keep, also when
+    /// the session has no login. Removed, only the key's way stops for new
+    /// work, and a session on the key with a login beside it doesn't move
+    /// its models to the login.
+    #[test]
+    fn an_openai_key_is_set_beside_the_login_and_removed_alone() {
+        use arko_ai::OpenAIRoute;
+        use arko_ai::providers::openai::OpenAIClient;
+        let sol = providers::resolve_model("sol").unwrap();
+        let login = || OpenAIClient::new_chatgpt_oauth("token", None, "account");
+        let client = Arc::new(LLMClient::new().with_openai_client(login()));
+        let keys = Keys::new(client.clone(), Some(OpenAiAuth::ChatGpt), None, None);
+        assert!(!keys.reaches_openai(OpenAiAuth::ApiKey));
+        assert_eq!(
+            keys.apply(&credentials::OPENAI, Some("sk-proj-test")),
+            "Models named with openai: can use it now."
+        );
+        assert!(client.has_openai_route(OpenAIRoute::ApiKey));
+        assert_eq!(client.openai_default_route(), Some(OpenAIRoute::ChatGpt));
+        assert_eq!(keys.openai_auth(), Some(OpenAiAuth::ChatGpt));
+        assert!(keys.reaches_openai(OpenAiAuth::ApiKey));
+        assert_eq!(keys.needs(&sol), None);
+        assert_eq!(
+            keys.apply(&credentials::OPENAI, None),
+            "Agents already using it keep it until Arko quits."
+        );
+        assert!(!keys.reaches_openai(OpenAiAuth::ApiKey));
+        assert!(keys.reaches_openai(OpenAiAuth::ChatGpt));
+        assert_eq!(keys.needs(&sol), None);
+        assert_eq!(keys.refusal(&sol), None);
+
+        // A session on the ChatGPT login that has none keeps its way when a
+        // key is added, so its OpenAI models are never billed per token unasked.
+        let neither = Arc::new(LLMClient::new());
+        let keys = Keys::new(neither.clone(), Some(OpenAiAuth::ChatGpt), None, None);
+        assert_eq!(keys.needs(&sol).as_deref(), Some("a ChatGPT login"));
+        keys.apply(&credentials::OPENAI, Some("sk-proj-test"));
+        assert!(neither.has_openai_route(OpenAIRoute::ApiKey));
+        assert_eq!(keys.openai_auth(), Some(OpenAiAuth::ChatGpt));
+        assert_eq!(keys.needs(&sol).as_deref(), Some("a ChatGPT login"));
+        assert!(
+            keys.refusal(&sol)
+                .unwrap()
+                .contains("It needs a ChatGPT login")
+        );
+
+        // On the key with a login beside it, the key removed leaves the
+        // session's OpenAI models without their way.
+        let both = Arc::new(
+            LLMClient::new()
+                .with_openai_client(login())
+                .with_openai_client(OpenAIClient::new("sk-proj-test")),
+        );
+        let keys = Keys::new(both.clone(), Some(OpenAiAuth::ApiKey), None, None);
+        keys.apply(&credentials::OPENAI, None);
+        assert_eq!(keys.needs(&sol).as_deref(), Some("OPENAI_API_KEY"));
+        assert!(
+            keys.refusal(&sol)
+                .unwrap()
+                .contains("The user removed its API key (OPENAI_API_KEY) while Arko runs.")
+        );
+        assert!(keys.reaches_openai(OpenAiAuth::ChatGpt));
     }
 
     /// A worker that starts workers has no `worker_options`, so a refusal

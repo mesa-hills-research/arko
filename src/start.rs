@@ -176,29 +176,21 @@ pub(crate) fn new_settings(
             .map(name)
             .transpose()?,
     };
-    // OpenAI models are all reached one way, and the session keeps it.
+    // OpenAI models named without a prefix are all reached one way, which
+    // the session keeps, also when its own models aren't OpenAI's, for the
+    // workers it starts on one.
     let uses_openai = std::iter::once(&main_model)
         .chain(&worker_model)
         .any(|id| resolve_model(id).is_ok_and(|model| model.provider == arko_ai::Provider::OpenAI));
-    let openai_auth = if uses_openai {
-        let (auth, both) =
-            providers::choose_openai_auth(options.openai_auth, options.codex_auth.as_deref())?;
-        if both {
-            prompter.note(
-                Level::Info,
-                "this session reaches OpenAI models over your ChatGPT login (your plan), which comes before OPENAI_API_KEY. --openai-auth api-key (or ARKO_OPENAI_AUTH=api-key in a .env file) starts sessions on the API key instead, billed per token",
-            );
-        }
-        Some(auth)
-    } else {
-        if options.openai_auth.is_some() {
-            prompter.note(
-                Level::Warn,
-                "--openai-auth is for OpenAI models, and this session has none",
-            );
-        }
-        None
-    };
+    let (auth, both) =
+        providers::choose_openai_auth(options.openai_auth, options.codex_auth.as_deref())?;
+    if both && uses_openai {
+        prompter.note(
+            Level::Info,
+            "this session reaches OpenAI models over your ChatGPT login (your plan), which comes before OPENAI_API_KEY. --openai-auth api-key (or ARKO_OPENAI_AUTH=api-key in a .env file) starts sessions on the API key instead, billed per token",
+        );
+    }
+    let openai_auth = Some(auth);
     // The long cache is Claude's hour and OpenAI's 12 hours on an API key.
     // Other models have none to choose.
     let cache_1h = |id: &str| {

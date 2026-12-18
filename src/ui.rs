@@ -651,6 +651,16 @@ pub struct Banner {
     pub notes: Vec<(String, Option<remote::Level>)>,
 }
 
+/// A model client, for the ChatGPT logins it has.
+#[derive(Clone)]
+pub(crate) struct LoginsOf(pub(crate) std::sync::Arc<arko_ai::LLMClient>);
+
+impl std::fmt::Debug for LoginsOf {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LoginsOf(…)")
+    }
+}
+
 /// What the footer after each turn shows, gathered from the events.
 #[derive(Debug, Default, Clone)]
 pub struct Stats {
@@ -671,9 +681,10 @@ pub struct Stats {
     pub plan_usage: Option<String>,
     /// Each plan's part of `plan_usage`, by plan (`providers::plan_name`).
     pub plans: std::collections::BTreeMap<String, String>,
-    /// The session's ChatGPT logins, whose number set aside the ChatGPT
-    /// plan's usage says.
-    pub(crate) chatgpt: Option<arko_ai::ChatGptAccounts>,
+    /// The session's model client, whose ChatGPT logins set aside the
+    /// ChatGPT plan's usage counts, as they are when it is reported (a login
+    /// added while Arko runs counts too).
+    pub(crate) client: Option<LoginsOf>,
     /// The main agent's latest model request.
     pub last_request: Option<remote::LastRequest>,
     /// How long the main agent's prompt cache lasts, as its provider says,
@@ -1459,12 +1470,13 @@ impl EventPrinter {
                         stats.plan_status.insert(status.plan.clone(), status);
                     }
                 } else if let Some(mut text) = crate::providers::plan_usage_text(&usage) {
-                    let mut stats = self.stats.lock().unwrap();
-                    let set_aside = if usage.plan == Some(arko_ai::SubscriptionPlan::ClaudeCode) {
-                        0
-                    } else {
-                        crate::logins::set_aside(stats.chatgpt.as_ref())
+                    // (The logins are read outside the lock of the stats.)
+                    let client = self.stats.lock().unwrap().client.clone();
+                    let set_aside = match (&client, usage.plan) {
+                        (_, Some(arko_ai::SubscriptionPlan::ClaudeCode)) | (None, _) => 0,
+                        (Some(client), _) => crate::logins::set_aside(client.0.chatgpt_accounts()),
                     };
+                    let mut stats = self.stats.lock().unwrap();
                     text.push_str(&crate::logins::set_aside_note(set_aside));
                     let status = crate::providers::plan_status(&usage, text.clone(), set_aside);
                     stats.plans.insert(status.plan.clone(), text);

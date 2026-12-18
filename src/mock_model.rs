@@ -10,7 +10,9 @@ use tokio::task::JoinHandle;
 
 /// A local model server speaking OpenAI's Responses streaming
 /// protocol. `respond` answers each request (its index and body) with
-/// the events of a model turn, after an optional wait.
+/// the events of a model turn, after an optional wait. A `GET` (the ChatGPT
+/// login's model catalog) is answered 404 unless the server was started to
+/// answer it ([`start_with_catalog`](Self::start_with_catalog)).
 pub struct ModelServer {
     url: String,
     task: JoinHandle<()>,
@@ -23,6 +25,15 @@ pub type Respond = dyn Fn(usize, String) -> std::pin::Pin<Box<dyn std::future::F
 
 impl ModelServer {
     pub async fn start(respond: Arc<Respond>) -> Self {
+        Self::serve(respond, false).await
+    }
+
+    /// A server whose `respond` answers a `GET` too, with an empty body.
+    pub async fn start_with_catalog(respond: Arc<Respond>) -> Self {
+        Self::serve(respond, true).await
+    }
+
+    async fn serve(respond: Arc<Respond>, catalog: bool) -> Self {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -54,6 +65,12 @@ impl ModelServer {
                             .map_or(0, |value| value.trim().parse().unwrap());
                         if bytes.len() >= end + 4 + length {
                             crate::lock(&heads).push(shown);
+                            if !catalog && head.starts_with("get ") {
+                                let _ = socket
+                                    .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                                    .await;
+                                return;
+                            }
                             break String::from_utf8_lossy(&bytes[end + 4..end + 4 + length])
                                 .into_owned();
                         }
@@ -81,7 +98,7 @@ impl ModelServer {
     }
 
     /// The head of each request so far (its request line and headers), in
-    /// the order the bodies were answered.
+    /// the order they came in.
     pub fn heads(&self) -> Vec<String> {
         crate::lock(&self.heads).clone()
     }

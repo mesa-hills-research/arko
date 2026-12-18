@@ -739,6 +739,14 @@ impl Engine {
         if agy && !cfg!(test) && options.given_client().is_none() {
             crate::antigravity::check_recent().await;
         }
+        // Keep the saved default even if the credential goes away. Switching
+        // to an API key would start per-token billing without permission.
+        let saved_way = settings.openai_auth;
+        let given = options.given_client().is_some();
+        if saved_way.is_none() && !given {
+            settings.openai_auth =
+                Some(providers::choose_openai_auth(None, options.codex_auth.as_deref())?.0);
+        }
         // Missing credentials, or an auth file that fails, are asked for.
         let client = match options.given_client() {
             Some(client) => client,
@@ -774,13 +782,24 @@ impl Engine {
         {
             let _ = crate::openrouter::checked(&root, &routing, None).await;
         }
-        // The session goes by the way its client reaches OpenAI models, one
-        // value its keys change as they are added and removed. A session whose
-        // own models aren't OpenAI's takes it too, for the workers it starts
-        // on one, and their handover sizes, caps, and billing go by it.
-        let reached = keys::openai_way(&client).await;
-        if reached.is_some() || !settings.has_openai_model() {
-            settings.openai_auth = reached;
+        if given && (saved_way.is_none() || (new && options.openai_auth.is_none())) {
+            settings.openai_auth = keys::openai_way(&client).or(settings.openai_auth);
+        }
+        if settings.openai_auth.is_none() {
+            settings.openai_auth =
+                Some(providers::choose_openai_auth(None, options.codex_auth.as_deref())?.0);
+        }
+        if let Some(session) = session
+            .as_ref()
+            .filter(|_| settings.openai_auth != saved_way)
+        {
+            session
+                .save_settings(&settings)
+                .map_err(|error| format!("could not save the session ({error})"))?;
+        }
+        let reached = settings.openai_auth;
+        if let Some(way) = reached {
+            client.set_openai_default_route(way.route());
         }
         // The session and its model client go by one set of windows.
         client.chatgpt_windows().replace(windows.all());
@@ -1043,7 +1062,7 @@ impl Engine {
         let (requests_sender, requests) = mpsc::unbounded_channel();
         let stats = Arc::new(Mutex::new(Stats {
             cache_memory: Some(Arc::new(crate::cache_memory::Memory::open(&session.dir))),
-            chatgpt: client.chatgpt_accounts().cloned(),
+            client: Some(crate::ui::LoginsOf(client.clone())),
             ..Stats::default()
         }));
         let (remote_actions, remote_input) = mpsc::unbounded_channel();
@@ -4229,10 +4248,10 @@ mod tests {
         quit(seam, running.ended).await;
     }
 
-    /// An OpenAI API key added while a session on no OpenAI model runs is how
-    /// its workers reach OpenAI models from then on. worker_options gives Sol
-    /// the API's price and long cache, and worker billing on plans only
-    /// refuses a worker on it.
+    /// An OpenAI API key added while a session on no OpenAI model runs, which
+    /// was started to reach them by API key, is how its workers reach OpenAI
+    /// models from then on. worker_options gives Sol the API's price and long
+    /// cache, and worker billing on plans only refuses a worker on it.
     #[tokio::test]
     async fn an_openai_key_added_while_the_session_runs_is_how_its_workers_reach_openai() {
         use crate::agents::WORKER;
@@ -4279,6 +4298,7 @@ mod tests {
                 cache_1h: Some(false),
                 text_replies: Some(true),
                 worker_billing: Some(crate::billing::WorkerBilling::Plans),
+                openai_auth: Some(OpenAiAuth::ApiKey),
                 client: Some(GivenClient(Arc::new(server.gemini_client()))),
                 ..Options::default()
             },
@@ -4363,6 +4383,7 @@ mod tests {
         let legacy = Settings {
             text_replies: true,
             worker_billing: crate::billing::WorkerBilling::Plans,
+            openai_auth: None,
             ..Settings::for_test(&project, &luna)
         };
         assert_eq!(legacy.openai_auth, None);
@@ -4421,6 +4442,122 @@ mod tests {
                 .openai_auth,
             Some(OpenAiAuth::ChatGpt)
         );
+        quit(seam, running.ended).await;
+    }
+
+    /// A session keeps the way of OpenAI models named without a prefix, also
+    /// when its main agent and workers aren't on OpenAI models and the
+    /// credential is gone, so a worker on one is refused rather than sent the
+    /// other way. One saved without a way keeps the one it takes as it opens,
+    /// and a new session takes `--openai-auth` whatever its models.
+    #[tokio::test]
+    async fn a_session_keeps_its_openai_way_without_its_credential() {
+        let server = ModelServer::start(Arc::new(|index, _| {
+            Box::pin(async move { crate::mock_model::gemini_reply(&index.to_string(), "Noted.") })
+        }))
+        .await;
+        let temp = tempfile::tempdir().unwrap();
+        let (root, project) = (temp.path().join("arko"), temp.path().join("project"));
+        std::fs::create_dir_all(&project).unwrap();
+        let gemini = ModelSettings {
+            model: resolve_model("gemini").unwrap().id,
+            effort: Effort::High,
+            fast: false,
+            cache_1h: false,
+            handover_at: None,
+        };
+        // Gemini and an OpenAI API key, and no ChatGPT login.
+        let client = || {
+            Arc::new(
+                server.gemini_client().with_openai_client(
+                    arko_ai::providers::openai::OpenAIClient::new("test-key")
+                        .with_base_url(server.url()),
+                ),
+            )
+        };
+        let sol = resolve_model("sol").unwrap();
+        let open = |session: SessionChoice, openai_auth, client: Arc<arko_ai::LLMClient>| {
+            spawn(
+                Options {
+                    root: Some(root.clone()),
+                    model: (session == SessionChoice::New).then(|| "gemini".into()),
+                    session,
+                    workspace: Some(project.clone()),
+                    openai_auth,
+                    client: Some(GivenClient(client)),
+                    ..Options::default()
+                },
+                Arc::new(NoPrompter),
+            )
+        };
+        let saved = |id: &str| {
+            Session::open(&root, id)
+                .unwrap()
+                .load_settings()
+                .unwrap()
+                .openai_auth
+        };
+        for (way, refused) in [
+            (OpenAiAuth::ChatGpt, Some("a ChatGPT login")),
+            (OpenAiAuth::ApiKey, None),
+        ] {
+            let session = Session::create(&root).unwrap();
+            session
+                .save_settings(&Settings {
+                    openai_auth: Some(way),
+                    ..Settings::for_test(&project, &gemini)
+                })
+                .unwrap();
+            let client = client();
+            let running = open(
+                SessionChoice::Resume(session.id.clone()),
+                None,
+                client.clone(),
+            );
+            let seam = tokio::time::timeout(Duration::from_secs(30), running.opened)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert_eq!(seam.keys.needs(&sol).as_deref(), refused, "{way:?}");
+            assert_eq!(client.openai_default_route(), Some(way.route()));
+            assert_eq!(saved(&session.id), Some(way));
+            quit(seam, running.ended).await;
+        }
+        // Saved without one, it takes the client's and keeps it.
+        let session = Session::create(&root).unwrap();
+        session
+            .save_settings(&Settings {
+                openai_auth: None,
+                ..Settings::for_test(&project, &gemini)
+            })
+            .unwrap();
+        let running = open(SessionChoice::Resume(session.id.clone()), None, client());
+        let seam = tokio::time::timeout(Duration::from_secs(30), running.opened)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved(&session.id), Some(OpenAiAuth::ApiKey));
+        quit(seam, running.ended).await;
+        // A new one on Gemini takes the way it is given.
+        let client = client();
+        let running = open(
+            SessionChoice::New,
+            Some(OpenAiAuth::ChatGpt),
+            client.clone(),
+        );
+        let seam = tokio::time::timeout(Duration::from_secs(30), running.opened)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(seam.keys.needs(&sol).as_deref(), Some("a ChatGPT login"));
+        assert_eq!(
+            client.openai_default_route(),
+            Some(arko_ai::OpenAIRoute::ChatGpt)
+        );
+        assert_eq!(saved(&seam.session.id), Some(OpenAiAuth::ChatGpt));
         quit(seam, running.ended).await;
     }
 

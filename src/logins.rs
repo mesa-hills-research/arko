@@ -222,7 +222,7 @@ impl Keys {
         }
         let (now, warnings) = match self.apply_logins() {
             Ok(problems) => (
-                "The agents use the list from their next request.".to_string(),
+                "The next ChatGPT request uses the updated list.".to_string(),
                 problems,
             ),
             Err(Unused::Other) => ("A new session uses it.".to_string(), Vec::new()),
@@ -241,13 +241,15 @@ impl Keys {
     }
 
     /// Has the model client sign in with the logins in use, which the
-    /// agents' next request goes by. Replies the sentences about the files
-    /// left out. Fails when the session signs in another way, or with a
-    /// sentence about why no login works.
+    /// agents' next request goes by, also in a session that had no login.
+    /// Replies the sentences about the files left out. Fails when the
+    /// session signs in with the OPENAI_OAUTH_* settings, or with a sentence
+    /// about why no login works.
     pub(crate) fn apply_logins(&self) -> Result<Vec<String>, Unused> {
-        let Some(accounts) = self.client.chatgpt_accounts() else {
+        let accounts = self.client.chatgpt_accounts();
+        if accounts.is_none() && self.client.has_openai_route(arko_ai::OpenAIRoute::ChatGpt) {
             return Err(Unused::Other);
-        };
+        }
         let built = build(&self.login_paths(), self.local.get().map(String::as_str));
         if built.accounts.is_empty() {
             return Err(Unused::Failed(
@@ -258,9 +260,19 @@ impl Keys {
                     .unwrap_or_else(|| "There is no ChatGPT login.".to_string()),
             ));
         }
-        accounts
-            .set_accounts(built.accounts)
-            .map_err(|error| Unused::Failed(error.to_string()))?;
+        match accounts {
+            Some(accounts) => accounts
+                .set_accounts(built.accounts)
+                .map_err(|error| Unused::Failed(error.to_string()))?,
+            None => {
+                let accounts = ChatGptAccounts::new(built.accounts)
+                    .map_err(|error| Unused::Failed(error.to_string()))?
+                    .with_file_following();
+                self.client
+                    .set_chatgpt_accounts(accounts)
+                    .map_err(|error| Unused::Failed(error.to_string()))?;
+            }
+        }
         Ok(built.problems)
     }
 
@@ -282,10 +294,15 @@ impl Keys {
                     break;
                 };
                 let before = keys.account_labels();
-                match keys.apply_logins() {
+                let other = keys.clone();
+                let Ok(result) = tokio::task::spawn_blocking(move || other.apply_logins()).await
+                else {
+                    break;
+                };
+                match result {
                     Ok(problems) => {
                         if keys.account_labels() != before {
-                            keys.notice("The ChatGPT logins changed. The agents use them from their next request.");
+                            keys.notice("The ChatGPT logins changed. The next ChatGPT request uses the updated list.");
                         }
                         for problem in problems {
                             keys.notice(&problem);
@@ -318,8 +335,8 @@ impl Keys {
 /// Why the model client doesn't take the logins in use.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Unused {
-    /// The session signs in another way (an API key, or the OPENAI_OAUTH_*
-    /// settings). A new session uses the logins.
+    /// The session signs in with the OPENAI_OAUTH_* settings. A new session
+    /// uses the logins.
     Other,
     /// No login works, as the sentence says.
     Failed(String),
@@ -779,6 +796,88 @@ mod tests {
         .unwrap();
     }
 
+    /// A login added to a session on an API key is set beside the key, and
+    /// serves the models on the login while the others stay on the key. In a
+    /// session on the login that had none, it serves them all.
+    #[tokio::test]
+    async fn a_login_added_to_a_session_without_one_serves_at_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let (saved, file) = (
+            temp.path().join("saved/auth.json"),
+            temp.path().join("one/auth.json"),
+        );
+        sign_in(&saved, "account-0");
+        sign_in(&file, "account-1");
+        let backend = Backend::start().await;
+        // (Each session in an Arko folder of its own, whose logins it adds to.
+        // One is saved, so Codex's own login isn't among them.)
+        let keys_of = |client: &Arc<LLMClient>, way, folder: &str| {
+            let root = temp.path().join(folder);
+            credentials::set_chatgpt_login(&root, &saved).unwrap();
+            let env = credentials::Env::for_folder_in(None, false, Some(&root));
+            let keys = crate::context::with_env(env, || Keys::new(client.clone(), way, None, None));
+            keys.use_local(&backend.url);
+            keys
+        };
+        let on_login = crate::providers::resolve_model("sol")
+            .unwrap()
+            .with_openai_route(arko_ai::OpenAIRoute::ChatGpt);
+        let served = |client: &Arc<LLMClient>, model: arko_ai::Model| {
+            let client = client.clone();
+            async move {
+                let mut conversation = Conversation::new(model);
+                conversation.add_user_message("Hello.");
+                client
+                    .generate_text(&conversation, GenerationConfig::default())
+                    .await
+                    .map(|response| response.model_call_usage.account)
+            }
+        };
+
+        let on_key = Arc::new(LLMClient::new().with_openai_client(
+            arko_ai::providers::openai::OpenAIClient::new("sk-test").with_base_url(&backend.url),
+        ));
+        let keys = keys_of(&on_key, Some(crate::OpenAiAuth::ApiKey), "arko-1");
+        assert!(!on_key.has_openai_route(arko_ai::OpenAIRoute::ChatGpt));
+        let Outcome::Done { said, .. } = keys.add_login(&file) else {
+            panic!("the login is added");
+        };
+        assert!(
+            said.ends_with("The next ChatGPT request uses the updated list."),
+            "{said}"
+        );
+        assert!(on_key.has_openai_route(arko_ai::OpenAIRoute::ChatGpt));
+        assert_eq!(keys.openai_auth(), Some(crate::OpenAiAuth::ApiKey));
+        assert_eq!(
+            on_key.openai_default_route(),
+            Some(arko_ai::OpenAIRoute::ApiKey)
+        );
+        backend.answer("account-0", crate::mock_model::reply("1", "hello"));
+        assert_eq!(
+            served(&on_key, on_login.clone()).await.unwrap().as_deref(),
+            Some("saved")
+        );
+        assert_eq!(backend.asked(), ["account-0"]);
+
+        // A session on the login that had none goes by it now.
+        let neither = Arc::new(LLMClient::new());
+        let keys = keys_of(&neither, Some(crate::OpenAiAuth::ChatGpt), "arko-2");
+        let Outcome::Done { said, .. } = keys.add_login(&file) else {
+            panic!("the login is added");
+        };
+        assert!(
+            said.ends_with("The next ChatGPT request uses the updated list."),
+            "{said}"
+        );
+        assert_eq!(keys.openai_auth(), Some(crate::OpenAiAuth::ChatGpt));
+        backend.answer("account-0", crate::mock_model::reply("2", "hello"));
+        let plain = crate::providers::resolve_model("sol").unwrap();
+        assert_eq!(
+            served(&neither, plain).await.unwrap().as_deref(),
+            Some("saved")
+        );
+    }
+
     /// A request rejected as revoked reads the login's file again once, and
     /// goes on to the account the file holds now. A login whose file holds
     /// another account is used as that account before a request too.
@@ -827,9 +926,16 @@ mod tests {
     }
 
     /// The status line shows the credits of the login that served the turn,
-    /// and how many others are set aside.
+    /// and how many others are set aside, also of logins added to a session
+    /// that started without one.
     #[tokio::test]
     async fn the_status_shows_the_serving_logins_credits_and_the_others_set_aside() {
+        for added in [false, true] {
+            status_shows_the_logins_set_aside(added).await;
+        }
+    }
+
+    async fn status_shows_the_logins_set_aside(added: bool) {
         let temp = tempfile::tempdir().unwrap();
         let (first, second) = (
             temp.path().join("one/auth.json"),
@@ -845,18 +951,25 @@ mod tests {
         );
         let project = temp.path().join("project");
         std::fs::create_dir_all(&project).unwrap();
+        let logins = [first, second];
+        let root = temp.path().join("arko");
+        let given = match added {
+            false => client(&logins, &backend),
+            true => {
+                // (Saved, so Codex's own login isn't among them.)
+                credentials::set_chatgpt_login(&root, &logins[0]).unwrap();
+                Arc::new(LLMClient::new())
+            }
+        };
         let running = crate::spawn(
             crate::Options {
-                root: Some(temp.path().join("arko")),
+                root: Some(root),
                 workspace: Some(project),
                 model: Some("sol".into()),
                 openai_auth: Some(crate::OpenAiAuth::ChatGpt),
                 cache_1h: Some(false),
                 text_replies: Some(true),
-                client: Some(crate::options::GivenClient(client(
-                    &[first, second],
-                    &backend,
-                ))),
+                client: Some(crate::options::GivenClient(given)),
                 ..crate::Options::default()
             },
             Arc::new(crate::NoPrompter),
@@ -866,6 +979,13 @@ mod tests {
             .unwrap()
             .unwrap()
             .unwrap();
+        if added {
+            seam.keys.use_local(&backend.url);
+            assert!(matches!(
+                seam.keys.add_login(&logins[1]),
+                Outcome::Done { .. }
+            ));
+        }
         seam.input
             .send(crate::Input::Message(crate::Message {
                 text: "Hi.".into(),

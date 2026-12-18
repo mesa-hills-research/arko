@@ -228,7 +228,7 @@ async fn chatgpt_logins_are_listed_everywhere_and_changed_only_at_the_terminal()
     assert!(!text.contains(&one.display().to_string()), "{text}");
 
     assert!(harness.live_command(&format!("/chatgpt add {}", two.display()), Source::Terminal));
-    assert!(said(&harness.feed).contains("A new session uses it."));
+    assert!(said(&harness.feed).contains("The next ChatGPT request uses the updated list."));
     assert_eq!(files(), [one.clone(), two.clone()]);
     assert!(harness.live_command("/chatgpt first 2", Source::Terminal));
     assert_eq!(files(), [two.clone(), one.clone()]);

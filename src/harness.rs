@@ -7810,7 +7810,6 @@ pub(crate) mod tests {
         let client = LLMClient::new().with_openai_chatgpt_oauth("access", None, "account");
         let (mut harness, _inputs, _sender) = harness(temp.path(), client, true);
         let way = harness.providers.openai_auth.clone();
-        way.set(Some(providers::OpenAiAuth::ChatGpt));
         // The main agent's configuration holds its model's default.
         let mut main = harness.main_config.clone();
         let model = main.llm_config.model.clone();
@@ -7924,15 +7923,10 @@ pub(crate) mod tests {
         };
         let workspace = temp.join("work");
         std::fs::create_dir_all(&workspace).unwrap();
-        // The session reaches OpenAI models by API key when the client
-        // reaches them. (A ChatGPT login's client counts as a key's here, and
-        // a test of the login's plan sets the way.)
-        let openai = providers::OpenAiWay::new(
-            client
-                .has_provider(&arko_ai::Provider::OpenAI)
-                .then_some(providers::OpenAiAuth::ApiKey),
-        )
-        .with_windows(client.chatgpt_windows().clone());
+        // OpenAI models named without a prefix go the way the client goes
+        // by default.
+        let openai = providers::OpenAiWay::new(keys::openai_way(&client))
+            .with_windows(client.chatgpt_windows().clone());
         let settings = Settings {
             openai_auth: openai.get(),
             ..Settings::for_test(&workspace, &luna)

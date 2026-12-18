@@ -24,8 +24,9 @@ use std::path::{Path, PathBuf};
 use arko_ai::model::ModelType;
 use arko_ai::{
     BillingKind, ChatGptWindows, CodexAuthFile, GeminiThinkingLevel, GenerationConfig, LLMClient,
-    Model, OpenAIServiceTier, OpenRouterCatalog, OpenRouterReasoning, PlanUsage, Provider,
-    ReasoningConfig, ReasoningEffort, ReasoningSummary, ServiceTier, SubscriptionPlan, UsageInfo,
+    Model, OpenAIRoute, OpenAIServiceTier, OpenRouterCatalog, OpenRouterReasoning, PlanUsage,
+    Provider, ReasoningConfig, ReasoningEffort, ReasoningSummary, ServiceTier, SubscriptionPlan,
+    UsageInfo,
 };
 use arko_workflows::budget::{CostLedger, CostSource};
 use serde::{Deserialize, Serialize};
@@ -612,8 +613,7 @@ fn reasoning_effort(effort: Effort) -> ReasoningEffort {
     }
 }
 
-/// How a session reaches OpenAI models. It's one way for all of them,
-/// since Arko's model client holds one OpenAI client.
+/// The default route for OpenAI models named without a prefix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tui", derive(clap::ValueEnum))]
 pub enum OpenAiAuth {
@@ -647,6 +647,23 @@ impl OpenAiAuth {
         match self {
             OpenAiAuth::ChatGpt => "ChatGPT login",
             OpenAiAuth::ApiKey => "OpenAI API key",
+        }
+    }
+
+    /// The model client's route for this way.
+    pub fn route(self) -> OpenAIRoute {
+        match self {
+            OpenAiAuth::ChatGpt => OpenAIRoute::ChatGpt,
+            OpenAiAuth::ApiKey => OpenAIRoute::ApiKey,
+        }
+    }
+}
+
+impl From<OpenAIRoute> for OpenAiAuth {
+    fn from(route: OpenAIRoute) -> Self {
+        match route {
+            OpenAIRoute::ChatGpt => OpenAiAuth::ChatGpt,
+            OpenAIRoute::ApiKey => OpenAiAuth::ApiKey,
         }
     }
 }
@@ -888,6 +905,16 @@ pub fn credential_name(provider: &Provider) -> &'static str {
     }
 }
 
+/// What OpenAI models reached `way` need, as Arko's notes say it, and with
+/// no way either credential.
+pub fn openai_credential(way: Option<OpenAiAuth>) -> &'static str {
+    match way {
+        Some(OpenAiAuth::ChatGpt) => CHATGPT_LOGIN,
+        Some(OpenAiAuth::ApiKey) => credentials::OPENAI_KEY,
+        None => "a ChatGPT login or OPENAI_API_KEY",
+    }
+}
+
 /// A provider's name in `remote::Models::reachable`.
 pub fn provider_key(provider: &Provider) -> &'static str {
     provider.as_telemetry_str()
@@ -929,32 +956,41 @@ pub fn missing_credential(name: &str, codex_auth: Option<&Path>) -> Option<Strin
     })
 }
 
-/// How a session reaches OpenAI models when none of its models is one,
-/// read through `var`, meaning the ChatGPT login when there is one (unless
-/// ARKO_OPENAI_AUTH says api-key and there is a key), else the API key,
-/// and `None` without either.
-fn available_openai_auth(
+/// Whether there is a ChatGPT login and an OpenAI API key, read through
+/// `var`. The login is the OPENAI_OAUTH_* variables, or a Codex auth.json
+/// among `auth_files` (Codex's own when there are none).
+fn openai_credentials(
     var: &impl Fn(&str) -> Option<String>,
     auth_files: &[PathBuf],
-) -> Option<OpenAiAuth> {
+) -> (bool, bool) {
     let login = (var("OPENAI_OAUTH_ACCESS_TOKEN").is_some()
         && var("OPENAI_OAUTH_ACCOUNT_ID").is_some())
         || auth_files.iter().any(|path| path.is_file())
         || (auth_files.is_empty()
             && CodexAuthFile::default_path().is_some_and(|path| path.is_file()));
-    let key = var(credentials::OPENAI_KEY).is_some();
-    let wants_key = var(credentials::OPENAI_AUTH)
-        .is_some_and(|value| value.trim().eq_ignore_ascii_case("api-key"));
-    match (login, key) {
-        (_, true) if wants_key => Some(OpenAiAuth::ApiKey),
+    (login, var(credentials::OPENAI_KEY).is_some())
+}
+
+/// The way of OpenAI models named without a prefix for a session that has
+/// none, read through `var` as [`choose_openai_auth`] chooses it, meaning
+/// ARKO_OPENAI_AUTH, else the ChatGPT login when there is one, else the API
+/// key, and `None` without either.
+fn available_openai_auth(
+    var: &impl Fn(&str) -> Option<String>,
+    auth_files: &[PathBuf],
+) -> Option<OpenAiAuth> {
+    if let Some(way) = var(credentials::OPENAI_AUTH).and_then(|value| value.trim().parse().ok()) {
+        return Some(way);
+    }
+    match openai_credentials(var, auth_files) {
         (true, _) => Some(OpenAiAuth::ChatGpt),
         (false, true) => Some(OpenAiAuth::ApiKey),
         (false, false) => None,
     }
 }
 
-/// How this process reaches OpenAI models when the session's models
-/// don't say (its client was built so), see [`client`].
+/// The way of OpenAI models named without a prefix for a session that has
+/// none, as [`available_openai_auth`] chooses it in this process.
 pub fn spare_openai_auth(codex_auth: Option<&Path>) -> Option<OpenAiAuth> {
     available_openai_auth(&credentials::var, &credentials::codex_auths(codex_auth))
 }
@@ -1051,10 +1087,17 @@ pub fn needs_text(model: &str, needs: &str) -> String {
         format!("{model} needs Claude Code updated. Update it with `claude update`.")
     } else if needs.starts_with("Claude Code") {
         format!("{model} needs {needs}.")
+    } else if needs == CHATGPT_LOGIN {
+        format!(
+            "{model} needs a ChatGPT login. `codex login` signs in, and /chatgpt add PATH adds a Codex auth.json."
+        )
     } else {
         format!("{model} needs {needs}. /keys adds API keys.")
     }
 }
+
+/// What a model on the ChatGPT login needs when there is none.
+pub const CHATGPT_LOGIN: &str = "a ChatGPT login";
 
 /// The efforts `model` takes, as a sentence's list, such as `low, medium or high`.
 pub fn efforts_text(model: &Model) -> String {
@@ -1353,23 +1396,22 @@ pub enum Failure {
 }
 
 /// The model client for the session's models, meaning each provider with the
-/// credentials it needs, OpenAI as the session's [`OpenAiAuth`] says (never
-/// both ways), and Claude Code checked, meaning installed and signed in.
+/// credentials it needs, and Claude Code checked, meaning installed and
+/// signed in. OpenAI is reached both ways when both credentials are there,
+/// and models named without a prefix go the session's [`OpenAiAuth`].
 pub fn client(
     codex_auth: Option<&Path>,
     root: &Path,
     settings: &Settings,
 ) -> Result<LLMClient, Failure> {
     // Debug builds can talk to a local test model server (the full-screen
-    // view's end-to-end checks run the real binary on one).
+    // view's end-to-end checks run the real binary on one), both ways.
     #[cfg(debug_assertions)]
     if let Some(url) = std::env::var("ARKO_TEST_MODEL_URL")
         .ok()
         .filter(|url| !url.is_empty())
     {
-        return Ok(LLMClient::new().with_openai_client(
-            arko_ai::providers::openai::OpenAIClient::new("test-key").with_base_url(&url),
-        ));
+        return Ok(test_client(&url, settings.openai_auth));
     }
     if let Some(model) = [&settings.main, &settings.worker]
         .into_iter()
@@ -1402,6 +1444,33 @@ pub fn client(
     )
 }
 
+/// A client that reaches OpenAI models at the test server `url` both ways,
+/// with `default` (else the API key) for models named without a prefix.
+#[cfg(debug_assertions)]
+fn test_client(url: &str, default: Option<OpenAiAuth>) -> LLMClient {
+    use base64::Engine;
+    let part = |json: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json);
+    // A token that doesn't expire, so no refresh is tried.
+    let token = format!(
+        "{}.{}.test",
+        part(r#"{"alg":"none"}"#),
+        part(r#"{"exp":4102444800}"#)
+    );
+    use arko_ai::providers::openai::OpenAIClient;
+    LLMClient::new()
+        .with_openai_client(
+            OpenAIClient::new_chatgpt_oauth(&token, None, "test-account").with_base_url(url),
+        )
+        .with_openai_client(OpenAIClient::new("test-key").with_base_url(url))
+        .with_openai_default_route(default.unwrap_or(OpenAiAuth::ApiKey).route())
+}
+
+/// The way of an OpenAI `model`, its own when its name has a prefix, else
+/// `default` (the session's way for models named without one).
+pub fn way_of(model: &Model, default: Option<OpenAiAuth>) -> Option<OpenAiAuth> {
+    model.openai_route.map(OpenAiAuth::from).or(default)
+}
+
 /// [`client`], with the settings read through `var`, the Codex auth.json
 /// files the user named (else Codex's own), and how Claude Code is checked.
 /// OpenRouter's client carries the settings in Arko's folder `root`.
@@ -1418,14 +1487,27 @@ fn client_with(
         .collect::<Result<Vec<(&ModelSettings, Model)>, String>>()
         .map_err(Failure::Other)?;
     let uses = |provider: Provider| models.iter().any(|(_, model)| model.provider == provider);
-    // Sessions saved before the choice existed reached OpenAI models over
-    // the ChatGPT login. A session without OpenAI models still gets OpenAI
-    // when there is a credential for it, one way only, so that `/model
-    // worker` can move workers there after the conversation has started.
-    let spare = !uses(Provider::OpenAI);
-    let auth = match uses(Provider::OpenAI) {
-        true => Some(settings.openai_auth.unwrap_or(OpenAiAuth::ChatGpt)),
-        false => available_openai_auth(&var, &auth_files),
+    let (login, _) = openai_credentials(&var, &auth_files);
+    // The way of OpenAI models named without a prefix, the session's own
+    // also when its credential is gone, since they never go the other way.
+    // Sessions saved before the choice existed reached them over the ChatGPT
+    // login. A session without one and without such a model takes the way
+    // there is, so that `/model worker` can move workers there after the
+    // conversation has started.
+    let plain = models
+        .iter()
+        .any(|(_, model)| model.provider == Provider::OpenAI && model.openai_route.is_none());
+    let default = match settings.openai_auth {
+        Some(way) => Some(way),
+        None if plain => Some(OpenAiAuth::ChatGpt),
+        None => available_openai_auth(&var, &auth_files),
+    };
+    // The ways the session's models take, which must be there. The other
+    // way is there too when its credential is.
+    let needed = |way: OpenAiAuth| {
+        models.iter().any(|(_, model)| {
+            model.provider == Provider::OpenAI && way_of(model, default) == Some(way)
+        })
     };
     // OpenRouter's privacy settings may be in its file. Without them read, a
     // session that uses OpenRouter doesn't start, and one that doesn't gets no
@@ -1441,12 +1523,12 @@ fn client_with(
     if let Some(Err(error)) = &routing {
         eprintln!("arko: {error} OpenRouter stays off in this session.");
     }
-    let from_env = |auth: Option<OpenAiAuth>| {
+    // The OPENAI_OAUTH_* variables are the login only when no Codex
+    // auth.json is named.
+    let from_env = |with_login: bool| {
         LLMClient::from_env_with(|name| {
             let wanted = if name.starts_with("OPENAI_OAUTH_") {
-                auth == Some(OpenAiAuth::ChatGpt) && auth_files.is_empty()
-            } else if name == credentials::OPENAI_KEY {
-                auth == Some(OpenAiAuth::ApiKey)
+                with_login && auth_files.is_empty()
             } else if name == credentials::OPENROUTER_KEY {
                 routing_read
             } else {
@@ -1455,12 +1537,12 @@ fn client_with(
             wanted.then(|| var(name)).flatten()
         })
     };
-    let mut client = match (from_env(auth), spare) {
+    let mut client = match (from_env(true), needed(OpenAiAuth::ChatGpt)) {
         (Ok(client), _) => client,
-        // A spare OpenAI login that fails (part of the OPENAI_OAUTH_*
-        // variables) is left out, because no model of the session needs it.
-        (Err(_), true) => from_env(None).map_err(|error| Failure::Other(error.to_string()))?,
-        (Err(error), false) => return Err(Failure::Other(error.to_string())),
+        // A login no model of the session needs that fails (part of the
+        // OPENAI_OAUTH_* variables) is left out.
+        (Err(_), false) => from_env(false).map_err(|error| Failure::Other(error.to_string()))?,
+        (Err(error), true) => return Err(Failure::Other(error.to_string())),
     };
     if client.has_provider(&Provider::OpenRouter)
         && let Some(key) = var(credentials::OPENROUTER_KEY)
@@ -1468,37 +1550,45 @@ fn client_with(
     {
         client.set_openrouter_client(crate::openrouter::client_with(&key, routing, None));
     }
-    if spare
-        && auth == Some(OpenAiAuth::ChatGpt)
-        && !client.has_provider(&Provider::OpenAI)
-        && let Ok((accounts, _)) =
-            logins::chatgpt_accounts(&logins::paths_in_use_of(&auth_files), None)
-    {
-        client = client.with_chatgpt_accounts(accounts);
-    }
-    if !spare && auth == Some(OpenAiAuth::ChatGpt) && !client.has_provider(&Provider::OpenAI) {
-        let (model, _) = models
-            .iter()
-            .find(|(_, model)| model.provider == Provider::OpenAI)
-            .expect("an OpenAI model");
-        let need = |problem: String| {
-            Failure::Need(Need::ChatGptLogin {
-                model: model.model.clone(),
-                problem,
-            })
-        };
-        let (accounts, problems) =
-            logins::chatgpt_accounts(&logins::paths_in_use_of(&auth_files), None).map_err(need)?;
-        // A login left out is said, while the others serve.
-        for problem in problems {
-            eprintln!("arko: {problem}");
+    let wanted = needed(OpenAiAuth::ChatGpt);
+    if !client.has_openai_route(OpenAIRoute::ChatGpt) && (wanted || login) {
+        match logins::chatgpt_accounts(&logins::paths_in_use_of(&auth_files), None) {
+            Ok((accounts, problems)) => {
+                // A login left out is said, while the others serve.
+                for problem in problems.iter().filter(|_| wanted) {
+                    eprintln!("arko: {problem}");
+                }
+                client = client.with_chatgpt_accounts(accounts);
+            }
+            Err(problem) if wanted => {
+                let (model, _) = models
+                    .iter()
+                    .find(|(_, model)| {
+                        model.provider == Provider::OpenAI
+                            && way_of(model, default) == Some(OpenAiAuth::ChatGpt)
+                    })
+                    .expect("a model on the ChatGPT login");
+                return Err(Failure::Need(Need::ChatGptLogin {
+                    model: model.model.clone(),
+                    problem,
+                }));
+            }
+            // (A login no model needs, which a later one can't use either.)
+            Err(_) => {}
         }
-        client = client.with_chatgpt_accounts(accounts);
+    }
+    if let Some(way) = default {
+        client = client.with_openai_default_route(way.route());
     }
     for (settings, model) in &models {
-        if matches!(model.provider, Provider::ClaudeCode | Provider::Antigravity)
-            || client.has_provider(&model.provider)
-        {
+        let reached = match model.provider {
+            Provider::ClaudeCode | Provider::Antigravity => true,
+            Provider::OpenAI => {
+                way_of(model, default).is_some_and(|way| client.has_openai_route(way.route()))
+            }
+            _ => client.has_provider(&model.provider),
+        };
+        if reached {
             continue;
         }
         let model_name = settings.model.clone();
@@ -2355,16 +2445,10 @@ fn window_words(label: &str) -> String {
     }
 }
 
-/// How the session's model client reaches OpenAI models now, one value that
-/// the keys, the workers' setups, their handover sizes, and their billing all
-/// share. `None` when the client doesn't reach them. A key added or removed
-/// while Arko runs changes it for all of them ([`crate::keys::Keys::apply`]).
-/// It is an atomic, so reading it under another lock takes no second one.
-/// It carries the client's context windows on the ChatGPT login too
-/// ([`windows`](Self::windows)).
+/// The session's OpenAI default and the client's ChatGPT context windows.
 #[derive(Debug, Clone, Default)]
 pub struct OpenAiWay {
-    auth: std::sync::Arc<std::sync::atomic::AtomicU8>,
+    auth: Option<OpenAiAuth>,
     windows: ChatGptWindows,
 }
 
@@ -2372,7 +2456,7 @@ impl OpenAiWay {
     /// With windows of its own, all at their defaults.
     pub fn new(auth: Option<OpenAiAuth>) -> Self {
         Self {
-            auth: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(Self::code(auth))),
+            auth,
             windows: ChatGptWindows::default(),
         }
     }
@@ -2385,30 +2469,13 @@ impl OpenAiWay {
     }
 
     pub fn get(&self) -> Option<OpenAiAuth> {
-        match self.auth.load(std::sync::atomic::Ordering::SeqCst) {
-            1 => Some(OpenAiAuth::ChatGpt),
-            2 => Some(OpenAiAuth::ApiKey),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn set(&self, auth: Option<OpenAiAuth>) {
         self.auth
-            .store(Self::code(auth), std::sync::atomic::Ordering::SeqCst);
     }
 
     /// The context windows raised on the ChatGPT login
     /// ([`crate::context_window`]), shared with the model client.
     pub fn windows(&self) -> &ChatGptWindows {
         &self.windows
-    }
-
-    fn code(auth: Option<OpenAiAuth>) -> u8 {
-        match auth {
-            None => 0,
-            Some(OpenAiAuth::ChatGpt) => 1,
-            Some(OpenAiAuth::ApiKey) => 2,
-        }
     }
 }
 
@@ -3385,19 +3452,59 @@ mod tests {
                 .find(|(set, _)| *set == name)
                 .map(|(_, value)| value.to_string())
         };
-        let client = client_with(&sol, no_root(), lookup, vec![], || {
-            Err(claude_code::Problem::Missing)
-        })
-        .ok()
-        .unwrap();
-        assert!(!client.is_openai_chatgpt_oauth().await, "the API key");
+        // With both, the client reaches both ways, and the session's way is
+        // the default.
+        let build = |session: &Settings, lookup: &dyn Fn(&str) -> Option<String>| {
+            client_with(session, no_root(), lookup, vec![], || {
+                Err(claude_code::Problem::Missing)
+            })
+            .ok()
+            .unwrap()
+        };
+        let routes = |client: &LLMClient| {
+            (
+                client.openai_default_route(),
+                client.has_openai_route(OpenAIRoute::ChatGpt),
+                client.has_openai_route(OpenAIRoute::ApiKey),
+            )
+        };
+        let client = build(&sol, &lookup);
+        assert_eq!(routes(&client), (Some(OpenAIRoute::ApiKey), true, true));
+        assert!(!client.uses_chatgpt_oauth(&resolve_model("sol").unwrap()));
         sol.openai_auth = Some(OpenAiAuth::ChatGpt);
-        let client = client_with(&sol, no_root(), lookup, vec![], || {
-            Err(claude_code::Problem::Missing)
-        })
-        .ok()
-        .unwrap();
-        assert!(client.is_openai_chatgpt_oauth().await, "the login");
+        let client = build(&sol, &lookup);
+        assert_eq!(routes(&client), (Some(OpenAIRoute::ChatGpt), true, true));
+        assert!(client.uses_chatgpt_oauth(&resolve_model("sol").unwrap()));
+        // A session without OpenAI models takes the way there is, the login
+        // first, and keeps its own, also when its credential is gone.
+        let mut opus = settings(model("opus"), model("opus"));
+        opus.openai_auth = None;
+        let with_claude = |name: &str| match name {
+            "ANTHROPIC_API_KEY" => Some("sk-ant-1".to_string()),
+            name => lookup(name),
+        };
+        assert_eq!(
+            routes(&build(&opus, &with_claude)),
+            (Some(OpenAIRoute::ChatGpt), true, true)
+        );
+        opus.openai_auth = Some(OpenAiAuth::ApiKey);
+        assert_eq!(
+            routes(&build(&opus, &with_claude)),
+            (Some(OpenAIRoute::ApiKey), true, true)
+        );
+        let claude_and_login = |name: &str| match name {
+            "OPENAI_API_KEY" => None,
+            name => with_claude(name),
+        };
+        assert_eq!(
+            routes(&build(&opus, &claude_and_login)),
+            (Some(OpenAIRoute::ApiKey), true, false)
+        );
+        opus.openai_auth = None;
+        assert_eq!(
+            routes(&build(&opus, &claude_and_login)),
+            (Some(OpenAIRoute::ChatGpt), true, false)
+        );
         assert!(matches!(
             need(&sol, &[("OPENAI_API_KEY", "sk-proj-1")]),
             Some(Need::ChatGptLogin { .. })
