@@ -135,6 +135,9 @@ pub struct Seam {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Request {
+    /// Saves the default for plain OpenAI names when the session gets its
+    /// first OpenAI credential.
+    SaveOpenAiDefault,
     /// Gives the session this name, also during a turn. An empty name gives
     /// it back its conversation's.
     Rename { title: String, reply: Reply<()> },
@@ -743,10 +746,6 @@ impl Engine {
         // to an API key would start per-token billing without permission.
         let saved_way = settings.openai_auth;
         let given = options.given_client().is_some();
-        if saved_way.is_none() && !given {
-            settings.openai_auth =
-                Some(providers::choose_openai_auth(None, options.codex_auth.as_deref())?.0);
-        }
         // Missing credentials, or an auth file that fails, are asked for.
         let client = match options.given_client() {
             Some(client) => client,
@@ -782,12 +781,8 @@ impl Engine {
         {
             let _ = crate::openrouter::checked(&root, &routing, None).await;
         }
-        if given && (saved_way.is_none() || (new && options.openai_auth.is_none())) {
-            settings.openai_auth = keys::openai_way(&client).or(settings.openai_auth);
-        }
-        if settings.openai_auth.is_none() {
-            settings.openai_auth =
-                Some(providers::choose_openai_auth(None, options.codex_auth.as_deref())?.0);
+        if saved_way.is_none() || (given && new && options.openai_auth.is_none()) {
+            settings.openai_auth = keys::openai_way(&client).or(saved_way);
         }
         if let Some(session) = session
             .as_ref()
@@ -968,12 +963,14 @@ impl Engine {
                 feed.notice(Level::Warn, note);
             }
         }
+        let (requests_sender, requests) = mpsc::unbounded_channel();
         let keys = keys::Keys::new(
             client.clone(),
             openai_way.clone(),
             indexes.clone(),
             Some(feed.clone()),
         );
+        keys.save_default_through(requests_sender.downgrade());
         if let Some(key) = credentials::var(credentials::OPENROUTER_KEY) {
             keys.use_openrouter_key(&key);
         }
@@ -1059,7 +1056,6 @@ impl Engine {
                 .chain(tools.iter().chain(&withheld).map(|tool| tool.definition())),
         ));
         let (input_sender, input) = mpsc::unbounded_channel();
-        let (requests_sender, requests) = mpsc::unbounded_channel();
         let stats = Arc::new(Mutex::new(Stats {
             cache_memory: Some(Arc::new(crate::cache_memory::Memory::open(&session.dir))),
             client: Some(crate::ui::LoginsOf(client.clone())),
@@ -1399,6 +1395,7 @@ impl Engine {
             harness.repl(&mut self.inputs).await;
         }
         // (Whatever the reason, what clients sent from now on is refused.)
+        harness.save_openai_default();
         self.inputs.close_sends();
         if harness.reopen {
             RunEnd::Reopen
@@ -1423,6 +1420,7 @@ impl Engine {
             TurnEnd::Answered => harness.finish_workers(&mut self.inputs).await,
             other => other,
         };
+        harness.save_openai_default();
         self.inputs.close_sends();
         match end {
             TurnEnd::Answered => RunEnd::Answered,
@@ -4298,7 +4296,6 @@ mod tests {
                 cache_1h: Some(false),
                 text_replies: Some(true),
                 worker_billing: Some(crate::billing::WorkerBilling::Plans),
-                openai_auth: Some(OpenAiAuth::ApiKey),
                 client: Some(GivenClient(Arc::new(server.gemini_client()))),
                 ..Options::default()
             },
@@ -4540,6 +4537,40 @@ mod tests {
             .unwrap();
         assert_eq!(saved(&session.id), Some(OpenAiAuth::ApiKey));
         quit(seam, running.ended).await;
+        // With neither credential, the first one added sets the default.
+        // A later session save must keep it even after the key is removed.
+        let session = Session::create(&root).unwrap();
+        session
+            .save_settings(&Settings {
+                openai_auth: None,
+                ..Settings::for_test(&project, &gemini)
+            })
+            .unwrap();
+        let running = open(
+            SessionChoice::Resume(session.id.clone()),
+            None,
+            Arc::new(server.gemini_client()),
+        );
+        let seam = running.opened.await.unwrap().unwrap();
+        assert_eq!(seam.keys.openai_auth(), None);
+        seam.keys.use_local(server.url());
+        assert_eq!(
+            seam.keys.apply(&credentials::OPENAI, Some("test-key")),
+            "OpenAI models can use it now."
+        );
+        assert_eq!(seam.keys.needs(&sol), None);
+        seam.keys.apply(&credentials::OPENAI, None);
+        assert_eq!(seam.keys.needs(&sol).as_deref(), Some("OPENAI_API_KEY"));
+        // The requests channel also carries the save, ahead of this rename.
+        ask_for(&seam, |reply| Request::Rename {
+            title: "Review".into(),
+            reply,
+        })
+        .await
+        .unwrap();
+        assert_eq!(saved(&session.id), Some(OpenAiAuth::ApiKey));
+        quit(seam, running.ended).await;
+        assert_eq!(saved(&session.id), Some(OpenAiAuth::ApiKey));
         // A new one on Gemini takes the way it is given.
         let client = client();
         let running = open(

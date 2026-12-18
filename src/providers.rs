@@ -21,6 +21,7 @@
 //! line.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use arko_ai::model::ModelType;
 use arko_ai::{
@@ -2494,7 +2495,7 @@ fn window_words(label: &str) -> String {
 /// The session's OpenAI default and the client's ChatGPT context windows.
 #[derive(Debug, Clone, Default)]
 pub struct OpenAiWay {
-    auth: Option<OpenAiAuth>,
+    auth: Arc<OnceLock<OpenAiAuth>>,
     windows: ChatGptWindows,
 }
 
@@ -2502,7 +2503,7 @@ impl OpenAiWay {
     /// With windows of its own, all at their defaults.
     pub fn new(auth: Option<OpenAiAuth>) -> Self {
         Self {
-            auth,
+            auth: Arc::new(auth.map(OnceLock::from).unwrap_or_default()),
             windows: ChatGptWindows::default(),
         }
     }
@@ -2515,11 +2516,16 @@ impl OpenAiWay {
     }
 
     pub fn of(&self, model: &Model) -> Option<OpenAiAuth> {
-        way_of(model, self.auth)
+        way_of(model, self.default_auth())
     }
 
     pub fn default_auth(&self) -> Option<OpenAiAuth> {
-        self.auth
+        self.auth.get().copied()
+    }
+
+    /// Returns true only when the session first gains a default.
+    pub(crate) fn adopt(&self, way: OpenAiAuth) -> bool {
+        self.auth.set(way).is_ok()
     }
 
     /// The context windows raised on the ChatGPT login

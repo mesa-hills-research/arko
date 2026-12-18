@@ -98,6 +98,8 @@ pub struct Keys {
     state: Mutex<State>,
     /// The default route for plain OpenAI names.
     openai: OpenAiWay,
+    save_default:
+        std::sync::OnceLock<tokio::sync::mpsc::WeakUnboundedSender<crate::engine::Request>>,
     /// The key and options of the OpenRouter client last installed (tests).
     #[cfg(test)]
     installed: Mutex<Option<(String, arko_ai::OpenRouterOptions)>>,
@@ -214,6 +216,7 @@ impl Keys {
             local: std::sync::OnceLock::new(),
             codex_auth: std::sync::OnceLock::new(),
             openai,
+            save_default: std::sync::OnceLock::new(),
             state: Mutex::new(State {
                 withdrawn: Vec::new(),
                 openrouter: None,
@@ -381,6 +384,24 @@ impl Keys {
     /// one.
     pub fn openai_auth(&self) -> Option<OpenAiAuth> {
         self.openai.default_auth()
+    }
+
+    pub(crate) fn save_default_through(
+        &self,
+        requests: tokio::sync::mpsc::WeakUnboundedSender<crate::engine::Request>,
+    ) {
+        let _ = self.save_default.set(requests);
+    }
+
+    /// Takes the first route the client installed, even when both credentials
+    /// arrive together. Only the engine writes the session settings.
+    pub(crate) fn adopt_openai_default(&self) {
+        if let Some(way) = openai_way(&self.client)
+            && self.openai.adopt(way)
+            && let Some(requests) = self.save_default.get().and_then(|sender| sender.upgrade())
+        {
+            let _ = requests.send(crate::engine::Request::SaveOpenAiDefault);
+        }
     }
 
     /// What `model` needs that this session doesn't have, which is Claude
@@ -612,7 +633,13 @@ impl Keys {
             self.state()
                 .withdrawn
                 .retain(|withdrawn| *withdrawn != provider);
-            return "Models named with openai: can use it now.".to_string();
+            self.adopt_openai_default();
+            return if self.openai_auth() == Some(OpenAiAuth::ApiKey) {
+                "OpenAI models can use it now."
+            } else {
+                "Models named with openai: can use it now."
+            }
+            .to_string();
         }
         let reached = match provider {
             Provider::OpenAI => self.client.has_openai_route(arko_ai::OpenAIRoute::ApiKey),

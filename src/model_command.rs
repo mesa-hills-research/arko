@@ -644,6 +644,17 @@ impl Harness {
         })
     }
 
+    /// Saves a default adopted by a running session. Also called at exit in
+    /// case the user quit before the engine read the request.
+    pub(crate) fn save_openai_default(&mut self) {
+        if self.settings.openai_auth.is_none()
+            && let Some(way) = self.keys.openai_auth()
+        {
+            self.settings.openai_auth = Some(way);
+            self.save_session();
+        }
+    }
+
     pub(crate) fn save_session(&self) {
         if let Err(error) = self.session.save_settings(&self.settings) {
             self.say(

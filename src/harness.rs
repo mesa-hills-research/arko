@@ -2400,6 +2400,7 @@ impl Harness {
         let working = busy.is_some();
         let wait = busy.unwrap_or_default();
         match request {
+            Request::SaveOpenAiDefault => self.save_openai_default(),
             Request::Rename { title, reply } => {
                 let renamed = self.session.rename(&title);
                 if renamed.is_ok() {

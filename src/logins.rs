@@ -271,6 +271,7 @@ impl Keys {
                 self.client
                     .set_chatgpt_accounts(accounts)
                     .map_err(|error| Unused::Failed(error.to_string()))?;
+                self.adopt_openai_default();
             }
         }
         Ok(built.problems)

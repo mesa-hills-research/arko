@@ -184,15 +184,21 @@ pub(crate) fn new_settings(
             model.provider == arko_ai::Provider::OpenAI && model.openai_route.is_none()
         })
     });
-    let (auth, both) =
-        providers::choose_openai_auth(options.openai_auth, options.codex_auth.as_deref())?;
-    if both && uses_openai {
-        prompter.note(
-            Level::Info,
-            "plain OpenAI model names use your ChatGPT plan. Use openai:sol to pay per token with OPENAI_API_KEY",
-        );
-    }
-    let openai_auth = Some(auth);
+    let openai_auth = if uses_openai {
+        let (auth, both) =
+            providers::choose_openai_auth(options.openai_auth, options.codex_auth.as_deref())?;
+        if both {
+            prompter.note(
+                Level::Info,
+                "plain OpenAI model names use your ChatGPT plan. Use openai:sol to pay per token with OPENAI_API_KEY",
+            );
+        }
+        Some(auth)
+    } else {
+        options
+            .openai_auth
+            .or_else(|| providers::spare_openai_auth(options.codex_auth.as_deref()))
+    };
     // The long cache is Claude's hour and OpenAI's 12 hours on an API key.
     // Other models have none to choose.
     let cache_1h = |id: &str| {
