@@ -2305,7 +2305,7 @@ pub fn cost_shares(
     if on_plan.used() || on_plan.api > 0.0 {
         let plan = active_plan
             .or_else(|| plan_of_settings(&settings.worker))
-            .or(Some("subscription"));
+            .or(Some(MULTIPLE_PLANS));
         on_plan.plan = plan;
         let runs = worker_runs
             .iter()
@@ -4505,10 +4505,12 @@ mod tests {
                 call(WORKER, 50_000, 2_000, 0.9, 0.0),
             ],
         };
-        let (main, workers) = cost_shares(&ledger, &session, &[], &[], None, Some(MULTIPLE_PLANS));
-        let lines = cost_lines(&main, &workers, &[]);
-        assert!(lines.iter().any(|line| line.text
-            == "workers ≈ $3.90 at API prices, on your plans · 170k input and 10k output tokens"));
+        for active in [Some(MULTIPLE_PLANS), None] {
+            let (main, workers) = cost_shares(&ledger, &session, &[], &[], None, active);
+            let lines = cost_lines(&main, &workers, &[]);
+            assert!(lines.iter().any(|line| line.text
+                == "workers ≈ $3.90 at API prices, on your plans · 170k input and 10k output tokens"));
+        }
         let CostSource::Agent { usage, .. } = &ledger.entries[0].source else {
             unreachable!()
         };
