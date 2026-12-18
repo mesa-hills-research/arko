@@ -372,7 +372,7 @@ impl Harness {
     /// its client has no client for its provider (whose key wasn't there as
     /// Arko started nor added with `/keys`, or was removed), or Claude Code
     /// isn't installed and signed in.
-    fn can_reach(&self, model: &Model) -> Result<(), String> {
+    pub(crate) fn can_reach(&self, model: &Model) -> Result<(), String> {
         match self.needs(model) {
             Some(needs) => {
                 let mut text = providers::needs_text(&providers::model_name(model), &needs);

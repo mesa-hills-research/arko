@@ -805,20 +805,18 @@ fn choose_default(
             reason: None,
         });
     };
-    // A missing OpenAI route needs setup, not a different billing method.
-    let missing = |name: &str| {
-        if resolve_model(name).is_ok_and(|model| model.provider == Provider::OpenAI) {
-            None
-        } else {
-            missing(name)
-        }
-    };
+    // A different provider is a visible change. Keep the requested OpenAI
+    // route rather than silently billing the same model another way.
+    let openai =
+        |name: &str| resolve_model(name).is_ok_and(|model| model.provider == Provider::OpenAI);
+    let by_credentials = by_credentials.filter(|(main, _)| !(openai(&last.main) && openai(main)));
     match missing(&last.main) {
         None => {
             let worker = last.worker.filter(|worker| worker != &last.main);
             let (worker, reason) = match worker {
                 Some(worker) => match missing(&worker) {
                     None => (Some(worker), None),
+                    Some(_) if openai(&worker) && openai(&last.main) => (Some(worker), None),
                     Some(needs) => {
                         let next = &last.main;
                         let note = if needs_is_sentence(&needs) {
@@ -3766,6 +3764,25 @@ mod tests {
         assert_eq!(default.main, "claude-opus-5-5");
         assert_eq!(default.reason, None);
         assert_eq!(choose_default(None, have_all, None), None);
+
+        let missing_openai =
+            |name: &str| matches!(name, "sol" | "chatgpt:sol").then(|| "a ChatGPT login".into());
+        let fallback = choose_default(last("sol", None), missing_openai, by_key).unwrap();
+        assert_eq!(fallback.main, "claude-opus-5-5");
+        assert!(fallback.reason.unwrap().contains("a ChatGPT login"));
+        let workers = choose_default(last("opus", Some("sol")), missing_openai, by_key).unwrap();
+        assert_eq!(workers.worker, None);
+        assert!(workers.reason.unwrap().contains("a ChatGPT login"));
+        let on_key = Some(("gpt-6.2-sol", "an API key is set"));
+        let kept = choose_default(last("chatgpt:sol", None), missing_openai, on_key).unwrap();
+        assert_eq!(kept.main, "chatgpt:sol");
+        let workers = choose_default(
+            last("openai:sol", Some("chatgpt:sol")),
+            missing_openai,
+            on_key,
+        )
+        .unwrap();
+        assert_eq!(workers.worker.as_deref(), Some("chatgpt:sol"));
 
         // The last models, workers included.
         let default = choose_default(

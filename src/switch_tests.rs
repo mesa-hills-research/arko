@@ -157,6 +157,31 @@ async fn switch(harness: &mut Harness, inputs: &mut Inputs, command: &str) {
 }
 
 #[tokio::test]
+async fn a_missing_route_offers_the_other_spelling_before_and_during_a_conversation() {
+    for (missing, available) in [("openai:sol", "chatgpt:sol"), ("chatgpt:sol", "openai:sol")] {
+        let bodies: Bodies = Arc::default();
+        let server = ModelServer::start(reporting_model(bodies.clone())).await;
+        let client = if available == "chatgpt:sol" {
+            server.chatgpt_client()
+        } else {
+            server.client()
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let (mut h, mut inputs, _sender) = harness(temp.path(), client, true);
+        h.model_command("sol");
+        let hint = format!("Or choose {available}");
+        h.model_command(missing);
+        assert!(lines(&h.feed).lines().last().unwrap().contains(&hint));
+        say(&mut h, &mut inputs, "Rename the parser module.").await;
+        let sent = bodies.lock().unwrap().len();
+        switch(&mut h, &mut inputs, &format!("/model {missing}")).await;
+        assert!(lines(&h.feed).lines().last().unwrap().contains(&hint));
+        assert_eq!(bodies.lock().unwrap().len(), sent);
+        h.crew.as_ref().unwrap().shutdown().await;
+    }
+}
+
+#[tokio::test]
 async fn changing_openai_routes_starts_a_new_conversation_and_preserves_both_on_resume() {
     let plan: Bodies = Arc::default();
     let api: Bodies = Arc::default();

@@ -15,7 +15,6 @@
 
 use std::sync::{Arc, Mutex, Weak};
 
-use arko_ai::Model;
 use arko_workflows::prelude::*;
 use uuid::Uuid;
 
@@ -420,7 +419,7 @@ impl Harness {
     /// have.
     fn switch_target(&self, model: &str, effort: Option<Effort>) -> Result<Target, String> {
         let resolved = providers::resolve_model(model)?;
-        self.can_reach_model(&resolved)?;
+        self.can_reach(&resolved)?;
         let resolved = match resolved.provider {
             arko_ai::Provider::OpenRouter => {
                 crate::openrouter::Settings::read_to_use(&self.root)?;
@@ -857,14 +856,6 @@ impl Harness {
                 .push(earlier::TOOL_NAME.to_string());
         }
         Some(config)
-    }
-
-    /// Whether the session can reach `model`, or what it needs.
-    fn can_reach_model(&self, model: &Model) -> Result<(), String> {
-        match self.needs(model) {
-            Some(needs) => Err(providers::needs_text(&providers::model_name(model), &needs)),
-            None => Ok(()),
-        }
     }
 }
 
