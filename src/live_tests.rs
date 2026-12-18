@@ -1294,11 +1294,10 @@ fn the_qr_code_shows_the_first_link_or_the_one_named() {
 async fn a_line_prompt_shows_the_one_time_link_on_its_own_line() {
     let temp = tempfile::tempdir().unwrap();
     let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
-    let page = harness.mirrored(|harness| {
-        harness.announce_remote("127.0.0.1:8765".parse().unwrap(), "sample")
-    });
-    let output = texts(&harness.feed, "output").join("\n");
-    assert!(output.lines().any(|line| line == page.links[0].url));
+    let lines = recording(&mut harness, false);
+    let page = harness.announce_remote("127.0.0.1:8765".parse().unwrap(), "sample");
+    assert!(lines.0.lock().unwrap().contains(&page.links[0].url));
+    assert!(texts(&harness.feed, "output").is_empty());
 }
 
 /// `/remote qr` at the terminal, with the page off, on this machine only,
@@ -1308,12 +1307,11 @@ async fn a_line_prompt_shows_the_one_time_link_on_its_own_line() {
 async fn remote_qr_draws_the_code_or_says_why_not() {
     let temp = tempfile::tempdir().unwrap();
     let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), true);
+    let lines = recording(&mut harness, false);
     let shown = |harness: &mut Harness, interface: &str| {
-        harness.mirrored(|harness| harness.remote_qr(interface));
-        texts(&harness.feed, "output")
-            .last()
-            .cloned()
-            .unwrap_or_default()
+        let start = lines.0.lock().unwrap().len();
+        harness.remote_qr(interface);
+        remote::plain(&lines.0.lock().unwrap()[start..].join("\n"))
     };
     assert_eq!(
         shown(&mut harness, ""),
@@ -1338,8 +1336,12 @@ async fn remote_qr_draws_the_code_or_says_why_not() {
     match links.iter().find(|link| !link.loopback) {
         // This machine has a network, so the code of its best link.
         Some(link) => {
-            assert!(code.lines().next() == Some(link.url.as_str()));
-            assert!(code.lines().count() > 10);
+            let mut printed = code.lines();
+            let name = link.interface.as_deref().unwrap();
+            let label = format!("{name} ({})", link.kind.label());
+            assert!(printed.any(|line| line == label));
+            assert!(printed.next() == Some(link.url.as_str()));
+            assert!(printed.count() > 10);
         }
         None => assert!(code.starts_with("Only this machine"), "{code}"),
     }

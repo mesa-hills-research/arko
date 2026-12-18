@@ -6,8 +6,8 @@ phone or another device. Open the link Arko shows and approve the device.
 ## Opening the page on a device
 
 1. Run `/remote`. In the Web page window, use the arrow keys to choose a link. Press `c` to
-   send it to the terminal's clipboard or select the link to copy it yourself. At the line prompt,
-   Arko prints the links and a QR code for other devices. An app shows the link in its own panel.
+   copy it or select it with the mouse. At the line prompt, Arko prints the links and a QR code
+   for other devices. An app shows the link in its own panel.
 2. Open the link on the device or scan the QR code.
 3. The page says "Allow this device in Arko." Approve the request in Arko.
 

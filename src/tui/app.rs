@@ -396,7 +396,7 @@ pub struct App {
     pub menu: Menu,
     pub overlay: Option<Overlay>,
     /// Feedback for the link in the Web page window.
-    pub link_copy: Option<&'static str>,
+    pub link_copy: Option<String>,
     /// A word in the status line for a moment, like "Copied", ...
     pub hint: Option<(String, Instant)>,
     /// The `/message` to a worker whose prompt cache expired that the

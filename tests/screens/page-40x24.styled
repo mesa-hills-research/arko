@@ -108,14 +108,11 @@ style 18 1 2 fg=#dedede bg=#101010
 style 18 2 35 fg=#ffffff bg=#000000
 style 18 35 39 fg=#dedede bg=#101010
 style 18 39 40 fg=#303030 bg=#101010
-text 19 "│ http://192.168.1.20:8765/#key=Kq3xv9 │"
-style 19 0 1 fg=#303030 bg=#101010
-style 19 1 39 fg=#dedede bg=#101010
-style 19 39 40 fg=#303030 bg=#101010
-text 20 "│ TnWb2LmzR8cYd5Hs                     │"
-style 20 0 1 fg=#303030 bg=#101010
-style 20 1 39 fg=#dedede bg=#101010
-style 20 39 40 fg=#303030 bg=#101010
+text 19 "http://192.168.1.20:8765/#key=Kq3xv9TnWb"
+style 19 0 40 fg=#dedede bg=#101010
+text 20 "2LmzR8cYd5Hs"
+style 20 0 12 fg=#dedede bg=#101010
+style 20 12 40 bg=#101010
 text 21 "│ LAN                                  │"
 style 21 0 1 fg=#303030 bg=#101010
 style 21 1 2 fg=#dedede bg=#101010

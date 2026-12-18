@@ -727,15 +727,15 @@ async fn run(
                     Effect::Send(sending) => give(&setup.requests, &verdict_done, sending),
                     Effect::Input(input) => give(&setup.requests, &verdict_done, control(input)),
                     Effect::Copy { text, what } => {
-                        // The terminal's clipboard, where it takes copies, and
-                        // the system's. The status line says "Copied" only when
-                        // the system's took it.
-                        let sent = matches!(terminal.copy_to_clipboard(&text), Ok(true));
-                        app.say(copy_said(clipboard::copy(&text), sent, &what));
+                        app.say(copy_text(&mut terminal, &text, &what, None));
                     }
                     Effect::CopyLink(link) => {
-                        let sent = matches!(terminal.copy_to_clipboard(link.reveal()), Ok(true));
-                        app.link_copy = Some(link_copy_feedback(sent));
+                        app.link_copy = Some(copy_text(
+                            &mut terminal,
+                            link.reveal(),
+                            "the link",
+                            Some("Select the link to copy it"),
+                        ));
                     }
                     // The next frame repaints every cell, also those that
                     // didn't change.
@@ -808,23 +808,20 @@ async fn run(
     let _ = terminal.close_with_tail(reply.as_bytes());
 }
 
-/// What the status line says of a copy of `what`, which the system's
-/// clipboard took or didn't (`copied`), and which went to the terminal's
-/// (`sent`) or didn't.
-fn copy_said(copied: clipboard::Copied, sent: bool, what: &str) -> String {
-    match copied {
-        clipboard::Copied::System => format!("Copied {what}"),
-        clipboard::Copied::Terminal if sent => "Sent to the terminal's clipboard".into(),
-        clipboard::Copied::Terminal => clipboard::NOT_SENT.into(),
-        clipboard::Copied::Failed(why) => why,
-    }
+/// Tries both the terminal and the system clipboard. Over SSH only the
+/// terminal can reach the user's clipboard.
+fn copy_text(terminal: &mut Terminal, text: &str, what: &str, fallback: Option<&str>) -> String {
+    let sent = matches!(terminal.copy_to_clipboard(text), Ok(true));
+    copy_said(clipboard::copy(text), sent, what, fallback)
 }
 
-fn link_copy_feedback(sent: bool) -> &'static str {
-    if sent {
-        "Sent to the terminal's clipboard"
-    } else {
-        "Select the link to copy it"
+fn copy_said(copied: clipboard::Copied, sent: bool, what: &str, fallback: Option<&str>) -> String {
+    match (copied, sent, fallback) {
+        (clipboard::Copied::System, _, _) => format!("Copied {what}"),
+        (_, true, _) => "Sent to the terminal's clipboard".into(),
+        (_, _, Some(hint)) => hint.into(),
+        (clipboard::Copied::Terminal, _, _) => clipboard::NOT_SENT.into(),
+        (clipboard::Copied::Failed(why), _, _) => why,
     }
 }
 
@@ -1243,20 +1240,26 @@ mod tests {
     /// when it did.
     #[test]
     fn a_copy_says_where_it_went() {
-        assert_eq!(link_copy_feedback(false), "Select the link to copy it");
-        assert_eq!(link_copy_feedback(true), "Sent to the terminal's clipboard");
         use clipboard::Copied;
-        assert_eq!(copy_said(Copied::System, false, "a line"), "Copied a line");
+        let line = |copied, sent| copy_said(copied, sent, "a line", None);
+        assert_eq!(line(Copied::System, false), "Copied a line");
         assert_eq!(
-            copy_said(Copied::Terminal, true, "a line"),
+            line(Copied::Terminal, true),
             "Sent to the terminal's clipboard"
         );
-        assert_eq!(
-            copy_said(Copied::Terminal, false, "a line"),
-            clipboard::NOT_SENT
-        );
+        assert_eq!(line(Copied::Terminal, false), clipboard::NOT_SENT);
         let failed = Copied::Failed("Couldn't copy".into());
-        assert_eq!(copy_said(failed, true, "a line"), "Couldn't copy");
+        assert_eq!(line(failed.clone(), false), "Couldn't copy");
+        let link =
+            |copied, sent| copy_said(copied, sent, "the link", Some("Select the link to copy it"));
+        assert_eq!(link(Copied::System, false), "Copied the link");
+        for copied in [Copied::Terminal, failed] {
+            assert_eq!(
+                link(copied.clone(), true),
+                "Sent to the terminal's clipboard"
+            );
+            assert_eq!(link(copied, false), "Select the link to copy it");
+        }
     }
 
     /// When the feed's subscription lags and the view starts over from the
