@@ -3,10 +3,10 @@ cursor 3 88 visible default
 text 0 "▎ Count the TODO comments, rename the setting, clean up, build and test"
 style 0 0 2 fg=cyan
 text 1 ""
-text 2 "▸ 5 tool calls · 2 failed · running"
+text 2 "▸ 5 calls · 2 failed · running"
 style 2 0 2 dim
-style 2 14 25 fg=red
-style 2 25 35 dim
+style 2 9 20 fg=red
+style 2 20 30 dim
 text 3 "⣟ Running code to run each crate's tests…"
 style 3 0 1 dim
 style 3 2 20 dim

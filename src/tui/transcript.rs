@@ -3418,10 +3418,7 @@ impl Transcript {
             } => {
                 let mut spans = vec![
                     marker(if *open { "▾" } else { "▸" }, theme.dim()),
-                    Span::styled(
-                        crate::remote::plural(*calls, "tool call", "tool calls"),
-                        theme.text(),
-                    ),
+                    Span::styled(crate::remote::plural(*calls, "call", "calls"), theme.text()),
                 ];
                 if *failed > 0 {
                     spans.push(Span::styled(
@@ -7117,10 +7114,10 @@ mod tests {
             running: true,
             ..quiet::Words::default()
         };
-        let calls = " · 2 tool calls";
+        let calls = " · 2 calls";
         let width = MARGIN + text_width(&words.text) + running_end() + text_width(calls);
         let live = quiet::Words {
-            live: vec!["2 tool calls".into(), "reading src/main.rs".into()],
+            live: vec!["2 calls".into(), "reading src/main.rs".into()],
             ..words.clone()
         };
         let line = |words: &quiet::Words, width: usize| {
@@ -7130,14 +7127,14 @@ mod tests {
                 .collect::<String>()
         };
         let drawn = line(&live, width);
-        assert!(drawn.contains("every crate · 2 tool calls"), "{drawn}");
+        assert!(drawn.contains("every crate · 2 calls"), "{drawn}");
         assert!(!drawn.contains("reading"), "{drawn}");
         assert!(!quiet_cut(&words, width));
         assert!(!quiet_cut(&live, width));
         // A column less, the count goes whole and the words stay whole.
         let drawn = line(&live, width - 1);
         assert!(
-            drawn.contains("every crate") && !drawn.contains("tool calls"),
+            drawn.contains("every crate") && !drawn.contains(" calls"),
             "{drawn}"
         );
         assert!(!quiet_cut(&live, width - 1));
@@ -8072,7 +8069,7 @@ mod tests {
         let closed = [
             "▎ Fix the parser",
             "",
-            "▸ 3 tool calls",
+            "▸ 3 calls",
             "",
             "  Found it.",
             "",
@@ -8080,20 +8077,20 @@ mod tests {
             "",
             "▎ Thanks",
             "",
-            "▸ 1 tool call",
+            "▸ 1 call",
         ];
         assert_eq!(rows(&mut t, &messages, 40, 11), closed);
         // A screen too short for the turn, its count on the top row.
         rows(&mut t, &messages, 40, 8);
         t.scroll(-1);
         let shown = rows(&mut t, &messages, 40, 8);
-        assert_eq!(shown[0], "▸ 3 tool calls", "{shown:?}");
+        assert_eq!(shown[0], "▸ 3 calls", "{shown:?}");
         t.toggle_count(COUNT_KEY | 2, 0);
         let shown = rows(&mut t, &messages, 40, 8);
         assert_eq!(
             shown[..7],
             [
-                "▾ 3 tool calls",
+                "▾ 3 calls",
                 "▸ Read a.rs and b.rs",
                 "",
                 "  Found it.",
@@ -8114,11 +8111,14 @@ mod tests {
         let shown = rows(&mut t, &messages, 40, 12);
         assert_eq!(
             shown[shown.len() - 2..],
-            ["▾ 1 tool call", "· Read d.rs"],
+            ["▾ 1 call", "· Read d.rs"],
             "{shown:?}"
         );
         assert_eq!(
-            shown.iter().filter(|row| row.contains("tool call")).count(),
+            shown
+                .iter()
+                .filter(|row| row.starts_with(['▸', '▾']) && row.contains(" call"))
+                .count(),
             2,
             "one count a turn"
         );
@@ -8445,7 +8445,7 @@ mod tests {
         for (filter, last) in [
             (full(), "waiting for r1"),
             (Filter::Main(View::Quiet), "waiting for r1"),
-            (Filter::Main(View::Messages), "1 tool call"),
+            (Filter::Main(View::Messages), "1 call"),
         ] {
             let shown = rows(&mut t, &filter, 50, 12);
             let at = |text: &str| {
@@ -10486,14 +10486,12 @@ mod tests {
         assert!(
             quiet
                 .iter()
-                .any(|r| r.contains("r1 Test it · running · 1 tool call")),
+                .any(|r| r.contains("r1 Test it · running · 1 call")),
             "{quiet:?}"
         );
         let messages = rows(&mut t, &Filter::Main(View::Messages), 60, 8);
         assert!(
-            messages
-                .iter()
-                .any(|r| r.contains("▸ 2 tool calls · 1 failed")),
+            messages.iter().any(|r| r.contains("▸ 2 calls · 1 failed")),
             "{messages:?}"
         );
         assert!(!messages.iter().any(|r| r.contains("read a.rs")));
@@ -10516,7 +10514,7 @@ mod tests {
         t.apply(Update::Item(notice));
         let messages = rows(&mut t, &Filter::Main(View::Messages), 60, 12);
         assert!(
-            !messages.iter().any(|r| r.contains("0 tool calls")),
+            !messages.iter().any(|r| r.contains("0 calls")),
             "{messages:?}"
         );
         // The agent's text stays, as on the web page.
@@ -11654,7 +11652,7 @@ mod tests {
             "On it.",
             "Found it.",
             "Fixed.",
-            "▸ 1 tool call",
+            "▸ 1 call",
             "r2 Count · running",
         ] {
             assert!(has(&messages, text), "{text}: {messages:?}");
@@ -11745,7 +11743,7 @@ mod tests {
         for view in View::ALL {
             let shown = rows(&mut t, &Filter::Main(view), 70, 12);
             for line in [
-                "▸ r1 Fix flaky test · running · 3 tool calls",
+                "▸ r1 Fix flaky test · running · 3 calls",
                 "· r2 Update docs · queued",
                 // (The columns of the ID it will get, r3, stay blank.)
                 "·    Waiting for billing · starting",
@@ -11868,7 +11866,7 @@ mod tests {
             assert!(
                 shown
                     .iter()
-                    .any(|r| r == "· Messaged r2 · running · 2 tool calls"),
+                    .any(|r| r == "· Messaged r2 · running · 2 calls"),
                 "{view:?}: {shown:?}"
             );
         }
@@ -11946,7 +11944,7 @@ mod tests {
             let shown: Vec<&String> = shown.iter().filter(|row| !row.is_empty()).collect();
             let r1 = shown[0];
             assert!(
-                r1.ends_with("· running · 6 tool calls · 1m"),
+                r1.ends_with("· running · 6 calls · 1m"),
                 "{width}: {shown:?}"
             );
             assert!(
@@ -12086,7 +12084,7 @@ mod tests {
         assert!(
             quiet
                 .iter()
-                .any(|r| r.contains("r1 Test it · 2 tool calls · 2h 5m")),
+                .any(|r| r.contains("r1 Test it · 2 calls · 2h 5m")),
             "{quiet:?}"
         );
         let own = rows(&mut t, &Filter::Worker("r1".into(), View::Full), 60, 4);

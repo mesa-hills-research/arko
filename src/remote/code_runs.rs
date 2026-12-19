@@ -460,7 +460,7 @@ mod tests {
                     1
                 ),
                 row(
-                    "Running code to run each crate's tests · 3 tool calls · running cargo test -p arko_ai",
+                    "Running code to run each crate's tests · 3 calls · running cargo test -p arko_ai",
                     false,
                     false,
                     true,

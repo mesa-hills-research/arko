@@ -99,9 +99,9 @@ pub(super) fn worker_facts(
     if calls > 0 {
         // (In the words of the agent list and the Messages view's count.)
         let calls = if calls == 1 {
-            "1 tool call".to_string()
+            "1 call".to_string()
         } else {
-            format!("{calls} tool calls")
+            format!("{calls} calls")
         };
         facts.push((calls, Tone::Muted));
     }
@@ -253,19 +253,19 @@ mod tests {
         assert_eq!(said(WorkerState::Running, 0, Some("3s")), ["running", "3s"]);
         assert_eq!(
             said(WorkerState::Running, 1, Some("8s")),
-            ["running", "1 tool call", "8s"]
+            ["running", "1 call", "8s"]
         );
         assert_eq!(
             said(WorkerState::Finished, 2, Some("20s")),
-            ["2 tool calls", "20s"]
+            ["2 calls", "20s"]
         );
         assert_eq!(
             said(WorkerState::Failed, 1, Some("6s")),
-            ["failed", "1 tool call", "6s"]
+            ["failed", "1 call", "6s"]
         );
         assert_eq!(
             said(WorkerState::Stopped, 3, Some("1m")),
-            ["stopped", "3 tool calls", "1m"]
+            ["stopped", "3 calls", "1m"]
         );
         let tones: Vec<Tone> = worker_facts(WorkerState::Failed, 1, None)
             .into_iter()

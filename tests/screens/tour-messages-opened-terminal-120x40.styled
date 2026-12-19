@@ -31,10 +31,10 @@ style 10 0 2 fg=cyan
 text 11 ""
 text 12 "  I'll read the failing test and the parser first."
 text 13 ""
-text 14 "▾ 4 tool calls · 1 failed · running"
+text 14 "▾ 4 calls · 1 failed · running"
 style 14 0 2 dim
-style 14 14 25 fg=red
-style 14 25 35 dim
+style 14 9 20 fg=red
+style 14 20 30 dim
 text 15 "▸ Read parser.rs and made 1 edit"
 style 15 0 2 dim
 text 16 "▸ Ran cargo test --lib parser (1 failed, 3 passed)                                                                    ✗"

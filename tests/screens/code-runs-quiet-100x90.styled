@@ -19,11 +19,11 @@ style 4 2 100 fg=#dedede bg=#131313
 text 5 "▸ Ran code to build each crate (stopped)"
 style 5 0 40 fg=#9d9d9d bg=#131313
 style 5 40 100 fg=#dedede bg=#131313
-text 6 "▸ Running code to run each crate's tests · 3 tool calls · running cargo test -p arko_ai · 41s …"
+text 6 "▸ Running code to run each crate's tests · 3 calls · running cargo test -p arko_ai · 41s …"
 style 6 0 2 fg=#9d9d9d bg=#131313
 style 6 2 40 fg=#dedede bg=#131313
-style 6 40 95 fg=#9d9d9d bg=#131313
-style 6 95 100 fg=#dedede bg=#131313
+style 6 40 90 fg=#9d9d9d bg=#131313
+style 6 90 100 fg=#dedede bg=#131313
 text 7 ""
 style 7 0 100 fg=#dedede bg=#131313
 text 8 ""

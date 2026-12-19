@@ -1497,7 +1497,7 @@ fn code_run(member: &Member, Phrases { doing, done, verb }: Phrases) -> Words {
         Some(CallStatus::Running) | None => {
             let mut live = Vec::new();
             if let Some(calls) = calls.filter(|calls| calls.count > 0) {
-                live.push(plural(calls.count as usize, "tool call", "tool calls"));
+                live.push(plural(calls.count as usize, "call", "calls"));
                 if !calls.running.is_empty() {
                     live.push(lower_first(&calls.running));
                 }

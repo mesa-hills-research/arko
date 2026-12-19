@@ -472,7 +472,7 @@ fn act_size(act: &Act) -> usize {
 const RUN_LINES: usize = crate::code_mode::MAX_CALLS as usize;
 
 /// A worker, as a line such as
-/// `r2 · Fix flaky test · 18 tool calls · 2m · running`.
+/// `r2 · Fix flaky test · 18 calls · 2m · running`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct WorkerSummary {

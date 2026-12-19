@@ -58,10 +58,7 @@ fn a_count_shows_after_a_thought_of_the_turn_before() {
     read.turn = Some(2);
     t.apply(Update::Item(read));
     let rows = screen(&mut t, &filter, 40, 6);
-    assert!(
-        rows.iter().any(|row| row.contains("1 tool call")),
-        "{rows:?}"
-    );
+    assert!(rows.iter().any(|row| row.contains("1 call")), "{rows:?}");
 }
 
 /// In Quiet, a row whose line cut its words opens to all of them.

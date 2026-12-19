@@ -31,7 +31,7 @@ All three transcript views use the same row model.
 |---|---|
 | Full | A separate row for each call |
 | Quiet | Neighbouring calls grouped by what they did ("Read 4 files in src/tui", "Ran 2 commands (rg, sed)") |
-| Messages | Text and one expandable line per turn ("▸ 8 tool calls"). Open it to see the turn's work as it appears in Quiet |
+| Messages | Text and one expandable line per turn ("▸ 8 calls"). Open it to see the turn's work as it appears in Quiet |
 
 Show the user's messages and the agent's text in bright body type with space around them. Below
 the text, use a subdued list of single lines for calls, thoughts, worker updates, and Arko

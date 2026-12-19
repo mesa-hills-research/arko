@@ -293,7 +293,7 @@ fn count_row(id: u64, key: String, count: Count) -> AnyView {
                     });
                 }>
                 <span class="mark">"▸"</span>
-                <span>{words::plural(calls, "tool call", "tool calls")}</span>
+                <span>{words::plural(calls, "call", "calls")}</span>
                 {(failed > 0).then(|| view! {
                     <span class="outcome"><span class="failed">{format!("{failed} failed")}</span></span>
                 })}

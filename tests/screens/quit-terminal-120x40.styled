@@ -39,7 +39,7 @@ style 14 0 2 dim
 style 14 2 5 bold
 style 14 28 30 dim
 style 14 83 88 dim
-text 15 "▸ r2 Read the lexer · 5 tool c│                                                          │"
+text 15 "▸ r2 Read the lexer · 5 calls │                                                          │"
 style 15 0 2 dim
 style 15 2 5 bold
 style 15 19 30 dim

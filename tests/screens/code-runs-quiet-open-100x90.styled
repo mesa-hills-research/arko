@@ -369,11 +369,11 @@ style 62 0 15 fg=#9d9d9d bg=#131313
 style 62 15 100 fg=#dedede bg=#131313
 text 63 ""
 style 63 0 100 fg=#dedede bg=#131313
-text 64 "▾ Running code to run each crate's tests · 3 tool calls · running cargo test -p arko_ai · 41s …"
+text 64 "▾ Running code to run each crate's tests · 3 calls · running cargo test -p arko_ai · 41s …"
 style 64 0 2 fg=#9d9d9d bg=#131313
 style 64 2 40 fg=#dedede bg=#131313
-style 64 40 95 fg=#9d9d9d bg=#131313
-style 64 95 100 fg=#dedede bg=#131313
+style 64 40 90 fg=#9d9d9d bg=#131313
+style 64 90 100 fg=#dedede bg=#131313
 text 65 "│ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄"
 style 65 0 2 fg=#9d9d9d bg=#131313
 style 65 2 100 fg=#232323 bg=#131313

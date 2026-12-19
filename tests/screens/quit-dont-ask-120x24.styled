@@ -85,7 +85,7 @@ style 9 30 31 fg=#303030 bg=#101010
 style 9 31 89 fg=#dedede bg=#101010
 style 9 89 90 fg=#303030 bg=#101010
 style 9 90 120 fg=#dedede bg=#131313
-text 10 "▸ r2 Read the lexer · 5 tool c│  Yes    No      [x] Don't ask again                      │"
+text 10 "▸ r2 Read the lexer · 5 calls │  Yes    No      [x] Don't ask again                      │"
 style 10 0 2 fg=#9d9d9d bg=#131313
 style 10 2 5 fg=#dedede bg=#131313 bold
 style 10 5 19 fg=#dedede bg=#131313

@@ -50,12 +50,12 @@ text 9 "  I'll read the failing test and the parser first."
 style 9 0 120 fg=#dedede bg=#131313
 text 10 ""
 style 10 0 120 fg=#dedede bg=#131313
-text 11 "▾ 4 tool calls · 1 failed · running"
+text 11 "▾ 4 calls · 1 failed · running"
 style 11 0 2 fg=#9d9d9d bg=#131313
-style 11 2 14 fg=#dedede bg=#131313
-style 11 14 25 fg=#ff5257 bg=#131313
-style 11 25 35 fg=#9d9d9d bg=#131313
-style 11 35 120 fg=#dedede bg=#131313
+style 11 2 9 fg=#dedede bg=#131313
+style 11 9 20 fg=#ff5257 bg=#131313
+style 11 20 30 fg=#9d9d9d bg=#131313
+style 11 30 120 fg=#dedede bg=#131313
 text 12 "▸ Read parser.rs and made 1 edit"
 style 12 0 2 fg=#9d9d9d bg=#131313
 style 12 2 120 fg=#dedede bg=#131313

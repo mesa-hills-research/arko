@@ -110,9 +110,9 @@ style 53 0 2 dim
 text 54 "│ Ran 1 command"
 style 54 0 15 dim
 text 55 ""
-text 56 "▾ Running code to run each crate's tests · 3 tool calls · running cargo test -p arko_ai · 41s …"
+text 56 "▾ Running code to run each crate's tests · 3 calls · running cargo test -p arko_ai · 41s …"
 style 56 0 2 dim
-style 56 40 95 dim
+style 56 40 90 dim
 text 57 "│  for (const name of [\"arko_index\", \"arko_ai\"]) {"
 style 57 0 2 dim
 text 58 "│    const output = await tools.shell({ command: `cargo test -p ${name}` });"

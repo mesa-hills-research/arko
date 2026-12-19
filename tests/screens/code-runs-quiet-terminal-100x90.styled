@@ -12,9 +12,9 @@ text 4 "▸ Ran code to clean the build folders"
 style 4 0 2 dim
 text 5 "▸ Ran code to build each crate (stopped)"
 style 5 0 40 dim
-text 6 "▸ Running code to run each crate's tests · 3 tool calls · running cargo test -p arko_ai · 41s …"
+text 6 "▸ Running code to run each crate's tests · 3 calls · running cargo test -p arko_ai · 41s …"
 style 6 0 2 dim
-style 6 40 95 dim
+style 6 40 90 dim
 text 7 ""
 text 8 ""
 text 9 ""

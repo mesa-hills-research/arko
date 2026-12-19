@@ -5,12 +5,12 @@ style 0 0 2 fg=#0060de bg=#eaeaea
 style 0 2 100 fg=#000000 bg=#eaeaea
 text 1 ""
 style 1 0 100 fg=#000000 bg=#f9f9f9
-text 2 "▸ 5 tool calls · 2 failed · running"
+text 2 "▸ 5 calls · 2 failed · running"
 style 2 0 2 fg=#696969 bg=#f9f9f9
-style 2 2 14 fg=#000000 bg=#f9f9f9
-style 2 14 25 fg=#d21f07 bg=#f9f9f9
-style 2 25 35 fg=#696969 bg=#f9f9f9
-style 2 35 100 fg=#000000 bg=#f9f9f9
+style 2 2 9 fg=#000000 bg=#f9f9f9
+style 2 9 20 fg=#d21f07 bg=#f9f9f9
+style 2 20 30 fg=#696969 bg=#f9f9f9
+style 2 30 100 fg=#000000 bg=#f9f9f9
 text 3 "⣟ Running code to run each crate's tests…"
 style 3 0 1 fg=#696969 bg=#f9f9f9
 style 3 1 2 fg=#000000 bg=#f9f9f9

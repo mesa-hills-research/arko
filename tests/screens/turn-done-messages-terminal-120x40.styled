@@ -31,9 +31,9 @@ style 10 0 2 fg=cyan
 text 11 ""
 text 12 "  I'll read the failing test and the parser first."
 text 13 ""
-text 14 "▸ 4 tool calls · 1 failed"
+text 14 "▸ 4 calls · 1 failed"
 style 14 0 2 dim
-style 14 14 25 fg=red
+style 14 9 20 fg=red
 text 15 "! retrying in 2 s"
 style 15 0 17 fg=yellow
 text 16 ""

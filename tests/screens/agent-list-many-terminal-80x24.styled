@@ -14,22 +14,22 @@ style 4 0 2 fg=cyan
 text 5 ""
 text 6 "  I'll start three workers."
 text 7 ""
-text 8 "▸ r1 Check the quoting tests · running · 6 tool calls · 1m"
+text 8 "▸ r1 Check the quoting tests · running · 6 calls · 1m"
 style 8 0 2 dim
 style 8 2 5 bold
 style 8 28 31 dim
 style 8 31 38 fg=cyan
-style 8 38 58 dim
-text 9 "▸ r2 Read the lexer · 5 tool calls · 48s"
+style 8 38 53 dim
+text 9 "▸ r2 Read the lexer · 5 calls · 48s"
 style 9 0 2 dim
 style 9 2 5 bold
-style 9 19 40 dim
-text 10 "▸ r3 Update the docs · failed · 3 tool calls · 9s"
+style 9 19 35 dim
+text 10 "▸ r3 Update the docs · failed · 3 calls · 9s"
 style 10 0 2 dim
 style 10 2 5 bold
 style 10 20 23 dim
 style 10 23 29 fg=red
-style 10 29 49 dim
+style 10 29 44 dim
 text 11 "▸ r2 reported"
 style 11 0 2 dim
 style 11 2 5 bold

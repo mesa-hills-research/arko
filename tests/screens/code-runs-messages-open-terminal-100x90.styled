@@ -3,10 +3,10 @@ cursor 3 88 visible default
 text 0 "▎ Count the TODO comments, rename the setting, clean up, build and test"
 style 0 0 2 fg=cyan
 text 1 ""
-text 2 "▾ 5 tool calls · 2 failed · running"
+text 2 "▾ 5 calls · 2 failed · running"
 style 2 0 2 dim
-style 2 14 25 fg=red
-style 2 25 35 dim
+style 2 9 20 fg=red
+style 2 20 30 dim
 text 3 "▸ Ran code to count TODO comments per crate"
 style 3 0 2 dim
 text 4 "▸ Couldn’t run code to rename the setting in every crate                                          ✗"
@@ -16,9 +16,9 @@ text 5 "▸ Ran code to clean the build folders"
 style 5 0 2 dim
 text 6 "▸ Ran code to build each crate (stopped)"
 style 6 0 40 dim
-text 7 "▸ Running code to run each crate's tests · 3 tool calls · running cargo test -p arko_ai · 41s …"
+text 7 "▸ Running code to run each crate's tests · 3 calls · running cargo test -p arko_ai · 41s …"
 style 7 0 2 dim
-style 7 40 95 dim
+style 7 40 90 dim
 text 8 ""
 text 9 ""
 text 10 ""
