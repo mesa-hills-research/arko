@@ -72,31 +72,30 @@ style 13 12 13 fg=#303030 bg=#101010
 style 13 13 106 fg=#dedede bg=#101010
 style 13 106 107 fg=#303030 bg=#101010
 style 13 107 120 fg=#dedede bg=#131313
-text 14 "            │   low     fastest, thinks least                                                             │"
+text 14 "            │   low     fastest                                                                           │"
 style 14 0 12 fg=#dedede bg=#131313
 style 14 12 13 fg=#303030 bg=#101010
 style 14 13 24 fg=#dedede bg=#101010
-style 14 24 45 fg=#9d9d9d bg=#101010
-style 14 45 106 fg=#dedede bg=#101010
+style 14 24 31 fg=#9d9d9d bg=#101010
+style 14 31 106 fg=#dedede bg=#101010
 style 14 106 107 fg=#303030 bg=#101010
 style 14 107 120 fg=#dedede bg=#131313
-text 15 "            │ ▸ high    thinks more  now                                                                  │"
+text 15 "            │ ▸ high      now                                                                             │"
 style 15 0 12 fg=#dedede bg=#131313
 style 15 12 13 fg=#303030 bg=#101010
 style 15 13 14 fg=#dedede bg=#101010
 style 15 14 16 fg=#419cff bg=#101010
 style 15 16 24 fg=#419cff bg=#101010 bold
-style 15 24 35 fg=#9d9d9d bg=#101010
-style 15 35 40 fg=#419cff bg=#101010
-style 15 40 106 fg=#dedede bg=#101010
+style 15 24 29 fg=#419cff bg=#101010
+style 15 29 106 fg=#dedede bg=#101010
 style 15 106 107 fg=#303030 bg=#101010
 style 15 107 120 fg=#dedede bg=#131313
-text 16 "            │   xhigh   thinks hard, Arko's default                                                       │"
+text 16 "            │   xhigh   default                                                                           │"
 style 16 0 12 fg=#dedede bg=#131313
 style 16 12 13 fg=#303030 bg=#101010
 style 16 13 24 fg=#dedede bg=#101010
-style 16 24 51 fg=#9d9d9d bg=#101010
-style 16 51 106 fg=#dedede bg=#101010
+style 16 24 31 fg=#9d9d9d bg=#101010
+style 16 31 106 fg=#dedede bg=#101010
 style 16 106 107 fg=#303030 bg=#101010
 style 16 107 120 fg=#dedede bg=#131313
 text 17 "            │                                                                                             │"

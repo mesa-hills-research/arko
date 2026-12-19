@@ -172,10 +172,11 @@ pub(crate) fn needs() -> Option<String> {
 #[cfg(feature = "tui")]
 pub(crate) fn status_text(status: &Status) -> String {
     match status {
-        Ok(ready) => ready.tier.as_ref().map_or_else(
-            || "signed in".to_string(),
-            |tier| format!("signed in ({tier})"),
-        ),
+        // (The plan, when it is known, says it is signed in.)
+        Ok(ready) => ready
+            .tier
+            .clone()
+            .unwrap_or_else(|| "signed in".to_string()),
         Err(Problem::Missing) => "not installed".to_string(),
         Err(Problem::SignedOut) => "not signed in".to_string(),
         Err(Problem::Outdated { found }) => format!("{found}, too old"),

@@ -14,20 +14,18 @@ style 3 76 78 dim
 text 4 "  ┌ Main agent's effort on gpt-6-luna ───────────────────────────────────────┐"
 style 4 3 38 bold
 text 5 "  │                                                                          │"
-text 6 "  │   low     fastest, thinks least                                          │"
-style 6 14 35 dim
-text 7 "  │   medium  quicker, thinks less                                           │"
-style 7 14 34 dim
-text 8 "  │ ▸ high    thinks more  now                                               │"
+text 6 "  │   low     fastest                                                        │"
+style 6 14 21 dim
+text 7 "  │   medium                                                                 │"
+text 8 "  │ ▸ high      now                                                          │"
 style 8 4 6 fg=cyan
 style 8 6 14 fg=cyan bold
-style 8 14 25 dim
-style 8 25 30 fg=cyan
-text 9 "  │   xhigh   thinks hard, Arko's default                                    │"
-style 9 14 41 dim
-text 10 "▎ │   max     thinks most, slowest                                           │"
+style 8 14 19 fg=cyan
+text 9 "  │   xhigh   default                                                        │"
+style 9 14 21 dim
+text 10 "▎ │   max     slowest                                                        │"
 style 10 0 2 fg=cyan
-style 10 14 34 dim
+style 10 14 21 dim
 text 11 "  │                                                                          │"
 text 12 "  │   ← Back to the models                                                   │"
 text 13 "  │                                                                          │"

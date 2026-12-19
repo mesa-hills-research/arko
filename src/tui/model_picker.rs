@@ -589,15 +589,14 @@ impl ModelPicker {
     }
 }
 
-/// A word on each effort, to choose by.
+/// A word on an effort, where there is something to know beside its place
+/// in the list, which runs from less thinking to more.
 fn about(effort: Effort, lowest: bool) -> &'static str {
     match effort {
-        Effort::Minimal | Effort::Low if lowest => "fastest, thinks least",
-        Effort::Minimal | Effort::Low => "thinks briefly",
-        Effort::Medium => "quicker, thinks less",
-        Effort::High => "thinks more",
-        Effort::Xhigh => "thinks hard, Arko's default",
-        Effort::Max => "thinks most, slowest",
+        _ if lowest => "fastest",
+        Effort::Xhigh => "default",
+        Effort::Max => "slowest",
+        _ => "",
     }
 }
 
@@ -677,15 +676,7 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, picker: &ModelPicker) 
                 }
             };
             if picker.target == Target::Workers {
-                let text = "For workers started from now on. Running workers keep their model.";
-                lines.push(Line::from(Span::styled(
-                    if text_width(text) > inner_width {
-                        "For new workers only."
-                    } else {
-                        text
-                    },
-                    theme.dim(),
-                )));
+                lines.push(Line::from(Span::styled("New workers only.", theme.dim())));
                 lines.push(Line::default());
             }
             for (n, row) in picker.rows.iter().enumerate() {
@@ -1133,7 +1124,7 @@ mod tests {
             assert_eq!(title_row(&picker), title_before);
             assert!(matches!(&picker.step, Step::Efforts { efforts, selected: 1, .. } if efforts == &[Effort::Low, Effort::High]));
             assert_eq!(picker.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), true), Outcome::Stay);
-            assert!(screen(&picker).iter().any(|line| line.contains("signed in (Google AI Pro)")));
+            assert!(screen(&picker).iter().any(|line| line.contains("Google · AI Plan  Google AI Pro")));
             picker.selected = picker.rows.iter().position(|row| matches!(row, Row::Model { alias: "agy:argon", .. })).unwrap();
             assert_eq!(picker.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), false), Outcome::Stay);
             assert!(matches!(&picker.step, Step::Antigravity { error: Some(error), .. } if error.contains("Choose another Antigravity model.")));

@@ -58,13 +58,13 @@ style 7 2 3 fg=#303030 bg=#101010
 style 7 3 57 fg=#dedede bg=#101010
 style 7 57 58 fg=#303030 bg=#101010
 style 7 58 60 fg=#dedede bg=#131313
-text 8 "  │ Google · AI Plan  signed in (Google AI Pro)          │"
+text 8 "  │ Google · AI Plan  Google AI Pro                      │"
 style 8 0 2 fg=#dedede bg=#131313
 style 8 2 3 fg=#303030 bg=#101010
 style 8 3 4 fg=#dedede bg=#101010
 style 8 4 20 fg=#9d9d9d bg=#101010 bold
-style 8 20 47 fg=#9d9d9d bg=#101010
-style 8 47 57 fg=#dedede bg=#101010
+style 8 20 35 fg=#9d9d9d bg=#101010
+style 8 35 57 fg=#dedede bg=#101010
 style 8 57 58 fg=#303030 bg=#101010
 style 8 58 60 fg=#dedede bg=#131313
 text 9 "  │ ▸ agy:gemini-4-neon        agy:neon      now, high   │"

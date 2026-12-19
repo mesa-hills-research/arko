@@ -3,8 +3,8 @@ cursor 0 0 hidden
 text 0 "  ┌ Workers' model ──────────────────────────────────────────────────────────┐"
 style 0 3 19 bold
 text 1 "  │                                                                          │"
-text 2 "  │ For workers started from now on. Running workers keep their model.       │"
-style 2 4 70 dim
+text 2 "  │ New workers only.                                                        │"
+style 2 4 21 dim
 text 3 "  │                                                                          │"
 text 4 "  │ ▸ Same as the main agent (gpt-6-luna)  now                               │"
 style 4 4 6 fg=cyan

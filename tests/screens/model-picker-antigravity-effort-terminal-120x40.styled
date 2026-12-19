@@ -31,15 +31,14 @@ text 11 ""
 text 12 "            ┌ Main agent's effort on agy:neon ────────────────────────────────────────────────────────────┐"
 style 12 13 46 bold
 text 13 "            │                                                                                             │"
-text 14 "            │   low     fastest, thinks least                                                             │"
-style 14 24 45 dim
-text 15 "            │ ▸ high    thinks more  now                                                                  │"
+text 14 "            │   low     fastest                                                                           │"
+style 14 24 31 dim
+text 15 "            │ ▸ high      now                                                                             │"
 style 15 14 16 fg=cyan
 style 15 16 24 fg=cyan bold
-style 15 24 35 dim
-style 15 35 40 fg=cyan
-text 16 "            │   xhigh   thinks hard, Arko's default                                                       │"
-style 16 24 51 dim
+style 15 24 29 fg=cyan
+text 16 "            │   xhigh   default                                                                           │"
+style 16 24 31 dim
 text 17 "            │                                                                                             │"
 text 18 "            │   ← Back to the models                                                                      │"
 text 19 "            │                                                                                             │"

@@ -39,9 +39,9 @@ style 12 14 26 dim
 text 13 "            │ OpenRouter · API                                                                            │"
 style 13 14 30 dim
 text 14 "            │                                                                                             │"
-text 15 "            │ Google · AI Plan  signed in (Google AI Pro)                                                 │"
+text 15 "            │ Google · AI Plan  Google AI Pro                                                             │"
 style 15 14 30 bold dim
-style 15 30 57 dim
+style 15 30 45 dim
 text 16 "            │ ▸ agy:gemini-4-neon        agy:neon      now, high effort                                   │"
 style 16 14 16 fg=cyan
 style 16 16 41 fg=cyan bold

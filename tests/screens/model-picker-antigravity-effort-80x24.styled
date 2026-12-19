@@ -34,31 +34,30 @@ style 5 2 3 fg=#303030 bg=#101010
 style 5 3 77 fg=#dedede bg=#101010
 style 5 77 78 fg=#303030 bg=#101010
 style 5 78 80 fg=#dedede bg=#131313
-text 6 "  │   low     fastest, thinks least                                          │"
+text 6 "  │   low     fastest                                                        │"
 style 6 0 2 fg=#dedede bg=#131313
 style 6 2 3 fg=#303030 bg=#101010
 style 6 3 14 fg=#dedede bg=#101010
-style 6 14 35 fg=#9d9d9d bg=#101010
-style 6 35 77 fg=#dedede bg=#101010
+style 6 14 21 fg=#9d9d9d bg=#101010
+style 6 21 77 fg=#dedede bg=#101010
 style 6 77 78 fg=#303030 bg=#101010
 style 6 78 80 fg=#dedede bg=#131313
-text 7 "  │ ▸ high    thinks more  now                                               │"
+text 7 "  │ ▸ high      now                                                          │"
 style 7 0 2 fg=#dedede bg=#131313
 style 7 2 3 fg=#303030 bg=#101010
 style 7 3 4 fg=#dedede bg=#101010
 style 7 4 6 fg=#419cff bg=#101010
 style 7 6 14 fg=#419cff bg=#101010 bold
-style 7 14 25 fg=#9d9d9d bg=#101010
-style 7 25 30 fg=#419cff bg=#101010
-style 7 30 77 fg=#dedede bg=#101010
+style 7 14 19 fg=#419cff bg=#101010
+style 7 19 77 fg=#dedede bg=#101010
 style 7 77 78 fg=#303030 bg=#101010
 style 7 78 80 fg=#dedede bg=#131313
-text 8 "  │   xhigh   thinks hard, Arko's default                                    │"
+text 8 "  │   xhigh   default                                                        │"
 style 8 0 2 fg=#dedede bg=#131313
 style 8 2 3 fg=#303030 bg=#101010
 style 8 3 14 fg=#dedede bg=#101010
-style 8 14 41 fg=#9d9d9d bg=#101010
-style 8 41 77 fg=#dedede bg=#101010
+style 8 14 21 fg=#9d9d9d bg=#101010
+style 8 21 77 fg=#dedede bg=#101010
 style 8 77 78 fg=#303030 bg=#101010
 style 8 78 80 fg=#dedede bg=#131313
 text 9 "  │                                                                          │"

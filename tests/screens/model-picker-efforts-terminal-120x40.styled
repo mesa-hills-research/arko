@@ -32,19 +32,17 @@ text 11 ""
 text 12 "  Done. The ┌ Main agent's effort on gpt-6-luna ──────────────────────────────────────────────────────────┐"
 style 12 13 48 bold
 text 13 "            │                                                                                             │"
-text 14 "            │   low     fastest, thinks least                                                             │"
-style 14 24 45 dim
-text 15 "            │   medium  quicker, thinks less                                                              │"
-style 15 24 44 dim
-text 16 "            │ ▸ high    thinks more  now                                                                  │"
+text 14 "            │   low     fastest                                                                           │"
+style 14 24 31 dim
+text 15 "            │   medium                                                                                    │"
+text 16 "            │ ▸ high      now                                                                             │"
 style 16 14 16 fg=cyan
 style 16 16 24 fg=cyan bold
-style 16 24 35 dim
-style 16 35 40 fg=cyan
-text 17 "            │   xhigh   thinks hard, Arko's default                                                       │"
-style 17 24 51 dim
-text 18 "            │   max     thinks most, slowest                                                              │"
-style 18 24 44 dim
+style 16 24 29 fg=cyan
+text 17 "            │   xhigh   default                                                                           │"
+style 17 24 31 dim
+text 18 "            │   max     slowest                                                                           │"
+style 18 24 31 dim
 text 19 "            │                                                                                             │"
 text 20 "            │   ← Back to the models                                                                      │"
 text 21 "            │                                                                                             │"

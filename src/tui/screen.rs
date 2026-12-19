@@ -4279,8 +4279,8 @@ mod tests {
             rows.contains("┌ Main agent's effort on gpt-6-luna "),
             "{rows}"
         );
-        assert!(rows.contains("▸ high    thinks more  now"), "{rows}");
-        assert!(rows.contains("  max     thinks most, slowest"), "{rows}");
+        assert!(rows.contains("▸ high      now"), "{rows}");
+        assert!(rows.contains("  max     slowest"), "{rows}");
         assert!(rows.contains("← Back to the models"), "{rows}");
         assert!(rows.contains(" Enter  apply   Esc  back"), "{rows}");
     }

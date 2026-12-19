@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The model picker's efforts say only what their order doesn't: "fastest", "default", and
+  "slowest". The workers' picker says "New workers only.", and the Antigravity heading shows the
+  plan alone.
+
 ### For apps
 
 - `ModelGroup::way` returns a group's way in a few words, such as "Anthropic API" or "ChatGPT

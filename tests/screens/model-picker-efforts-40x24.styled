@@ -34,47 +34,44 @@ style 5 2 3 fg=#303030 bg=#101010
 style 5 3 37 fg=#dedede bg=#101010
 style 5 37 38 fg=#303030 bg=#101010
 style 5 38 40 fg=#dedede bg=#131313
-text 6 "  │   low     fastest, thinks least  │"
+text 6 "  │   low     fastest                │"
 style 6 0 2 fg=#dedede bg=#131313
 style 6 2 3 fg=#303030 bg=#101010
 style 6 3 14 fg=#dedede bg=#101010
-style 6 14 35 fg=#9d9d9d bg=#101010
-style 6 35 37 fg=#dedede bg=#101010
+style 6 14 21 fg=#9d9d9d bg=#101010
+style 6 21 37 fg=#dedede bg=#101010
 style 6 37 38 fg=#303030 bg=#101010
 style 6 38 40 fg=#dedede bg=#131313
-text 7 "  │   medium  quicker, thinks less   │"
+text 7 "  │   medium                         │"
 style 7 0 2 fg=#dedede bg=#131313
 style 7 2 3 fg=#303030 bg=#101010
-style 7 3 14 fg=#dedede bg=#101010
-style 7 14 34 fg=#9d9d9d bg=#101010
-style 7 34 37 fg=#dedede bg=#101010
+style 7 3 37 fg=#dedede bg=#101010
 style 7 37 38 fg=#303030 bg=#101010
 style 7 38 40 fg=#dedede bg=#131313
-text 8 "  │ ▸ high    thinks more  now       │"
+text 8 "  │ ▸ high      now                  │"
 style 8 0 2 fg=#dedede bg=#131313
 style 8 2 3 fg=#303030 bg=#101010
 style 8 3 4 fg=#dedede bg=#101010
 style 8 4 6 fg=#419cff bg=#101010
 style 8 6 14 fg=#419cff bg=#101010 bold
-style 8 14 25 fg=#9d9d9d bg=#101010
-style 8 25 30 fg=#419cff bg=#101010
-style 8 30 37 fg=#dedede bg=#101010
+style 8 14 19 fg=#419cff bg=#101010
+style 8 19 37 fg=#dedede bg=#101010
 style 8 37 38 fg=#303030 bg=#101010
 style 8 38 40 fg=#dedede bg=#131313
-text 9 "  │   xhigh   thinks hard, Arko's de │"
+text 9 "  │   xhigh   default                │"
 style 9 0 2 fg=#dedede bg=#131313
 style 9 2 3 fg=#303030 bg=#101010
 style 9 3 14 fg=#dedede bg=#101010
-style 9 14 36 fg=#9d9d9d bg=#101010
-style 9 36 37 fg=#dedede bg=#101010
+style 9 14 21 fg=#9d9d9d bg=#101010
+style 9 21 37 fg=#dedede bg=#101010
 style 9 37 38 fg=#303030 bg=#101010
 style 9 38 40 fg=#dedede bg=#131313
-text 10 "  │   max     thinks most, slowest   │"
+text 10 "  │   max     slowest                │"
 style 10 0 2 fg=#dedede bg=#131313
 style 10 2 3 fg=#303030 bg=#101010
 style 10 3 14 fg=#dedede bg=#101010
-style 10 14 34 fg=#9d9d9d bg=#101010
-style 10 34 37 fg=#dedede bg=#101010
+style 10 14 21 fg=#9d9d9d bg=#101010
+style 10 21 37 fg=#dedede bg=#101010
 style 10 37 38 fg=#303030 bg=#101010
 style 10 38 40 fg=#dedede bg=#131313
 text 11 "▎ │                                  │"
