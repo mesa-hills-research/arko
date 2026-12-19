@@ -235,29 +235,35 @@ style 27 23 31 fg=#419cff bg=#101010 bold
 style 27 31 98 fg=#dedede bg=#101010
 style 27 98 99 fg=#303030 bg=#101010
 style 27 99 120 fg=#dedede bg=#131313
-text 28 "                     │ /new          start a new conversation (/resume goes back to the old one). │"
+text 28 "                     │ /new          start a new conversation  [continue]                         │"
 style 28 0 21 fg=#dedede bg=#131313
 style 28 21 22 fg=#303030 bg=#101010
 style 28 22 23 fg=#dedede bg=#101010
 style 28 23 37 fg=#dedede bg=#101010 bold
-style 28 37 98 fg=#dedede bg=#101010
+style 28 37 61 fg=#dedede bg=#101010
+style 28 61 73 fg=#9d9d9d bg=#101010
+style 28 73 98 fg=#dedede bg=#101010
 style 28 98 99 fg=#303030 bg=#101010
 style 28 99 120 fg=#dedede bg=#131313
-text 29 "                     │               /new continue starts it from a brief of this one and the     │"
+text 29 "                     │ /resume       go back to an earlier conversation  [NUMBER]                 │"
 style 29 0 21 fg=#dedede bg=#131313
 style 29 21 22 fg=#303030 bg=#101010
-style 29 22 98 fg=#dedede bg=#101010
+style 29 22 23 fg=#dedede bg=#101010
+style 29 23 37 fg=#dedede bg=#101010 bold
+style 29 37 71 fg=#dedede bg=#101010
+style 29 71 81 fg=#9d9d9d bg=#101010
+style 29 81 98 fg=#dedede bg=#101010
 style 29 98 99 fg=#303030 bg=#101010
 style 29 99 120 fg=#dedede bg=#131313
-text 30 "                     │               agent's report  [continue]                                   │"
+text 30 "                     │ /cost         what this session has cost                                   │"
 style 30 0 21 fg=#dedede bg=#131313
 style 30 21 22 fg=#303030 bg=#101010
-style 30 22 51 fg=#dedede bg=#101010
-style 30 51 63 fg=#9d9d9d bg=#101010
-style 30 63 98 fg=#dedede bg=#101010
+style 30 22 23 fg=#dedede bg=#101010
+style 30 23 37 fg=#dedede bg=#101010 bold
+style 30 37 98 fg=#dedede bg=#101010
 style 30 98 99 fg=#303030 bg=#101010
 style 30 99 120 fg=#dedede bg=#131313
-text 31 "                     │ /resume       go back to an earlier conversation of this session, from a   │"
+text 31 "                     │ /workers      what each worker is doing, or reported                       │"
 style 31 0 21 fg=#dedede bg=#131313
 style 31 21 22 fg=#303030 bg=#101010
 style 31 22 23 fg=#dedede bg=#101010
@@ -265,12 +271,12 @@ style 31 23 37 fg=#dedede bg=#101010 bold
 style 31 37 98 fg=#dedede bg=#101010
 style 31 98 99 fg=#303030 bg=#101010
 style 31 99 120 fg=#dedede bg=#131313
-text 32 "                     │               list or by its number  [NUMBER]                              │"
+text 32 "                     │ /stop-workers stop the workers running, or one of them (the agent can      │"
 style 32 0 21 fg=#dedede bg=#131313
 style 32 21 22 fg=#303030 bg=#101010
-style 32 22 58 fg=#dedede bg=#101010
-style 32 58 68 fg=#9d9d9d bg=#101010
-style 32 68 98 fg=#dedede bg=#101010
+style 32 22 23 fg=#dedede bg=#101010
+style 32 23 37 fg=#dedede bg=#101010 bold
+style 32 37 98 fg=#dedede bg=#101010
 style 32 98 99 fg=#303030 bg=#101010
 style 32 99 120 fg=#dedede bg=#131313
 text 33 "                     │                                                                            │"

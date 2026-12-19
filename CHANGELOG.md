@@ -8,6 +8,8 @@
 - The API keys menu says less beside a key. A key that isn't set says what it's for ("GPT
   models"), and one from the environment names its variable. The OpenRouter menu's lines are
   shorter too.
+- The command menu and /help say what each command does in a few words. /settings says "change
+  settings" instead of listing them all.
 
 ### For apps
 

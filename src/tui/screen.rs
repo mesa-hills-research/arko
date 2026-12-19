@@ -3628,9 +3628,8 @@ mod tests {
         assert_eq!(rows[6], " › /watch main");
     }
 
-    /// The menu line of `/worker-depth` says in its first 62 columns what the
-    /// number is and what 1 means, so an 80-column screen, which cuts the
-    /// rest, still says it.
+    /// The menu line of `/worker-depth` says what it sets and the levels it
+    /// takes on an 80-column screen.
     #[test]
     fn the_worker_depth_menu_line_says_what_it_sets_at_80_columns() {
         let mut app = app();
@@ -3643,9 +3642,7 @@ mod tests {
             .find(|row| row.contains("/worker-depth"))
             .unwrap_or_else(|| panic!("{rows:?}"));
         assert!(
-            line.starts_with(
-                "   /worker-depth  how deep workers go, from 1 to 4. 1 means only the main agent"
-            ),
+            line.starts_with("   /worker-depth  levels of workers  1-4"),
             "{line}"
         );
     }
@@ -3694,7 +3691,7 @@ mod tests {
             .unwrap_or_else(|| panic!("{rows:?}"));
         assert!(
             line.starts_with(
-                "   /message-copies  copies of your messages to a worker for the agent"
+                "   /message-copies  copy your messages to the agent that started a worker"
             ),
             "{line}"
         );

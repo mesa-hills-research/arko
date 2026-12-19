@@ -50,9 +50,9 @@ text 9 "  Done. The README has an install section and a usage example."
 style 9 0 80 fg=#dedede bg=#131313
 text 10 ""
 style 10 0 80 fg=#dedede bg=#131313
-text 11 "   /new                   start a new conversation (/resume goes back to the old"
+text 11 "   /new                   start a new conversation  [continue]"
 style 11 0 80 fg=#f2f9ff bg=#006ee5
-text 12 "   /resume                go back to an earlier conversation of this session,"
+text 12 "   /resume                go back to an earlier conversation"
 style 12 0 3 fg=#dedede bg=#101010
 style 12 3 24 fg=#dedede bg=#101010 bold
 style 12 24 80 fg=#dedede bg=#101010
@@ -72,7 +72,7 @@ text 16 "   /watch                 follow one worker's own work, or the main age
 style 16 0 3 fg=#dedede bg=#101010
 style 16 3 24 fg=#dedede bg=#101010 bold
 style 16 24 80 fg=#dedede bg=#101010
-text 17 "   /message               send a worker a message directly, which it reads at"
+text 17 "   /message               send a worker a message"
 style 17 0 3 fg=#dedede bg=#101010
 style 17 3 24 fg=#dedede bg=#101010 bold
 style 17 24 80 fg=#dedede bg=#101010

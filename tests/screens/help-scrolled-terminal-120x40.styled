@@ -63,15 +63,18 @@ text 25 "                     │                lines\", or an agent's thinking
 text 26 "                     │                                                                            │"
 text 27 "                     │ Commands                                                                   │"
 style 27 23 31 fg=cyan bold
-text 28 "                     │ /new          start a new conversation (/resume goes back to the old one). │"
+text 28 "                     │ /new          start a new conversation  [continue]                         │"
 style 28 23 37 bold
-text 29 "                     │               /new continue starts it from a brief of this one and the     │"
-text 30 "                     │               agent's report  [continue]                                   │"
-style 30 51 63 dim
-text 31 "                     │ /resume       go back to an earlier conversation of this session, from a   │"
+style 28 61 73 dim
+text 29 "                     │ /resume       go back to an earlier conversation  [NUMBER]                 │"
+style 29 23 37 bold
+style 29 71 81 dim
+text 30 "                     │ /cost         what this session has cost                                   │"
+style 30 23 37 bold
+text 31 "                     │ /workers      what each worker is doing, or reported                       │"
 style 31 23 37 bold
-text 32 "                     │               list or by its number  [NUMBER]                              │"
-style 32 58 68 dim
+text 32 "                     │ /stop-workers stop the workers running, or one of them (the agent can      │"
+style 32 23 37 bold
 text 33 "                     │                                                                            │"
 text 34 "                     └───────────────────────────────────────────────── Esc  close   ↑ ↓  scroll ─┘"
 style 34 71 76 reverse

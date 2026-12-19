@@ -44,9 +44,9 @@ text 23 ""
 text 24 ""
 text 25 ""
 text 26 ""
-text 27 "   /new                   start a new conversation (/resume goes back to the old one). /new continue starts it from a"
+text 27 "   /new                   start a new conversation  [continue]"
 style 27 0 120 reverse
-text 28 "   /resume                go back to an earlier conversation of this session, from a list or by its number"
+text 28 "   /resume                go back to an earlier conversation"
 style 28 3 24 bold
 text 29 "   /cost                  what this session has cost"
 style 29 3 24 bold
@@ -56,7 +56,7 @@ text 31 "   /stop-workers          stop the workers running, or one of them (the
 style 31 3 24 bold
 text 32 "   /watch                 follow one worker's own work, or the main agent's again"
 style 32 3 24 bold
-text 33 "   /message               send a worker a message directly, which it reads at its next step or goes on with if it"
+text 33 "   /message               send a worker a message"
 style 33 3 24 bold
 text 34 "   /view                  how much of the work the transcript shows"
 style 34 3 24 bold

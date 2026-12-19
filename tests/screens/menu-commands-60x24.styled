@@ -45,7 +45,7 @@ text 9 "  example."
 style 9 0 60 fg=#dedede bg=#131313
 text 10 ""
 style 10 0 60 fg=#dedede bg=#131313
-text 11 "   /new                   start a new conversation (/resume"
+text 11 "   /new                   start a new conversation"
 style 11 0 60 fg=#f2f9ff bg=#006ee5
 text 12 "   /resume                go back to an earlier conversation"
 style 12 0 3 fg=#dedede bg=#101010
@@ -67,7 +67,7 @@ text 16 "   /watch                 follow one worker's own work, or"
 style 16 0 3 fg=#dedede bg=#101010
 style 16 3 24 fg=#dedede bg=#101010 bold
 style 16 24 60 fg=#dedede bg=#101010
-text 17 "   /message               send a worker a message directly,"
+text 17 "   /message               send a worker a message"
 style 17 0 3 fg=#dedede bg=#101010
 style 17 3 24 fg=#dedede bg=#101010 bold
 style 17 24 60 fg=#dedede bg=#101010

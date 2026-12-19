@@ -91,9 +91,9 @@ text 25 ""
 style 25 0 120 fg=#dedede bg=#131313
 text 26 ""
 style 26 0 120 fg=#dedede bg=#131313
-text 27 "   /new                   start a new conversation (/resume goes back to the old one). /new continue starts it from a"
+text 27 "   /new                   start a new conversation  [continue]"
 style 27 0 120 fg=#f2f9ff bg=#006ee5
-text 28 "   /resume                go back to an earlier conversation of this session, from a list or by its number"
+text 28 "   /resume                go back to an earlier conversation"
 style 28 0 3 fg=#dedede bg=#101010
 style 28 3 24 fg=#dedede bg=#101010 bold
 style 28 24 120 fg=#dedede bg=#101010
@@ -113,7 +113,7 @@ text 32 "   /watch                 follow one worker's own work, or the main age
 style 32 0 3 fg=#dedede bg=#101010
 style 32 3 24 fg=#dedede bg=#101010 bold
 style 32 24 120 fg=#dedede bg=#101010
-text 33 "   /message               send a worker a message directly, which it reads at its next step or goes on with if it"
+text 33 "   /message               send a worker a message"
 style 33 0 3 fg=#dedede bg=#101010
 style 33 3 24 fg=#dedede bg=#101010 bold
 style 33 24 120 fg=#dedede bg=#101010

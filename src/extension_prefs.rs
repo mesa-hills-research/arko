@@ -414,16 +414,10 @@ mod tests {
         // The command is one the menus offer, with its words.
         let command = crate::commands::find("/extensions ask-mcp on").unwrap();
         assert_eq!(command.name, "/extensions");
-        assert!(
-            command
-                .about
-                .contains("keep their project files out of git")
-        );
-        let settings = crate::commands::find("/settings").unwrap();
-        assert!(
-            settings
-                .about
-                .contains("whether agents' project files stay out of git")
+        assert!(command.about.contains("MCP servers and skills"));
+        assert_eq!(
+            command.args,
+            "[ask-mcp|review-skills|keep-out-of-git] [on|off]"
         );
         let reading = crate::remote::Reading::default();
         let words =

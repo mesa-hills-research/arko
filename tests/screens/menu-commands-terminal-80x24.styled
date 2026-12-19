@@ -23,9 +23,9 @@ style 7 0 2 fg=cyan
 text 8 ""
 text 9 "  Done. The README has an install section and a usage example."
 text 10 ""
-text 11 "   /new                   start a new conversation (/resume goes back to the old"
+text 11 "   /new                   start a new conversation  [continue]"
 style 11 0 80 reverse
-text 12 "   /resume                go back to an earlier conversation of this session,"
+text 12 "   /resume                go back to an earlier conversation"
 style 12 3 24 bold
 text 13 "   /cost                  what this session has cost"
 style 13 3 24 bold
@@ -35,7 +35,7 @@ text 15 "   /stop-workers          stop the workers running, or one of them (the
 style 15 3 24 bold
 text 16 "   /watch                 follow one worker's own work, or the main agent's"
 style 16 3 24 bold
-text 17 "   /message               send a worker a message directly, which it reads at"
+text 17 "   /message               send a worker a message"
 style 17 3 24 bold
 text 18 "   /view                  how much of the work the transcript shows"
 style 18 3 24 bold
