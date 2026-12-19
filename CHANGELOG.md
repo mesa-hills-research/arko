@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.28.1 (2026-12-19)
 
 - In a session without an OpenAI login or key, the model picker listed `sol` and the other plain
   OpenAI names under the ChatGPT plan but gave them API prices. Their price and what they need
