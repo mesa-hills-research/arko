@@ -314,7 +314,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "/extensions",
         args: "[ask-mcp|review-skills|keep-out-of-git] [on|off]",
-        about: "ask-before settings for MCP servers and skills",
+        about: "MCP server and skill settings",
         aliases: &[],
         runs: Runs::Session,
     },

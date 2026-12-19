@@ -845,7 +845,7 @@ pub fn list(states: &[KeyState], values: bool) -> Vec<String> {
             (Some(_), false) => "set".to_string(),
         };
         let about = match &state.source {
-            None => state.key.purpose.to_string(),
+            None => state.key.uses().to_string(),
             Some(KeySource::Keyring) => match state.unused {
                 Some(unused) => format!(
                     "saved in {} ({unused} in Arko's environment isn't used)",
@@ -1339,7 +1339,7 @@ mod tests {
                 "API keys
   Anthropic      sk-ant-…a1b2    saved in {}
   Google         AIza…x9Yz       from GOOGLE_API_KEY in Arko's environment
-  Voyage         not set         The search indexes embed with it, to search by meaning.",
+  Voyage         not set         Search indexes",
                 crate::keyring::NAME
             )
         );
