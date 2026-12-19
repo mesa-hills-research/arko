@@ -22,8 +22,8 @@ folder and that file. Arko leaves the repository's own `.gitignore` alone.
 To share the files with your team, delete `.arko/.gitignore`. Arko writes it only when it
 creates the folder, so it won't recreate a deleted file on the next save.
 
-To change the default for all projects, turn off "Keep agents' project files out of git". Use
-`/extensions keep-out-of-git off`, `/settings` under "Project files", or the web page. Arko
+To change the default for all projects, turn off "Keep out of git" under "Project files" in
+`/settings` or on the web page, or use `/extensions keep-out-of-git off`. Arko
 removes its `.gitignore` from the current project and from other projects the next time it saves
 there. It leaves any `.gitignore` you edited in place. Turning the setting back on adds a
 `.gitignore` if `.arko` has none.

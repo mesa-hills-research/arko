@@ -2395,8 +2395,8 @@ async function pixelCases(cdp, agent) {
       await run.settle(null);
       return run.evaluate(`(() => {
         const neutral = getComputedStyle(document.querySelector('.views [aria-checked="true"]')).backgroundColor;
-        const track = document.querySelector('.switch[aria-label="Text replies"]');
-        const warning = document.querySelector('.switch[aria-label="Outside the workspace"]');
+        const track = document.querySelector('.switch[data-key="replies"]');
+        const warning = document.querySelector('.switch[data-key="outside"]');
         if (!track || !warning) return 'missing switch';
         const token = name => {
           track.style.color = 'var(' + name + ')';

@@ -138,11 +138,11 @@ has an ID, show the task's first line, "starting", and a timer. Reserve columns 
 text stays put when it arrives.
 
 Show the ID, state ("running", "queued", "failed", or "stopped"), call count from the first call,
-and elapsed time ("r1 Fix the flaky test · running · 3 tool calls · 41s"). A finished worker
+and elapsed time ("r1 Fix the flaky test · running · 3 calls · 41s"). A finished worker
 shows no state. Give its report a separate row where it arrives ("r1 reported").
 
 - Always keep the ID, state, count, and time visible. On narrow screens, truncate the title down
-  to eight columns, then omit it ("r1 · running · 6 tool calls · 1m" at 40 columns). Keep the
+  to eight columns, then omit it ("r1 · running · 6 calls · 1m" at 40 columns). Keep the
   worker ID in place on message rows too.
 - Clicking the row opens the task.
 - Mark a failed start with ✗ at the right. If there's a reason, expand the row to show it. If
@@ -354,7 +354,7 @@ defines.
 | `--warn-mark` | `base.yellow` | A question's bar and marks (not text) |
 | `--error` | `base.red`, `danger.background` | Failures, destructive actions |
 | `--success` | `success.background`, `base.green` | A call that succeeded in Full, an added line in a diff, used sparingly |
-| `--switch-off` | `switch.background`, `secondary.background` | Switch tracks when off. When on, they use `--accent`, except for `--warn-mark` on Outside the workspace |
+| `--switch-off` | `switch.background`, `secondary.background` | Switch tracks when off. When on, they use `--accent`, except for `--warn-mark` on Outside access |
 | `--thumb`, `--thumb-hover` | `scrollbar.thumb.background`, `…hover.background` | Scrollbars |
 | `--popover`, `--popover-text` | `popover.background`, `popover.foreground` | Menus, popovers, sheets |
 | `--outline` | `input.border` where it isn't `border`, else `muted.foreground` mixed half into `border` | A chosen segment's outline, a medium grey |

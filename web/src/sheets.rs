@@ -311,7 +311,9 @@ fn Switch(
                 <span class="setting-name">{name}</span>
                 <span class="setting-about">{about}</span>
             </div>
-            <button type="button" class="switch" role="switch" aria-label=name
+            // (Styles and tests find a switch by its key, which stays when
+            // its words change.)
+            <button type="button" class="switch" role="switch" aria-label=name data-key=key
                 aria-checked=move || shown().to_string()
                 aria-busy=move || busy().to_string()
                 disabled=move || disabled.get() && !busy()

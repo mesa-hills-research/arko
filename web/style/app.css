@@ -1409,7 +1409,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.36); }
 }
 .switch[aria-checked="true"] { background: var(--accent); }
 .switch[aria-checked="true"] span { transform: translateX(18px); }
-.switch[aria-label="Outside the workspace"][aria-checked="true"] { background: var(--warn-mark); }
+.switch[data-key="outside"][aria-checked="true"] { background: var(--warn-mark); }
 .switch[aria-busy="true"], .switch:disabled { opacity: 0.55; }
 
 .confirm { margin: 6px 0; padding: 10px 12px; border-radius: var(--r-lg); background: var(--bg); }
