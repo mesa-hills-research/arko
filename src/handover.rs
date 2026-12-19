@@ -41,6 +41,7 @@ use crate::ui::Output;
 
 /// What the workers' handover size says in the settings, the terminal's and
 /// the web page's.
+#[cfg(any(feature = "tui", test))]
 pub(crate) const WORKERS_ABOUT: &str = "A model's or worker's own size comes first. The model caps it. Workers follow a change from their next step.";
 
 /// The smallest handover size `/handover-at` takes. A fresh conversation
