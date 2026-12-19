@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+use crate::models::Lack;
 use crate::{claude_code, credentials};
 
 mod command;
@@ -218,6 +219,11 @@ pub(crate) fn missing_until(cancel: &AtomicBool) -> Vec<(Way, Option<String>)> {
 }
 
 fn why_not(way: Way, cancel: &AtomicBool) -> Option<String> {
+    lack(way, cancel).map(|lack| lack.words().to_string())
+}
+
+/// Why `way` can't ask for a name now, or `None` when it can.
+fn lack(way: Way, cancel: &AtomicBool) -> Option<Lack> {
     match way {
         Way::ClaudePlan => claude_reason(&claude_code::check_plan(cancel)),
         Way::ChatGptPlan => login_reason(&credentials::chatgpt_logins(None)),
@@ -228,20 +234,17 @@ fn why_not(way: Way, cancel: &AtomicBool) -> Option<String> {
 
 /// What the Claude plan way lacks, from a check of Claude Code made for it
 /// ([`claude_code::check_plan`]). Only a login that is a Claude plan counts.
-fn claude_reason(check: &Result<claude_code::Ready, claude_code::Problem>) -> Option<String> {
-    Some(
-        match check {
-            Ok(ready) if ready.on_plan() => return None,
-            Ok(_) => "No Claude plan",
-            Err(claude_code::Problem::SignedOut(_)) => "Not signed in",
-            Err(claude_code::Problem::Missing) => "Not installed",
-            Err(claude_code::Problem::Outdated { .. }) => "Needs an update",
-        }
-        .to_string(),
-    )
+fn claude_reason(check: &Result<claude_code::Ready, claude_code::Problem>) -> Option<Lack> {
+    Some(match check {
+        Ok(ready) if ready.on_plan() => return None,
+        Ok(_) => Lack::NoClaudePlan,
+        Err(claude_code::Problem::SignedOut(_)) => Lack::NotSignedIn,
+        Err(claude_code::Problem::Missing) => Lack::NotInstalled,
+        Err(claude_code::Problem::Outdated { .. }) => Lack::NeedsUpdate,
+    })
 }
 
-fn login_reason(logins: &[credentials::ChatGptLogin]) -> Option<String> {
+fn login_reason(logins: &[credentials::ChatGptLogin]) -> Option<Lack> {
     use credentials::LoginState;
     if logins.iter().any(|login| login.state == LoginState::Ready) {
         return None;
@@ -250,16 +253,14 @@ fn login_reason(logins: &[credentials::ChatGptLogin]) -> Option<String> {
         .iter()
         .any(|login| matches!(login.state, LoginState::Invalid(_)));
     Some(if broken {
-        "Login doesn't work".to_string()
+        Lack::LoginBroken
     } else {
-        "No login".to_string()
+        Lack::NoLogin
     })
 }
 
-fn key_reason(key: &credentials::Key) -> Option<String> {
-    credentials::key_value(key)
-        .is_none()
-        .then(|| "No key".to_string())
+fn key_reason(key: &credentials::Key) -> Option<Lack> {
+    credentials::key_value(key).is_none().then_some(Lack::NoKey)
 }
 
 /// How many display columns a name made from the first words takes at most,
@@ -583,14 +584,17 @@ mod tests {
         // Only a Claude plan's login counts. An API key's, or one Arko
         // couldn't read, may be billed.
         assert_eq!(
-            claude_reason(&Ok(ready.clone())).as_deref(),
+            claude_reason(&Ok(ready.clone())).map(Lack::words),
             Some("No Claude plan")
         );
         let keyed = claude_code::Ready {
             method: Some("api_key".into()),
             ..ready.clone()
         };
-        assert_eq!(claude_reason(&Ok(keyed)).as_deref(), Some("No Claude plan"));
+        assert_eq!(
+            claude_reason(&Ok(keyed)).map(Lack::words),
+            Some("No Claude plan")
+        );
         let plan = claude_code::Ready {
             method: Some("claude.ai".into()),
             plan: Some("max".into()),
@@ -598,18 +602,18 @@ mod tests {
         };
         assert_eq!(claude_reason(&Ok(plan)), None);
         assert_eq!(
-            claude_reason(&Err(Problem::Missing)).as_deref(),
+            claude_reason(&Err(Problem::Missing)).map(Lack::words),
             Some("Not installed")
         );
         assert_eq!(
-            claude_reason(&Err(Problem::SignedOut("claude".into()))).as_deref(),
+            claude_reason(&Err(Problem::SignedOut("claude".into()))).map(Lack::words),
             Some("Not signed in")
         );
         assert_eq!(
             claude_reason(&Err(Problem::Outdated {
                 version: "2.0.0".into()
             }))
-            .as_deref(),
+            .map(Lack::words),
             Some("Needs an update")
         );
         let login = |state| ChatGptLogin {
@@ -617,13 +621,13 @@ mod tests {
             source: LoginSource::Default,
             state,
         };
-        assert_eq!(login_reason(&[]).as_deref(), Some("No login"));
+        assert_eq!(login_reason(&[]).map(Lack::words), Some("No login"));
         assert_eq!(
-            login_reason(&[login(LoginState::Missing)]).as_deref(),
+            login_reason(&[login(LoginState::Missing)]).map(Lack::words),
             Some("No login")
         );
         assert_eq!(
-            login_reason(&[login(LoginState::Invalid("x".into()))]).as_deref(),
+            login_reason(&[login(LoginState::Invalid("x".into()))]).map(Lack::words),
             Some("Login doesn't work")
         );
         // One that works is enough.

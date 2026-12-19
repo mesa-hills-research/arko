@@ -455,11 +455,11 @@ impl Keys {
         }
         if model.provider == Provider::ClaudeCode {
             return claude_code_needs(model).map(|needs| {
-                if needs == "Claude Code signed in" {
+                if needs == providers::CLAUDE_CODE_SIGNED_IN {
                     format!(
                         "Can't start a worker on {name}. It needs Claude Code signed in. The user signs in with `claude auth login`. {USABLE}"
                     )
-                } else if needs == "Claude Code updated" {
+                } else if needs == providers::CLAUDE_CODE_UPDATED {
                     format!(
                         "Can't start a worker on {name}. It needs Claude Code updated, since this one has a security flaw. The user updates it with `claude update`. {USABLE}"
                     )

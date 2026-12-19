@@ -119,6 +119,98 @@ pub fn needs(models: &Models, name: &str) -> Option<String> {
     }
 }
 
+/// Why a model can't be used, in the few words a list shows beside it
+/// ([`words`](Self::words)). What the model [`needs`] says more, for an
+/// error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Lack {
+    /// Its provider's API key isn't set.
+    NoKey,
+    /// There is no ChatGPT login.
+    NoLogin,
+    /// The ChatGPT login doesn't work.
+    LoginBroken,
+    /// Claude Code is signed in, but not with a Claude plan.
+    NoClaudePlan,
+    /// Claude Code or Antigravity isn't signed in.
+    NotSignedIn,
+    /// Claude Code or Antigravity isn't installed.
+    NotInstalled,
+    /// Claude Code or Antigravity is too old.
+    NeedsUpdate,
+    /// The Google AI plan doesn't offer the model.
+    NoAccess,
+    /// The app doesn't run `agy:` models.
+    NotInThisApp,
+    /// Arko couldn't check Antigravity's sign-in.
+    CheckFailed,
+    /// Arko no longer knows the model.
+    UnknownModel,
+    /// Anything else, such as what an app's own check says.
+    Other,
+}
+
+impl Lack {
+    const ALL: [Lack; 12] = [
+        Lack::NoKey,
+        Lack::NoLogin,
+        Lack::LoginBroken,
+        Lack::NoClaudePlan,
+        Lack::NotSignedIn,
+        Lack::NotInstalled,
+        Lack::NeedsUpdate,
+        Lack::NoAccess,
+        Lack::NotInThisApp,
+        Lack::CheckFailed,
+        Lack::UnknownModel,
+        Lack::Other,
+    ];
+
+    /// The reason in a few words, such as "No key".
+    pub fn words(self) -> &'static str {
+        match self {
+            Lack::NoKey => "No key",
+            Lack::NoLogin => "No login",
+            Lack::LoginBroken => "Login doesn't work",
+            Lack::NoClaudePlan => "No Claude plan",
+            Lack::NotSignedIn => "Not signed in",
+            Lack::NotInstalled => "Not installed",
+            Lack::NeedsUpdate => "Needs an update",
+            Lack::NoAccess => "Not on your plan",
+            Lack::NotInThisApp => "Not in this app",
+            Lack::CheckFailed => "Couldn't check",
+            Lack::UnknownModel => "Unknown model",
+            Lack::Other => "Can't be used",
+        }
+    }
+
+    /// Returns the reason that `needs` stands for. `needs` is what Arko says
+    /// a model needs ([`needs`], [`ModelGroup::needs`],
+    /// [`NewSessionModels::groups`]) or a reason's
+    /// [`words`](Self::words) ([`session_names::missing`](crate::session_names::missing)).
+    pub fn of(needs: &str) -> Lack {
+        use crate::antigravity;
+        if let Some(lack) = Lack::ALL.into_iter().find(|lack| lack.words() == needs) {
+            return lack;
+        }
+        if crate::credentials::KEYS.iter().any(|key| key.name == needs) {
+            return Lack::NoKey;
+        }
+        match needs {
+            providers::CHATGPT_LOGIN | providers::CHATGPT_LOGIN_OR_KEY => Lack::NoLogin,
+            providers::CLAUDE_CODE_INSTALLED | antigravity::INSTALL => Lack::NotInstalled,
+            providers::CLAUDE_CODE_SIGNED_IN | antigravity::SIGN_IN => Lack::NotSignedIn,
+            providers::CLAUDE_CODE_UPDATED | antigravity::UPDATE => Lack::NeedsUpdate,
+            antigravity::MODEL_ACCESS => Lack::NoAccess,
+            antigravity::UNSUPPORTED_HOST => Lack::NotInThisApp,
+            providers::KNOWN_MODEL => Lack::UnknownModel,
+            needs if needs.starts_with(antigravity::CHECK_FAILED) => Lack::CheckFailed,
+            _ => Lack::Other,
+        }
+    }
+}
+
 /// The models a new session can start on, before it opens. They are
 /// grouped as the picker groups them, each group with what it needs that
 /// isn't there, with the models a new session takes by default.
@@ -495,6 +587,33 @@ mod tests {
                 .map(|group| group.openai_auth(default))
                 .collect();
             assert_eq!(ways, [None, None, Some(first), Some(second), None, None]);
+            let short = |way| match way {
+                ChatGpt => "ChatGPT Plan",
+                ApiKey => "OpenAI API",
+            };
+            let ways: Vec<_> = groups.iter().map(|group| group.way(default)).collect();
+            assert_eq!(
+                ways,
+                [
+                    "Claude Plan",
+                    "Anthropic API",
+                    short(first),
+                    short(second),
+                    "Google API",
+                    "OpenRouter API"
+                ]
+                .map(Some)
+            );
+            // A heading is the provider, then the way.
+            for group in &groups {
+                let (provider, way) = group.name.split_once(" · ").unwrap();
+                let short = group.way(default).unwrap();
+                assert!(
+                    short == format!("{provider} {way}") || short.ends_with(way),
+                    "{} {short}",
+                    group.name
+                );
+            }
         }
         let group = |name: &str| ModelGroup {
             name: "Example".into(),
@@ -502,8 +621,75 @@ mod tests {
             models: vec![(name.into(), "")],
         };
         assert_eq!(group("agy:gemini-4-neon").provider(), Some("antigravity"));
+        assert_eq!(group("agy:gemini-4-neon").way(None), Some("Google AI Plan"));
         assert_eq!(group("no such model").provider(), None);
         assert_eq!(group("no such model").openai_auth(None), None);
+        assert_eq!(group("no such model").way(None), None);
+    }
+
+    /// Everything Arko says a model needs has its reason in a few words, and
+    /// a reason's words stand for it too.
+    #[test]
+    fn every_need_has_its_reason_in_a_few_words() {
+        use crate::antigravity;
+        use arko_ai::Provider;
+        let said = [
+            (
+                providers::credential_name(&Provider::Anthropic),
+                Lack::NoKey,
+            ),
+            (providers::credential_name(&Provider::OpenAI), Lack::NoLogin),
+            (providers::credential_name(&Provider::Google), Lack::NoKey),
+            (
+                providers::credential_name(&Provider::OpenRouter),
+                Lack::NoKey,
+            ),
+            (
+                providers::credential_name(&Provider::ClaudeCode),
+                Lack::NotSignedIn,
+            ),
+            (
+                providers::credential_name(&Provider::Antigravity),
+                Lack::NotSignedIn,
+            ),
+            (providers::openai_credential(None), Lack::NoLogin),
+            (
+                providers::openai_credential(Some(providers::OpenAiAuth::ChatGpt)),
+                Lack::NoLogin,
+            ),
+            (
+                providers::openai_credential(Some(providers::OpenAiAuth::ApiKey)),
+                Lack::NoKey,
+            ),
+            (providers::CLAUDE_CODE_INSTALLED, Lack::NotInstalled),
+            (providers::CLAUDE_CODE_UPDATED, Lack::NeedsUpdate),
+            (antigravity::INSTALL, Lack::NotInstalled),
+            (antigravity::UPDATE, Lack::NeedsUpdate),
+            (antigravity::MODEL_ACCESS, Lack::NoAccess),
+            (antigravity::UNSUPPORTED_HOST, Lack::NotInThisApp),
+            (providers::KNOWN_MODEL, Lack::UnknownModel),
+        ];
+        for (needs, lack) in said {
+            assert_eq!(Lack::of(needs), lack, "{needs}");
+        }
+        let failed = antigravity::problem_text(&antigravity::Problem::Failed("timed out".into()));
+        assert_eq!(Lack::of(&failed), Lack::CheckFailed);
+        assert_eq!(Lack::of("something an app says"), Lack::Other);
+        for lack in Lack::ALL {
+            assert_eq!(Lack::of(lack.words()), lack);
+        }
+        let group = |needs: Option<&str>| ModelGroup {
+            name: "Example".into(),
+            needs: needs.map(String::from),
+            models: Vec::new(),
+        };
+        assert_eq!(group(None).lack(), None);
+        assert_eq!(
+            group(Some(providers::CHATGPT_LOGIN))
+                .lack()
+                .map(Lack::words),
+            Some("No login")
+        );
     }
 
     #[test]

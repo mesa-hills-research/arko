@@ -447,9 +447,9 @@ fn models_text(
                 continue;
             }
             let how = match missing.as_str() {
-                "Claude Code signed in" => "The user signs in with `claude auth login`.",
-                "Claude Code installed" => "The user installs Claude Code.",
-                "Claude Code updated" => "The user updates it with `claude update`.",
+                providers::CLAUDE_CODE_SIGNED_IN => "The user signs in with `claude auth login`.",
+                providers::CLAUDE_CODE_INSTALLED => "The user installs Claude Code.",
+                providers::CLAUDE_CODE_UPDATED => "The user updates it with `claude update`.",
                 providers::CHATGPT_LOGIN => {
                     "The user signs in to Codex with `codex login` and adds the login with /chatgpt add."
                 }
@@ -548,9 +548,9 @@ fn needs_warning(needs: &str) -> String {
         return format!(" Workers can't start on it. {action}");
     }
     match needs {
-        "Claude Code signed in" => " Workers on it can't start until the user signs in to Claude Code with `claude auth login`.".to_string(),
-        "Claude Code installed" => " Workers on it can't start until the user installs Claude Code.".to_string(),
-        "Claude Code updated" => " Workers on it can't start until the user updates Claude Code with `claude update`.".to_string(),
+        providers::CLAUDE_CODE_SIGNED_IN => " Workers on it can't start until the user signs in to Claude Code with `claude auth login`.".to_string(),
+        providers::CLAUDE_CODE_INSTALLED => " Workers on it can't start until the user installs Claude Code.".to_string(),
+        providers::CLAUDE_CODE_UPDATED => " Workers on it can't start until the user updates Claude Code with `claude update`.".to_string(),
         providers::CHATGPT_LOGIN => " Workers on it can't start until the user signs in to Codex with `codex login` and adds the login with /chatgpt add.".to_string(),
         key => format!(" Workers on it can't start until the user adds {key} with /keys."),
     }

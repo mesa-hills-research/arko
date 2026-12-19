@@ -940,10 +940,10 @@ fn first_by_credentials(have: Credentials) -> Option<(&'static str, &'static str
 pub fn credential_name(provider: &Provider) -> &'static str {
     match provider {
         Provider::Anthropic => "ANTHROPIC_API_KEY",
-        Provider::OpenAI => "a ChatGPT login or OPENAI_API_KEY",
+        Provider::OpenAI => CHATGPT_LOGIN_OR_KEY,
         Provider::Google => "GEMINI_API_KEY",
         Provider::OpenRouter => "OPENROUTER_API_KEY",
-        Provider::ClaudeCode => "Claude Code signed in",
+        Provider::ClaudeCode => CLAUDE_CODE_SIGNED_IN,
         Provider::Antigravity => antigravity::SIGN_IN,
     }
 }
@@ -954,7 +954,7 @@ pub fn openai_credential(way: Option<OpenAiAuth>) -> &'static str {
     match way {
         Some(OpenAiAuth::ChatGpt) => CHATGPT_LOGIN,
         Some(OpenAiAuth::ApiKey) => credentials::OPENAI_KEY,
-        None => "a ChatGPT login or OPENAI_API_KEY",
+        None => CHATGPT_LOGIN_OR_KEY,
     }
 }
 
@@ -967,7 +967,7 @@ pub fn provider_key(provider: &Provider) -> &'static str {
 /// and `None` when its credential is there.
 pub fn missing_credential(name: &str, codex_auth: Option<&Path>) -> Option<String> {
     let Ok(model) = resolve_model(name) else {
-        return Some("a model Arko knows (it no longer knows this one)".to_string());
+        return Some(KNOWN_MODEL.to_string());
     };
     let missing = match model.provider {
         Provider::Anthropic => credentials::var(credentials::ANTHROPIC_KEY).is_none(),
@@ -990,10 +990,10 @@ pub fn missing_credential(name: &str, codex_auth: Option<&Path>) -> Option<Strin
             return match claude_code::find_cli().map(|_| claude_code::check_recent()) {
                 Some(Ok(_)) => None,
                 Some(Err(claude_code::Problem::Outdated { .. })) => {
-                    Some("Claude Code updated".to_string())
+                    Some(CLAUDE_CODE_UPDATED.to_string())
                 }
-                Some(Err(_)) => Some("Claude Code signed in".to_string()),
-                None => Some("Claude Code installed".to_string()),
+                Some(Err(_)) => Some(CLAUDE_CODE_SIGNED_IN.to_string()),
+                None => Some(CLAUDE_CODE_INSTALLED.to_string()),
             };
         }
     };
@@ -1133,9 +1133,9 @@ pub fn needs_text(model: &str, needs: &str) -> String {
         needs.to_string()
     } else if let Some(action) = antigravity::action(needs) {
         format!("{model} needs {needs}. {action}")
-    } else if needs == "Claude Code signed in" {
+    } else if needs == CLAUDE_CODE_SIGNED_IN {
         format!("{model} needs Claude Code signed in. Sign in with `claude auth login`.")
-    } else if needs == "Claude Code updated" {
+    } else if needs == CLAUDE_CODE_UPDATED {
         format!("{model} needs Claude Code updated. Update it with `claude update`.")
     } else if needs.starts_with("Claude Code") {
         format!("{model} needs {needs}.")
@@ -1150,6 +1150,19 @@ pub fn needs_text(model: &str, needs: &str) -> String {
 
 /// What a model on the ChatGPT login needs when there is none.
 pub const CHATGPT_LOGIN: &str = "a ChatGPT login";
+
+/// What an OpenAI model named without a prefix needs in a session with
+/// neither OpenAI credential.
+pub(crate) const CHATGPT_LOGIN_OR_KEY: &str = "a ChatGPT login or OPENAI_API_KEY";
+
+/// What a `cc:` model needs when Claude Code isn't installed, signed in, or
+/// new enough.
+pub(crate) const CLAUDE_CODE_INSTALLED: &str = "Claude Code installed";
+pub(crate) const CLAUDE_CODE_SIGNED_IN: &str = "Claude Code signed in";
+pub(crate) const CLAUDE_CODE_UPDATED: &str = "Claude Code updated";
+
+/// What a model Arko no longer knows needs.
+pub(crate) const KNOWN_MODEL: &str = "a model Arko knows (it no longer knows this one)";
 
 /// The efforts `model` takes, as a sentence's list, such as `low, medium or high`.
 pub fn efforts_text(model: &Model) -> String {
@@ -1204,6 +1217,40 @@ impl ModelGroup {
                 .map(|model| provider_key(&model.provider))
         })
     }
+
+    /// Returns the group's way in a few words, to show beside a model's
+    /// name ("Opus 5.5 · Anthropic API"). It is "Claude Plan", "Anthropic
+    /// API", "ChatGPT Plan", "OpenAI API", "Google API", "OpenRouter API",
+    /// or "Google AI Plan", or `None` when the group lists no model Arko
+    /// knows. `default` is as for [`openai_auth`](Self::openai_auth).
+    pub fn way(&self, default: Option<OpenAiAuth>) -> Option<&'static str> {
+        self.models.iter().find_map(|(name, _)| {
+            let model = resolve_model(name).ok()?;
+            let way = way_of(&model, Some(plain_way(default)));
+            Some(way_names(&model.provider, way).1)
+        })
+    }
+
+    /// The reason the group's models can't be used, in a few words
+    /// ([`Lack::words`](crate::models::Lack::words)), from what it
+    /// [`needs`](Self::needs). `None` when they can be.
+    pub fn lack(&self) -> Option<crate::models::Lack> {
+        self.needs.as_deref().map(crate::models::Lack::of)
+    }
+}
+
+/// The heading of the model picker's group of `provider`'s models reached
+/// `way` (for OpenAI's), and the way in a few words.
+fn way_names(provider: &Provider, way: Option<OpenAiAuth>) -> (&'static str, &'static str) {
+    match (provider, way) {
+        (Provider::ClaudeCode, _) => ("Anthropic · Claude Plan", "Claude Plan"),
+        (Provider::Anthropic, _) => ("Anthropic · API", "Anthropic API"),
+        (Provider::OpenAI, Some(OpenAiAuth::ApiKey)) => ("OpenAI · API", "OpenAI API"),
+        (Provider::OpenAI, _) => ("OpenAI · ChatGPT Plan", "ChatGPT Plan"),
+        (Provider::Google, _) => ("Google · API", "Google API"),
+        (Provider::OpenRouter, _) => ("OpenRouter · API", "OpenRouter API"),
+        (Provider::Antigravity, _) => (ANTIGRAVITY_GROUP, "Google AI Plan"),
+    }
 }
 
 /// What the picker says beside Claude Mythos, on any route.
@@ -1247,10 +1294,7 @@ fn openai_group(
     current: &[&str],
     needs: &impl Fn(&str) -> Option<String>,
 ) -> ModelGroup {
-    let name = match way {
-        OpenAiAuth::ChatGpt => "OpenAI · ChatGPT Plan",
-        OpenAiAuth::ApiKey => "OpenAI · API",
-    };
+    let (name, _) = way_names(&Provider::OpenAI, Some(way));
     let plain = plain == way;
     let models = [
         ("gpt-6.2-sol", "sol", "chatgpt:sol", "openai:sol"),
@@ -1305,7 +1349,7 @@ pub fn model_menu(
     );
     let groups: [Group; 5] = [
         (
-            "Anthropic · Claude Plan".to_string(),
+            way_names(&Provider::ClaudeCode, None).0.to_string(),
             "cc:claude-opus-5-5",
             &[
                 ("cc:claude-opus-5-5", "cc:opus"),
@@ -1316,7 +1360,7 @@ pub fn model_menu(
             ],
         ),
         (
-            "Anthropic · API".to_string(),
+            way_names(&Provider::Anthropic, None).0.to_string(),
             "claude-opus-5-5",
             &[
                 ("claude-opus-5-5", "opus"),
@@ -1327,7 +1371,7 @@ pub fn model_menu(
             ],
         ),
         (
-            "Google · API".to_string(),
+            way_names(&Provider::Google, None).0.to_string(),
             "gemini-4-carbon",
             &[
                 ("gemini-4-carbon", "carbon"),
@@ -1338,7 +1382,7 @@ pub fn model_menu(
             ],
         ),
         (
-            "OpenRouter · API".to_string(),
+            way_names(&Provider::OpenRouter, None).0.to_string(),
             "openrouter:anthropic/claude-opus-5.5",
             &[("openrouter:anthropic/claude-opus-5.5", "")],
         ),

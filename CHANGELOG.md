@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### For apps
+
+- `ModelGroup::way` returns a group's way in a few words, such as "Anthropic API" or "ChatGPT
+  Plan", to show beside a model's name.
+- `ModelGroup::lack` returns why a group's models can't be used, as a `models::Lack`. Its
+  `words` are the reasons the session names menu shows, such as "No key" or "Not signed in".
+  `Lack::of` reads the reason from what Arko says a model needs. Use these instead of matching
+  Arko's headings and needs text. The needs text stays for errors.
+
 ## 0.28.1 (2026-12-19)
 
 - In a session without an OpenAI login or key, the model picker listed `sol` and the other plain
