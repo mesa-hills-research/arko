@@ -1984,8 +1984,9 @@ mod tests {
         assert!(page_has(workers::depth_about()));
         // The page writes the cap's sentence for a number from a template.
         assert!(page_has(&workers::retry_cap_about(None)));
-        // Off says nothing the switch doesn't.
-        assert!(page_has(workers::copies_about(true)));
+        for on in [true, false] {
+            assert!(page_has(workers::copies_about(on)), "{on}");
+        }
         for name in [
             workers::MODELS_NAME,
             workers::BILLING_NAME,

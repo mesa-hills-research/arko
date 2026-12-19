@@ -25,7 +25,7 @@
 - `ModelChoice::note` and `WorkerBilling::note` give the line a settings list shows under a
   choice, when there is one. `about` stays the sentence a command's reply gives. The workers'
   settings sentences (`workers::budget_about`, `depth_about`, `retry_cap_about`, and
-  `copies_about(true)`) are shorter, and `MODELS_APPLIES` reads "Applies to the next worker
+  `copies_about`) are shorter, and `MODELS_APPLIES` reads "Applies to the next worker
   started."
 - `Key::uses` returns what an API key is for in a few words, as the keys menu shows it. `purpose`
   stays a sentence.

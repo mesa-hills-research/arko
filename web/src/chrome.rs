@@ -201,7 +201,14 @@ pub fn Header() -> impl IntoView {
                 // (Outside the info, which hides what overflows it.)
                 <Show when=move || keep_menu.get() && cache().is_some()>
                     <div class="scrim" on:click=move |_| keep_menu.set(false)></div>
-                    <div class="menu cache-menu" role="menu" aria-label="Keep warm">
+                    // (The price of a refresh shows once, above the items and
+                    // outside the menu's role, which holds only items.)
+                    <div class="menu cache-menu">
+                        {move || (!keep_on()).then(|| refresh_each().map(|each| view! {
+                            <p class="about menu-note" id="keep-warm-price">{each}</p>
+                        })).flatten()}
+                        <div role="menu" aria-label="Keep warm"
+                            aria-describedby=move || (!keep_on() && refresh_each().is_some()).then_some("keep-warm-price")>
                         {move || if keep_on() {
                             view! {
                                 <button type="button" role="menuitem" on:click=move |_| keep_warm("/keep-warm off")>
@@ -209,21 +216,18 @@ pub fn Header() -> impl IntoView {
                                 </button>
                             }.into_any()
                         } else {
-                            // (The menu's name says what its items do, and the
-                            // price of a refresh shows once.)
-                            view! {
-                                {move || refresh_each().map(|each| view! { <p class="about menu-note">{each}</p> })}
-                                {[("1 hour", "/keep-warm 1h"), ("8 hours", "/keep-warm 8h")]
-                                    .into_iter()
-                                    .map(|(name, command)| view! {
-                                        <button type="button" role="menuitem" on:click=move |_| keep_warm(command)>
-                                            <span class="name">{name}</span>
-                                        </button>
-                                    })
-                                    .collect_view()}
-                            }
-                            .into_any()
+                            // (The menu's name says what its items do.)
+                            [("1 hour", "/keep-warm 1h"), ("8 hours", "/keep-warm 8h")]
+                                .into_iter()
+                                .map(|(name, command)| view! {
+                                    <button type="button" role="menuitem" on:click=move |_| keep_warm(command)>
+                                        <span class="name">{name}</span>
+                                    </button>
+                                })
+                                .collect_view()
+                                .into_any()
                         }}
+                        </div>
                     </div>
                 </Show>
                 {move || {

@@ -122,13 +122,13 @@ pub fn retry_cap_about(cap: Option<u32>) -> String {
     }
 }
 
-/// What the message copies setting does when on (the library's
-/// `workers::copies_about`). Off says nothing the switch doesn't.
+/// What the message copies setting does (the library's
+/// `workers::copies_about`).
 pub fn copies_about(on: bool) -> &'static str {
     if on {
         "The agent that started a worker gets a copy of your messages to it."
     } else {
-        ""
+        "Only the worker gets your messages to it."
     }
 }
 

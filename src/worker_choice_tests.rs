@@ -1180,7 +1180,7 @@ async fn the_message_copies_command_says_and_sets_them() {
     assert!(harness.live_command("/message-copies off", Source::Terminal));
     assert_eq!(
         last_said(&harness.feed),
-        "Message copies are now off. The agent that started a worker doesn’t see the messages you send the worker."
+        "Message copies are now off. Only the worker gets your messages to it."
     );
     assert!(!harness.settings.message_copies);
     assert!(!harness.session.load_settings().unwrap().message_copies);

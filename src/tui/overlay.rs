@@ -670,7 +670,6 @@ fn choices_in(theme: &Theme, options: &[&str], current: usize, room: usize) -> V
     }
 }
 
-/// A value that ← and → change.
 /// The line under a setting that can't change once the conversation has
 /// started, when it has.
 fn fixed(started: bool) -> String {
@@ -680,14 +679,16 @@ fn fixed(started: bool) -> String {
     }
 }
 
-/// The line under a workers' setting, with the `note` of its choice.
-fn applies(note: Option<&str>) -> String {
+/// The line under a workers' setting, with the `label` and `note` of its
+/// choice, since the row shows the word its command takes.
+fn applies(label: &str, note: Option<&str>) -> String {
     match note {
-        Some(note) => format!("{note} {}", crate::workers::MODELS_APPLIES),
-        None => crate::workers::MODELS_APPLIES.to_string(),
+        Some(note) => format!("{label}. {note} {}", crate::workers::MODELS_APPLIES),
+        None => format!("{label}. {}", crate::workers::MODELS_APPLIES),
     }
 }
 
+/// A value that ← and → change.
 fn stepper(theme: &Theme, value: &str) -> Vec<Span<'static>> {
     vec![
         Span::styled(format!("{} ", glyphs::render("←")), theme.dim()),
@@ -783,9 +784,10 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 "Outside access",
                 choices(theme, &["on", "off"], usize::from(!app.outside())),
                 match app.outside() {
-                    true => String::new(),
-                    false => "The agents stay in the working directory.".to_string(),
-                },
+                    true => "The agents may work anywhere on this computer.",
+                    false => "The agents stay in the working directory.",
+                }
+                .to_string(),
             ),
             SettingsRow::Handover => (
                 "Handover",
@@ -976,7 +978,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                         .position(|choice| *choice == app.worker_models())
                         .unwrap_or(0),
                 ),
-                applies(app.worker_models().note()),
+                applies(app.worker_models().label(), app.worker_models().note()),
             ),
             SettingsRow::WorkerBilling => (
                 "Workers",
@@ -989,7 +991,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                         .position(|billing| *billing == app.worker_billing())
                         .unwrap_or(0),
                 ),
-                applies(app.worker_billing().note()),
+                applies(app.worker_billing().label(), app.worker_billing().note()),
             ),
             SettingsRow::ApiBudget => (
                 "Workers",
@@ -1021,10 +1023,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 "Workers",
                 crate::workers::COPIES_NAME,
                 choices(theme, &["on", "off"], usize::from(!app.message_copies())),
-                match app.message_copies() {
-                    true => crate::workers::copies_about(true).to_string(),
-                    false => String::new(),
-                },
+                crate::workers::copies_about(app.message_copies()).to_string(),
             ),
             SettingsRow::AskBeforeMcp => (
                 "Approvals",

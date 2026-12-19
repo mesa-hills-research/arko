@@ -573,7 +573,7 @@ fn SettingsBody() -> impl IntoView {
             <h3>"Access"</h3>
             <Switch name="Outside access" key="outside"
                 about=Signal::derive(move || if s().outside {
-                    String::new()
+                    "The agents may work anywhere on this computer.".to_string()
                 } else {
                     let workspace = info().workspace;
                     format!("The agents stay in {}.", if workspace.is_empty() { "the working directory".into() } else { workspace })
@@ -833,7 +833,7 @@ fn SettingsBody() -> impl IntoView {
             <div class="setting">
                 <div class="setting-text">
                     <span class="setting-name">"Background"</span>
-                    <span class="setting-about">"Long calls become background jobs."</span>
+                    <span class="setting-about">{move || if s().background_after > 0 { "Long calls become background jobs." } else { "Long calls stay in the foreground." }}</span>
                 </div>
                 <span class="setting-value">{move || { let after = s().background_after; if after > 0 { words::seconds_words(after) } else { "Off".into() } }}</span>
             </div>
