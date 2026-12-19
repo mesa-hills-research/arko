@@ -708,7 +708,7 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, picker: &ModelPicker) 
                             lines.push(Line::default());
                         }
                         let mut spans = vec![Span::styled(
-                            name.clone(),
+                            glyphs::render(name).into_owned(),
                             theme.dim().add_modifier(Modifier::BOLD),
                         )];
                         // What the OpenRouter settings do to its models.
@@ -728,10 +728,14 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, picker: &ModelPicker) 
                         if !lines.is_empty() {
                             lines.push(Line::default());
                         }
-                        let heading =
-                            Span::styled(group.clone(), theme.dim().add_modifier(Modifier::BOLD));
+                        let heading = Span::styled(
+                            glyphs::render(group).into_owned(),
+                            theme.dim().add_modifier(Modifier::BOLD),
+                        );
                         let missing = Span::styled(format!("  needs {needs}"), theme.dim());
-                        if text_width(group) + text_width(&missing.content) <= inner_width {
+                        if text_width(&heading.content) + text_width(&missing.content)
+                            <= inner_width
+                        {
                             lines.push(Line::from(vec![heading, missing]));
                         } else {
                             lines.extend(fit(vec![heading]));
@@ -1168,16 +1172,12 @@ mod tests {
         };
         assert!(
             rows.iter()
-                .any(|row| row
-                    .contains("Claude Code, on your Claude plan  needs Claude Code installed")),
+                .any(|row| row.contains("Anthropic · Claude Plan  needs Claude Code installed")),
             "{rows:#?}"
         );
         // The headings start in one column, and the models under them in
         // another. The row to type a model lines up with its heading.
-        assert_eq!(
-            column("Another model"),
-            column("OpenAI, on your ChatGPT plan")
-        );
+        assert_eq!(column("Another model"), column("OpenAI · ChatGPT Plan"));
         assert_eq!(column("Type a model ID"), column("Another model"));
     }
 
@@ -1385,7 +1385,7 @@ mod tests {
             "{rows:#?}"
         );
         assert!(
-            row("OpenRouter, billed per token").ends_with("EU only, price first"),
+            row("OpenRouter · API").ends_with("EU only, price first"),
             "{rows:#?}"
         );
         // The row for all the models is last in the group, with how many.

@@ -31,8 +31,8 @@ style 7 116 118 dim
 text 8 "  └─────────│                                                                                             │──────────┘"
 style 8 2 12 dim
 style 8 107 118 dim
-text 9 "            │ OpenAI, with your API key                                                                   │"
-style 9 14 39 bold dim
+text 9 "            │ OpenAI · API                                                                                │"
+style 9 14 26 bold dim
 text 10 "▎ Add a READ│   gpt-6.2-sol    sol    API, $2/$10                                                         │"
 style 10 0 2 fg=cyan
 style 10 31 56 dim
@@ -43,29 +43,29 @@ style 12 31 56 dim
 text 13 "            │   gpt-6-luna     luna   API, $0.10/$0.50                                                    │"
 style 13 31 56 dim
 text 14 "            │                                                                                             │"
-text 15 "            │ Claude Code, on your Claude plan  needs Claude Code signed in                               │"
-style 15 14 46 bold dim
-style 15 46 75 dim
+text 15 "            │ Anthropic · Claude Plan  needs Claude Code signed in                                        │"
+style 15 14 37 bold dim
+style 15 37 66 dim
 text 16 "            │                                                                                             │"
-text 17 "            │ Anthropic API, billed per token  needs ANTHROPIC_API_KEY                                    │"
-style 17 14 45 bold dim
-style 17 45 70 dim
+text 17 "            │ Anthropic · API  needs ANTHROPIC_API_KEY                                                    │"
+style 17 14 29 bold dim
+style 17 29 54 dim
 text 18 "            │                                                                                             │"
-text 19 "            │ OpenAI, on your ChatGPT plan  needs a ChatGPT login                                         │"
-style 19 14 42 bold dim
-style 19 42 65 dim
+text 19 "            │ OpenAI · ChatGPT Plan  needs a ChatGPT login                                                │"
+style 19 14 35 bold dim
+style 19 35 58 dim
 text 20 "            │                                                                                             │"
-text 21 "            │ Google Gemini, billed per token  needs GEMINI_API_KEY                                       │"
-style 21 14 45 bold dim
-style 21 45 67 dim
+text 21 "            │ Google · API  needs GEMINI_API_KEY                                                          │"
+style 21 14 26 bold dim
+style 21 26 48 dim
 text 22 "            │                                                                                             │"
-text 23 "            │ OpenRouter, billed per token  needs OPENROUTER_API_KEY                                      │"
-style 23 14 42 bold dim
-style 23 42 68 dim
+text 23 "            │ OpenRouter · API  needs OPENROUTER_API_KEY                                                  │"
+style 23 14 30 bold dim
+style 23 30 56 dim
 text 24 "            │                                                                                             │"
-text 25 "            │ Antigravity, on your Google AI plan  needs Antigravity installed                            │"
-style 25 14 49 bold dim
-style 25 49 78 dim
+text 25 "            │ Google · AI Plan  needs Antigravity installed                                               │"
+style 25 14 30 bold dim
+style 25 30 59 dim
 text 26 "            │                                                                                             │"
 text 27 "            │ Another model                                                                               │"
 style 27 14 27 bold dim

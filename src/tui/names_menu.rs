@@ -157,7 +157,7 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, menu: &NamesMenu) {
     };
     let label = |text: &str, chosen: bool| {
         Span::styled(
-            text.to_string(),
+            glyphs::render(text).into_owned(),
             if chosen {
                 theme.accent().add_modifier(Modifier::BOLD)
             } else {
@@ -291,10 +291,10 @@ pub(super) mod tests {
         let text = rows.join("\n");
         println!("{text}");
         for row in [
-            "[x] Haiku 5.5 on the Claude plan",
-            "[x] GPT-6 Luna on the ChatGPT plan",
-            "[ ] Haiku 5.5 with the Anthropic API key",
-            "[ ] GPT-6 Luna with the OpenAI API key",
+            "[x] Haiku 5.5 · Claude Plan",
+            "[x] GPT-6 Luna · ChatGPT Plan",
+            "[ ] Haiku 5.5 · Anthropic API",
+            "[ ] GPT-6 Luna · OpenAI API",
         ] {
             assert!(text.contains(row), "{row}: {text}");
         }

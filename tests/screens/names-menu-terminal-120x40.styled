@@ -37,17 +37,17 @@ style 12 32 43 fg=cyan bold
 text 13 "                        │   (•) Named by a model                                               │"
 style 13 28 32 dim
 text 14 "                        │                                                                      │"
-text 15 "                        │   [x] GPT-6 Luna on the ChatGPT plan                                 │"
+text 15 "                        │   [x] GPT-6 Luna · ChatGPT Plan                                      │"
 style 15 28 32 dim
 text 16 "                        │       No ChatGPT login                                               │"
 style 16 26 48 dim
-text 17 "                        │   [x] Haiku 5.5 on the Claude plan                                   │"
+text 17 "                        │   [x] Haiku 5.5 · Claude Plan                                        │"
 style 17 28 32 dim
-text 18 "                        │   [ ] Haiku 5.5 with the Anthropic API key                           │"
+text 18 "                        │   [ ] Haiku 5.5 · Anthropic API                                      │"
 style 18 28 32 dim
 text 19 "                        │       No Anthropic API key                                           │"
 style 19 26 52 dim
-text 20 "                        │   [ ] GPT-6 Luna with the OpenAI API key                             │"
+text 20 "                        │   [ ] GPT-6 Luna · OpenAI API                                        │"
 style 20 28 32 dim
 text 21 "                        │       No OpenAI API key                                              │"
 style 21 26 49 dim

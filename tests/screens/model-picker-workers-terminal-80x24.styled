@@ -11,8 +11,8 @@ style 4 4 6 fg=cyan
 style 4 6 43 fg=cyan bold
 style 4 43 46 fg=cyan
 text 5 "  │                                                                          │"
-text 6 "  │ OpenAI, with your API key                                                │"
-style 6 4 29 bold dim
+text 6 "  │ OpenAI · API                                                             │"
+style 6 4 16 bold dim
 text 7 "  │   gpt-6.2-sol    sol    API, $2/$10                                      │"
 style 7 21 46 dim
 text 8 "  │   gpt-6.3-astra  astra  API, $8/$40                                      │"
@@ -23,17 +23,17 @@ text 10 "▎ │   gpt-6-luna     luna   API, $0.10/$0.50                       
 style 10 0 2 fg=cyan
 style 10 21 46 dim
 text 11 "  │                                                                          │"
-text 12 "  │ Claude Code, on your Claude plan  needs Claude Code signed in            │"
-style 12 4 36 bold dim
-style 12 36 65 dim
+text 12 "  │ Anthropic · Claude Plan  needs Claude Code signed in                     │"
+style 12 4 27 bold dim
+style 12 27 56 dim
 text 13 "  │                                                                          │"
-text 14 "  │ Anthropic API, billed per token  needs ANTHROPIC_API_KEY                 │"
-style 14 4 35 bold dim
-style 14 35 60 dim
+text 14 "  │ Anthropic · API  needs ANTHROPIC_API_KEY                                 │"
+style 14 4 19 bold dim
+style 14 19 44 dim
 text 15 "  │                                                                          │"
-text 16 "  │ OpenAI, on your ChatGPT plan  needs a ChatGPT login                      │"
-style 16 4 32 bold dim
-style 16 32 55 dim
+text 16 "  │ OpenAI · ChatGPT Plan  needs a ChatGPT login                             │"
+style 16 4 25 bold dim
+style 16 25 48 dim
 text 17 "  │                                                                          │"
 text 18 "  └───────────────────────────────── ↑ ↓  choose   Enter  next   Esc  close ─┘"
 style 18 36 41 reverse

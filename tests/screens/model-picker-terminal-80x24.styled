@@ -3,8 +3,8 @@ cursor 0 0 hidden
 text 0 "  ┌ Main agent's model ──────────────────────────────────────────────────────┐"
 style 0 3 23 bold
 text 1 "  │                                                                          │"
-text 2 "  │ OpenAI, with your API key                                                │"
-style 2 4 29 bold dim
+text 2 "  │ OpenAI · API                                                             │"
+style 2 4 16 bold dim
 text 3 "  │   gpt-6.2-sol    sol    API, $2/$10                                      │"
 style 3 21 46 dim
 text 4 "  │   gpt-6.3-astra  astra  API, $8/$40                                      │"
@@ -17,26 +17,26 @@ style 6 6 21 fg=cyan bold
 style 6 21 46 dim
 style 6 46 62 fg=cyan
 text 7 "  │                                                                          │"
-text 8 "  │ Claude Code, on your Claude plan  needs Claude Code signed in            │"
-style 8 4 36 bold dim
-style 8 36 65 dim
+text 8 "  │ Anthropic · Claude Plan  needs Claude Code signed in                     │"
+style 8 4 27 bold dim
+style 8 27 56 dim
 text 9 "  │                                                                          │"
-text 10 "▎ │ Anthropic API, billed per token  needs ANTHROPIC_API_KEY                 │"
+text 10 "▎ │ Anthropic · API  needs ANTHROPIC_API_KEY                                 │"
 style 10 0 2 fg=cyan
-style 10 4 35 bold dim
-style 10 35 60 dim
+style 10 4 19 bold dim
+style 10 19 44 dim
 text 11 "  │                                                                          │"
-text 12 "  │ OpenAI, on your ChatGPT plan  needs a ChatGPT login                      │"
-style 12 4 32 bold dim
-style 12 32 55 dim
+text 12 "  │ OpenAI · ChatGPT Plan  needs a ChatGPT login                             │"
+style 12 4 25 bold dim
+style 12 25 48 dim
 text 13 "  │                                                                          │"
-text 14 "  │ Google Gemini, billed per token  needs GEMINI_API_KEY                    │"
-style 14 4 35 bold dim
-style 14 35 57 dim
+text 14 "  │ Google · API  needs GEMINI_API_KEY                                       │"
+style 14 4 16 bold dim
+style 14 16 38 dim
 text 15 "  │                                                                          │"
-text 16 "  │ OpenRouter, billed per token  needs OPENROUTER_API_KEY                   │"
-style 16 4 32 bold dim
-style 16 32 58 dim
+text 16 "  │ OpenRouter · API  needs OPENROUTER_API_KEY                               │"
+style 16 4 20 bold dim
+style 16 20 46 dim
 text 17 "  │                                                                          │"
 text 18 "  └───────────────────────────────── ↑ ↓  choose   Enter  next   Esc  close ─┘"
 style 18 36 41 reverse

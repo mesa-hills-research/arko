@@ -3,8 +3,8 @@ cursor 0 0 hidden
 text 0 "  ┌ Main agent's model ──────────────────────────────────────────────────────┐"
 style 0 3 23 bold
 text 1 "  │                                                                          │"
-text 2 "  │ OpenAI, on your ChatGPT plan                                             │"
-style 2 4 32 bold dim
+text 2 "  │ OpenAI · ChatGPT Plan                                                    │"
+style 2 4 25 bold dim
 text 3 "  │   gpt-6.2-sol    sol                                                     │"
 style 3 21 46 dim
 text 4 "  │   gpt-6.3-astra  astra                                                   │"
@@ -17,8 +17,8 @@ style 6 6 21 fg=cyan bold
 style 6 21 46 dim
 style 6 46 62 fg=cyan
 text 7 "  │                                                                          │"
-text 8 "  │ OpenAI, with your API key                                                │"
-style 8 4 29 bold dim
+text 8 "  │ OpenAI · API                                                             │"
+style 8 4 16 bold dim
 text 9 "  │   openai:sol            API, $2/$10                                      │"
 style 9 21 46 dim
 text 10 "▎ │   openai:astra          API, $8/$40                                      │"
@@ -29,13 +29,13 @@ style 11 21 46 dim
 text 12 "  │   openai:luna           API, $0.10/$0.50                                 │"
 style 12 21 46 dim
 text 13 "  │                                                                          │"
-text 14 "  │ Claude Code, on your Claude plan  needs Claude Code signed in            │"
-style 14 4 36 bold dim
-style 14 36 65 dim
+text 14 "  │ Anthropic · Claude Plan  needs Claude Code signed in                     │"
+style 14 4 27 bold dim
+style 14 27 56 dim
 text 15 "  │                                                                          │"
-text 16 "  │ Anthropic API, billed per token  needs ANTHROPIC_API_KEY                 │"
-style 16 4 35 bold dim
-style 16 35 60 dim
+text 16 "  │ Anthropic · API  needs ANTHROPIC_API_KEY                                 │"
+style 16 4 19 bold dim
+style 16 19 44 dim
 text 17 "  │                                                                          │"
 text 18 "  └───────────────────────────────── ↑ ↓  choose   Enter  next   Esc  close ─┘"
 style 18 36 41 reverse

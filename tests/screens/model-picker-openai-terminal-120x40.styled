@@ -15,9 +15,9 @@ style 3 116 118 dim
 text 4 "  │ Workspac│                                                                                             │          │"
 style 4 2 12 dim
 style 4 116 118 dim
-text 5 "  │ Session │ OpenAI, on your ChatGPT plan                                                                │          │"
+text 5 "  │ Session │ OpenAI · ChatGPT Plan                                                                       │          │"
 style 5 2 12 dim
-style 5 14 42 bold dim
+style 5 14 35 bold dim
 style 5 116 118 dim
 text 6 "  │ Project │   gpt-6.2-sol    sol                                                                        │          │"
 style 6 2 12 dim
@@ -38,8 +38,8 @@ style 9 31 56 dim
 style 9 56 72 fg=cyan
 text 10 "▎ Add a READ│                                                                                             │"
 style 10 0 2 fg=cyan
-text 11 "            │ OpenAI, with your API key                                                                   │"
-style 11 14 39 bold dim
+text 11 "            │ OpenAI · API                                                                                │"
+style 11 14 26 bold dim
 text 12 "  Done. The │   openai:sol            API, $2/$10                                                         │"
 style 12 31 56 dim
 text 13 "            │   openai:astra          API, $8/$40                                                         │"
@@ -49,25 +49,25 @@ style 14 31 56 dim
 text 15 "            │   openai:luna           API, $0.10/$0.50                                                    │"
 style 15 31 56 dim
 text 16 "            │                                                                                             │"
-text 17 "            │ Claude Code, on your Claude plan  needs Claude Code signed in                               │"
-style 17 14 46 bold dim
-style 17 46 75 dim
+text 17 "            │ Anthropic · Claude Plan  needs Claude Code signed in                                        │"
+style 17 14 37 bold dim
+style 17 37 66 dim
 text 18 "            │                                                                                             │"
-text 19 "            │ Anthropic API, billed per token  needs ANTHROPIC_API_KEY                                    │"
-style 19 14 45 bold dim
-style 19 45 70 dim
+text 19 "            │ Anthropic · API  needs ANTHROPIC_API_KEY                                                    │"
+style 19 14 29 bold dim
+style 19 29 54 dim
 text 20 "            │                                                                                             │"
-text 21 "            │ Google Gemini, billed per token  needs GEMINI_API_KEY                                       │"
-style 21 14 45 bold dim
-style 21 45 67 dim
+text 21 "            │ Google · API  needs GEMINI_API_KEY                                                          │"
+style 21 14 26 bold dim
+style 21 26 48 dim
 text 22 "            │                                                                                             │"
-text 23 "            │ OpenRouter, billed per token  needs OPENROUTER_API_KEY                                      │"
-style 23 14 42 bold dim
-style 23 42 68 dim
+text 23 "            │ OpenRouter · API  needs OPENROUTER_API_KEY                                                  │"
+style 23 14 30 bold dim
+style 23 30 56 dim
 text 24 "            │                                                                                             │"
-text 25 "            │ Antigravity, on your Google AI plan  needs Antigravity installed                            │"
-style 25 14 49 bold dim
-style 25 49 78 dim
+text 25 "            │ Google · AI Plan  needs Antigravity installed                                               │"
+style 25 14 30 bold dim
+style 25 30 59 dim
 text 26 "            │                                                                                             │"
 text 27 "            │ Another model                                                                               │"
 style 27 14 27 bold dim

@@ -409,7 +409,7 @@ mod tests {
             .iter()
             .find(|group| group.models.iter().any(|(_, alias)| *alias == "sol"))
             .unwrap();
-        assert_eq!(plan.name, "OpenAI, on your ChatGPT plan");
+        assert_eq!(plan.name, "OpenAI · ChatGPT Plan");
         assert_eq!(plan.needs.as_deref(), Some(providers::CHATGPT_LOGIN));
         for (id, alias) in &plan.models {
             for name in [id.as_str(), alias] {

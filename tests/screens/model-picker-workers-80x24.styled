@@ -42,12 +42,12 @@ style 5 2 3 fg=#303030 bg=#101010
 style 5 3 77 fg=#dedede bg=#101010
 style 5 77 78 fg=#303030 bg=#101010
 style 5 78 80 fg=#dedede bg=#131313
-text 6 "  │ OpenAI, with your API key                                                │"
+text 6 "  │ OpenAI · API                                                             │"
 style 6 0 2 fg=#dedede bg=#131313
 style 6 2 3 fg=#303030 bg=#101010
 style 6 3 4 fg=#dedede bg=#101010
-style 6 4 29 fg=#9d9d9d bg=#101010 bold
-style 6 29 77 fg=#dedede bg=#101010
+style 6 4 16 fg=#9d9d9d bg=#101010 bold
+style 6 16 77 fg=#dedede bg=#101010
 style 6 77 78 fg=#303030 bg=#101010
 style 6 78 80 fg=#dedede bg=#131313
 text 7 "  │   gpt-6.2-sol    sol    API, $2/$10                                      │"
@@ -88,13 +88,13 @@ style 11 2 3 fg=#303030 bg=#101010
 style 11 3 77 fg=#dedede bg=#101010
 style 11 77 78 fg=#303030 bg=#101010
 style 11 78 80 fg=#dedede bg=#131313
-text 12 "  │ Claude Code, on your Claude plan  needs Claude Code signed in            │"
+text 12 "  │ Anthropic · Claude Plan  needs Claude Code signed in                     │"
 style 12 0 2 fg=#dedede bg=#131313
 style 12 2 3 fg=#303030 bg=#101010
 style 12 3 4 fg=#dedede bg=#101010
-style 12 4 36 fg=#9d9d9d bg=#101010 bold
-style 12 36 65 fg=#9d9d9d bg=#101010
-style 12 65 77 fg=#dedede bg=#101010
+style 12 4 27 fg=#9d9d9d bg=#101010 bold
+style 12 27 56 fg=#9d9d9d bg=#101010
+style 12 56 77 fg=#dedede bg=#101010
 style 12 77 78 fg=#303030 bg=#101010
 style 12 78 80 fg=#dedede bg=#131313
 text 13 "  │                                                                          │"
@@ -103,13 +103,13 @@ style 13 2 3 fg=#303030 bg=#101010
 style 13 3 77 fg=#dedede bg=#101010
 style 13 77 78 fg=#303030 bg=#101010
 style 13 78 80 fg=#dedede bg=#131313
-text 14 "  │ Anthropic API, billed per token  needs ANTHROPIC_API_KEY                 │"
+text 14 "  │ Anthropic · API  needs ANTHROPIC_API_KEY                                 │"
 style 14 0 2 fg=#dedede bg=#131313
 style 14 2 3 fg=#303030 bg=#101010
 style 14 3 4 fg=#dedede bg=#101010
-style 14 4 35 fg=#9d9d9d bg=#101010 bold
-style 14 35 60 fg=#9d9d9d bg=#101010
-style 14 60 77 fg=#dedede bg=#101010
+style 14 4 19 fg=#9d9d9d bg=#101010 bold
+style 14 19 44 fg=#9d9d9d bg=#101010
+style 14 44 77 fg=#dedede bg=#101010
 style 14 77 78 fg=#303030 bg=#101010
 style 14 78 80 fg=#dedede bg=#131313
 text 15 "  │                                                                          │"
@@ -118,13 +118,13 @@ style 15 2 3 fg=#303030 bg=#101010
 style 15 3 77 fg=#dedede bg=#101010
 style 15 77 78 fg=#303030 bg=#101010
 style 15 78 80 fg=#dedede bg=#131313
-text 16 "  │ OpenAI, on your ChatGPT plan  needs a ChatGPT login                      │"
+text 16 "  │ OpenAI · ChatGPT Plan  needs a ChatGPT login                             │"
 style 16 0 2 fg=#dedede bg=#131313
 style 16 2 3 fg=#303030 bg=#101010
 style 16 3 4 fg=#dedede bg=#101010
-style 16 4 32 fg=#9d9d9d bg=#101010 bold
-style 16 32 55 fg=#9d9d9d bg=#101010
-style 16 55 77 fg=#dedede bg=#101010
+style 16 4 25 fg=#9d9d9d bg=#101010 bold
+style 16 25 48 fg=#9d9d9d bg=#101010
+style 16 48 77 fg=#dedede bg=#101010
 style 16 77 78 fg=#303030 bg=#101010
 style 16 78 80 fg=#dedede bg=#131313
 text 17 "  │                                                                          │"

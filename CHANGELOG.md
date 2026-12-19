@@ -5,13 +5,17 @@
 - In a session without an OpenAI login or key, the model picker listed `sol` and the other plain
   OpenAI names under the ChatGPT plan but gave them API prices. Their price and what they need
   now follow their group.
+- The model picker heads each group with its provider and way, such as "OpenAI · ChatGPT Plan"
+  and "Anthropic · API". `/session-names` names its ways the same way, such as "Haiku 5.5 ·
+  Claude Plan".
 
 ### For apps
 
-- `ModelGroup::openai_auth` returns the OpenAI way a group uses, and `ModelGroup::provider`
-  returns its provider as `remote::Models::reachable` names it. Use them instead of a group's
-  heading. `models::openai_auth` reads an open session's way for plain OpenAI names from its
-  `Models`, to pass to `ModelGroup::openai_auth`.
+- The group headings in `ModelGroup::name` changed. Use `ModelGroup::provider` and
+  `ModelGroup::openai_auth` instead of a group's heading. `provider` returns `claude_code`,
+  `anthropic`, `openai`, `gemini`, `openrouter`, or `antigravity`. `openai_auth` returns the
+  OpenAI way a group uses. `models::openai_auth` reads an open session's way for plain OpenAI
+  names from its `Models`, to pass to `ModelGroup::openai_auth`.
 - `models::billing` and `models::needs` take a plain OpenAI name the way `models::menu` lists
   it, also when the session has no OpenAI way yet.
 

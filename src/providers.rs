@@ -48,7 +48,7 @@ pub const CLAUDE_CODE: &str = "cc:";
 const CLAUDE_CODE_LONG: &str = "claude-code:";
 /// The prefix of a model run in Antigravity, as `agy:<model>`.
 pub const ANTIGRAVITY: &str = "agy:";
-pub const ANTIGRAVITY_GROUP: &str = "Antigravity, on your Google AI plan";
+pub const ANTIGRAVITY_GROUP: &str = "Google · AI Plan";
 
 pub(crate) const AGY_MODELS: &[(&str, &str)] = &[
     ("agy:gemini-4-neon", "agy:neon"),
@@ -1166,7 +1166,8 @@ pub fn efforts_text(model: &Model) -> String {
 /// what it needs when that isn't there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelGroup {
-    /// The way, as the picker heads it ("Claude Code, on your Claude plan").
+    /// The provider and the way, as the picker heads it ("Anthropic · Claude
+    /// Plan").
     pub name: String,
     /// What the way needs that isn't there, which keeps its models from
     /// being chosen.
@@ -1191,12 +1192,12 @@ impl ModelGroup {
         })
     }
 
-    /// Returns the provider of the group's models as
-    /// [`Models::reachable`](crate::remote::Models::reachable) names it
-    /// (`anthropic`, `claude_code`, `openai`, `gemini`, `openrouter`, or
-    /// `antigravity`), or `None` when the group lists no model Arko knows.
-    /// Both OpenAI groups are `openai`, and [`openai_auth`](Self::openai_auth)
-    /// tells them apart.
+    /// Returns the provider of the group's models (`claude_code`,
+    /// `anthropic`, `openai`, `gemini`, `openrouter`, or `antigravity`), or
+    /// `None` when the group lists no model Arko knows. Both OpenAI groups
+    /// are `openai`. [`openai_auth`](Self::openai_auth) tells them apart, and
+    /// [`Models::reachable`](crate::remote::Models::reachable) names their
+    /// credentials `chatgpt` and `openai`.
     pub fn provider(&self) -> Option<&'static str> {
         self.models.iter().find_map(|(name, _)| {
             resolve_model(name)
@@ -1248,8 +1249,8 @@ fn openai_group(
     needs: &impl Fn(&str) -> Option<String>,
 ) -> ModelGroup {
     let name = match way {
-        OpenAiAuth::ChatGpt => "OpenAI, on your ChatGPT plan",
-        OpenAiAuth::ApiKey => "OpenAI, with your API key",
+        OpenAiAuth::ChatGpt => "OpenAI · ChatGPT Plan",
+        OpenAiAuth::ApiKey => "OpenAI · API",
     };
     let plain = plain == way;
     let models = [
@@ -1305,7 +1306,7 @@ pub fn model_menu(
     );
     let groups: [Group; 5] = [
         (
-            "Claude Code, on your Claude plan".to_string(),
+            "Anthropic · Claude Plan".to_string(),
             "cc:claude-opus-5-5",
             &[
                 ("cc:claude-opus-5-5", "cc:opus"),
@@ -1316,7 +1317,7 @@ pub fn model_menu(
             ],
         ),
         (
-            "Anthropic API, billed per token".to_string(),
+            "Anthropic · API".to_string(),
             "claude-opus-5-5",
             &[
                 ("claude-opus-5-5", "opus"),
@@ -1327,7 +1328,7 @@ pub fn model_menu(
             ],
         ),
         (
-            "Google Gemini, billed per token".to_string(),
+            "Google · API".to_string(),
             "gemini-4-carbon",
             &[
                 ("gemini-4-carbon", "carbon"),
@@ -1338,7 +1339,7 @@ pub fn model_menu(
             ],
         ),
         (
-            "OpenRouter, billed per token".to_string(),
+            "OpenRouter · API".to_string(),
             "openrouter:anthropic/claude-opus-5.5",
             &[("openrouter:anthropic/claude-opus-5.5", "")],
         ),
@@ -4740,7 +4741,7 @@ mod tests {
         let menu = model_menu(|_| None, None, &[], &[]);
         let group = menu
             .iter()
-            .find(|group| group.name == "Antigravity, on your Google AI plan")
+            .find(|group| group.name == ANTIGRAVITY_GROUP)
             .unwrap();
         assert_eq!(
             group.models,
@@ -4766,7 +4767,7 @@ mod tests {
             &["gpt-5.6-terra", "gpt-6.2-sol"],
             &[],
         );
-        assert_eq!(menu[0].name, "OpenAI, with your API key");
+        assert_eq!(menu[0].name, "OpenAI · API");
         assert_eq!(menu[0].needs, None);
         let names: Vec<&str> = menu[0]
             .models
@@ -4784,7 +4785,7 @@ mod tests {
             ]
         );
         assert!(menu[1..].iter().all(|group| group.needs.is_some()));
-        assert_eq!(menu[1].name, "Claude Code, on your Claude plan");
+        assert_eq!(menu[1].name, "Anthropic · Claude Plan");
         assert_eq!(
             menu[1].models[0],
             ("cc:claude-opus-5-5".to_string(), "cc:opus")
@@ -4884,14 +4885,14 @@ mod tests {
     #[test]
     fn claude_code_and_the_api_offer_the_same_claude_models() {
         let menu = model_menu(|_| None, None, &[], &[]);
-        let models = |way: &str| {
+        let models = |provider: &str| {
             menu.iter()
-                .find(|group| group.name.starts_with(way))
+                .find(|group| group.provider() == Some(provider))
                 .unwrap()
                 .models
                 .clone()
         };
-        let (cc, api) = (models("Claude Code"), models("Anthropic API"));
+        let (cc, api) = (models("claude_code"), models("anthropic"));
         let on_cc: Vec<&str> = cc
             .iter()
             .map(|(name, _)| name.strip_prefix(CLAUDE_CODE).unwrap())

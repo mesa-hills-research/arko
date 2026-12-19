@@ -11,12 +11,12 @@ In `/session-names`, choose First words or Named by a model. The second choice l
 to request a name. Press Space to enable or disable a way, Shift+↑ or Shift+↓ to move it, and
 Enter to save.
 
-| Way | What it uses |
-|---|---|
-| `claude-plan` | Haiku 5.5 in Claude Code, on your Claude plan |
-| `chatgpt-plan` | GPT-6 Luna through your ChatGPT login |
-| `claude-key` | Haiku 5.5 with your Anthropic API key, billed per token |
-| `openai-key` | GPT-6 Luna with your OpenAI API key, billed per token |
+| Way | In the list | What it uses |
+|---|---|---|
+| `claude-plan` | Haiku 5.5 · Claude Plan | Haiku 5.5 in Claude Code, on your Claude plan |
+| `chatgpt-plan` | GPT-6 Luna · ChatGPT Plan | GPT-6 Luna through your ChatGPT login |
+| `claude-key` | Haiku 5.5 · Anthropic API | Haiku 5.5 with your Anthropic API key, billed per token |
+| `openai-key` | GPT-6 Luna · OpenAI API | GPT-6 Luna with your OpenAI API key, billed per token |
 
 Choosing Named by a model enables naming through both plans. Naming with an API key starts
 disabled because it costs money per token. Each request uses low effort and asks for 2 to 5

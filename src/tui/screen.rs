@@ -1302,7 +1302,7 @@ mod tests {
         let rows = screen(&mut app, 80, 24);
         assert!(
             rows.iter()
-                .any(|row| row.contains("[x] GPT-6 Luna on the ChatGPT plan"))
+                .any(|row| row.contains("[x] GPT-6 Luna · ChatGPT Plan"))
         );
         assert!(
             rows.iter().all(|row| !row.contains("No ChatGPT login")),
@@ -1315,10 +1315,10 @@ mod tests {
         for want in [
             "│ ▸ ( ) First words",
             "│   (•) Named by a model",
-            "│   [x] GPT-6 Luna on the ChatGPT plan",
+            "│   [x] GPT-6 Luna · ChatGPT Plan",
             "│       No ChatGPT login",
-            "│   [x] Haiku 5.5 on the Claude plan",
-            "│   [ ] GPT-6 Luna with the OpenAI API key",
+            "│   [x] Haiku 5.5 · Claude Plan",
+            "│   [ ] GPT-6 Luna · OpenAI API",
             "│   Then the first words.",
         ] {
             assert!(
@@ -4257,7 +4257,7 @@ mod tests {
         app.open_model(crate::model_command::Target::Main);
         let rows = screen(&mut app, 100, 30).join("\n");
         assert!(rows.contains("┌ Main agent's model "), "{rows}");
-        assert!(rows.contains("OpenAI, with your API key"), "{rows}");
+        assert!(rows.contains("OpenAI · API"), "{rows}");
         // A model billed per token says so with its price.
         assert!(
             rows.contains("▸ gpt-6-luna     luna   API, $0.10/$0.50  now, high effort"),
@@ -4267,13 +4267,13 @@ mod tests {
         assert!(rows.contains("  gpt-6.3-astra  astra"), "{rows}");
         assert!(rows.contains("  gpt-6.1-terra  terra"), "{rows}");
         assert!(
-            rows.contains("Google Gemini, billed per token  needs GEMINI_API_KEY"),
+            rows.contains("Google · API  needs GEMINI_API_KEY"),
             "{rows}"
         );
         assert!(rows.contains("│ Another model  "), "{rows}");
         assert!(rows.contains("│ Type a model ID or alias…"), "{rows}");
         assert!(
-            rows.contains("Antigravity, on your Google AI plan  needs Antigravity installed"),
+            rows.contains("Google · AI Plan  needs Antigravity installed"),
             "{rows}"
         );
         assert!(rows.contains(" Enter  next   Esc  close"), "{rows}");

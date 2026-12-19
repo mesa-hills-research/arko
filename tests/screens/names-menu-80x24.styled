@@ -54,7 +54,7 @@ style 6 5 75 fg=#dedede bg=#101010
 style 6 75 76 fg=#303030 bg=#101010
 style 6 76 78 fg=#303030 bg=#131313
 style 6 78 80 fg=#dedede bg=#131313
-text 7 "  │ │   [x] GPT-6 Luna on the ChatGPT plan                                 │ │"
+text 7 "  │ │   [x] GPT-6 Luna · ChatGPT Plan                                      │ │"
 style 7 0 2 fg=#dedede bg=#131313
 style 7 2 4 fg=#303030 bg=#131313
 style 7 4 5 fg=#303030 bg=#101010
@@ -74,7 +74,7 @@ style 8 28 75 fg=#dedede bg=#101010
 style 8 75 76 fg=#303030 bg=#101010
 style 8 76 78 fg=#303030 bg=#131313
 style 8 78 80 fg=#dedede bg=#131313
-text 9 "    │   [x] Haiku 5.5 on the Claude plan                                   │"
+text 9 "    │   [x] Haiku 5.5 · Claude Plan                                        │"
 style 9 0 4 fg=#dedede bg=#131313
 style 9 4 5 fg=#303030 bg=#101010
 style 9 5 8 fg=#dedede bg=#101010
@@ -82,7 +82,7 @@ style 9 8 12 fg=#9d9d9d bg=#101010
 style 9 12 75 fg=#dedede bg=#101010
 style 9 75 76 fg=#303030 bg=#101010
 style 9 76 80 fg=#dedede bg=#131313
-text 10 "▎ Ad│   [ ] Haiku 5.5 with the Anthropic API key                           │"
+text 10 "▎ Ad│   [ ] Haiku 5.5 · Anthropic API                                      │"
 style 10 0 2 fg=#419cff bg=#202020
 style 10 2 4 fg=#dedede bg=#202020
 style 10 4 5 fg=#303030 bg=#101010
@@ -99,7 +99,7 @@ style 11 6 32 fg=#9d9d9d bg=#101010
 style 11 32 75 fg=#dedede bg=#101010
 style 11 75 76 fg=#303030 bg=#101010
 style 11 76 80 fg=#dedede bg=#131313
-text 12 "  Do│   [ ] GPT-6 Luna with the OpenAI API key                             │"
+text 12 "  Do│   [ ] GPT-6 Luna · OpenAI API                                        │"
 style 12 0 4 fg=#dedede bg=#131313
 style 12 4 5 fg=#303030 bg=#101010
 style 12 5 8 fg=#dedede bg=#101010

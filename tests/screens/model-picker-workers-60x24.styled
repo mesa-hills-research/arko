@@ -42,12 +42,12 @@ style 5 2 3 fg=#303030 bg=#101010
 style 5 3 57 fg=#dedede bg=#101010
 style 5 57 58 fg=#303030 bg=#101010
 style 5 58 60 fg=#dedede bg=#131313
-text 6 "  │ OpenAI, with your API key                            │"
+text 6 "  │ OpenAI · API                                         │"
 style 6 0 2 fg=#dedede bg=#131313
 style 6 2 3 fg=#303030 bg=#101010
 style 6 3 4 fg=#dedede bg=#101010
-style 6 4 29 fg=#9d9d9d bg=#101010 bold
-style 6 29 57 fg=#dedede bg=#101010
+style 6 4 16 fg=#9d9d9d bg=#101010 bold
+style 6 16 57 fg=#dedede bg=#101010
 style 6 57 58 fg=#303030 bg=#101010
 style 6 58 60 fg=#dedede bg=#131313
 text 7 "  │   gpt-6.2-sol    sol    API, $2/$10                  │"
@@ -88,42 +88,43 @@ style 11 2 3 fg=#303030 bg=#101010
 style 11 3 57 fg=#dedede bg=#101010
 style 11 57 58 fg=#303030 bg=#101010
 style 11 58 60 fg=#dedede bg=#131313
-text 12 "  │ Claude Code, on your Claude plan                     │"
+text 12 "  │ Anthropic · Claude Plan  needs Claude Code signed in │"
 style 12 0 2 fg=#dedede bg=#131313
 style 12 2 3 fg=#303030 bg=#101010
 style 12 3 4 fg=#dedede bg=#101010
-style 12 4 36 fg=#9d9d9d bg=#101010 bold
-style 12 36 57 fg=#dedede bg=#101010
+style 12 4 27 fg=#9d9d9d bg=#101010 bold
+style 12 27 56 fg=#9d9d9d bg=#101010
+style 12 56 57 fg=#dedede bg=#101010
 style 12 57 58 fg=#303030 bg=#101010
 style 12 58 60 fg=#dedede bg=#131313
-text 13 "  │   needs Claude Code signed in                        │"
+text 13 "  │                                                      │"
 style 13 0 2 fg=#dedede bg=#131313
 style 13 2 3 fg=#303030 bg=#101010
-style 13 3 4 fg=#dedede bg=#101010
-style 13 4 33 fg=#9d9d9d bg=#101010
-style 13 33 57 fg=#dedede bg=#101010
+style 13 3 57 fg=#dedede bg=#101010
 style 13 57 58 fg=#303030 bg=#101010
 style 13 58 60 fg=#dedede bg=#131313
-text 14 "  │                                                      │"
+text 14 "  │ Anthropic · API  needs ANTHROPIC_API_KEY             │"
 style 14 0 2 fg=#dedede bg=#131313
 style 14 2 3 fg=#303030 bg=#101010
-style 14 3 57 fg=#dedede bg=#101010
+style 14 3 4 fg=#dedede bg=#101010
+style 14 4 19 fg=#9d9d9d bg=#101010 bold
+style 14 19 44 fg=#9d9d9d bg=#101010
+style 14 44 57 fg=#dedede bg=#101010
 style 14 57 58 fg=#303030 bg=#101010
 style 14 58 60 fg=#dedede bg=#131313
-text 15 "  │ Anthropic API, billed per token                      │"
+text 15 "  │                                                      │"
 style 15 0 2 fg=#dedede bg=#131313
 style 15 2 3 fg=#303030 bg=#101010
-style 15 3 4 fg=#dedede bg=#101010
-style 15 4 35 fg=#9d9d9d bg=#101010 bold
-style 15 35 57 fg=#dedede bg=#101010
+style 15 3 57 fg=#dedede bg=#101010
 style 15 57 58 fg=#303030 bg=#101010
 style 15 58 60 fg=#dedede bg=#131313
-text 16 "  │   needs ANTHROPIC_API_KEY                            │"
+text 16 "  │ OpenAI · ChatGPT Plan  needs a ChatGPT login         │"
 style 16 0 2 fg=#dedede bg=#131313
 style 16 2 3 fg=#303030 bg=#101010
 style 16 3 4 fg=#dedede bg=#101010
-style 16 4 29 fg=#9d9d9d bg=#101010
-style 16 29 57 fg=#dedede bg=#101010
+style 16 4 25 fg=#9d9d9d bg=#101010 bold
+style 16 25 48 fg=#9d9d9d bg=#101010
+style 16 48 57 fg=#dedede bg=#101010
 style 16 57 58 fg=#303030 bg=#101010
 style 16 58 60 fg=#dedede bg=#131313
 text 17 "  │                                                      │"

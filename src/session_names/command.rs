@@ -62,7 +62,7 @@ mod tests {
         let text = said(&harness);
         assert!(
             text.starts_with(
-                "Sessions are named by a model, trying GPT-6 Luna with the OpenAI API key, then Haiku 5.5 on the Claude plan."
+                "Sessions are named by a model, trying GPT-6 Luna · OpenAI API, then Haiku 5.5 · Claude Plan."
             ),
             "{text}"
         );

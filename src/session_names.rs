@@ -63,10 +63,10 @@ impl Way {
     /// What it does, for a list.
     pub fn label(self) -> &'static str {
         match self {
-            Way::ClaudePlan => "Haiku 5.5 on the Claude plan",
-            Way::ChatGptPlan => "GPT-6 Luna on the ChatGPT plan",
-            Way::ClaudeKey => "Haiku 5.5 with the Anthropic API key",
-            Way::OpenAiKey => "GPT-6 Luna with the OpenAI API key",
+            Way::ClaudePlan => "Haiku 5.5 · Claude Plan",
+            Way::ChatGptPlan => "GPT-6 Luna · ChatGPT Plan",
+            Way::ClaudeKey => "Haiku 5.5 · Anthropic API",
+            Way::OpenAiKey => "GPT-6 Luna · OpenAI API",
         }
     }
 
@@ -557,7 +557,7 @@ mod tests {
         );
         assert_eq!(
             describe(&[Way::ClaudePlan, Way::OpenAiKey]),
-            "Sessions are named by a model, trying Haiku 5.5 on the Claude plan, then GPT-6 Luna with the OpenAI API key. The first words are the last resort."
+            "Sessions are named by a model, trying Haiku 5.5 · Claude Plan, then GPT-6 Luna · OpenAI API. The first words are the last resort."
         );
     }
 
