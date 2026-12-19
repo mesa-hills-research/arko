@@ -333,7 +333,8 @@ impl OpenRouterMenu {
             Some(control) => control.about().to_string(),
             None => match &self.catalog.problem {
                 Some(problem) => format!("{problem}. Enter tries again."),
-                None => "The models that take tool calls, which Arko's agents work through, and that the settings allow. Enter fetches them again.".to_string(),
+                None => "Models that take tool calls and fit the settings. Enter fetches again."
+                    .to_string(),
             },
         }
     }
@@ -409,12 +410,7 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, menu: &OpenRouterMenu)
                 wrapped(&mut lines, &said.text, style, 0);
             }
             lines.push(Line::default());
-            wrapped(
-                &mut lines,
-                "Your OpenRouter account's own privacy settings at openrouter.ai apply too. Open sessions use a change from their next request.",
-                theme.dim(),
-                0,
-            );
+            wrapped(&mut lines, openrouter::ACCOUNT_NOTE, theme.dim(), 0);
             let act = match menu.control() {
                 Some(Control::Only | Control::Ignore) => "edit",
                 Some(Control::Zdr | Control::DataCollection) => "switch",

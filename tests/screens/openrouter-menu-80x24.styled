@@ -23,20 +23,20 @@ style 3 6 29 fg=#419cff bg=#101010 bold
 style 3 29 77 fg=#dedede bg=#101010
 style 3 77 78 fg=#303030 bg=#101010
 style 3 78 80 fg=#dedede bg=#131313
-text 4 "  │                          Only providers that keep no data. The model     │"
+text 4 "  │                          Only providers that keep no data. Narrows the   │"
 style 4 0 2 fg=#dedede bg=#131313
 style 4 2 3 fg=#303030 bg=#101010
 style 4 3 29 fg=#dedede bg=#101010
-style 4 29 72 fg=#9d9d9d bg=#101010
-style 4 72 77 fg=#dedede bg=#101010
+style 4 29 74 fg=#9d9d9d bg=#101010
+style 4 74 77 fg=#dedede bg=#101010
 style 4 77 78 fg=#303030 bg=#101010
 style 4 78 80 fg=#dedede bg=#131313
-text 5 "  │                          list shows only the models that offer it.       │"
+text 5 "  │                          model list.                                     │"
 style 5 0 2 fg=#dedede bg=#131313
 style 5 2 3 fg=#303030 bg=#101010
 style 5 3 29 fg=#dedede bg=#101010
-style 5 29 70 fg=#9d9d9d bg=#101010
-style 5 70 77 fg=#dedede bg=#101010
+style 5 29 40 fg=#9d9d9d bg=#101010
+style 5 40 77 fg=#dedede bg=#101010
 style 5 77 78 fg=#303030 bg=#101010
 style 5 78 80 fg=#dedede bg=#131313
 text 6 "  │   No data collection     Off                                             │"
@@ -87,20 +87,20 @@ style 13 2 3 fg=#303030 bg=#101010
 style 13 3 77 fg=#dedede bg=#101010
 style 13 77 78 fg=#303030 bg=#101010
 style 13 78 80 fg=#dedede bg=#131313
-text 14 "  │ Your OpenRouter account's own privacy settings at openrouter.ai apply    │"
+text 14 "  │ Your OpenRouter account's privacy settings apply too. Open sessions pick │"
 style 14 0 2 fg=#dedede bg=#131313
 style 14 2 3 fg=#303030 bg=#101010
 style 14 3 4 fg=#dedede bg=#101010
-style 14 4 73 fg=#9d9d9d bg=#101010
-style 14 73 77 fg=#dedede bg=#101010
+style 14 4 76 fg=#9d9d9d bg=#101010
+style 14 76 77 fg=#dedede bg=#101010
 style 14 77 78 fg=#303030 bg=#101010
 style 14 78 80 fg=#dedede bg=#131313
-text 15 "  │ too. Open sessions use a change from their next request.                 │"
+text 15 "  │ up changes on their next request.                                        │"
 style 15 0 2 fg=#dedede bg=#131313
 style 15 2 3 fg=#303030 bg=#101010
 style 15 3 4 fg=#dedede bg=#101010
-style 15 4 60 fg=#9d9d9d bg=#101010
-style 15 60 77 fg=#dedede bg=#101010
+style 15 4 37 fg=#9d9d9d bg=#101010
+style 15 37 77 fg=#dedede bg=#101010
 style 15 77 78 fg=#303030 bg=#101010
 style 15 78 80 fg=#dedede bg=#131313
 text 16 "  │                                                                          │"

@@ -53,15 +53,15 @@ style 6 28 36 fg=#9d9d9d bg=#101010
 style 6 36 38 fg=#dedede bg=#101010
 style 6 38 39 fg=#303030 bg=#101010
 style 6 39 40 fg=#dedede bg=#131313
-text 7 " │                          The model │"
+text 7 " │                          Narrows   │"
 style 7 0 1 fg=#dedede bg=#131313
 style 7 1 2 fg=#303030 bg=#101010
 style 7 2 28 fg=#dedede bg=#101010
-style 7 28 37 fg=#9d9d9d bg=#101010
-style 7 37 38 fg=#dedede bg=#101010
+style 7 28 35 fg=#9d9d9d bg=#101010
+style 7 35 38 fg=#dedede bg=#101010
 style 7 38 39 fg=#303030 bg=#101010
 style 7 39 40 fg=#dedede bg=#131313
-text 8 " │                          list show │"
+text 8 " │                          the model │"
 style 8 0 1 fg=#dedede bg=#131313
 style 8 1 2 fg=#303030 bg=#101010
 style 8 2 28 fg=#dedede bg=#101010
@@ -69,57 +69,51 @@ style 8 28 37 fg=#9d9d9d bg=#101010
 style 8 37 38 fg=#dedede bg=#101010
 style 8 38 39 fg=#303030 bg=#101010
 style 8 39 40 fg=#dedede bg=#131313
-text 9 " │                          only the  │"
+text 9 " │                          list.     │"
 style 9 0 1 fg=#dedede bg=#131313
 style 9 1 2 fg=#303030 bg=#101010
 style 9 2 28 fg=#dedede bg=#101010
-style 9 28 36 fg=#9d9d9d bg=#101010
-style 9 36 38 fg=#dedede bg=#101010
+style 9 28 33 fg=#9d9d9d bg=#101010
+style 9 33 38 fg=#dedede bg=#101010
 style 9 38 39 fg=#303030 bg=#101010
 style 9 39 40 fg=#dedede bg=#131313
-text 10 " │                          models    │"
+text 10 " │   No data collection     Off       │"
 style 10 0 1 fg=#dedede bg=#131313
 style 10 1 2 fg=#303030 bg=#101010
-style 10 2 28 fg=#dedede bg=#101010
-style 10 28 34 fg=#9d9d9d bg=#101010
-style 10 34 38 fg=#dedede bg=#101010
+style 10 2 38 fg=#dedede bg=#101010
 style 10 38 39 fg=#303030 bg=#101010
 style 10 39 40 fg=#dedede bg=#131313
-text 11 "▎│                          that offe │"
+text 11 "▎│   Region                 Any       │"
 style 11 0 1 fg=#419cff bg=#202020
 style 11 1 2 fg=#303030 bg=#101010
-style 11 2 28 fg=#dedede bg=#101010
-style 11 28 37 fg=#9d9d9d bg=#101010
-style 11 37 38 fg=#dedede bg=#101010
+style 11 2 38 fg=#dedede bg=#101010
 style 11 38 39 fg=#303030 bg=#101010
 style 11 39 40 fg=#dedede bg=#202020
-text 12 " │                          it.       │"
+text 12 " │   Providers by           Default   │"
 style 12 0 1 fg=#dedede bg=#131313
 style 12 1 2 fg=#303030 bg=#101010
-style 12 2 28 fg=#dedede bg=#101010
-style 12 28 31 fg=#9d9d9d bg=#101010
-style 12 31 38 fg=#dedede bg=#101010
+style 12 2 38 fg=#dedede bg=#101010
 style 12 38 39 fg=#303030 bg=#101010
 style 12 39 40 fg=#dedede bg=#131313
-text 13 " │   No data collection     Off       │"
+text 13 " │   Precision              Any       │"
 style 13 0 1 fg=#dedede bg=#131313
 style 13 1 2 fg=#303030 bg=#101010
 style 13 2 38 fg=#dedede bg=#101010
 style 13 38 39 fg=#303030 bg=#101010
 style 13 39 40 fg=#dedede bg=#131313
-text 14 " │   Region                 Any       │"
+text 14 " │   Only these providers   Any       │"
 style 14 0 1 fg=#dedede bg=#131313
 style 14 1 2 fg=#303030 bg=#101010
 style 14 2 38 fg=#dedede bg=#101010
 style 14 38 39 fg=#303030 bg=#101010
 style 14 39 40 fg=#dedede bg=#131313
-text 15 " │   Providers by           Default   │"
+text 15 " │   Never these providers  None      │"
 style 15 0 1 fg=#dedede bg=#131313
 style 15 1 2 fg=#303030 bg=#101010
 style 15 2 38 fg=#dedede bg=#101010
 style 15 38 39 fg=#303030 bg=#101010
 style 15 39 40 fg=#dedede bg=#131313
-text 16 " │   Precision              Any       │"
+text 16 " │   Models                 not loade │"
 style 16 0 1 fg=#dedede bg=#131313
 style 16 1 2 fg=#303030 bg=#101010
 style 16 2 38 fg=#dedede bg=#101010

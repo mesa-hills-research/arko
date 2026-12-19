@@ -76,20 +76,20 @@ style 11 26 49 fg=#419cff bg=#101010 bold
 style 11 49 97 fg=#dedede bg=#101010
 style 11 97 98 fg=#303030 bg=#101010
 style 11 98 120 fg=#dedede bg=#131313
-text 12 "  Done. The README has│                          Only providers that keep no data. The model     │"
+text 12 "  Done. The README has│                          Only providers that keep no data. Narrows the   │"
 style 12 0 22 fg=#dedede bg=#131313
 style 12 22 23 fg=#303030 bg=#101010
 style 12 23 49 fg=#dedede bg=#101010
-style 12 49 92 fg=#9d9d9d bg=#101010
-style 12 92 97 fg=#dedede bg=#101010
+style 12 49 94 fg=#9d9d9d bg=#101010
+style 12 94 97 fg=#dedede bg=#101010
 style 12 97 98 fg=#303030 bg=#101010
 style 12 98 120 fg=#dedede bg=#131313
-text 13 "                      │                          list shows only the models that offer it.       │"
+text 13 "                      │                          model list.                                     │"
 style 13 0 22 fg=#dedede bg=#131313
 style 13 22 23 fg=#303030 bg=#101010
 style 13 23 49 fg=#dedede bg=#101010
-style 13 49 90 fg=#9d9d9d bg=#101010
-style 13 90 97 fg=#dedede bg=#101010
+style 13 49 60 fg=#9d9d9d bg=#101010
+style 13 60 97 fg=#dedede bg=#101010
 style 13 97 98 fg=#303030 bg=#101010
 style 13 98 120 fg=#dedede bg=#131313
 text 14 "                      │   No data collection     Off                                             │"
@@ -140,20 +140,20 @@ style 21 22 23 fg=#303030 bg=#101010
 style 21 23 97 fg=#dedede bg=#101010
 style 21 97 98 fg=#303030 bg=#101010
 style 21 98 120 fg=#dedede bg=#131313
-text 22 "                      │ Your OpenRouter account's own privacy settings at openrouter.ai apply    │"
+text 22 "                      │ Your OpenRouter account's privacy settings apply too. Open sessions pick │"
 style 22 0 22 fg=#dedede bg=#131313
 style 22 22 23 fg=#303030 bg=#101010
 style 22 23 24 fg=#dedede bg=#101010
-style 22 24 93 fg=#9d9d9d bg=#101010
-style 22 93 97 fg=#dedede bg=#101010
+style 22 24 96 fg=#9d9d9d bg=#101010
+style 22 96 97 fg=#dedede bg=#101010
 style 22 97 98 fg=#303030 bg=#101010
 style 22 98 120 fg=#dedede bg=#131313
-text 23 "                      │ too. Open sessions use a change from their next request.                 │"
+text 23 "                      │ up changes on their next request.                                        │"
 style 23 0 22 fg=#dedede bg=#131313
 style 23 22 23 fg=#303030 bg=#101010
 style 23 23 24 fg=#dedede bg=#101010
-style 23 24 80 fg=#9d9d9d bg=#101010
-style 23 80 97 fg=#dedede bg=#101010
+style 23 24 57 fg=#9d9d9d bg=#101010
+style 23 57 97 fg=#dedede bg=#101010
 style 23 97 98 fg=#303030 bg=#101010
 style 23 98 120 fg=#dedede bg=#131313
 text 24 "                      │                                                                          │"

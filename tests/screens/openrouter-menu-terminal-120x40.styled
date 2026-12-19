@@ -32,10 +32,10 @@ style 10 0 2 fg=cyan
 text 11 "                      │ ▸ Zero data retention    Off                                             │"
 style 11 24 26 fg=cyan
 style 11 26 49 fg=cyan bold
-text 12 "  Done. The README has│                          Only providers that keep no data. The model     │"
-style 12 49 92 dim
-text 13 "                      │                          list shows only the models that offer it.       │"
-style 13 49 90 dim
+text 12 "  Done. The README has│                          Only providers that keep no data. Narrows the   │"
+style 12 49 94 dim
+text 13 "                      │                          model list.                                     │"
+style 13 49 60 dim
 text 14 "                      │   No data collection     Off                                             │"
 text 15 "                      │   Region                 Any                                             │"
 text 16 "                      │   Providers by           Default                                         │"
@@ -44,10 +44,10 @@ text 18 "                      │   Only these providers   Any                 
 text 19 "                      │   Never these providers  None                                            │"
 text 20 "                      │   Models                 not loaded                                      │"
 text 21 "                      │                                                                          │"
-text 22 "                      │ Your OpenRouter account's own privacy settings at openrouter.ai apply    │"
-style 22 24 93 dim
-text 23 "                      │ too. Open sessions use a change from their next request.                 │"
-style 23 24 80 dim
+text 22 "                      │ Your OpenRouter account's privacy settings apply too. Open sessions pick │"
+style 22 24 96 dim
+text 23 "                      │ up changes on their next request.                                        │"
+style 23 24 57 dim
 text 24 "                      │                                                                          │"
 text 25 "                      └─────────────────────────────── ↑ ↓  choose   Enter  switch   Esc  close ─┘"
 style 25 54 59 reverse

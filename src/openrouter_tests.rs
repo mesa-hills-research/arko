@@ -219,7 +219,7 @@ async fn the_openrouter_words_change_the_settings_file() {
     for form in crate::openrouter::FORMS {
         assert!(shown.contains(form), "{form}");
     }
-    assert!(shown.contains("account's own privacy settings"), "{shown}");
+    assert!(shown.contains("account's privacy settings"), "{shown}");
 
     // A file that can't be read isn't written over.
     std::fs::write(root.join(crate::openrouter::FILE), "{ oops").unwrap();

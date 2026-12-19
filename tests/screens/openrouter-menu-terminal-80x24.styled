@@ -7,10 +7,10 @@ text 2 "  │                                                                   
 text 3 "  │ ▸ Zero data retention    Off                                             │"
 style 3 4 6 fg=cyan
 style 3 6 29 fg=cyan bold
-text 4 "  │                          Only providers that keep no data. The model     │"
-style 4 29 72 dim
-text 5 "  │                          list shows only the models that offer it.       │"
-style 5 29 70 dim
+text 4 "  │                          Only providers that keep no data. Narrows the   │"
+style 4 29 74 dim
+text 5 "  │                          model list.                                     │"
+style 5 29 40 dim
 text 6 "  │   No data collection     Off                                             │"
 text 7 "  │   Region                 Any                                             │"
 text 8 "  │   Providers by           Default                                         │"
@@ -20,10 +20,10 @@ style 10 0 2 fg=cyan
 text 11 "  │   Never these providers  None                                            │"
 text 12 "  │   Models                 not loaded                                      │"
 text 13 "  │                                                                          │"
-text 14 "  │ Your OpenRouter account's own privacy settings at openrouter.ai apply    │"
-style 14 4 73 dim
-text 15 "  │ too. Open sessions use a change from their next request.                 │"
-style 15 4 60 dim
+text 14 "  │ Your OpenRouter account's privacy settings apply too. Open sessions pick │"
+style 14 4 76 dim
+text 15 "  │ up changes on their next request.                                        │"
+style 15 4 37 dim
 text 16 "  │                                                                          │"
 text 17 "  └─────────────────────────────── ↑ ↓  choose   Enter  switch   Esc  close ─┘"
 style 17 34 39 reverse

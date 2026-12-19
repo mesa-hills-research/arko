@@ -268,21 +268,19 @@ impl Control {
     /// What the choice does, in a sentence or two.
     pub fn about(self) -> &'static str {
         match self {
-            Control::Zdr => {
-                "Only providers that keep no data. The model list shows only the models that offer it."
-            }
+            Control::Zdr => "Only providers that keep no data. Narrows the model list.",
             Control::DataCollection => {
-                "Skips providers that store your prompts or may train on them. Zero data retention is stricter."
+                "Skips providers that store your prompts or may train on them."
             }
             Control::Region => {
                 "Keeps requests in a region. It needs OpenRouter's Business or Enterprise plan, and the model list shows only the models offered there. US or EU uses the US for the models offered there, and the EU for the rest."
             }
-            Control::Sort => "How OpenRouter orders the providers. Default lets it choose.",
-            Control::Precision => "The least precise weights a provider may serve.",
+            Control::Sort => "Provider order. Default lets OpenRouter choose.",
+            Control::Precision => "Least precise weights allowed.",
             Control::Only => {
-                "Provider slugs separated by commas, such as anthropic, google-vertex. No other provider serves a request."
+                "Comma-separated slugs, such as anthropic, google-vertex. Others never serve."
             }
-            Control::Ignore => "Provider slugs separated by commas. These never serve a request.",
+            Control::Ignore => "Comma-separated slugs. Never used.",
         }
     }
 
@@ -1293,11 +1291,12 @@ fn show(root: &Path) -> Result<String, String> {
     lines.push(String::new());
     lines.extend(FORMS.iter().map(|form| form.to_string()));
     lines.push(String::new());
-    lines.push(
-        "Your OpenRouter account's own privacy settings at openrouter.ai apply too. Open sessions use a change from their next request.".to_string(),
-    );
+    lines.push(ACCOUNT_NOTE.to_string());
     Ok(lines.join("\n"))
 }
+
+/// What the settings shown leave out, under them.
+pub(crate) const ACCOUNT_NOTE: &str = "Your OpenRouter account's privacy settings apply too. Open sessions pick up changes on their next request.";
 
 impl crate::Harness {
     /// `/openrouter`, typed at the line prompt or sent from the page or an

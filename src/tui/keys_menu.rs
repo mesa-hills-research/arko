@@ -289,22 +289,16 @@ fn source_word(source: &KeySource) -> &'static str {
     }
 }
 
-/// The lines under the chosen key, saying where it comes from and where to change
-/// it, or what it is for.
-fn detail(state: &KeyState) -> String {
+/// The line under the chosen key, when there is something the row doesn't
+/// say. That is what a key that isn't set is for, the variable a key from
+/// the environment is read from, and a variable Arko doesn't use.
+fn detail(state: &KeyState) -> Option<String> {
     match &state.source {
-        None => state.key.purpose.to_string(),
-        Some(KeySource::Keyring) => match state.unused {
-            Some(unused) => format!(
-                "Saved by Arko in {}. {unused} in Arko's environment isn't used.",
-                crate::keyring::NAME
-            ),
-            None => format!("Saved by Arko in {}.", crate::keyring::NAME),
-        },
-        Some(KeySource::Environment) => format!(
-            "From {} in Arko's environment. Change it where it is set.",
-            state.variable
-        ),
+        None => Some(state.key.purpose.to_string()),
+        Some(KeySource::Keyring) => state
+            .unused
+            .map(|unused| format!("{unused} in Arko's environment isn't used.")),
+        Some(KeySource::Environment) => Some(state.variable.to_string()),
     }
 }
 
@@ -368,8 +362,8 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, menu: &KeysMenu) {
                             theme.warning(),
                             LABEL + 2,
                         );
-                    } else {
-                        wrapped(&mut lines, &detail(row), theme.dim(), LABEL + 2);
+                    } else if let Some(detail) = detail(row) {
+                        wrapped(&mut lines, &detail, theme.dim(), LABEL + 2);
                     }
                 }
             }
@@ -532,7 +526,7 @@ pub(super) mod tests {
         ] {
             assert!(text.contains(row), "{label}: {text}");
         }
-        assert!(text.contains(&format!("Saved by Arko in {}.", crate::keyring::NAME)));
+        assert!(!text.contains("Saved by Arko"), "{text}");
         assert!(text.contains("Enter  replace"), "{text}");
         assert!(text.contains("Delete  remove"), "{text}");
         assert!(text.contains("Esc  close"), "{text}");
@@ -541,10 +535,7 @@ pub(super) mod tests {
         // Not set, with what it is for and only Enter to add.
         press(&mut menu, KeyCode::Down);
         let text = screen(&menu, &Theme::terminal()).join("\n");
-        assert!(
-            text.contains("For OpenAI models, billed per token."),
-            "{text}"
-        );
+        assert!(text.contains("GPT models"), "{text}");
         assert!(
             text.contains("Enter  add") && !text.contains("Delete"),
             "{text}"
@@ -552,10 +543,7 @@ pub(super) mod tests {
         // From elsewhere, with where to change it, and Delete says so.
         press(&mut menu, KeyCode::Down);
         let text = screen(&menu, &Theme::terminal()).join("\n");
-        assert!(
-            text.contains("From GOOGLE_API_KEY in Arko's environment."),
-            "{text}"
-        );
+        assert!(text.contains("GOOGLE_API_KEY"), "{text}");
         assert_eq!(press(&mut menu, KeyCode::Delete), Action::Stay);
         assert_eq!(menu.step, Step::List);
         assert!(
@@ -568,7 +556,7 @@ pub(super) mod tests {
         press(&mut menu, KeyCode::Down);
         press(&mut menu, KeyCode::Down);
         let text = screen(&menu, &Theme::terminal()).join("\n");
-        assert!(text.contains("The search indexes embed with it"), "{text}");
+        assert!(text.contains("Search indexes"), "{text}");
     }
 
     /// The field counts a key's characters, one or many, once it holds any.

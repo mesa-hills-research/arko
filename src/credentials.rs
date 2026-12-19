@@ -998,7 +998,7 @@ pub struct Key {
     pub from: &'static str,
     /// How its keys start.
     pub prefix: &'static str,
-    /// What it is for, as a sentence.
+    /// What it is for, in a few words ("Claude models").
     pub purpose: &'static str,
 }
 
@@ -1009,7 +1009,7 @@ pub const ANTHROPIC: Key = Key {
     what: "an Anthropic API key",
     from: "console.anthropic.com",
     prefix: "sk-ant-",
-    purpose: "For Claude models on the Anthropic API, billed per token.",
+    purpose: "Claude models",
 };
 pub const OPENAI: Key = Key {
     provider: "OpenAI",
@@ -1018,7 +1018,7 @@ pub const OPENAI: Key = Key {
     what: "an OpenAI API key",
     from: "platform.openai.com/api-keys",
     prefix: "sk-",
-    purpose: "For OpenAI models, billed per token.",
+    purpose: "GPT models",
 };
 pub const GEMINI: Key = Key {
     provider: "Google",
@@ -1027,7 +1027,7 @@ pub const GEMINI: Key = Key {
     what: "a Gemini API key",
     from: "aistudio.google.com/apikey",
     prefix: "AIza",
-    purpose: "For Google's Gemini models, billed per token.",
+    purpose: "Gemini models",
 };
 pub const OPENROUTER: Key = Key {
     provider: "OpenRouter",
@@ -1036,7 +1036,7 @@ pub const OPENROUTER: Key = Key {
     what: "an OpenRouter API key",
     from: "openrouter.ai/keys",
     prefix: "sk-or-",
-    purpose: "For the models OpenRouter serves (openrouter:<slug>), billed per token.",
+    purpose: "openrouter: models",
 };
 pub const VOYAGE: Key = Key {
     provider: "Voyage",
@@ -1045,7 +1045,7 @@ pub const VOYAGE: Key = Key {
     what: "a Voyage API key",
     from: "dashboard.voyageai.com",
     prefix: "pa-",
-    purpose: "The search indexes embed with it, to search by meaning.",
+    purpose: "Search indexes",
 };
 /// The API keys, in the keys menu's order.
 pub const KEYS: [&Key; 5] = [&ANTHROPIC, &OPENAI, &GEMINI, &OPENROUTER, &VOYAGE];

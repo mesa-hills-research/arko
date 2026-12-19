@@ -5,6 +5,9 @@
 - The model picker's efforts say only what their order doesn't: "fastest", "default", and
   "slowest". The workers' picker says "New workers only.", and the Antigravity heading shows the
   plan alone.
+- The API keys menu says less beside a key. A key that isn't set says what it's for ("GPT
+  models"), and one from the environment names its variable. The OpenRouter menu's lines are
+  shorter too.
 
 ### For apps
 

@@ -29,15 +29,14 @@ text 9 ""
 text 10 "▎ Add a README with a usage section"
 style 10 0 2 fg=cyan
 text 11 ""
-text 12 "  Done. The README has a┌ API keys ────────────────────────────────────────────────────────────┐"
-style 12 25 35 bold
-text 13 "                        │                                                                      │"
-text 14 "                        │ ▸ Anthropic      sk-ant-…a1b2    keyring                             │"
-style 14 26 28 fg=cyan
-style 14 28 43 fg=cyan bold
-style 14 59 66 dim
-text 15 "                        │                  Saved by Arko in the keyring.                       │"
-style 15 43 72 dim
+text 12 "  Done. The README has an install section and a usage example."
+text 13 "                        ┌ API keys ────────────────────────────────────────────────────────────┐"
+style 13 25 35 bold
+text 14 "                        │                                                                      │"
+text 15 "                        │ ▸ Anthropic      sk-ant-…a1b2    keyring                             │"
+style 15 26 28 fg=cyan
+style 15 28 43 fg=cyan bold
+style 15 59 66 dim
 text 16 "                        │   OpenAI         not set                                             │"
 style 16 43 59 dim
 text 17 "                        │   Google         AIza…x9Yz       environment                         │"
