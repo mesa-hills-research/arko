@@ -30,10 +30,11 @@ text 12 "  │   openai:luna           API, $0.10/$0.50                         
 style 12 21 46 dim
 text 13 "  │                                                                          │"
 text 14 "  │ Anthropic · Claude Plan                                                  │"
-style 14 4 27 bold dim
-text 15 "  │                                                                          │"
-text 16 "  │ Anthropic · API                                                          │"
-style 16 4 19 bold dim
+style 14 4 27 dim
+text 15 "  │ Anthropic · API                                                          │"
+style 15 4 19 dim
+text 16 "  │ Google · API                                                             │"
+style 16 4 16 dim
 text 17 "  │                                                                          │"
 text 18 "  └───────────────────────────────── ↑ ↓  choose   Enter  next   Esc  close ─┘"
 style 18 36 41 reverse

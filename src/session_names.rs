@@ -232,7 +232,8 @@ fn claude_reason(check: &Result<claude_code::Ready, claude_code::Problem>) -> Op
     Some(
         match check {
             Ok(ready) if ready.on_plan() => return None,
-            Ok(_) | Err(claude_code::Problem::SignedOut(_)) => "Not signed in",
+            Ok(_) => "No Claude plan",
+            Err(claude_code::Problem::SignedOut(_)) => "Not signed in",
             Err(claude_code::Problem::Missing) => "Not installed",
             Err(claude_code::Problem::Outdated { .. }) => "Needs an update",
         }
@@ -583,13 +584,13 @@ mod tests {
         // couldn't read, may be billed.
         assert_eq!(
             claude_reason(&Ok(ready.clone())).as_deref(),
-            Some("Not signed in")
+            Some("No Claude plan")
         );
         let keyed = claude_code::Ready {
             method: Some("api_key".into()),
             ..ready.clone()
         };
-        assert!(claude_reason(&Ok(keyed)).is_some());
+        assert_eq!(claude_reason(&Ok(keyed)).as_deref(), Some("No Claude plan"));
         let plan = claude_code::Ready {
             method: Some("claude.ai".into()),
             plan: Some("max".into()),

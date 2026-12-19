@@ -8,9 +8,10 @@
 - The model picker heads each group with its provider and way, such as "OpenAI · ChatGPT Plan"
   and "Anthropic · API". `/session-names` names its ways the same way, such as "Haiku 5.5 ·
   Claude Plan".
-- A group the model picker can't use shows its heading alone, without what it needs.
-- `/session-names` says in a few words what a way lacks, such as "No login", "No key", or "Not
-  signed in".
+- The groups the model picker can't use show their headings alone, dim and packed together,
+  without what they need.
+- `/session-names` says in a few words what a way lacks, such as "No login", "No key", or "No
+  Claude plan".
 - `/keys` lists the Gemini API key under Google.
 
 ### For apps

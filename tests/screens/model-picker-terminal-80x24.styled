@@ -18,20 +18,22 @@ style 6 21 46 dim
 style 6 46 62 fg=cyan
 text 7 "  │                                                                          │"
 text 8 "  │ Anthropic · Claude Plan                                                  │"
-style 8 4 27 bold dim
-text 9 "  │                                                                          │"
-text 10 "▎ │ Anthropic · API                                                          │"
+style 8 4 27 dim
+text 9 "  │ Anthropic · API                                                          │"
+style 9 4 19 dim
+text 10 "▎ │ OpenAI · ChatGPT Plan                                                    │"
 style 10 0 2 fg=cyan
-style 10 4 19 bold dim
-text 11 "  │                                                                          │"
-text 12 "  │ OpenAI · ChatGPT Plan                                                    │"
-style 12 4 25 bold dim
-text 13 "  │                                                                          │"
-text 14 "  │ Google · API                                                             │"
-style 14 4 16 bold dim
-text 15 "  │                                                                          │"
-text 16 "  │ OpenRouter · API                                                         │"
-style 16 4 20 bold dim
+style 10 4 25 dim
+text 11 "  │ Google · API                                                             │"
+style 11 4 16 dim
+text 12 "  │ OpenRouter · API                                                         │"
+style 12 4 20 dim
+text 13 "  │ Google · AI Plan                                                         │"
+style 13 4 20 dim
+text 14 "  │                                                                          │"
+text 15 "  │ Another model                                                            │"
+style 15 4 17 bold dim
+text 16 "  │ Type a model ID or alias…                                                │"
 text 17 "  │                                                                          │"
 text 18 "  └───────────────────────────────── ↑ ↓  choose   Enter  next   Esc  close ─┘"
 style 18 36 41 reverse

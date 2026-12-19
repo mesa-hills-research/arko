@@ -24,13 +24,15 @@ style 10 0 2 fg=cyan
 style 10 21 46 dim
 text 11 "  │                                                                          │"
 text 12 "  │ Anthropic · Claude Plan                                                  │"
-style 12 4 27 bold dim
-text 13 "  │                                                                          │"
-text 14 "  │ Anthropic · API                                                          │"
-style 14 4 19 bold dim
-text 15 "  │                                                                          │"
-text 16 "  │ OpenAI · ChatGPT Plan                                                    │"
-style 16 4 25 bold dim
+style 12 4 27 dim
+text 13 "  │ Anthropic · API                                                          │"
+style 13 4 19 dim
+text 14 "  │ OpenAI · ChatGPT Plan                                                    │"
+style 14 4 25 dim
+text 15 "  │ Google · API                                                             │"
+style 15 4 16 dim
+text 16 "  │ OpenRouter · API                                                         │"
+style 16 4 20 dim
 text 17 "  │                                                                          │"
 text 18 "  └───────────────────────────────── ↑ ↓  choose   Enter  next   Esc  close ─┘"
 style 18 36 41 reverse

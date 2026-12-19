@@ -1,8 +1,10 @@
 //! `/model`'s picker, for the model of the main agent (before the conversation
 //! starts) or of new workers, in two steps. The first lists the models by
-//! the way they are reached, the ways that can be used first. A way that
-//! can't is its heading alone, so the list shows what Arko can reach
-//! without a menu that changes shape from one machine to the next. OpenRouter's group lists the models picked, with their context and
+//! the way they are reached, the ways that can be used first. The ways
+//! that can't follow as dim headings alone, packed together, so the list
+//! shows what Arko can reach without a menu that changes shape from one
+//! machine to the next.
+//! OpenRouter's group lists the models picked, with their context and
 //! prices, and a row that opens all of OpenRouter's models to filter and
 //! choose from. The second step lists the efforts that model takes, on the
 //! one it ran at last. Enter applies. The picker sends the session the
@@ -718,13 +720,18 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, picker: &ModelPicker) 
                         }
                         lines.extend(fit(spans));
                     }
+                    // Plain dim, unlike a heading of models that can be
+                    // chosen, and packed with the other ways that can't.
                     Row::Unavailable(group) => {
-                        if !lines.is_empty() {
+                        let after_another = n.checked_sub(1).is_some_and(|before| {
+                            matches!(picker.rows[before], Row::Unavailable(_))
+                        });
+                        if !lines.is_empty() && !after_another {
                             lines.push(Line::default());
                         }
                         lines.extend(fit(vec![Span::styled(
                             glyphs::render(group).into_owned(),
-                            theme.dim().add_modifier(Modifier::BOLD),
+                            theme.dim(),
                         )]));
                     }
                     Row::Model { name, alias } => {
@@ -1166,6 +1173,48 @@ mod tests {
         // another. The row to type a model lines up with its heading.
         assert_eq!(column("Another model"), column("OpenAI · ChatGPT Plan"));
         assert_eq!(column("Type a model ID"), column("Another model"));
+    }
+
+    /// The ways that can't be used are their headings alone, one per row
+    /// with no blank rows between them, after the ways that can.
+    #[test]
+    fn the_ways_that_cant_be_used_are_packed_headings() {
+        let models = Models {
+            main: "gpt-6-luna".into(),
+            main_effort: "high".into(),
+            workers: "gpt-6-luna".into(),
+            workers_effort: "high".into(),
+            openai_auth: Some("OpenAI API key".into()),
+            ..Models::default()
+        };
+        let picker = ModelPicker::open(Target::Main, &models, |name| {
+            (!name.starts_with("openai:")).then(|| "something".to_string())
+        });
+        let rows = screen(&picker);
+        let at = |text: &str| {
+            rows.iter()
+                .position(|row| row.contains(text))
+                .unwrap_or_else(|| panic!("no {text:?} in {rows:#?}"))
+        };
+        let first = at("Anthropic · Claude Plan");
+        assert!(
+            rows[first - 1].trim_matches([' ', '│']).is_empty(),
+            "{rows:#?}"
+        );
+        for (n, heading) in [
+            "Anthropic · Claude Plan",
+            "Anthropic · API",
+            "OpenAI · ChatGPT Plan",
+            "Google · API",
+            "OpenRouter · API",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(at(heading), first + n, "{rows:#?}");
+        }
+        assert!(at("OpenAI · API") < first);
+        assert!(rows.iter().all(|row| !row.contains("something")));
     }
 
     /// A model billed per token says so with its price beside its name, as

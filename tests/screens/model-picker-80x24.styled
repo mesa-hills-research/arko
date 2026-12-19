@@ -65,64 +65,68 @@ text 8 "  │ Anthropic · Claude Plan                                          
 style 8 0 2 fg=#dedede bg=#131313
 style 8 2 3 fg=#303030 bg=#101010
 style 8 3 4 fg=#dedede bg=#101010
-style 8 4 27 fg=#9d9d9d bg=#101010 bold
+style 8 4 27 fg=#9d9d9d bg=#101010
 style 8 27 77 fg=#dedede bg=#101010
 style 8 77 78 fg=#303030 bg=#101010
 style 8 78 80 fg=#dedede bg=#131313
-text 9 "  │                                                                          │"
+text 9 "  │ Anthropic · API                                                          │"
 style 9 0 2 fg=#dedede bg=#131313
 style 9 2 3 fg=#303030 bg=#101010
-style 9 3 77 fg=#dedede bg=#101010
+style 9 3 4 fg=#dedede bg=#101010
+style 9 4 19 fg=#9d9d9d bg=#101010
+style 9 19 77 fg=#dedede bg=#101010
 style 9 77 78 fg=#303030 bg=#101010
 style 9 78 80 fg=#dedede bg=#131313
-text 10 "▎ │ Anthropic · API                                                          │"
+text 10 "▎ │ OpenAI · ChatGPT Plan                                                    │"
 style 10 0 2 fg=#419cff bg=#202020
 style 10 2 3 fg=#303030 bg=#101010
 style 10 3 4 fg=#dedede bg=#101010
-style 10 4 19 fg=#9d9d9d bg=#101010 bold
-style 10 19 77 fg=#dedede bg=#101010
+style 10 4 25 fg=#9d9d9d bg=#101010
+style 10 25 77 fg=#dedede bg=#101010
 style 10 77 78 fg=#303030 bg=#101010
 style 10 78 80 fg=#dedede bg=#202020
-text 11 "  │                                                                          │"
+text 11 "  │ Google · API                                                             │"
 style 11 0 2 fg=#dedede bg=#131313
 style 11 2 3 fg=#303030 bg=#101010
-style 11 3 77 fg=#dedede bg=#101010
+style 11 3 4 fg=#dedede bg=#101010
+style 11 4 16 fg=#9d9d9d bg=#101010
+style 11 16 77 fg=#dedede bg=#101010
 style 11 77 78 fg=#303030 bg=#101010
 style 11 78 80 fg=#dedede bg=#131313
-text 12 "  │ OpenAI · ChatGPT Plan                                                    │"
+text 12 "  │ OpenRouter · API                                                         │"
 style 12 0 2 fg=#dedede bg=#131313
 style 12 2 3 fg=#303030 bg=#101010
 style 12 3 4 fg=#dedede bg=#101010
-style 12 4 25 fg=#9d9d9d bg=#101010 bold
-style 12 25 77 fg=#dedede bg=#101010
+style 12 4 20 fg=#9d9d9d bg=#101010
+style 12 20 77 fg=#dedede bg=#101010
 style 12 77 78 fg=#303030 bg=#101010
 style 12 78 80 fg=#dedede bg=#131313
-text 13 "  │                                                                          │"
+text 13 "  │ Google · AI Plan                                                         │"
 style 13 0 2 fg=#dedede bg=#131313
 style 13 2 3 fg=#303030 bg=#101010
-style 13 3 77 fg=#dedede bg=#101010
+style 13 3 4 fg=#dedede bg=#101010
+style 13 4 20 fg=#9d9d9d bg=#101010
+style 13 20 77 fg=#dedede bg=#101010
 style 13 77 78 fg=#303030 bg=#101010
 style 13 78 80 fg=#dedede bg=#131313
-text 14 "  │ Google · API                                                             │"
+text 14 "  │                                                                          │"
 style 14 0 2 fg=#dedede bg=#131313
 style 14 2 3 fg=#303030 bg=#101010
-style 14 3 4 fg=#dedede bg=#101010
-style 14 4 16 fg=#9d9d9d bg=#101010 bold
-style 14 16 77 fg=#dedede bg=#101010
+style 14 3 77 fg=#dedede bg=#101010
 style 14 77 78 fg=#303030 bg=#101010
 style 14 78 80 fg=#dedede bg=#131313
-text 15 "  │                                                                          │"
+text 15 "  │ Another model                                                            │"
 style 15 0 2 fg=#dedede bg=#131313
 style 15 2 3 fg=#303030 bg=#101010
-style 15 3 77 fg=#dedede bg=#101010
+style 15 3 4 fg=#dedede bg=#101010
+style 15 4 17 fg=#9d9d9d bg=#101010 bold
+style 15 17 77 fg=#dedede bg=#101010
 style 15 77 78 fg=#303030 bg=#101010
 style 15 78 80 fg=#dedede bg=#131313
-text 16 "  │ OpenRouter · API                                                         │"
+text 16 "  │ Type a model ID or alias…                                                │"
 style 16 0 2 fg=#dedede bg=#131313
 style 16 2 3 fg=#303030 bg=#101010
-style 16 3 4 fg=#dedede bg=#101010
-style 16 4 20 fg=#9d9d9d bg=#101010 bold
-style 16 20 77 fg=#dedede bg=#101010
+style 16 3 77 fg=#dedede bg=#101010
 style 16 77 78 fg=#303030 bg=#101010
 style 16 78 80 fg=#dedede bg=#131313
 text 17 "  │                                                                          │"

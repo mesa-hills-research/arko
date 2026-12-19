@@ -416,7 +416,13 @@ fn states() -> Vec<State> {
     }
     // A few states in xterm's 256 colours and in a light theme, which have
     // their own colours to check.
-    for name in ["tour-full", "tour-quiet", "agent-list", "settings"] {
+    for name in [
+        "tour-full",
+        "tour-quiet",
+        "agent-list",
+        "settings",
+        "model-picker",
+    ] {
         let (_, build) = table.iter().find(|(other, _)| *other == name).unwrap();
         for look in [Look::Indexed, Look::Light] {
             all.push(State {

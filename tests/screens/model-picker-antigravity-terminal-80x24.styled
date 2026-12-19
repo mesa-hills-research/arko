@@ -3,14 +3,16 @@ cursor 0 0 hidden
 text 0 "  ┌ Main agent's model ──────────────────────────────────────────────────────┐"
 style 0 3 23 bold
 text 1 "  │                                                                          │"
-text 2 "  │ OpenAI · API                                                             │"
-style 2 4 16 bold dim
-text 3 "  │                                                                          │"
-text 4 "  │ Google · API                                                             │"
-style 4 4 16 bold dim
-text 5 "  │                                                                          │"
+text 2 "  │ Anthropic · API                                                          │"
+style 2 4 19 dim
+text 3 "  │ OpenAI · ChatGPT Plan                                                    │"
+style 3 4 25 dim
+text 4 "  │ OpenAI · API                                                             │"
+style 4 4 16 dim
+text 5 "  │ Google · API                                                             │"
+style 5 4 16 dim
 text 6 "  │ OpenRouter · API                                                         │"
-style 6 4 20 bold dim
+style 6 4 20 dim
 text 7 "  │                                                                          │"
 text 8 "  │ Google · AI Plan  signed in (Google AI Pro)                              │"
 style 8 4 20 bold dim

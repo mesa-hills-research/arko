@@ -14,61 +14,61 @@ style 3 116 118 dim
 text 4 "  │ Workspace  /home/ada/proj                                                                                        │"
 style 4 2 15 dim
 style 4 116 118 dim
-text 5 "  │ Session ┌ Main agent's model ─────────────────────────────────────────────────────────────────────────┐          │"
-style 5 2 12 dim
-style 5 13 33 bold
+text 5 "  │ Session    20261110-101010-abcd                                                                                  │"
+style 5 2 15 dim
 style 5 116 118 dim
-text 6 "  │ Project │                                                                                             │          │"
-style 6 2 12 dim
+text 6 "  │ Project    AGENTS.md                                                                                             │"
+style 6 2 15 dim
 style 6 116 118 dim
-text 7 "  │ Tools   │ OpenAI · API                                                                                │          │"
-style 7 2 12 dim
-style 7 14 26 bold dim
+text 7 "  │ Tools      2 skills · 1 MCP server                                                                               │"
+style 7 2 15 dim
 style 7 116 118 dim
-text 8 "  └─────────│   gpt-6.2-sol    sol    API, $2/$10                                                         │──────────┘"
+text 8 "  └─────────┌ Main agent's model ─────────────────────────────────────────────────────────────────────────┐──────────┘"
 style 8 2 12 dim
-style 8 31 56 dim
+style 8 13 33 bold
 style 8 107 118 dim
-text 9 "            │   gpt-6.3-astra  astra  API, $8/$40                                                         │"
-style 9 31 56 dim
-text 10 "▎ Add a READ│   gpt-6.1-terra  terra  API, $1/$5                                                          │"
+text 9 "            │                                                                                             │"
+text 10 "▎ Add a READ│ OpenAI · API                                                                                │"
 style 10 0 2 fg=cyan
-style 10 31 56 dim
-text 11 "            │ ▸ gpt-6-luna     luna   API, $0.10/$0.50  now, high effort                                  │"
-style 11 14 16 fg=cyan
-style 11 16 31 fg=cyan bold
+style 10 14 26 bold dim
+text 11 "            │   gpt-6.2-sol    sol    API, $2/$10                                                         │"
 style 11 31 56 dim
-style 11 56 72 fg=cyan
-text 12 "  Done. The │                                                                                             │"
-text 13 "            │ Anthropic · Claude Plan                                                                     │"
-style 13 14 37 bold dim
-text 14 "            │                                                                                             │"
-text 15 "            │ Anthropic · API                                                                             │"
-style 15 14 29 bold dim
-text 16 "            │                                                                                             │"
-text 17 "            │ OpenAI · ChatGPT Plan                                                                       │"
-style 17 14 35 bold dim
-text 18 "            │                                                                                             │"
+text 12 "  Done. The │   gpt-6.3-astra  astra  API, $8/$40                                                         │"
+style 12 31 56 dim
+text 13 "            │   gpt-6.1-terra  terra  API, $1/$5                                                          │"
+style 13 31 56 dim
+text 14 "            │ ▸ gpt-6-luna     luna   API, $0.10/$0.50  now, high effort                                  │"
+style 14 14 16 fg=cyan
+style 14 16 31 fg=cyan bold
+style 14 31 56 dim
+style 14 56 72 fg=cyan
+text 15 "            │                                                                                             │"
+text 16 "            │ Anthropic · Claude Plan                                                                     │"
+style 16 14 37 dim
+text 17 "            │ Anthropic · API                                                                             │"
+style 17 14 29 dim
+text 18 "            │ OpenAI · ChatGPT Plan                                                                       │"
+style 18 14 35 dim
 text 19 "            │ Google · API                                                                                │"
-style 19 14 26 bold dim
-text 20 "            │                                                                                             │"
-text 21 "            │ OpenRouter · API                                                                            │"
-style 21 14 30 bold dim
+style 19 14 26 dim
+text 20 "            │ OpenRouter · API                                                                            │"
+style 20 14 30 dim
+text 21 "            │ Google · AI Plan                                                                            │"
+style 21 14 30 dim
 text 22 "            │                                                                                             │"
-text 23 "            │ Google · AI Plan                                                                            │"
-style 23 14 30 bold dim
-text 24 "            │                                                                                             │"
-text 25 "            │ Another model                                                                               │"
-style 25 14 27 bold dim
-text 26 "            │ Type a model ID or alias…                                                                   │"
-text 27 "            │                                                                                             │"
-text 28 "            └──────────────────────────────────────────────────── ↑ ↓  choose   Enter  next   Esc  close ─┘"
-style 28 65 70 reverse
-style 28 70 77 dim
-style 28 79 86 reverse
-style 28 86 91 dim
-style 28 93 98 reverse
-style 28 98 104 dim
+text 23 "            │ Another model                                                                               │"
+style 23 14 27 bold dim
+text 24 "            │ Type a model ID or alias…                                                                   │"
+text 25 "            │                                                                                             │"
+text 26 "            └──────────────────────────────────────────────────── ↑ ↓  choose   Enter  next   Esc  close ─┘"
+style 26 65 70 reverse
+style 26 70 77 dim
+style 26 79 86 reverse
+style 26 86 91 dim
+style 26 93 98 reverse
+style 26 98 104 dim
+text 27 ""
+text 28 ""
 text 29 ""
 text 30 ""
 text 31 ""
