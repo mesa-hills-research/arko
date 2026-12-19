@@ -13,7 +13,7 @@ style 1 4 15 fg=#9d9d9d bg=#131313
 style 1 15 56 fg=#dedede bg=#131313
 style 1 56 58 fg=#303030 bg=#131313
 style 1 58 60 fg=#dedede bg=#131313
-text 2 "  │ Workers    parallel workers                          │"
+text 2 "  │ Workers    parallel                                  │"
 style 2 0 2 fg=#dedede bg=#131313
 style 2 2 4 fg=#303030 bg=#131313
 style 2 4 15 fg=#9d9d9d bg=#131313
@@ -41,7 +41,7 @@ style 5 4 15 fg=#9d9d9d bg=#131313
 style 5 15 56 fg=#dedede bg=#131313
 style 5 56 58 fg=#303030 bg=#131313
 style 5 58 60 fg=#dedede bg=#131313
-text 6 "  │ Tools      2 skills · 1 MCP server                   │"
+text 6 "  │ Extensions 2 skills · 1 MCP server                   │"
 style 6 0 2 fg=#dedede bg=#131313
 style 6 2 4 fg=#303030 bg=#131313
 style 6 4 15 fg=#9d9d9d bg=#131313
@@ -77,35 +77,35 @@ style 14 37 39 bg=#101010
 style 14 39 46 fg=#dedede bg=#232323
 style 14 46 58 fg=#9d9d9d bg=#101010
 style 14 58 60 bg=#101010
-text 15 " › [x] skill    release-notes  every project     How this…"
+text 15 " › [x] skill    release-notes  every project  How this pro…"
 style 15 0 3 fg=#419cff bg=#101010
 style 15 3 7 fg=#dedede bg=#101010
 style 15 7 16 fg=#9d9d9d bg=#101010
 style 15 16 31 fg=#419cff bg=#101010 bold
-style 15 31 49 fg=#ffc600 bg=#101010
-style 15 49 58 fg=#9d9d9d bg=#101010
-style 15 58 60 bg=#101010
-text 16 "   [x] server   github         this project      npx -y @m…"
+style 15 31 46 fg=#ffc600 bg=#101010
+style 15 46 59 fg=#9d9d9d bg=#101010
+style 15 59 60 bg=#101010
+text 16 "   [x] server   github         this project   npx -y @mode…"
 style 16 0 3 bg=#101010
 style 16 3 7 fg=#dedede bg=#101010
 style 16 7 16 fg=#9d9d9d bg=#101010
-style 16 16 49 fg=#dedede bg=#101010
-style 16 49 59 fg=#9d9d9d bg=#101010
+style 16 16 46 fg=#dedede bg=#101010
+style 16 46 59 fg=#9d9d9d bg=#101010
 style 16 59 60 bg=#101010
-text 17 "   [x] profile  3d-judge       every project     sol xhigh"
+text 17 "   [x] profile  3d-judge       every project  sol xhigh"
 style 17 0 3 bg=#101010
 style 17 3 7 fg=#dedede bg=#101010
 style 17 7 16 fg=#9d9d9d bg=#101010
 style 17 16 31 fg=#dedede bg=#101010
-style 17 31 49 fg=#ffc600 bg=#101010
-style 17 49 58 fg=#9d9d9d bg=#101010
-style 17 58 60 bg=#101010
-text 18 "   [x] worker   Opus 5.5       billed per token  $5/$25 pe…"
+style 17 31 46 fg=#ffc600 bg=#101010
+style 17 46 55 fg=#9d9d9d bg=#101010
+style 17 55 60 bg=#101010
+text 18 "   [x] worker   Opus 5.5       API            $5/$25 per M…"
 style 18 0 3 bg=#101010
 style 18 3 7 fg=#dedede bg=#101010
 style 18 7 16 fg=#9d9d9d bg=#101010
-style 18 16 49 fg=#dedede bg=#101010
-style 18 49 59 fg=#9d9d9d bg=#101010
+style 18 16 46 fg=#dedede bg=#101010
+style 18 46 59 fg=#9d9d9d bg=#101010
 style 18 59 60 bg=#101010
 text 19 "────────────────────────────────────────────────────────────"
 style 19 0 60 fg=#303030 bg=#131313

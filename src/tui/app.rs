@@ -5506,8 +5506,8 @@ pub(super) mod tests {
             workers_effort: "high".into(),
             workers_follow: true,
             started,
-            banner_model: "gpt-6-luna (high effort) via OpenAI API key".into(),
-            banner_workers: "parallel workers".into(),
+            banner_model: "gpt-6-luna (high effort) · OpenAI API".into(),
+            banner_workers: "parallel".into(),
             reachable: vec!["openai".into()],
             openai_auth: Some("OpenAI API key".into()),
             has_workers: true,
@@ -5868,7 +5868,7 @@ pub(super) mod tests {
         let mut app = app();
         app.transcript.banner = Some(crate::tui::Banner {
             model: "gpt-6-luna (high effort)".into(),
-            workers: "parallel workers".into(),
+            workers: "parallel".into(),
             workspace: "/work".into(),
             session: "s".into(),
             project: None,

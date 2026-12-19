@@ -684,7 +684,7 @@ fn QuestionView(question: QuestionData, open: Memo<Vec<QuestionData>>) -> impl I
         let id = id.clone();
         let default = question.default.clone();
         let spoken = match &default {
-            Some(default) => format!("You decide, Arko goes with {default}"),
+            Some(default) => format!("You decide ({default})"),
             None => "You decide".to_string(),
         };
         let pressed = {
@@ -700,7 +700,7 @@ fn QuestionView(question: QuestionData, open: Memo<Vec<QuestionData>>) -> impl I
                     }
                 })>
                 "You decide"
-                {default.map(|default| view! { <span class="chip-default">{format!("· {default}")}</span> })}
+                {default.map(|default| view! { <span class="chip-default">{format!("({default})")}</span> })}
             </button>
         }
     };

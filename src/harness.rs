@@ -1411,7 +1411,7 @@ impl Harness {
     pub(crate) fn loose_banner(&self) {
         let out = &self.output;
         out.line(&format!(
-            "{} {} · {}",
+            "{} {} · workers {}",
             out.bold("Arko"),
             self.settings.describe(&self.settings.main),
             self.workers_summary()
@@ -1600,15 +1600,13 @@ impl Harness {
             .publish_session(self.session_facts(), self.settings.clone(), auto_loaded);
     }
 
-    /// The workers, as the banner and `/session` say it.
+    /// The workers, as the banner's Workers row says it ("parallel", "up to
+    /// 2", "none").
     pub(crate) fn workers_summary(&self) -> String {
         let mut text = match self.settings.max_workers {
-            0 => return "no workers".to_string(),
-            NO_LIMIT => "parallel workers".to_string(),
-            n if self.crew.is_some() => {
-                format!("up to {}", plural(n, "parallel worker", "parallel workers"))
-            }
-            n => format!("up to {}", plural(n, "worker", "workers")),
+            0 => return "none".to_string(),
+            NO_LIMIT => "parallel".to_string(),
+            n => format!("up to {n}"),
         };
         if self.settings.worker != self.settings.main {
             text.push_str(&format!(
@@ -6886,11 +6884,7 @@ pub(crate) mod tests {
     async fn the_banner_counts_workers_one_or_many() {
         let temp = tempfile::tempdir().unwrap();
         let (mut harness, _inputs, _sender) = harness(temp.path(), LLMClient::new(), false);
-        for (most, said) in [
-            (0, "no workers"),
-            (1, "up to 1 parallel worker"),
-            (2, "up to 2 parallel workers"),
-        ] {
+        for (most, said) in [(0, "none"), (1, "up to 1"), (2, "up to 2")] {
             harness.settings.max_workers = most;
             assert_eq!(harness.workers_summary(), said);
         }

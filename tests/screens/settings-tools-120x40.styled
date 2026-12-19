@@ -83,7 +83,7 @@ style 6 95 96 fg=#303030 bg=#101010
 style 6 96 116 fg=#dedede bg=#131313
 style 6 116 118 fg=#303030 bg=#131313
 style 6 118 120 fg=#dedede bg=#131313
-text 7 "  │ Tools      2 skills │   Previews           on   off                                        │                     │"
+text 7 "  │ Extensions 2 skills │   Previews           on   off                                        │                     │"
 style 7 0 2 fg=#dedede bg=#131313
 style 7 2 4 fg=#303030 bg=#131313
 style 7 4 15 fg=#9d9d9d bg=#131313
@@ -173,7 +173,7 @@ style 16 26 33 fg=#9d9d9d bg=#101010 bold
 style 16 33 95 fg=#dedede bg=#101010
 style 16 95 96 fg=#303030 bg=#101010
 style 16 96 120 fg=#dedede bg=#131313
-text 17 "                        │   Outside            on   off                                        │"
+text 17 "                        │   Outside access     on   off                                        │"
 style 17 0 24 fg=#dedede bg=#131313
 style 17 24 25 fg=#303030 bg=#101010
 style 17 25 46 fg=#dedede bg=#101010

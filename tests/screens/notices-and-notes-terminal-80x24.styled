@@ -1,6 +1,6 @@
 size 80 24
 cursor 3 22 visible default
-text 0 "  │ Tools      2 skills · 1 MCP server                                       │"
+text 0 "  │ Extensions 2 skills · 1 MCP server                                       │"
 style 0 2 15 dim
 style 0 76 78 dim
 text 1 "  └──────────────────────────────────────────────────────────────────────────┘"

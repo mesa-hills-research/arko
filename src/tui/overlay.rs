@@ -780,9 +780,12 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
             ),
             SettingsRow::Outside => (
                 "Session",
-                "Outside",
+                "Outside access",
                 choices(theme, &["on", "off"], usize::from(!app.outside())),
-                "Whether the agents may change files outside the working directory.".to_string(),
+                match app.outside() {
+                    true => String::new(),
+                    false => "The agents stay in the working directory.".to_string(),
+                },
             ),
             SettingsRow::Handover => (
                 "Handover",

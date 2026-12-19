@@ -8,7 +8,7 @@ style 1 9 78 dim
 text 2 "  │ Model      agy:gemini-4-neon (high effort)                               │"
 style 2 2 15 dim
 style 2 76 78 dim
-text 3 "  │ Workers    parallel workers                                              │"
+text 3 "  │ Workers    parallel                                                      │"
 style 3 2 15 dim
 style 3 76 78 dim
 text 4 "  ┌ Main agent's effort on agy:neon ─────────────────────────────────────────┐"

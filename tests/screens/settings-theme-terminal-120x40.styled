@@ -30,7 +30,7 @@ style 6 26 28 fg=cyan
 style 6 28 46 fg=cyan bold
 style 6 56 57 dim
 style 6 116 118 dim
-text 7 "  │ Tools      2 skills │                     This terminal shows 16 colours, so its own are   │                     │"
+text 7 "  │ Extensions 2 skills │                     This terminal shows 16 colours, so its own are   │                     │"
 style 7 2 15 dim
 style 7 46 92 dim
 style 7 116 118 dim
@@ -60,7 +60,7 @@ style 16 51 56 reverse
 text 17 "                        │                                                                      │"
 text 18 "                        │ Session                                                              │"
 style 18 26 33 bold dim
-text 19 "                        │   Outside            on   off                                        │"
+text 19 "                        │   Outside access     on   off                                        │"
 style 19 46 50 dim
 style 19 51 56 reverse
 text 20 "                        │   Background        ←  off  →                                        │"

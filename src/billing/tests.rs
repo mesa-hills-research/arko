@@ -203,12 +203,12 @@ fn the_request_says_what_the_worker_costs() {
     );
     assert_eq!(
         (card.kind_word(), card.name(), card.scope()),
-        ("Worker", "Opus 5.5", "billed per token")
+        ("Worker", "Opus 5.5", "API")
     );
     assert_eq!(
         card.summary(),
         format!(
-            "${}/${} per million tokens, $3.20 spent today",
+            "${}/${} per M, $3.20 today",
             per_million(input),
             per_million(output)
         )

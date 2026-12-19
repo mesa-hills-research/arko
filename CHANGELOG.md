@@ -13,6 +13,12 @@
   row's label and value say it. A setting that can't change once the conversation has started
   says "Fixed for the session.", and the workers' settings say they apply to the next worker
   started.
+- One name for one thing. The outside switch is "Outside access" on both screens, the web page's
+  background row is "Background", and the Claude Code row is "Claude Code". The banner's row of
+  skills and MCP servers is "Extensions", its workers read "parallel", "up to 2", or "none", and
+  its model names the way to OpenAI as the picker does ("· ChatGPT Plan"). The agent list says
+  "6 calls", a question's chip says "You decide (Spaces)" on the web page too, and a worker
+  waiting for approval shows "API  $5/$25 per M, $3.20 today".
 
 ### For apps
 

@@ -8,7 +8,7 @@ style 1 9 118 dim
 text 2 "  │ Model      gpt-6-luna (high effort)                                                                              │"
 style 2 2 15 dim
 style 2 116 118 dim
-text 3 "  │ Workers    parallel workers                                                                                      │"
+text 3 "  │ Workers    parallel                                                                                              │"
 style 3 2 15 dim
 style 3 116 118 dim
 text 4 "  │ Workspace  /home/ada/proj                                                                                        │"
@@ -20,7 +20,7 @@ style 5 116 118 dim
 text 6 "  │ Project    AGENTS.md                                                                                             │"
 style 6 2 15 dim
 style 6 116 118 dim
-text 7 "  │ Tools      2 skills · 1 MCP server                                                                               │"
+text 7 "  │ Extensions 2 skills · 1 MCP server                                                                               │"
 style 7 2 15 dim
 style 7 116 118 dim
 text 8 "  └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
@@ -55,12 +55,12 @@ style 24 94 97 reverse
 style 24 97 103 dim
 style 24 105 110 reverse
 style 24 110 118 dim
-text 25 " › [x] skill    release-notes  every project     How this project writes release notes."
+text 25 " › [x] skill    release-notes  every project  How this project writes release notes."
 style 25 0 3 fg=cyan
 style 25 7 16 dim
 style 25 16 31 fg=cyan bold
-style 25 31 49 fg=yellow
-style 25 49 87 dim
+style 25 31 46 fg=yellow
+style 25 46 84 dim
 text 26 "      Save the skill release-notes for every project?"
 style 26 6 53 bold
 text 27 "      How this project writes release notes."
@@ -69,16 +69,16 @@ text 29 "      Workers get it too."
 text 30 "      Why"
 style 30 6 9 dim
 text 31 "      The checklist changed."
-text 32 "   [x] server   github         this project      npx -y @modelcontextprotocol/server-github"
+text 32 "   [x] server   github         this project   npx -y @modelcontextprotocol/server-github"
 style 32 7 16 dim
-style 32 49 91 dim
-text 33 "   [x] profile  3d-judge       every project     sol xhigh"
+style 32 46 88 dim
+text 33 "   [x] profile  3d-judge       every project  sol xhigh"
 style 33 7 16 dim
-style 33 31 49 fg=yellow
-style 33 49 58 dim
-text 34 "   [x] worker   Opus 5.5       billed per token  $5/$25 per million tokens, $3.20 spent today"
+style 33 31 46 fg=yellow
+style 33 46 55 dim
+text 34 "   [x] worker   Opus 5.5       API            $5/$25 per M, $3.20 today"
 style 34 7 16 dim
-style 34 49 93 dim
+style 34 46 71 dim
 text 35 "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
 style 35 0 120 dim
 text 36 " ● needs approval"

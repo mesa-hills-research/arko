@@ -23,12 +23,12 @@ text 5 "  │ Session    20261110-│ Session                                   
 style 5 2 15 dim
 style 5 26 33 bold dim
 style 5 116 118 dim
-text 6 "  │ Project    AGENTS.md│   Outside            on   off                                        │                     │"
+text 6 "  │ Project    AGENTS.md│   Outside access     on   off                                        │                     │"
 style 6 2 15 dim
 style 6 46 50 dim
 style 6 51 56 reverse
 style 6 116 118 dim
-text 7 "  │ Tools      2 skills │   Background        ←  off  →                                        │                     │"
+text 7 "  │ Extensions 2 skills │   Background        ←  off  →                                        │                     │"
 style 7 2 15 dim
 style 7 46 48 dim
 style 7 48 53 reverse

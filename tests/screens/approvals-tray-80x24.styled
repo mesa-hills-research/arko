@@ -15,7 +15,7 @@ style 2 4 15 fg=#9d9d9d bg=#131313
 style 2 15 76 fg=#dedede bg=#131313
 style 2 76 78 fg=#303030 bg=#131313
 style 2 78 80 fg=#dedede bg=#131313
-text 3 "  │ Workers    parallel workers                                              │"
+text 3 "  │ Workers    parallel                                                      │"
 style 3 0 2 fg=#dedede bg=#131313
 style 3 2 4 fg=#303030 bg=#131313
 style 3 4 15 fg=#9d9d9d bg=#131313
@@ -43,7 +43,7 @@ style 6 4 15 fg=#9d9d9d bg=#131313
 style 6 15 76 fg=#dedede bg=#131313
 style 6 76 78 fg=#303030 bg=#131313
 style 6 78 80 fg=#dedede bg=#131313
-text 7 "  │ Tools      2 skills · 1 MCP server                                       │"
+text 7 "  │ Extensions 2 skills · 1 MCP server                                       │"
 style 7 0 2 fg=#dedede bg=#131313
 style 7 2 4 fg=#303030 bg=#131313
 style 7 4 15 fg=#9d9d9d bg=#131313
@@ -71,36 +71,36 @@ style 14 12 64 bg=#101010
 style 14 64 71 fg=#dedede bg=#232323
 style 14 71 78 fg=#9d9d9d bg=#101010
 style 14 78 80 bg=#101010
-text 15 "   [x] skill    release-notes  every project     How this project writes relea…"
+text 15 "   [x] skill    release-notes  every project  How this project writes release…"
 style 15 0 3 bg=#101010
 style 15 3 7 fg=#dedede bg=#101010
 style 15 7 16 fg=#9d9d9d bg=#101010
 style 15 16 31 fg=#dedede bg=#101010
-style 15 31 49 fg=#ffc600 bg=#101010
-style 15 49 79 fg=#9d9d9d bg=#101010
-style 15 79 80 bg=#101010
-text 16 "   [x] server   github         this project      npx -y @modelcontextprotocol/…"
+style 15 31 46 fg=#ffc600 bg=#101010
+style 15 46 78 fg=#9d9d9d bg=#101010
+style 15 78 80 bg=#101010
+text 16 "   [x] server   github         this project   npx -y @modelcontextprotocol/ser…"
 style 16 0 3 bg=#101010
 style 16 3 7 fg=#dedede bg=#101010
 style 16 7 16 fg=#9d9d9d bg=#101010
-style 16 16 49 fg=#dedede bg=#101010
-style 16 49 79 fg=#9d9d9d bg=#101010
+style 16 16 46 fg=#dedede bg=#101010
+style 16 46 79 fg=#9d9d9d bg=#101010
 style 16 79 80 bg=#101010
-text 17 "   [x] profile  3d-judge       every project     sol xhigh"
+text 17 "   [x] profile  3d-judge       every project  sol xhigh"
 style 17 0 3 bg=#101010
 style 17 3 7 fg=#dedede bg=#101010
 style 17 7 16 fg=#9d9d9d bg=#101010
 style 17 16 31 fg=#dedede bg=#101010
-style 17 31 49 fg=#ffc600 bg=#101010
-style 17 49 58 fg=#9d9d9d bg=#101010
-style 17 58 80 bg=#101010
-text 18 "   [x] worker   Opus 5.5       billed per token  $5/$25 per million tokens, $3…"
+style 17 31 46 fg=#ffc600 bg=#101010
+style 17 46 55 fg=#9d9d9d bg=#101010
+style 17 55 80 bg=#101010
+text 18 "   [x] worker   Opus 5.5       API            $5/$25 per M, $3.20 today"
 style 18 0 3 bg=#101010
 style 18 3 7 fg=#dedede bg=#101010
 style 18 7 16 fg=#9d9d9d bg=#101010
-style 18 16 49 fg=#dedede bg=#101010
-style 18 49 79 fg=#9d9d9d bg=#101010
-style 18 79 80 bg=#101010
+style 18 16 46 fg=#dedede bg=#101010
+style 18 46 71 fg=#9d9d9d bg=#101010
+style 18 71 80 bg=#101010
 text 19 "────────────────────────────────────────────────────────────────────────────────"
 style 19 0 80 fg=#303030 bg=#131313
 text 20 " ● needs approval"

@@ -14,7 +14,7 @@ style 1 4 15 fg=idx:247 bg=idx:233
 style 1 15 76 fg=idx:253 bg=idx:233
 style 1 76 78 fg=idx:236 bg=idx:233
 style 1 78 80 fg=idx:253 bg=idx:233
-text 2 "  │ Tools      2 skills · 1 MCP server                                       │"
+text 2 "  │ Extensions 2 skills · 1 MCP server                                       │"
 style 2 0 2 fg=idx:253 bg=idx:233
 style 2 2 4 fg=idx:236 bg=idx:233
 style 2 4 15 fg=idx:247 bg=idx:233

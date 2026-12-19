@@ -85,7 +85,7 @@ style 8 13 75 fg=#dedede bg=#101010
 style 8 75 76 fg=#303030 bg=#101010
 style 8 76 78 fg=#303030 bg=#131313
 style 8 78 80 fg=#dedede bg=#131313
-text 9 "    │   Outside            on   off                                        │"
+text 9 "    │   Outside access     on   off                                        │"
 style 9 0 4 fg=#dedede bg=#131313
 style 9 4 5 fg=#303030 bg=#101010
 style 9 5 26 fg=#dedede bg=#101010

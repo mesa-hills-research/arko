@@ -8,7 +8,7 @@ style 1 9 78 dim
 text 2 "  │ Model      gpt-6-luna (high effort)                                      │"
 style 2 2 15 dim
 style 2 76 78 dim
-text 3 "  │ Workers    parallel workers                                              │"
+text 3 "  │ Workers    parallel                                                      │"
 style 3 2 15 dim
 style 3 76 78 dim
 text 4 "  │ Workspace  /home/ada/proj                                                │"
@@ -21,7 +21,7 @@ style 5 76 78 dim
 text 6 "  │ Projec│                                                          │       │"
 style 6 2 10 dim
 style 6 76 78 dim
-text 7 "  │ Tools │ Dictation runs on this computer with Granite Speech 5.0  │       │"
+text 7 "  │ Extens│ Dictation runs on this computer with Granite Speech 5.0  │       │"
 style 7 2 10 dim
 style 7 76 78 dim
 text 8 "  └───────│ by IBM (948 MB download, 477 MB on disk, Apache 2.0).    │───────┘"

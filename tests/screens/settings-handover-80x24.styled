@@ -45,7 +45,7 @@ style 4 13 75 fg=#dedede bg=#101010
 style 4 75 76 fg=#303030 bg=#101010
 style 4 76 78 fg=#303030 bg=#131313
 style 4 78 80 fg=#dedede bg=#131313
-text 5 "  │ │   Outside            on   off                                        │ │"
+text 5 "  │ │   Outside access     on   off                                        │ │"
 style 5 0 2 fg=#dedede bg=#131313
 style 5 2 4 fg=#303030 bg=#131313
 style 5 4 5 fg=#303030 bg=#101010

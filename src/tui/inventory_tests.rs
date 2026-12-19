@@ -1085,7 +1085,7 @@ fn code_runs(app: &mut App, view: View, open: bool) {
 fn banner() -> super::Banner {
     super::Banner {
         model: "gpt-6-luna (high effort)".into(),
-        workers: "parallel workers".into(),
+        workers: "parallel".into(),
         workspace: "/home/ada/proj".into(),
         session: "20261110-101010-abcd".into(),
         project: Some("AGENTS.md".into()),
@@ -1534,8 +1534,14 @@ fn model_picker_with(app: &mut App, workers: bool, default: &str, reachable: Vec
             workers: "gpt-6-luna".into(),
             workers_effort: "high".into(),
             workers_follow: true,
-            banner_model: format!("gpt-6-luna (high effort) via {default}"),
-            banner_workers: "parallel workers".into(),
+            banner_model: format!(
+                "gpt-6-luna (high effort) · {}",
+                match default {
+                    "OpenAI API key" => "OpenAI API",
+                    _ => "ChatGPT Plan",
+                }
+            ),
+            banner_workers: "parallel".into(),
             reachable,
             antigravity: true,
             openai_auth: Some(default.into()),

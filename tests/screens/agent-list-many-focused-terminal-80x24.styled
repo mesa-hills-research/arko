@@ -3,7 +3,7 @@ cursor 0 0 hidden
 text 0 "  │ Project    AGENTS.md                                                     │"
 style 0 2 15 dim
 style 0 76 78 dim
-text 1 "  │ Tools      2 skills · 1 MCP server                                       │"
+text 1 "  │ Extensions 2 skills · 1 MCP server                                       │"
 style 1 2 15 dim
 style 1 76 78 dim
 text 2 "  └──────────────────────────────────────────────────────────────────────────┘"
@@ -58,17 +58,17 @@ style 18 3 7 bold
 style 18 70 80 dim
 text 19 "   … 4 more"
 style 19 0 11 dim
-text 20 " ○ r5    Check crate number 5                     running  · 35s · 4 tool calls"
+text 20 " ○ r5    Check crate number 5                          running  · 35s · 4 calls"
 style 20 1 3 dim
 style 20 7 29 dim
-style 20 50 58 fg=cyan
-style 20 58 80 dim
-text 21 " ● r6    Check crate number 6                     finished · 36s · 4 tool calls"
+style 20 55 63 fg=cyan
+style 20 63 80 dim
+text 21 " ● r6    Check crate number 6                          finished · 36s · 4 calls"
 style 21 1 3 fg=green
 style 21 7 29 dim
-style 21 50 58 fg=green
-style 21 58 80 dim
-text 22 " ○ r7    Check crate number 7                     running  · 37s · 4 tool calls"
+style 21 55 63 fg=green
+style 21 63 80 dim
+text 22 " ○ r7    Check crate number 7                          running  · 37s · 4 calls"
 style 22 0 80 reverse
 text 23 "   … 3 more"
 style 23 0 11 dim

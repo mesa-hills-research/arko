@@ -3,7 +3,7 @@ cursor 3 22 visible default
 text 0 "  │ Project    AGENTS.md                                                     │"
 style 0 2 15 dim
 style 0 76 78 dim
-text 1 "  │ Tools      2 skills · 1 MCP server                                       │"
+text 1 "  │ Extensions 2 skills · 1 MCP server                                       │"
 style 1 2 15 dim
 style 1 76 78 dim
 text 2 "  └──────────────────────────────────────────────────────────────────────────┘"

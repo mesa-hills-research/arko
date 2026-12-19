@@ -6568,7 +6568,7 @@ fn banner_lines(banner: &Banner, theme: &Theme, width: usize) -> Vec<Wrapped> {
             .into_iter()
             .enumerate()
         {
-            let label = if n == 0 { "Tools" } else { "" };
+            let label = if n == 0 { "Extensions" } else { "" };
             lines.push(boxed(
                 Span::styled(format!("{label:<BANNER_LABELS$}"), theme.dim()),
                 line.spans,
@@ -10314,7 +10314,7 @@ mod tests {
         let mut t = Transcript::new();
         t.banner = Some(Banner {
             model: "Claude Opus 5.5 (xhigh)".into(),
-            workers: "parallel workers".into(),
+            workers: "parallel".into(),
             workspace: format!("/home/someone/{}/project", "deep/".repeat(20)),
             session: "20261014-101010-abcd".into(),
             project: Some("AGENTS.md".into()),
@@ -10346,9 +10346,7 @@ mod tests {
         // (The path whole, as it is, not as the screen shortens it.)
         let path = format!("/home/someone/{}/project", "deep/".repeat(20));
         assert!(
-            copied.starts_with(&format!(
-                "Claude Opus 5.5 (xhigh)\nparallel workers\n{path}\n"
-            )),
+            copied.starts_with(&format!("Claude Opus 5.5 (xhigh)\nparallel\n{path}\n")),
             "{copied}"
         );
         assert!(

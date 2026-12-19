@@ -28,7 +28,7 @@ text 6 "  │ Project    AGENTS.md│   Theme              terminal ›         
 style 6 2 15 dim
 style 6 56 57 dim
 style 6 116 118 dim
-text 7 "  │ Tools      2 skills │   Previews           on   off                                        │                     │"
+text 7 "  │ Extensions 2 skills │   Previews           on   off                                        │                     │"
 style 7 2 15 dim
 style 7 46 50 reverse
 style 7 51 56 dim
@@ -54,7 +54,7 @@ style 14 51 56 reverse
 text 15 "                        │                                                                      │"
 text 16 "                        │ Session                                                              │"
 style 16 26 33 bold dim
-text 17 "                        │   Outside            on   off                                        │"
+text 17 "                        │   Outside access     on   off                                        │"
 style 17 46 50 dim
 style 17 51 56 reverse
 text 18 "                        │   Background        ←  off  →                                        │"

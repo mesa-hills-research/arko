@@ -734,9 +734,7 @@ fn a_rows_option_goes_with_its_approval() {
     let mut app = with(vec![request("a1", server()), request("a2", billing())]);
     let rows = screen(&mut app, 120, 30);
     assert!(
-        rows.contains(
-            "   [x] worker   Opus 5.5  billed per token  $5/$25 per million tokens, $3.20 spent today"
-        ),
+        rows.contains("   [x] worker   Opus 5.5  API           $5/$25 per M, $3.20 today"),
         "{rows}"
     );
     alt_a(&mut app);

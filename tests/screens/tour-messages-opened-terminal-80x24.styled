@@ -9,7 +9,7 @@ style 1 76 78 dim
 text 2 "  │ Project    AGENTS.md                                                     │"
 style 2 2 15 dim
 style 2 76 78 dim
-text 3 "  │ Tools      2 skills · 1 MCP server                                       │"
+text 3 "  │ Extensions 2 skills · 1 MCP server                                       │"
 style 3 2 15 dim
 style 3 76 78 dim
 text 4 "  └──────────────────────────────────────────────────────────────────────────┘"

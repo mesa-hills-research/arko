@@ -1,6 +1,6 @@
 size 80 24
 cursor 4 22 visible default
-text 0 "  │ Workers    parallel workers                                              │"
+text 0 "  │ Workers    parallel                                                      │"
 style 0 2 15 dim
 style 0 76 78 dim
 text 1 "  │ Workspace  /home/ada/proj                                                │"
@@ -12,7 +12,7 @@ style 2 76 78 dim
 text 3 "  │ Project    AGENTS.md                                                     │"
 style 3 2 15 dim
 style 3 76 78 dim
-text 4 "  │ Tools      2 skills · 1 MCP server                                       │"
+text 4 "  │ Extensions 2 skills · 1 MCP server                                       │"
 style 4 2 15 dim
 style 4 76 78 dim
 text 5 "  └──────────────────────────────────────────────────────────────────────────┘"

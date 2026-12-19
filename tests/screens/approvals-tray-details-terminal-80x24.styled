@@ -3,7 +3,7 @@ cursor 0 0 hidden
 text 0 "  │ Project    AGENTS.md                                                     │"
 style 0 2 15 dim
 style 0 76 78 dim
-text 1 "  │ Tools      2 skills · 1 MCP server                                       │"
+text 1 "  │ Extensions 2 skills · 1 MCP server                                       │"
 style 1 2 15 dim
 style 1 76 78 dim
 text 2 "  └──────────────────────────────────────────────────────────────────────────┘"
@@ -24,12 +24,12 @@ style 8 43 50 reverse
 style 8 50 62 dim
 style 8 64 67 reverse
 style 8 67 78 dim
-text 9 " › [x] skill    release-notes  every project     How this project writes relea…"
+text 9 " › [x] skill    release-notes  every project  How this project writes release…"
 style 9 0 3 fg=cyan
 style 9 7 16 dim
 style 9 16 31 fg=cyan bold
-style 9 31 49 fg=yellow
-style 9 49 79 dim
+style 9 31 46 fg=yellow
+style 9 46 78 dim
 text 10 "      Save the skill release-notes for every project?"
 style 10 6 53 bold
 text 11 "      How this project writes release notes."
@@ -38,16 +38,16 @@ text 13 "      Workers get it too."
 text 14 "      Why"
 style 14 6 9 dim
 text 15 "      The checklist changed."
-text 16 "   [x] server   github         this project      npx -y @modelcontextprotocol/…"
+text 16 "   [x] server   github         this project   npx -y @modelcontextprotocol/ser…"
 style 16 7 16 dim
-style 16 49 79 dim
-text 17 "   [x] profile  3d-judge       every project     sol xhigh"
+style 16 46 79 dim
+text 17 "   [x] profile  3d-judge       every project  sol xhigh"
 style 17 7 16 dim
-style 17 31 49 fg=yellow
-style 17 49 58 dim
-text 18 "   [x] worker   Opus 5.5       billed per token  $5/$25 per million tokens, $3…"
+style 17 31 46 fg=yellow
+style 17 46 55 dim
+text 18 "   [x] worker   Opus 5.5       API            $5/$25 per M, $3.20 today"
 style 18 7 16 dim
-style 18 49 79 dim
+style 18 46 71 dim
 text 19 "────────────────────────────────────────────────────────────────────────────────"
 style 19 0 80 dim
 text 20 " ● needs approval"

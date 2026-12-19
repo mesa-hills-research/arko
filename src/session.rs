@@ -309,7 +309,7 @@ impl Settings {
                 resolved.provider == arko_ai::Provider::OpenAI && resolved.openai_route.is_none()
             })
         {
-            text.push_str(&format!(" via {}", auth.describe()));
+            text.push_str(&format!(" · {}", crate::providers::openai_way_name(auth)));
         }
         text
     }
@@ -1305,7 +1305,7 @@ mod tests {
         assert_eq!(loaded.openai_auth, Some(OpenAiAuth::ApiKey));
         assert_eq!(
             loaded.describe(&loaded.main),
-            "gpt-6.1-sol (xhigh effort) via OpenAI API key"
+            "gpt-6.1-sol (xhigh effort) · OpenAI API"
         );
         assert_eq!(
             loaded.describe(&loaded.worker),
@@ -1318,7 +1318,7 @@ mod tests {
         assert_eq!(loaded.openai_auth, Some(OpenAiAuth::ChatGpt));
         assert_eq!(
             loaded.describe(&loaded.main),
-            "gpt-6.1-sol (xhigh effort) via ChatGPT login"
+            "gpt-6.1-sol (xhigh effort) · ChatGPT Plan"
         );
     }
 

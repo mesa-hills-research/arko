@@ -571,12 +571,12 @@ fn SettingsBody() -> impl IntoView {
 
         <section class="group">
             <h3>"Access"</h3>
-            <Switch name="Outside the workspace" key="outside"
+            <Switch name="Outside access" key="outside"
                 about=Signal::derive(move || if s().outside {
                     String::new()
                 } else {
                     let workspace = info().workspace;
-                    format!("The agents stay in {}.", if workspace.is_empty() { "the workspace".into() } else { workspace })
+                    format!("The agents stay in {}.", if workspace.is_empty() { "the working directory".into() } else { workspace })
                 })
                 on=Signal::derive(move || s().outside)
                 toggle=move |on| {
@@ -783,7 +783,7 @@ fn SettingsBody() -> impl IntoView {
                 </div>
             </Show>
             <Show when=cc>
-                <Switch name="Claude Code compacts" key="compact"
+                <Switch name="Claude Code" key="compact"
                     about=Signal::derive(move || format!("{}{}",
                         if compacts() { "Compact at the handover size." } else { "Hand over at the handover size." },
                         if started() { format!(" {FIXED}") } else { String::new() }))
@@ -832,7 +832,7 @@ fn SettingsBody() -> impl IntoView {
             <h3>"Background jobs"</h3>
             <div class="setting">
                 <div class="setting-text">
-                    <span class="setting-name">"Move to the background after"</span>
+                    <span class="setting-name">"Background"</span>
                     <span class="setting-about">"Long calls become background jobs."</span>
                 </div>
                 <span class="setting-value">{move || { let after = s().background_after; if after > 0 { words::seconds_words(after) } else { "Off".into() } }}</span>

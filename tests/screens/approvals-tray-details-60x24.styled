@@ -1,6 +1,6 @@
 size 60 24
 cursor 0 0 hidden
-text 0 "  │ Tools      2 skills · 1 MCP server                   │"
+text 0 "  │ Extensions 2 skills · 1 MCP server                   │"
 style 0 0 2 fg=#dedede bg=#131313
 style 0 2 4 fg=#303030 bg=#131313
 style 0 4 15 fg=#9d9d9d bg=#131313
@@ -36,14 +36,14 @@ style 8 37 39 bg=#101010
 style 8 39 46 fg=#dedede bg=#232323
 style 8 46 58 fg=#9d9d9d bg=#101010
 style 8 58 60 bg=#101010
-text 9 " › [x] skill    release-notes  every project     How this…"
+text 9 " › [x] skill    release-notes  every project  How this pro…"
 style 9 0 3 fg=#419cff bg=#101010
 style 9 3 7 fg=#dedede bg=#101010
 style 9 7 16 fg=#9d9d9d bg=#101010
 style 9 16 31 fg=#419cff bg=#101010 bold
-style 9 31 49 fg=#ffc600 bg=#101010
-style 9 49 58 fg=#9d9d9d bg=#101010
-style 9 58 60 bg=#101010
+style 9 31 46 fg=#ffc600 bg=#101010
+style 9 46 59 fg=#9d9d9d bg=#101010
+style 9 59 60 bg=#101010
 text 10 "      Save the skill release-notes for every project?"
 style 10 0 6 bg=#101010
 style 10 6 53 fg=#dedede bg=#101010 bold
@@ -68,27 +68,27 @@ text 15 "      The checklist changed."
 style 15 0 6 bg=#101010
 style 15 6 28 fg=#dedede bg=#101010
 style 15 28 60 bg=#101010
-text 16 "   [x] server   github         this project      npx -y @m…"
+text 16 "   [x] server   github         this project   npx -y @mode…"
 style 16 0 3 bg=#101010
 style 16 3 7 fg=#dedede bg=#101010
 style 16 7 16 fg=#9d9d9d bg=#101010
-style 16 16 49 fg=#dedede bg=#101010
-style 16 49 59 fg=#9d9d9d bg=#101010
+style 16 16 46 fg=#dedede bg=#101010
+style 16 46 59 fg=#9d9d9d bg=#101010
 style 16 59 60 bg=#101010
-text 17 "   [x] profile  3d-judge       every project     sol xhigh"
+text 17 "   [x] profile  3d-judge       every project  sol xhigh"
 style 17 0 3 bg=#101010
 style 17 3 7 fg=#dedede bg=#101010
 style 17 7 16 fg=#9d9d9d bg=#101010
 style 17 16 31 fg=#dedede bg=#101010
-style 17 31 49 fg=#ffc600 bg=#101010
-style 17 49 58 fg=#9d9d9d bg=#101010
-style 17 58 60 bg=#101010
-text 18 "   [x] worker   Opus 5.5       billed per token  $5/$25 pe…"
+style 17 31 46 fg=#ffc600 bg=#101010
+style 17 46 55 fg=#9d9d9d bg=#101010
+style 17 55 60 bg=#101010
+text 18 "   [x] worker   Opus 5.5       API            $5/$25 per M…"
 style 18 0 3 bg=#101010
 style 18 3 7 fg=#dedede bg=#101010
 style 18 7 16 fg=#9d9d9d bg=#101010
-style 18 16 49 fg=#dedede bg=#101010
-style 18 49 59 fg=#9d9d9d bg=#101010
+style 18 16 46 fg=#dedede bg=#101010
+style 18 46 59 fg=#9d9d9d bg=#101010
 style 18 59 60 bg=#101010
 text 19 "────────────────────────────────────────────────────────────"
 style 19 0 60 fg=#303030 bg=#131313

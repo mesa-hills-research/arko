@@ -27,7 +27,7 @@ text 6 "  │ Project │ ██▄▄▄▄▄▄▄█▄▀ █▄█▄█ �
 style 6 2 12 dim
 style 6 14 47 fg=white bg=black
 style 6 76 78 dim
-text 7 "  │ Tools   │ ██▄▄▄▄▄█▄▄ ▄█▀▄█ ▄    ▄▄▀▄▀▄█▄▀██                    │         │"
+text 7 "  │ Extensio│ ██▄▄▄▄▄█▄▄ ▄█▀▄█ ▄    ▄▄▀▄▀▄█▄▀██                    │         │"
 style 7 2 12 dim
 style 7 14 47 fg=white bg=black
 style 7 76 78 dim

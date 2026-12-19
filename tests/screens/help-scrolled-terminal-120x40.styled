@@ -25,7 +25,7 @@ style 5 116 118 dim
 text 6 "  │ Project    AGENTS│                opens or closes one                                         │                  │"
 style 6 2 15 dim
 style 6 116 118 dim
-text 7 "  │ Tools      2 skil│  Ctrl+R        dictate into the box, and again to stop and edit the words  │                  │"
+text 7 "  │ Extensions 2 skil│  Ctrl+R        dictate into the box, and again to stop and edit the words  │                  │"
 style 7 2 15 dim
 style 7 23 31 reverse
 style 7 116 118 dim

@@ -7,7 +7,7 @@ style 0 4 15 fg=#9d9d9d bg=#131313
 style 0 15 36 fg=#dedede bg=#131313
 style 0 36 38 fg=#303030 bg=#131313
 style 0 38 40 fg=#dedede bg=#131313
-text 1 "  │ Workers    parallel workers      │"
+text 1 "  │ Workers    parallel              │"
 style 1 0 2 fg=#dedede bg=#131313
 style 1 2 4 fg=#303030 bg=#131313
 style 1 4 15 fg=#9d9d9d bg=#131313
@@ -35,7 +35,7 @@ style 4 4 15 fg=#9d9d9d bg=#131313
 style 4 15 36 fg=#dedede bg=#131313
 style 4 36 38 fg=#303030 bg=#131313
 style 4 38 40 fg=#dedede bg=#131313
-text 5 "  │ Tools      2 skills · 1 MCP      │"
+text 5 "  │ Extensions 2 skills · 1 MCP      │"
 style 5 0 2 fg=#dedede bg=#131313
 style 5 2 4 fg=#303030 bg=#131313
 style 5 4 15 fg=#9d9d9d bg=#131313

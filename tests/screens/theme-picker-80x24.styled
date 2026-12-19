@@ -69,7 +69,7 @@ style 6 63 64 fg=#303030 bg=#101010
 style 6 64 76 fg=#dedede bg=#131313
 style 6 76 78 fg=#303030 bg=#131313
 style 6 78 80 fg=#dedede bg=#131313
-text 7 "  │ Tools      2│ macOS Classic                                │             │"
+text 7 "  │ Extensions 2│ macOS Classic                                │             │"
 style 7 0 2 fg=#dedede bg=#131313
 style 7 2 4 fg=#303030 bg=#131313
 style 7 4 15 fg=#9d9d9d bg=#131313

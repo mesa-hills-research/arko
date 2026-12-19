@@ -8,7 +8,7 @@ style 1 9 118 dim
 text 2 "  │ Model      agy:gemini-4-neon (high effort)                                                                       │"
 style 2 2 15 dim
 style 2 116 118 dim
-text 3 "  │ Workers    parallel workers                                                                                      │"
+text 3 "  │ Workers    parallel                                                                                              │"
 style 3 2 15 dim
 style 3 116 118 dim
 text 4 "  │ Workspace  /home/ada/proj                                                                                        │"
@@ -20,7 +20,7 @@ style 5 116 118 dim
 text 6 "  │ Project    AGENTS.md                                                                                             │"
 style 6 2 15 dim
 style 6 116 118 dim
-text 7 "  │ Tools      2 skills · 1 MCP server                                                                               │"
+text 7 "  │ Extensions 2 skills · 1 MCP server                                                                               │"
 style 7 2 15 dim
 style 7 116 118 dim
 text 8 "  └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"

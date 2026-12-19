@@ -1239,6 +1239,12 @@ impl ModelGroup {
     }
 }
 
+/// The way OpenAI models named without a prefix go `auth`, in a few words
+/// ("ChatGPT Plan", "OpenAI API"), as the picker's groups name it.
+pub(crate) fn openai_way_name(auth: OpenAiAuth) -> &'static str {
+    way_names(&Provider::OpenAI, Some(auth)).1
+}
+
 /// Returns the heading of a group in the model picker and its way in a few
 /// words, for the models of `provider`. `way` tells OpenAI's two groups
 /// apart.

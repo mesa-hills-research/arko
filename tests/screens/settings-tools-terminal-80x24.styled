@@ -39,7 +39,7 @@ text 9 "    │                                                                 
 text 10 "▎ Ad│ Session                                                              │"
 style 10 0 2 fg=cyan
 style 10 6 13 bold dim
-text 11 "    │   Outside            on   off                                        │"
+text 11 "    │   Outside access     on   off                                        │"
 style 11 26 30 dim
 style 11 31 36 reverse
 text 12 "  Do│   Background        ←  off  →                                        │"

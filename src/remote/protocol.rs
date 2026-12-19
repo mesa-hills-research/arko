@@ -1367,7 +1367,7 @@ impl Approval {
     }
 
     /// Where it applies, as "every project", "this project", "general
-    /// folder" for a project that is one, "billed per token" for a worker, or
+    /// folder" for a project that is one, "API" for a worker billed per token, or
     /// "kept index" for removing a kept index.
     pub fn scope(&self) -> &str {
         if self.general().is_some() {
@@ -1377,7 +1377,7 @@ impl Approval {
             Approval::Profile(profile) => &profile.scope,
             Approval::Skill(skill) => skill.scope.words(),
             Approval::McpServer(server) => server.scope.words(),
-            Approval::WorkerBilling(_) => "billed per token",
+            Approval::WorkerBilling(_) => "API",
             Approval::RemoveIndex(_) => "kept index",
             Approval::File(_) => GENERAL_FOLDER,
         }
@@ -1427,13 +1427,13 @@ impl Approval {
                 let mut parts = Vec::new();
                 if let (Some(input), Some(output)) = (billing.input_price, billing.output_price) {
                     parts.push(format!(
-                        "${}/${} per million tokens",
+                        "${}/${} per M",
                         per_million(input),
                         per_million(output)
                     ));
                 }
                 if let Some(spent) = billing.spent {
-                    parts.push(format!("{} spent today", money(spent)));
+                    parts.push(format!("{} today", money(spent)));
                 }
                 parts.join(", ")
             }

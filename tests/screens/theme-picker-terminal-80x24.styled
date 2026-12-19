@@ -22,7 +22,7 @@ style 5 76 78 dim
 text 6 "  │ Project    A│                                              │             │"
 style 6 2 15 dim
 style 6 76 78 dim
-text 7 "  │ Tools      2│ Twilight                                     │             │"
+text 7 "  │ Extensions 2│ Twilight                                     │             │"
 style 7 2 15 dim
 style 7 18 26 bold dim
 style 7 76 78 dim

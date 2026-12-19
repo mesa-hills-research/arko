@@ -10,7 +10,7 @@ style 1 84 118 dim
 text 2 "  │ Model      gpt-6-luna (high effo│                                              │                                 │"
 style 2 2 15 dim
 style 2 116 118 dim
-text 3 "  │ Workers    parallel workers     │ Reef                                         │                                 │"
+text 3 "  │ Workers    parallel             │ Reef                                         │                                 │"
 style 3 2 15 dim
 style 3 38 42 bold dim
 style 3 116 118 dim
@@ -23,7 +23,7 @@ style 5 116 118 dim
 text 6 "  │ Project    AGENTS.md            │                                              │                                 │"
 style 6 2 15 dim
 style 6 116 118 dim
-text 7 "  │ Tools      2 skills · 1 MCP serv│ Solarized                                    │                                 │"
+text 7 "  │ Extensions 2 skills · 1 MCP serv│ Solarized                                    │                                 │"
 style 7 2 15 dim
 style 7 38 47 bold dim
 style 7 116 118 dim

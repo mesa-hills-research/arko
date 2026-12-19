@@ -14,7 +14,7 @@ style 1 4 15 fg=#696969 bg=#f9f9f9
 style 1 15 76 fg=#000000 bg=#f9f9f9
 style 1 76 78 fg=#d2d2d2 bg=#f9f9f9
 style 1 78 80 fg=#000000 bg=#f9f9f9
-text 2 "  │ Tools      2 skills · 1 MCP server                                       │"
+text 2 "  │ Extensions 2 skills · 1 MCP server                                       │"
 style 2 0 2 fg=#000000 bg=#f9f9f9
 style 2 2 4 fg=#d2d2d2 bg=#f9f9f9
 style 2 4 15 fg=#696969 bg=#f9f9f9

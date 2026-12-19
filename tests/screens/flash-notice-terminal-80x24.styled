@@ -23,7 +23,7 @@ style 5 76 78 dim
 text 6 "  │ Project │ Resting on a theme in the list shows it. Moving      │         │"
 style 6 2 12 dim
 style 6 76 78 dim
-text 7 "  │ Tools   │ between light and dark themes makes the whole screen │         │"
+text 7 "  │ Extensio│ between light and dark themes makes the whole screen │         │"
 style 7 2 12 dim
 style 7 76 78 dim
 text 8 "  └─────────│ flash. If flashing light affects you, choose No      │─────────┘"

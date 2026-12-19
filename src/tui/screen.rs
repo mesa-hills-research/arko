@@ -406,7 +406,7 @@ fn draw_list(frame: &mut Frame, app: &mut App, area: Rect, rows: Vec<ListRow>) {
                 right.push(Span::styled(time, theme.dim()));
                 right.push(Span::styled(
                     format!(
-                        "{dot}{:>calls_width$} tool call{} ",
+                        "{dot}{:>calls_width$} call{} ",
                         worker.tool_calls,
                         if worker.tool_calls == 1 { " " } else { "s" }
                     ),
@@ -1636,7 +1636,7 @@ mod tests {
             let columns: Vec<String> = list
                 .iter()
                 .map(|row| {
-                    let calls = row[..row.find(" tool call").unwrap()].chars().count();
+                    let calls = row[..row.find(" call").unwrap()].chars().count();
                     row.chars().skip(calls - width).collect()
                 })
                 .collect();
@@ -1662,10 +1662,10 @@ mod tests {
         assert_eq!(
             figures(&mut app, 4, 7 + 3 + 3 + 3 + 3),
             [
-                "running · 12m ·  18 tool calls".to_string(),
-                "running · 45m · 104 tool calls".to_string(),
-                "running · 45s ·   1 tool call".to_string(),
-                format!("queued{}·   0 tool calls", " ".repeat(8)),
+                "running · 12m ·  18 calls".to_string(),
+                "running · 45m · 104 calls".to_string(),
+                "running · 45s ·   1 call".to_string(),
+                format!("queued{}·   0 calls", " ".repeat(8)),
             ]
         );
         // A row with hours and thousands of tool calls widens them for all.
@@ -1673,11 +1673,11 @@ mod tests {
         assert_eq!(
             figures(&mut app, 5, 7 + 3 + 7 + 3 + 4),
             [
-                "running ·     12m ·   18 tool calls".to_string(),
-                "running ·     45m ·  104 tool calls".to_string(),
-                "running ·     45s ·    1 tool call".to_string(),
-                format!("queued{}·    0 tool calls", " ".repeat(12)),
-                "running · 10h 05m · 1234 tool calls".to_string(),
+                "running ·     12m ·   18 calls".to_string(),
+                "running ·     45m ·  104 calls".to_string(),
+                "running ·     45s ·    1 call".to_string(),
+                format!("queued{}·    0 calls", " ".repeat(12)),
+                "running · 10h 05m · 1234 calls".to_string(),
             ]
         );
     }
@@ -3183,7 +3183,7 @@ mod tests {
             app.key_states = crate::tui::keys_menu::tests::states;
             app.transcript.banner = Some(transcript::Banner {
                 model: "gpt-6-luna (xhigh effort)".into(),
-                workers: "parallel workers".into(),
+                workers: "parallel".into(),
                 workspace: "/home/someone/project".into(),
                 session: "20261021-101010-abcd".into(),
                 project: Some("AGENTS.md".into()),

@@ -34,7 +34,7 @@ text 8 "  └─│ Session                                                     
 style 8 2 4 dim
 style 8 6 13 bold dim
 style 8 76 78 dim
-text 9 "    │   Outside            on   off                                        │"
+text 9 "    │   Outside access     on   off                                        │"
 style 9 26 30 dim
 style 9 31 36 reverse
 text 10 "▎ Ad│   Background        ←  off  →                                        │"
