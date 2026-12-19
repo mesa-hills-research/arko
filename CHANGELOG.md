@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.28.2 (2026-12-19)
 
 - The model picker's efforts keep only "fastest", "default", and "slowest". The workers' picker
   says "New workers only.", and the Antigravity heading shows the plan alone.
