@@ -7,13 +7,20 @@ use crate::providers;
 pub use crate::providers::ModelGroup;
 use crate::remote::Models;
 
-/// Returns the session default for plain OpenAI names.
-pub(crate) fn openai_auth(models: &Models) -> Option<providers::OpenAiAuth> {
+/// Returns the way of OpenAI models named without a prefix in the session
+/// of `models` ([`Models::openai_auth`]), or `None` when it has none.
+pub fn openai_auth(models: &Models) -> Option<providers::OpenAiAuth> {
     match models.openai_auth.as_deref() {
         Some("OpenAI API key") => Some(providers::OpenAiAuth::ApiKey),
         Some(_) => Some(providers::OpenAiAuth::ChatGpt),
         None => None,
     }
+}
+
+/// The way the picker lists OpenAI models named without a prefix in the
+/// session of `models`, which their prices and what they need follow too.
+fn plain_way(models: &Models) -> providers::OpenAiAuth {
+    providers::plain_way(openai_auth(models))
 }
 
 /// The models by the way they are reached, as the picker lists them. In an
@@ -28,7 +35,7 @@ pub fn menu(models: &Models, needs: impl Fn(&str) -> Option<String>) -> Vec<prov
         models.conversation.as_str(),
     ];
     in_app(
-        providers::model_menu(needs, openai_auth(models), &current, &models.recent),
+        providers::model_menu(needs, Some(plain_way(models)), &current, &models.recent),
         models.antigravity,
     )
 }
@@ -46,9 +53,10 @@ fn in_app(mut menu: Vec<ModelGroup>, antigravity: bool) -> Vec<ModelGroup> {
 /// Returns the billing label for `name` in the session's model picker.
 /// `API, $5/$25` gives prices per million input and output tokens. `API`
 /// alone means the price is unknown. Returns `None` for a model covered by
-/// a plan or an unknown name.
+/// a plan or an unknown name. An OpenAI model named without a prefix is
+/// priced on the way its group in [`menu`] takes.
 pub fn billing(models: &Models, name: &str) -> Option<String> {
-    crate::billing::label(name, openai_auth(models))
+    crate::billing::label(name, Some(plain_way(models)))
 }
 
 /// The models the picker lets you choose, as `/model` takes them, with
@@ -82,7 +90,9 @@ pub fn note(name: &str) -> Option<&'static str> {
 /// What the model `name` needs that the session of `models` doesn't have.
 /// That is Claude Code or Antigravity installed and signed in, a provider
 /// the session's client reaches ([`Models::reachable`]), or for an `agy:`
-/// model an app that runs them ([`Models::antigravity`]).
+/// model an app that runs them ([`Models::antigravity`]). An OpenAI model
+/// named without a prefix needs the credential of the way [`menu`] lists it
+/// under.
 pub fn needs(models: &Models, name: &str) -> Option<String> {
     let model = providers::resolve_model(name).ok()?;
     match &model.provider {
@@ -93,7 +103,7 @@ pub fn needs(models: &Models, name: &str) -> Option<String> {
             providers::missing_credential(name, None)
         }
         arko_ai::Provider::OpenAI => {
-            let way = providers::way_of(&model, openai_auth(models));
+            let way = providers::way_of(&model, Some(plain_way(models)));
             (!way.is_some_and(|way| models.reachable.iter().any(|key| key == way.key())))
                 .then(|| providers::openai_credential(way).to_string())
         }
@@ -385,6 +395,117 @@ mod tests {
         assert!(has_group(&before(true).groups));
     }
 
+    /// A session with no way for plain OpenAI names yet (no OpenAI
+    /// credential) lists them on the ChatGPT plan, with no API price and
+    /// needing the ChatGPT login, as the group says.
+    #[test]
+    fn plain_openai_names_have_no_api_price_in_the_plan_group_without_credentials() {
+        let models = Models {
+            reachable: vec!["anthropic".into()],
+            ..Models::default()
+        };
+        let groups = menu(&models, |name| needs(&models, name));
+        let plan = groups
+            .iter()
+            .find(|group| group.models.iter().any(|(_, alias)| *alias == "sol"))
+            .unwrap();
+        assert_eq!(plan.name, "OpenAI, on your ChatGPT plan");
+        assert_eq!(plan.needs.as_deref(), Some(providers::CHATGPT_LOGIN));
+        for (id, alias) in &plan.models {
+            for name in [id.as_str(), alias] {
+                assert_eq!(billing(&models, name), None, "{name}");
+                assert_eq!(needs(&models, name), plan.needs, "{name}");
+            }
+        }
+        assert_eq!(billing(&models, "chatgpt:sol"), None);
+        assert!(billing(&models, "openai:sol").is_some_and(|label| label.starts_with("API, $")));
+        assert_eq!(
+            needs(&models, "openai:sol").as_deref(),
+            Some(crate::credentials::OPENAI_KEY)
+        );
+        assert!(billing(&models, "opus").is_some_and(|label| label.starts_with("API, $")));
+    }
+
+    /// Each model of an OpenAI group is priced and needs what the group's
+    /// way says, whatever the session's way for plain names and the
+    /// credentials there are.
+    #[test]
+    fn each_openai_model_is_priced_and_needs_as_its_group() {
+        use providers::OpenAiAuth::{ApiKey, ChatGpt};
+        let reachable: [&[&str]; 4] = [&[], &["chatgpt"], &["openai"], &["chatgpt", "openai"]];
+        for default in [None, Some(ChatGpt), Some(ApiKey)] {
+            for reachable in reachable {
+                let models = Models {
+                    openai_auth: default.map(|way| way.describe().to_string()),
+                    reachable: reachable.iter().map(|key| key.to_string()).collect(),
+                    ..Models::default()
+                };
+                assert_eq!(openai_auth(&models), default);
+                let groups = menu(&models, |name| needs(&models, name));
+                let mut ways = Vec::new();
+                for group in &groups {
+                    let Some(way) = group.openai_auth(default) else {
+                        continue;
+                    };
+                    ways.push(way);
+                    for (id, alias) in &group.models {
+                        for name in [id.as_str(), alias] {
+                            let case = format!("{default:?} {reachable:?} {}: {name}", group.name);
+                            assert_eq!(billing(&models, name).is_none(), way == ChatGpt, "{case}");
+                            assert_eq!(needs(&models, name), group.needs, "{case}");
+                        }
+                    }
+                }
+                assert_eq!(ways.len(), 2);
+                assert!(ways.contains(&ChatGpt) && ways.contains(&ApiKey));
+            }
+        }
+    }
+
+    /// An app learns each group's provider and OpenAI way from the group,
+    /// whatever its heading says.
+    #[test]
+    fn a_group_says_its_provider_and_openai_way() {
+        use providers::OpenAiAuth::{ApiKey, ChatGpt};
+        for (default, first, second) in [
+            (None, ChatGpt, ApiKey),
+            (Some(ChatGpt), ChatGpt, ApiKey),
+            (Some(ApiKey), ApiKey, ChatGpt),
+        ] {
+            let models = Models {
+                openai_auth: default.map(|way| way.describe().to_string()),
+                ..Models::default()
+            };
+            let groups = menu(&models, |_| None);
+            let providers: Vec<_> = groups.iter().map(ModelGroup::provider).collect();
+            assert_eq!(
+                providers,
+                [
+                    "claude_code",
+                    "anthropic",
+                    "openai",
+                    "openai",
+                    "gemini",
+                    "openrouter"
+                ]
+                .map(Some)
+            );
+            let ways: Vec<_> = groups
+                .iter()
+                .map(|group| group.openai_auth(default))
+                .collect();
+            assert_eq!(ways, [None, None, Some(first), Some(second), None, None]);
+        }
+        let group = |name: &str| ModelGroup {
+            name: "Example".into(),
+            needs: None,
+            models: vec![(name.into(), "")],
+        };
+        assert_eq!(group("agy:gemini-4-neon").provider(), Some("antigravity"));
+        assert_eq!(group("no such model").provider(), None);
+        assert_eq!(group("no such model").openai_auth(None), None);
+    }
+
     #[test]
     fn openai_groups_offer_each_route_with_its_own_price_and_credential() {
         use providers::OpenAiAuth::{ApiKey, ChatGpt};
@@ -399,7 +520,7 @@ mod tests {
             let groups = menu(&models, |name| needs(&models, name));
             let openai: Vec<_> = groups
                 .iter()
-                .filter(|g| g.name.starts_with("OpenAI,"))
+                .filter(|group| group.provider() == Some("openai"))
                 .collect();
             assert_eq!(openai.len(), 2);
             assert!(openai.iter().all(|group| group.needs.is_none()));

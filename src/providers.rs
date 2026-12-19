@@ -1175,6 +1175,37 @@ pub struct ModelGroup {
     pub models: Vec<(String, &'static str)>,
 }
 
+impl ModelGroup {
+    /// Returns the way the group reaches OpenAI, or `None` for a group of
+    /// other models. `default` is the session's way for OpenAI models named
+    /// without a prefix, as the menu was built with
+    /// ([`models::openai_auth`](crate::models::openai_auth) of an open
+    /// session, [`NewSessionModels::openai_auth`](crate::models::NewSessionModels::openai_auth)
+    /// before one opens).
+    pub fn openai_auth(&self, default: Option<OpenAiAuth>) -> Option<OpenAiAuth> {
+        self.models.iter().find_map(|(name, _)| {
+            let model = resolve_model(name).ok()?;
+            (model.provider == Provider::OpenAI)
+                .then(|| way_of(&model, Some(plain_way(default))))
+                .flatten()
+        })
+    }
+
+    /// Returns the provider of the group's models as
+    /// [`Models::reachable`](crate::remote::Models::reachable) names it
+    /// (`anthropic`, `claude_code`, `openai`, `gemini`, `openrouter`, or
+    /// `antigravity`), or `None` when the group lists no model Arko knows.
+    /// Both OpenAI groups are `openai`, and [`openai_auth`](Self::openai_auth)
+    /// tells them apart.
+    pub fn provider(&self) -> Option<&'static str> {
+        self.models.iter().find_map(|(name, _)| {
+            resolve_model(name)
+                .ok()
+                .map(|model| provider_key(&model.provider))
+        })
+    }
+}
+
 /// What the picker says beside Claude Mythos, on any route.
 pub const MYTHOS_ACCESS: &str = "Needs access through Anthropic's Cyber Verification Program";
 
@@ -1206,11 +1237,13 @@ pub fn explain_error(message: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// Returns one OpenAI group. The default takes plain names unless the
-/// current model used the prefix, so the picker can mark it as selected.
+/// Returns one OpenAI group. The group of `plain` (the picker's way for
+/// plain names) takes plain names unless the current model used the
+/// prefix, so the picker can mark it as selected. What the group needs is
+/// what its way needs.
 fn openai_group(
     way: OpenAiAuth,
-    default: Option<OpenAiAuth>,
+    plain: OpenAiAuth,
     current: &[&str],
     needs: &impl Fn(&str) -> Option<String>,
 ) -> ModelGroup {
@@ -1218,7 +1251,7 @@ fn openai_group(
         OpenAiAuth::ChatGpt => "OpenAI, on your ChatGPT plan",
         OpenAiAuth::ApiKey => "OpenAI, with your API key",
     };
-    let plain = default.unwrap_or(OpenAiAuth::ChatGpt) == way;
+    let plain = plain == way;
     let models = [
         ("gpt-6.2-sol", "sol", "chatgpt:sol", "openai:sol"),
         ("gpt-6.3-astra", "astra", "chatgpt:astra", "openai:astra"),
@@ -1241,17 +1274,9 @@ fn openai_group(
         }
     })
     .collect();
-    let sample = if default == Some(way) {
-        "gpt-6.2-sol"
-    } else {
-        match way {
-            OpenAiAuth::ChatGpt => "chatgpt:gpt-6.2-sol",
-            OpenAiAuth::ApiKey => "openai:gpt-6.2-sol",
-        }
-    };
     ModelGroup {
         name: name.to_string(),
-        needs: needs(sample),
+        needs: needs(&format!("{}gpt-6.2-sol", way.prefix())),
         models,
     }
 }
@@ -1266,7 +1291,7 @@ pub fn model_menu(
     current: &[&str],
     recent: &[String],
 ) -> Vec<ModelGroup> {
-    let default = openai_auth.unwrap_or(OpenAiAuth::ChatGpt);
+    let default = plain_way(openai_auth);
     let other = match default {
         OpenAiAuth::ChatGpt => OpenAiAuth::ApiKey,
         OpenAiAuth::ApiKey => OpenAiAuth::ChatGpt,
@@ -1339,8 +1364,8 @@ pub fn model_menu(
                 .collect(),
         })
         .collect();
-    menu.insert(2, openai_group(default, openai_auth, current, &needs));
-    menu.insert(3, openai_group(other, openai_auth, current, &needs));
+    menu.insert(2, openai_group(default, default, current, &needs));
+    menu.insert(3, openai_group(other, default, current, &needs));
     // OpenRouter's models are the ones picked.
     if !recent.is_empty() {
         menu[5].models = recent
@@ -1363,7 +1388,7 @@ pub fn model_menu(
         let group = match model.provider {
             Provider::ClaudeCode => 0,
             Provider::Anthropic => 1,
-            Provider::OpenAI if way_of(&model, openai_auth) == Some(other) => 3,
+            Provider::OpenAI if way_of(&model, Some(default)) == Some(other) => 3,
             Provider::OpenAI => 2,
             Provider::Google => 4,
             Provider::OpenRouter => 5,
@@ -1568,6 +1593,14 @@ pub fn way_of(model: &Model, default: Option<OpenAiAuth>) -> Option<OpenAiAuth> 
     model.openai_route.map(OpenAiAuth::from).or(default)
 }
 
+/// The way the model picker lists OpenAI models named without a prefix, for
+/// a session whose way for them is `default`. A session without one sends
+/// them over the ChatGPT login ([`client_with`]), so the picker's group, its
+/// prices, and what its models need all take that way.
+pub(crate) fn plain_way(default: Option<OpenAiAuth>) -> OpenAiAuth {
+    default.unwrap_or(OpenAiAuth::ChatGpt)
+}
+
 /// [`client`], with the settings read through `var`, the Codex auth.json
 /// files the user named (else Codex's own), and how Claude Code is checked.
 /// OpenRouter's client carries the settings in Arko's folder `root`.
@@ -1596,7 +1629,7 @@ fn client_with(
         .any(|(_, model)| model.provider == Provider::OpenAI && model.openai_route.is_none());
     let default = match settings.openai_auth {
         Some(way) => Some(way),
-        None if plain => Some(OpenAiAuth::ChatGpt),
+        None if plain => Some(plain_way(None)),
         None => available_openai_auth(&var, &auth_files),
     };
     // The ways the session's models take, which must be there. The other
@@ -4723,7 +4756,10 @@ mod tests {
     /// out.
     #[test]
     fn the_model_menu_puts_what_can_be_used_first() {
-        let needs = |name: &str| (!name.starts_with("gpt-")).then(|| format!("what {name} needs"));
+        let needs = |name: &str| {
+            let on_key = name.starts_with("gpt-") || name.starts_with("openai:gpt-");
+            (!on_key).then(|| format!("what {name} needs"))
+        };
         let menu = model_menu(
             needs,
             Some(OpenAiAuth::ApiKey),
