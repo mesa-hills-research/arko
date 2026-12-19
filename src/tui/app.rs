@@ -5365,10 +5365,7 @@ pub(super) mod tests {
         // The third one's is.
         let third = app.names_check().unwrap();
         assert_ne!(third, second);
-        app.names_checked(
-            &third,
-            vec![(Way::ClaudeKey, Some("No Anthropic API key".into()))],
-        );
+        app.names_checked(&third, vec![(Way::ClaudeKey, Some("No key".into()))]);
         let Some(Overlay::Names(menu)) = &app.overlay else {
             panic!("no menu")
         };
@@ -5761,7 +5758,9 @@ pub(super) mod tests {
             matches!(&open.rows[open.selected], model_picker::Row::Model { name, .. } if name == "gpt-6-luna")
         );
         // The ways that can't be used are one row each, not chosen.
-        assert!(open.rows.iter().any(|row| matches!(row, model_picker::Row::Unavailable { needs, .. } if needs == "GEMINI_API_KEY")));
+        assert!(open.rows.iter().any(
+            |row| matches!(row, model_picker::Row::Unavailable(group) if group == "Google · API")
+        ));
         assert!(sent(&mut app).is_empty());
         // Up to sol, then its efforts, on the effort now.
         for _ in 0..3 {

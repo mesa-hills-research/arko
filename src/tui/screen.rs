@@ -1305,7 +1305,7 @@ mod tests {
                 .any(|row| row.contains("[x] GPT-6 Luna · ChatGPT Plan"))
         );
         assert!(
-            rows.iter().all(|row| !row.contains("No ChatGPT login")),
+            rows.iter().all(|row| !row.contains("No login")),
             "{rows:#?}"
         );
         let check = app.names_check().unwrap();
@@ -1316,7 +1316,7 @@ mod tests {
             "│ ▸ ( ) First words",
             "│   (•) Named by a model",
             "│   [x] GPT-6 Luna · ChatGPT Plan",
-            "│       No ChatGPT login",
+            "│       No login",
             "│   [x] Haiku 5.5 · Claude Plan",
             "│   [ ] GPT-6 Luna · OpenAI API",
             "│   Then the first words.",
@@ -4225,9 +4225,9 @@ mod tests {
     }
 
     /// The picker's two steps, drawn, namely a box with the whose-model title,
-    /// the models in aligned columns with the one now marked, the ways that
-    /// can't be used with what they need, the efforts with Back, and the
-    /// keys as keycaps.
+    /// the models in aligned columns with the one now marked, the headings
+    /// of the ways that can't be used, the efforts with Back, and the keys as
+    /// keycaps.
     #[test]
     fn the_model_picker_draws_both_steps() {
         let mut app = app();
@@ -4266,16 +4266,12 @@ mod tests {
         assert!(rows.contains("  gpt-6.2-sol    sol"), "{rows}");
         assert!(rows.contains("  gpt-6.3-astra  astra"), "{rows}");
         assert!(rows.contains("  gpt-6.1-terra  terra"), "{rows}");
-        assert!(
-            rows.contains("Google · API  needs GEMINI_API_KEY"),
-            "{rows}"
-        );
+        // The ways that can't be used are their headings alone.
+        assert!(rows.contains("│ Google · API      "), "{rows}");
+        assert!(rows.contains("│ Google · AI Plan  "), "{rows}");
+        assert!(!rows.contains("needs"), "{rows}");
         assert!(rows.contains("│ Another model  "), "{rows}");
         assert!(rows.contains("│ Type a model ID or alias…"), "{rows}");
-        assert!(
-            rows.contains("Google · AI Plan  needs Antigravity installed"),
-            "{rows}"
-        );
         assert!(rows.contains(" Enter  next   Esc  close"), "{rows}");
         app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         let rows = screen(&mut app, 100, 30).join("\n");

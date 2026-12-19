@@ -3,17 +3,14 @@ cursor 0 0 hidden
 text 0 "  ┌ Main agent's model ──────────────────────────────────────────────────────┐"
 style 0 3 23 bold
 text 1 "  │                                                                          │"
-text 2 "  │ OpenAI · API  needs OPENAI_API_KEY                                       │"
+text 2 "  │ OpenAI · API                                                             │"
 style 2 4 16 bold dim
-style 2 16 38 dim
 text 3 "  │                                                                          │"
-text 4 "  │ Google · API  needs GEMINI_API_KEY                                       │"
+text 4 "  │ Google · API                                                             │"
 style 4 4 16 bold dim
-style 4 16 38 dim
 text 5 "  │                                                                          │"
-text 6 "  │ OpenRouter · API  needs OPENROUTER_API_KEY                               │"
+text 6 "  │ OpenRouter · API                                                         │"
 style 6 4 20 bold dim
-style 6 20 46 dim
 text 7 "  │                                                                          │"
 text 8 "  │ Google · AI Plan  signed in (Google AI Pro)                              │"
 style 8 4 20 bold dim

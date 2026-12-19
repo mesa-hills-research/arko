@@ -29,13 +29,11 @@ style 11 21 46 dim
 text 12 "  │   openai:luna           API, $0.10/$0.50                                 │"
 style 12 21 46 dim
 text 13 "  │                                                                          │"
-text 14 "  │ Anthropic · Claude Plan  needs Claude Code signed in                     │"
+text 14 "  │ Anthropic · Claude Plan                                                  │"
 style 14 4 27 bold dim
-style 14 27 56 dim
 text 15 "  │                                                                          │"
-text 16 "  │ Anthropic · API  needs ANTHROPIC_API_KEY                                 │"
+text 16 "  │ Anthropic · API                                                          │"
 style 16 4 19 bold dim
-style 16 19 44 dim
 text 17 "  │                                                                          │"
 text 18 "  └───────────────────────────────── ↑ ↓  choose   Enter  next   Esc  close ─┘"
 style 18 36 41 reverse

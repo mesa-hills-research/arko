@@ -40,29 +40,23 @@ style 11 16 31 fg=cyan bold
 style 11 31 56 dim
 style 11 56 72 fg=cyan
 text 12 "  Done. The │                                                                                             │"
-text 13 "            │ Anthropic · Claude Plan  needs Claude Code signed in                                        │"
+text 13 "            │ Anthropic · Claude Plan                                                                     │"
 style 13 14 37 bold dim
-style 13 37 66 dim
 text 14 "            │                                                                                             │"
-text 15 "            │ Anthropic · API  needs ANTHROPIC_API_KEY                                                    │"
+text 15 "            │ Anthropic · API                                                                             │"
 style 15 14 29 bold dim
-style 15 29 54 dim
 text 16 "            │                                                                                             │"
-text 17 "            │ OpenAI · ChatGPT Plan  needs a ChatGPT login                                                │"
+text 17 "            │ OpenAI · ChatGPT Plan                                                                       │"
 style 17 14 35 bold dim
-style 17 35 58 dim
 text 18 "            │                                                                                             │"
-text 19 "            │ Google · API  needs GEMINI_API_KEY                                                          │"
+text 19 "            │ Google · API                                                                                │"
 style 19 14 26 bold dim
-style 19 26 48 dim
 text 20 "            │                                                                                             │"
-text 21 "            │ OpenRouter · API  needs OPENROUTER_API_KEY                                                  │"
+text 21 "            │ OpenRouter · API                                                                            │"
 style 21 14 30 bold dim
-style 21 30 56 dim
 text 22 "            │                                                                                             │"
-text 23 "            │ Google · AI Plan  needs Antigravity installed                                               │"
+text 23 "            │ Google · AI Plan                                                                            │"
 style 23 14 30 bold dim
-style 23 30 59 dim
 text 24 "            │                                                                                             │"
 text 25 "            │ Another model                                                                               │"
 style 25 14 27 bold dim

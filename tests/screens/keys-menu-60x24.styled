@@ -61,7 +61,7 @@ style 8 20 36 fg=#9d9d9d bg=#101010
 style 8 36 58 fg=#dedede bg=#101010
 style 8 58 59 fg=#303030 bg=#101010
 style 8 59 60 fg=#dedede bg=#131313
-text 9 " │   Google Gemini  AIza…x9Yz       environment           │"
+text 9 " │   Google         AIza…x9Yz       environment           │"
 style 9 0 1 fg=#dedede bg=#131313
 style 9 1 2 fg=#303030 bg=#101010
 style 9 2 36 fg=#dedede bg=#101010

@@ -39,18 +39,18 @@ style 13 28 32 dim
 text 14 "                        │                                                                      │"
 text 15 "                        │   [x] GPT-6 Luna · ChatGPT Plan                                      │"
 style 15 28 32 dim
-text 16 "                        │       No ChatGPT login                                               │"
-style 16 26 48 dim
+text 16 "                        │       No login                                                       │"
+style 16 26 40 dim
 text 17 "                        │   [x] Haiku 5.5 · Claude Plan                                        │"
 style 17 28 32 dim
 text 18 "                        │   [ ] Haiku 5.5 · Anthropic API                                      │"
 style 18 28 32 dim
-text 19 "                        │       No Anthropic API key                                           │"
-style 19 26 52 dim
+text 19 "                        │       No key                                                         │"
+style 19 26 38 dim
 text 20 "                        │   [ ] GPT-6 Luna · OpenAI API                                        │"
 style 20 28 32 dim
-text 21 "                        │       No OpenAI API key                                              │"
-style 21 26 49 dim
+text 21 "                        │       No key                                                         │"
+style 21 26 38 dim
 text 22 "                        │   Then the first words.                                              │"
 style 22 26 49 dim
 text 23 "                        │                                                                      │"

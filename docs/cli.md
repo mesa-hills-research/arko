@@ -102,7 +102,7 @@ asks for the missing credential or helps you choose a provider.
 ### API keys and plans
 
 `--setup` opens the setup screen in a terminal. You can enter [API keys](api-keys.md) for
-Anthropic, OpenAI, Google Gemini, OpenRouter, and Voyage, choose a Codex `auth.json`, or check
+Anthropic, OpenAI, Google, OpenRouter, and Voyage, choose a Codex `auth.json`, or check
 Claude Code and Antigravity. Use `/keys` or `/settings` to add, replace, or remove keys during
 a session. Changes take effect immediately.
 

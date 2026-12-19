@@ -1021,7 +1021,7 @@ pub const OPENAI: Key = Key {
     purpose: "For OpenAI models, billed per token.",
 };
 pub const GEMINI: Key = Key {
-    provider: "Google Gemini",
+    provider: "Google",
     id: "gemini",
     name: GEMINI_KEY,
     what: "a Gemini API key",

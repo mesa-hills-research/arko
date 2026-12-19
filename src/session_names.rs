@@ -70,6 +70,16 @@ impl Way {
         }
     }
 
+    /// What it does, for a sentence.
+    fn words(self) -> &'static str {
+        match self {
+            Way::ClaudePlan => "Haiku 5.5 on the Claude plan",
+            Way::ChatGptPlan => "GPT-6 Luna on the ChatGPT plan",
+            Way::ClaudeKey => "Haiku 5.5 with the Anthropic API key",
+            Way::OpenAiKey => "GPT-6 Luna with the OpenAI API key",
+        }
+    }
+
     /// The way `word` names.
     pub fn from_id(word: &str) -> Option<Way> {
         Way::ALL.into_iter().find(|way| way.id() == word)
@@ -175,7 +185,7 @@ pub fn describe(ways: &[Way]) -> String {
     if ways.is_empty() {
         return "Sessions are named by the first words of their first message.".to_string();
     }
-    let tries: Vec<&str> = ways.iter().map(|way| way.label()).collect();
+    let tries: Vec<&str> = ways.iter().map(|way| way.words()).collect();
     format!(
         "Sessions are named by a model, trying {}. The first words are the last resort.",
         tries.join(", then ")
@@ -222,10 +232,9 @@ fn claude_reason(check: &Result<claude_code::Ready, claude_code::Problem>) -> Op
     Some(
         match check {
             Ok(ready) if ready.on_plan() => return None,
-            Ok(_) => "Claude Code isn't signed in with a Claude plan",
-            Err(claude_code::Problem::Missing) => "Claude Code isn't installed",
-            Err(claude_code::Problem::SignedOut(_)) => "Claude Code isn't signed in",
-            Err(claude_code::Problem::Outdated { .. }) => "Claude Code needs an update",
+            Ok(_) | Err(claude_code::Problem::SignedOut(_)) => "Not signed in",
+            Err(claude_code::Problem::Missing) => "Not installed",
+            Err(claude_code::Problem::Outdated { .. }) => "Needs an update",
         }
         .to_string(),
     )
@@ -240,16 +249,16 @@ fn login_reason(logins: &[credentials::ChatGptLogin]) -> Option<String> {
         .iter()
         .any(|login| matches!(login.state, LoginState::Invalid(_)));
     Some(if broken {
-        "The ChatGPT login doesn't work".to_string()
+        "Login doesn't work".to_string()
     } else {
-        "No ChatGPT login".to_string()
+        "No login".to_string()
     })
 }
 
 fn key_reason(key: &credentials::Key) -> Option<String> {
     credentials::key_value(key)
         .is_none()
-        .then(|| format!("No {} API key", key.provider))
+        .then(|| "No key".to_string())
 }
 
 /// How many display columns a name made from the first words takes at most,
@@ -557,7 +566,7 @@ mod tests {
         );
         assert_eq!(
             describe(&[Way::ClaudePlan, Way::OpenAiKey]),
-            "Sessions are named by a model, trying Haiku 5.5 · Claude Plan, then GPT-6 Luna · OpenAI API. The first words are the last resort."
+            "Sessions are named by a model, trying Haiku 5.5 on the Claude plan, then GPT-6 Luna with the OpenAI API key. The first words are the last resort."
         );
     }
 
@@ -574,7 +583,7 @@ mod tests {
         // couldn't read, may be billed.
         assert_eq!(
             claude_reason(&Ok(ready.clone())).as_deref(),
-            Some("Claude Code isn't signed in with a Claude plan")
+            Some("Not signed in")
         );
         let keyed = claude_code::Ready {
             method: Some("api_key".into()),
@@ -589,32 +598,32 @@ mod tests {
         assert_eq!(claude_reason(&Ok(plan)), None);
         assert_eq!(
             claude_reason(&Err(Problem::Missing)).as_deref(),
-            Some("Claude Code isn't installed")
+            Some("Not installed")
         );
         assert_eq!(
             claude_reason(&Err(Problem::SignedOut("claude".into()))).as_deref(),
-            Some("Claude Code isn't signed in")
+            Some("Not signed in")
         );
         assert_eq!(
             claude_reason(&Err(Problem::Outdated {
                 version: "2.0.0".into()
             }))
             .as_deref(),
-            Some("Claude Code needs an update")
+            Some("Needs an update")
         );
         let login = |state| ChatGptLogin {
             path: None,
             source: LoginSource::Default,
             state,
         };
-        assert_eq!(login_reason(&[]).as_deref(), Some("No ChatGPT login"));
+        assert_eq!(login_reason(&[]).as_deref(), Some("No login"));
         assert_eq!(
             login_reason(&[login(LoginState::Missing)]).as_deref(),
-            Some("No ChatGPT login")
+            Some("No login")
         );
         assert_eq!(
             login_reason(&[login(LoginState::Invalid("x".into()))]).as_deref(),
-            Some("The ChatGPT login doesn't work")
+            Some("Login doesn't work")
         );
         // One that works is enough.
         assert_eq!(

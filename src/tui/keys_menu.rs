@@ -526,7 +526,7 @@ pub(super) mod tests {
                 "Anthropic",
             ),
             ("  OpenAI         not set", "OpenAI"),
-            ("  Google Gemini  AIza…x9Yz       environment", "Gemini"),
+            ("  Google         AIza…x9Yz       environment", "Google"),
             ("  OpenRouter     sk-or-…77aa     environment", "OpenRouter"),
             ("  Voyage         not set", "Voyage"),
         ] {

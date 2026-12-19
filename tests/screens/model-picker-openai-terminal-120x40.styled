@@ -49,25 +49,20 @@ style 14 31 56 dim
 text 15 "            │   openai:luna           API, $0.10/$0.50                                                    │"
 style 15 31 56 dim
 text 16 "            │                                                                                             │"
-text 17 "            │ Anthropic · Claude Plan  needs Claude Code signed in                                        │"
+text 17 "            │ Anthropic · Claude Plan                                                                     │"
 style 17 14 37 bold dim
-style 17 37 66 dim
 text 18 "            │                                                                                             │"
-text 19 "            │ Anthropic · API  needs ANTHROPIC_API_KEY                                                    │"
+text 19 "            │ Anthropic · API                                                                             │"
 style 19 14 29 bold dim
-style 19 29 54 dim
 text 20 "            │                                                                                             │"
-text 21 "            │ Google · API  needs GEMINI_API_KEY                                                          │"
+text 21 "            │ Google · API                                                                                │"
 style 21 14 26 bold dim
-style 21 26 48 dim
 text 22 "            │                                                                                             │"
-text 23 "            │ OpenRouter · API  needs OPENROUTER_API_KEY                                                  │"
+text 23 "            │ OpenRouter · API                                                                            │"
 style 23 14 30 bold dim
-style 23 30 56 dim
 text 24 "            │                                                                                             │"
-text 25 "            │ Google · AI Plan  needs Antigravity installed                                               │"
+text 25 "            │ Google · AI Plan                                                                            │"
 style 25 14 30 bold dim
-style 25 30 59 dim
 text 26 "            │                                                                                             │"
 text 27 "            │ Another model                                                                               │"
 style 27 14 27 bold dim

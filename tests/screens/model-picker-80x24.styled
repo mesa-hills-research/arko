@@ -61,13 +61,12 @@ style 7 2 3 fg=#303030 bg=#101010
 style 7 3 77 fg=#dedede bg=#101010
 style 7 77 78 fg=#303030 bg=#101010
 style 7 78 80 fg=#dedede bg=#131313
-text 8 "  │ Anthropic · Claude Plan  needs Claude Code signed in                     │"
+text 8 "  │ Anthropic · Claude Plan                                                  │"
 style 8 0 2 fg=#dedede bg=#131313
 style 8 2 3 fg=#303030 bg=#101010
 style 8 3 4 fg=#dedede bg=#101010
 style 8 4 27 fg=#9d9d9d bg=#101010 bold
-style 8 27 56 fg=#9d9d9d bg=#101010
-style 8 56 77 fg=#dedede bg=#101010
+style 8 27 77 fg=#dedede bg=#101010
 style 8 77 78 fg=#303030 bg=#101010
 style 8 78 80 fg=#dedede bg=#131313
 text 9 "  │                                                                          │"
@@ -76,13 +75,12 @@ style 9 2 3 fg=#303030 bg=#101010
 style 9 3 77 fg=#dedede bg=#101010
 style 9 77 78 fg=#303030 bg=#101010
 style 9 78 80 fg=#dedede bg=#131313
-text 10 "▎ │ Anthropic · API  needs ANTHROPIC_API_KEY                                 │"
+text 10 "▎ │ Anthropic · API                                                          │"
 style 10 0 2 fg=#419cff bg=#202020
 style 10 2 3 fg=#303030 bg=#101010
 style 10 3 4 fg=#dedede bg=#101010
 style 10 4 19 fg=#9d9d9d bg=#101010 bold
-style 10 19 44 fg=#9d9d9d bg=#101010
-style 10 44 77 fg=#dedede bg=#101010
+style 10 19 77 fg=#dedede bg=#101010
 style 10 77 78 fg=#303030 bg=#101010
 style 10 78 80 fg=#dedede bg=#202020
 text 11 "  │                                                                          │"
@@ -91,13 +89,12 @@ style 11 2 3 fg=#303030 bg=#101010
 style 11 3 77 fg=#dedede bg=#101010
 style 11 77 78 fg=#303030 bg=#101010
 style 11 78 80 fg=#dedede bg=#131313
-text 12 "  │ OpenAI · ChatGPT Plan  needs a ChatGPT login                             │"
+text 12 "  │ OpenAI · ChatGPT Plan                                                    │"
 style 12 0 2 fg=#dedede bg=#131313
 style 12 2 3 fg=#303030 bg=#101010
 style 12 3 4 fg=#dedede bg=#101010
 style 12 4 25 fg=#9d9d9d bg=#101010 bold
-style 12 25 48 fg=#9d9d9d bg=#101010
-style 12 48 77 fg=#dedede bg=#101010
+style 12 25 77 fg=#dedede bg=#101010
 style 12 77 78 fg=#303030 bg=#101010
 style 12 78 80 fg=#dedede bg=#131313
 text 13 "  │                                                                          │"
@@ -106,13 +103,12 @@ style 13 2 3 fg=#303030 bg=#101010
 style 13 3 77 fg=#dedede bg=#101010
 style 13 77 78 fg=#303030 bg=#101010
 style 13 78 80 fg=#dedede bg=#131313
-text 14 "  │ Google · API  needs GEMINI_API_KEY                                       │"
+text 14 "  │ Google · API                                                             │"
 style 14 0 2 fg=#dedede bg=#131313
 style 14 2 3 fg=#303030 bg=#101010
 style 14 3 4 fg=#dedede bg=#101010
 style 14 4 16 fg=#9d9d9d bg=#101010 bold
-style 14 16 38 fg=#9d9d9d bg=#101010
-style 14 38 77 fg=#dedede bg=#101010
+style 14 16 77 fg=#dedede bg=#101010
 style 14 77 78 fg=#303030 bg=#101010
 style 14 78 80 fg=#dedede bg=#131313
 text 15 "  │                                                                          │"
@@ -121,13 +117,12 @@ style 15 2 3 fg=#303030 bg=#101010
 style 15 3 77 fg=#dedede bg=#101010
 style 15 77 78 fg=#303030 bg=#101010
 style 15 78 80 fg=#dedede bg=#131313
-text 16 "  │ OpenRouter · API  needs OPENROUTER_API_KEY                               │"
+text 16 "  │ OpenRouter · API                                                         │"
 style 16 0 2 fg=#dedede bg=#131313
 style 16 2 3 fg=#303030 bg=#101010
 style 16 3 4 fg=#dedede bg=#101010
 style 16 4 20 fg=#9d9d9d bg=#101010 bold
-style 16 20 46 fg=#9d9d9d bg=#101010
-style 16 46 77 fg=#dedede bg=#101010
+style 16 20 77 fg=#dedede bg=#101010
 style 16 77 78 fg=#303030 bg=#101010
 style 16 78 80 fg=#dedede bg=#131313
 text 17 "  │                                                                          │"

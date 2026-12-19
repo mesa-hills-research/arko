@@ -15,37 +15,31 @@ style 3 116 118 dim
 text 4 "  │ Workspac│                                                                                             │          │"
 style 4 2 12 dim
 style 4 116 118 dim
-text 5 "  │ Session │ Anthropic · Claude Plan  needs Claude Code signed in                                        │          │"
+text 5 "  │ Session │ Anthropic · Claude Plan                                                                     │          │"
 style 5 2 12 dim
 style 5 14 37 bold dim
-style 5 37 66 dim
 style 5 116 118 dim
 text 6 "  │ Project │                                                                                             │          │"
 style 6 2 12 dim
 style 6 116 118 dim
-text 7 "  │ Tools   │ Anthropic · API  needs ANTHROPIC_API_KEY                                                    │          │"
+text 7 "  │ Tools   │ Anthropic · API                                                                             │          │"
 style 7 2 12 dim
 style 7 14 29 bold dim
-style 7 29 54 dim
 style 7 116 118 dim
 text 8 "  └─────────│                                                                                             │──────────┘"
 style 8 2 12 dim
 style 8 107 118 dim
-text 9 "            │ OpenAI · ChatGPT Plan  needs a ChatGPT login                                                │"
+text 9 "            │ OpenAI · ChatGPT Plan                                                                       │"
 style 9 14 35 bold dim
-style 9 35 58 dim
 text 10 "            │                                                                                             │"
-text 11 "            │ OpenAI · API  needs OPENAI_API_KEY                                                          │"
+text 11 "            │ OpenAI · API                                                                                │"
 style 11 14 26 bold dim
-style 11 26 48 dim
 text 12 "            │                                                                                             │"
-text 13 "            │ Google · API  needs GEMINI_API_KEY                                                          │"
+text 13 "            │ Google · API                                                                                │"
 style 13 14 26 bold dim
-style 13 26 48 dim
 text 14 "            │                                                                                             │"
-text 15 "            │ OpenRouter · API  needs OPENROUTER_API_KEY                                                  │"
+text 15 "            │ OpenRouter · API                                                                            │"
 style 15 14 30 bold dim
-style 15 30 56 dim
 text 16 "            │                                                                                             │"
 text 17 "            │ Google · AI Plan  signed in (Google AI Pro)                                                 │"
 style 17 14 30 bold dim

@@ -17,26 +17,21 @@ style 6 6 21 fg=cyan bold
 style 6 21 46 dim
 style 6 46 62 fg=cyan
 text 7 "  │                                                                          │"
-text 8 "  │ Anthropic · Claude Plan  needs Claude Code signed in                     │"
+text 8 "  │ Anthropic · Claude Plan                                                  │"
 style 8 4 27 bold dim
-style 8 27 56 dim
 text 9 "  │                                                                          │"
-text 10 "▎ │ Anthropic · API  needs ANTHROPIC_API_KEY                                 │"
+text 10 "▎ │ Anthropic · API                                                          │"
 style 10 0 2 fg=cyan
 style 10 4 19 bold dim
-style 10 19 44 dim
 text 11 "  │                                                                          │"
-text 12 "  │ OpenAI · ChatGPT Plan  needs a ChatGPT login                             │"
+text 12 "  │ OpenAI · ChatGPT Plan                                                    │"
 style 12 4 25 bold dim
-style 12 25 48 dim
 text 13 "  │                                                                          │"
-text 14 "  │ Google · API  needs GEMINI_API_KEY                                       │"
+text 14 "  │ Google · API                                                             │"
 style 14 4 16 bold dim
-style 14 16 38 dim
 text 15 "  │                                                                          │"
-text 16 "  │ OpenRouter · API  needs OPENROUTER_API_KEY                               │"
+text 16 "  │ OpenRouter · API                                                         │"
 style 16 4 20 bold dim
-style 16 20 46 dim
 text 17 "  │                                                                          │"
 text 18 "  └───────────────────────────────── ↑ ↓  choose   Enter  next   Esc  close ─┘"
 style 18 36 41 reverse

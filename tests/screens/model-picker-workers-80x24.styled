@@ -88,13 +88,12 @@ style 11 2 3 fg=#303030 bg=#101010
 style 11 3 77 fg=#dedede bg=#101010
 style 11 77 78 fg=#303030 bg=#101010
 style 11 78 80 fg=#dedede bg=#131313
-text 12 "  │ Anthropic · Claude Plan  needs Claude Code signed in                     │"
+text 12 "  │ Anthropic · Claude Plan                                                  │"
 style 12 0 2 fg=#dedede bg=#131313
 style 12 2 3 fg=#303030 bg=#101010
 style 12 3 4 fg=#dedede bg=#101010
 style 12 4 27 fg=#9d9d9d bg=#101010 bold
-style 12 27 56 fg=#9d9d9d bg=#101010
-style 12 56 77 fg=#dedede bg=#101010
+style 12 27 77 fg=#dedede bg=#101010
 style 12 77 78 fg=#303030 bg=#101010
 style 12 78 80 fg=#dedede bg=#131313
 text 13 "  │                                                                          │"
@@ -103,13 +102,12 @@ style 13 2 3 fg=#303030 bg=#101010
 style 13 3 77 fg=#dedede bg=#101010
 style 13 77 78 fg=#303030 bg=#101010
 style 13 78 80 fg=#dedede bg=#131313
-text 14 "  │ Anthropic · API  needs ANTHROPIC_API_KEY                                 │"
+text 14 "  │ Anthropic · API                                                          │"
 style 14 0 2 fg=#dedede bg=#131313
 style 14 2 3 fg=#303030 bg=#101010
 style 14 3 4 fg=#dedede bg=#101010
 style 14 4 19 fg=#9d9d9d bg=#101010 bold
-style 14 19 44 fg=#9d9d9d bg=#101010
-style 14 44 77 fg=#dedede bg=#101010
+style 14 19 77 fg=#dedede bg=#101010
 style 14 77 78 fg=#303030 bg=#101010
 style 14 78 80 fg=#dedede bg=#131313
 text 15 "  │                                                                          │"
@@ -118,13 +116,12 @@ style 15 2 3 fg=#303030 bg=#101010
 style 15 3 77 fg=#dedede bg=#101010
 style 15 77 78 fg=#303030 bg=#101010
 style 15 78 80 fg=#dedede bg=#131313
-text 16 "  │ OpenAI · ChatGPT Plan  needs a ChatGPT login                             │"
+text 16 "  │ OpenAI · ChatGPT Plan                                                    │"
 style 16 0 2 fg=#dedede bg=#131313
 style 16 2 3 fg=#303030 bg=#101010
 style 16 3 4 fg=#dedede bg=#101010
 style 16 4 25 fg=#9d9d9d bg=#101010 bold
-style 16 25 48 fg=#9d9d9d bg=#101010
-style 16 48 77 fg=#dedede bg=#101010
+style 16 25 77 fg=#dedede bg=#101010
 style 16 77 78 fg=#303030 bg=#101010
 style 16 78 80 fg=#dedede bg=#131313
 text 17 "  │                                                                          │"

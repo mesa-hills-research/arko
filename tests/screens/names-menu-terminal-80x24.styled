@@ -29,21 +29,21 @@ text 7 "  │ │   [x] GPT-6 Luna · ChatGPT Plan                              
 style 7 2 4 dim
 style 7 8 12 dim
 style 7 76 78 dim
-text 8 "  └─│       No ChatGPT login                                               │─┘"
+text 8 "  └─│       No login                                                       │─┘"
 style 8 2 4 dim
-style 8 6 28 dim
+style 8 6 20 dim
 style 8 76 78 dim
 text 9 "    │   [x] Haiku 5.5 · Claude Plan                                        │"
 style 9 8 12 dim
 text 10 "▎ Ad│   [ ] Haiku 5.5 · Anthropic API                                      │"
 style 10 0 2 fg=cyan
 style 10 8 12 dim
-text 11 "    │       No Anthropic API key                                           │"
-style 11 6 32 dim
+text 11 "    │       No key                                                         │"
+style 11 6 18 dim
 text 12 "  Do│   [ ] GPT-6 Luna · OpenAI API                                        │"
 style 12 8 12 dim
-text 13 "    │       No OpenAI API key                                              │"
-style 13 6 29 dim
+text 13 "    │       No key                                                         │"
+style 13 6 18 dim
 text 14 "    │   Then the first words.                                              │"
 style 14 6 29 dim
 text 15 "    │                                                                      │"

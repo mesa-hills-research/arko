@@ -101,12 +101,12 @@ style 15 28 32 fg=#9d9d9d bg=#101010
 style 15 32 95 fg=#dedede bg=#101010
 style 15 95 96 fg=#303030 bg=#101010
 style 15 96 120 fg=#dedede bg=#131313
-text 16 "                        │       No ChatGPT login                                               │"
+text 16 "                        │       No login                                                       │"
 style 16 0 24 fg=#dedede bg=#131313
 style 16 24 25 fg=#303030 bg=#101010
 style 16 25 26 fg=#dedede bg=#101010
-style 16 26 48 fg=#9d9d9d bg=#101010
-style 16 48 95 fg=#dedede bg=#101010
+style 16 26 40 fg=#9d9d9d bg=#101010
+style 16 40 95 fg=#dedede bg=#101010
 style 16 95 96 fg=#303030 bg=#101010
 style 16 96 120 fg=#dedede bg=#131313
 text 17 "                        │   [x] Haiku 5.5 · Claude Plan                                        │"
@@ -125,12 +125,12 @@ style 18 28 32 fg=#9d9d9d bg=#101010
 style 18 32 95 fg=#dedede bg=#101010
 style 18 95 96 fg=#303030 bg=#101010
 style 18 96 120 fg=#dedede bg=#131313
-text 19 "                        │       No Anthropic API key                                           │"
+text 19 "                        │       No key                                                         │"
 style 19 0 24 fg=#dedede bg=#131313
 style 19 24 25 fg=#303030 bg=#101010
 style 19 25 26 fg=#dedede bg=#101010
-style 19 26 52 fg=#9d9d9d bg=#101010
-style 19 52 95 fg=#dedede bg=#101010
+style 19 26 38 fg=#9d9d9d bg=#101010
+style 19 38 95 fg=#dedede bg=#101010
 style 19 95 96 fg=#303030 bg=#101010
 style 19 96 120 fg=#dedede bg=#131313
 text 20 "                        │   [ ] GPT-6 Luna · OpenAI API                                        │"
@@ -141,12 +141,12 @@ style 20 28 32 fg=#9d9d9d bg=#101010
 style 20 32 95 fg=#dedede bg=#101010
 style 20 95 96 fg=#303030 bg=#101010
 style 20 96 120 fg=#dedede bg=#131313
-text 21 "                        │       No OpenAI API key                                              │"
+text 21 "                        │       No key                                                         │"
 style 21 0 24 fg=#dedede bg=#131313
 style 21 24 25 fg=#303030 bg=#101010
 style 21 25 26 fg=#dedede bg=#101010
-style 21 26 49 fg=#9d9d9d bg=#101010
-style 21 49 95 fg=#dedede bg=#101010
+style 21 26 38 fg=#9d9d9d bg=#101010
+style 21 38 95 fg=#dedede bg=#101010
 style 21 95 96 fg=#303030 bg=#101010
 style 21 96 120 fg=#dedede bg=#131313
 text 22 "                        │   Then the first words.                                              │"

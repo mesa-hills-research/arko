@@ -1,9 +1,8 @@
 //! `/model`'s picker, for the model of the main agent (before the conversation
 //! starts) or of new workers, in two steps. The first lists the models by
 //! the way they are reached, the ways that can be used first. A way that
-//! can't is one dim row saying what it needs, so the list shows what Arko
-//! can reach without a menu that changes shape from one machine to the
-//! next. OpenRouter's group lists the models picked, with their context and
+//! can't is its heading alone, so the list shows what Arko can reach
+//! without a menu that changes shape from one machine to the next. OpenRouter's group lists the models picked, with their context and
 //! prices, and a row that opens all of OpenRouter's models to filter and
 //! choose from. The second step lists the efforts that model takes, on the
 //! one it ran at last. Enter applies. The picker sends the session the
@@ -32,8 +31,8 @@ use crate::remote::Models;
 pub enum Row {
     /// A way the models are reached, as a heading.
     Group(String),
-    /// A way that can't be used, and what it needs.
-    Unavailable { group: String, needs: String },
+    /// A way that can't be used, as its heading with no models under it.
+    Unavailable(String),
     /// A model, with its name as `/model` takes it, and its alias.
     Model { name: String, alias: &'static str },
     /// All of OpenRouter's models, in a step of their own.
@@ -188,10 +187,7 @@ impl ModelPicker {
         }
         for group in menu(models, needs) {
             match group.needs {
-                Some(needs) => rows.push(Row::Unavailable {
-                    group: group.name,
-                    needs,
-                }),
+                Some(_) => rows.push(Row::Unavailable(group.name)),
                 None => {
                     let openrouter = group.name.starts_with("OpenRouter");
                     rows.push(Row::Group(group.name));
@@ -255,9 +251,7 @@ impl ModelPicker {
     pub fn add_antigravity(&mut self, status: Option<&crate::antigravity::Status>) {
         let selected = self.rows.get(self.selected).cloned();
         self.rows.retain(|row| match row {
-            Row::Group(name) | Row::Unavailable { group: name, .. } => {
-                name != providers::ANTIGRAVITY_GROUP
-            }
+            Row::Group(name) | Row::Unavailable(name) => name != providers::ANTIGRAVITY_GROUP,
             Row::Model { name, .. } => !providers::is_antigravity_name(name),
             _ => true,
         });
@@ -724,23 +718,14 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, picker: &ModelPicker) 
                         }
                         lines.extend(fit(spans));
                     }
-                    Row::Unavailable { group, needs } => {
+                    Row::Unavailable(group) => {
                         if !lines.is_empty() {
                             lines.push(Line::default());
                         }
-                        let heading = Span::styled(
+                        lines.extend(fit(vec![Span::styled(
                             glyphs::render(group).into_owned(),
                             theme.dim().add_modifier(Modifier::BOLD),
-                        );
-                        let missing = Span::styled(format!("  needs {needs}"), theme.dim());
-                        if text_width(&heading.content) + text_width(&missing.content)
-                            <= inner_width
-                        {
-                            lines.push(Line::from(vec![heading, missing]));
-                        } else {
-                            lines.extend(fit(vec![heading]));
-                            lines.extend(fit(vec![missing]));
-                        }
+                        )]));
                     }
                     Row::Model { name, alias } => {
                         let current = !picker.follows && *name == picker.model;
@@ -1170,11 +1155,13 @@ mod tests {
                 .unwrap_or_else(|| panic!("no {text:?} in {rows:#?}"));
             row.find(text).unwrap()
         };
-        assert!(
-            rows.iter()
-                .any(|row| row.contains("Anthropic · Claude Plan  needs Claude Code installed")),
-            "{rows:#?}"
+        // A way that can't be used is its heading alone, in the headings'
+        // column.
+        assert_eq!(
+            column("Anthropic · Claude Plan"),
+            column("OpenAI · ChatGPT Plan")
         );
+        assert!(rows.iter().all(|row| !row.contains("needs")), "{rows:#?}");
         // The headings start in one column, and the models under them in
         // another. The row to type a model lines up with its heading.
         assert_eq!(column("Another model"), column("OpenAI · ChatGPT Plan"));

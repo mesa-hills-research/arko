@@ -239,9 +239,9 @@ pub(super) mod tests {
     pub fn missing() -> Vec<(Way, Option<String>)> {
         vec![
             (Way::ClaudePlan, None),
-            (Way::ChatGptPlan, Some("No ChatGPT login".into())),
-            (Way::ClaudeKey, Some("No Anthropic API key".into())),
-            (Way::OpenAiKey, Some("No OpenAI API key".into())),
+            (Way::ChatGptPlan, Some("No login".into())),
+            (Way::ClaudeKey, Some("No key".into())),
+            (Way::OpenAiKey, Some("No key".into())),
         ]
     }
 
@@ -298,13 +298,8 @@ pub(super) mod tests {
         ] {
             assert!(text.contains(row), "{row}: {text}");
         }
-        for reason in [
-            "No ChatGPT login",
-            "No Anthropic API key",
-            "No OpenAI API key",
-        ] {
-            assert!(text.contains(reason), "{reason}: {text}");
-        }
+        assert_eq!(text.matches("No login").count(), 1, "{text}");
+        assert_eq!(text.matches("No key").count(), 2, "{text}");
         assert!(text.contains("Then the first words."), "{text}");
         assert!(text.contains("Enter  save"), "{text}");
         assert!(rows.iter().all(|row| row.chars().count() <= 80));

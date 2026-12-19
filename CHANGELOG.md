@@ -8,6 +8,10 @@
 - The model picker heads each group with its provider and way, such as "OpenAI · ChatGPT Plan"
   and "Anthropic · API". `/session-names` names its ways the same way, such as "Haiku 5.5 ·
   Claude Plan".
+- A group the model picker can't use shows its heading alone, without what it needs.
+- `/session-names` says in a few words what a way lacks, such as "No login", "No key", or "Not
+  signed in".
+- `/keys` lists the Gemini API key under Google.
 
 ### For apps
 
@@ -18,6 +22,8 @@
   names from its `Models`, to pass to `ModelGroup::openai_auth`.
 - `models::billing` and `models::needs` take a plain OpenAI name the way `models::menu` lists
   it, also when the session has no OpenAI way yet.
+- `session_names::missing` gives the shorter reasons, and the Gemini key's `Key::provider` is
+  "Google".
 
 ## 0.28.0 (2026-12-18)
 

@@ -52,12 +52,12 @@ style 7 5 9 fg=#9d9d9d bg=#101010
 style 7 9 38 fg=#dedede bg=#101010
 style 7 38 39 fg=#303030 bg=#101010
 style 7 39 40 fg=#dedede bg=#131313
-text 8 " │       No ChatGPT login             │"
+text 8 " │       No login                     │"
 style 8 0 1 fg=#dedede bg=#131313
 style 8 1 2 fg=#303030 bg=#101010
 style 8 2 3 fg=#dedede bg=#101010
-style 8 3 25 fg=#9d9d9d bg=#101010
-style 8 25 38 fg=#dedede bg=#101010
+style 8 3 17 fg=#9d9d9d bg=#101010
+style 8 17 38 fg=#dedede bg=#101010
 style 8 38 39 fg=#303030 bg=#101010
 style 8 39 40 fg=#dedede bg=#131313
 text 9 " │   [x] Haiku 5.5 · Claude Plan      │"
@@ -76,12 +76,12 @@ style 10 5 9 fg=#9d9d9d bg=#101010
 style 10 9 38 fg=#dedede bg=#101010
 style 10 38 39 fg=#303030 bg=#101010
 style 10 39 40 fg=#dedede bg=#131313
-text 11 "▎│       No Anthropic API key         │"
+text 11 "▎│       No key                       │"
 style 11 0 1 fg=#419cff bg=#202020
 style 11 1 2 fg=#303030 bg=#101010
 style 11 2 3 fg=#dedede bg=#101010
-style 11 3 29 fg=#9d9d9d bg=#101010
-style 11 29 38 fg=#dedede bg=#101010
+style 11 3 15 fg=#9d9d9d bg=#101010
+style 11 15 38 fg=#dedede bg=#101010
 style 11 38 39 fg=#303030 bg=#101010
 style 11 39 40 fg=#dedede bg=#202020
 text 12 " │   [ ] GPT-6 Luna · OpenAI API      │"
@@ -92,12 +92,12 @@ style 12 5 9 fg=#9d9d9d bg=#101010
 style 12 9 38 fg=#dedede bg=#101010
 style 12 38 39 fg=#303030 bg=#101010
 style 12 39 40 fg=#dedede bg=#131313
-text 13 " │       No OpenAI API key            │"
+text 13 " │       No key                       │"
 style 13 0 1 fg=#dedede bg=#131313
 style 13 1 2 fg=#303030 bg=#101010
 style 13 2 3 fg=#dedede bg=#101010
-style 13 3 26 fg=#9d9d9d bg=#101010
-style 13 26 38 fg=#dedede bg=#101010
+style 13 3 15 fg=#9d9d9d bg=#101010
+style 13 15 38 fg=#dedede bg=#101010
 style 13 38 39 fg=#303030 bg=#101010
 style 13 39 40 fg=#dedede bg=#131313
 text 14 " │   Then the first words.            │"
