@@ -111,10 +111,11 @@ pub(crate) fn chatgpt_accounts(
 ) -> Result<(ChatGptAccounts, Vec<String>), String> {
     if paths.is_empty() {
         // (Codex's own login has no folder to be in.)
-        return Err(CodexAuthFile::load_default().err().map_or_else(
-            || "There is no ChatGPT login.".to_string(),
-            |error| error.to_string(),
-        ));
+        let own = crate::credentials::codex_own_login().map(CodexAuthFile::load);
+        return Err(match own {
+            Some(Err(error)) => error.to_string(),
+            _ => "There is no ChatGPT login.".to_string(),
+        });
     }
     let built = build(paths, url);
     let accounts = ChatGptAccounts::new(built.accounts).map_err(|error| {
@@ -514,6 +515,19 @@ mod tests {
     use base64::Engine;
     use std::collections::VecDeque;
     use std::sync::Mutex;
+
+    /// Without a login set, the error names Codex's own login in the
+    /// settings' Codex home, not the one of the computer the test runs on.
+    #[test]
+    fn no_login_names_codex_own_login() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("codex-home");
+        let env = credentials::Env::for_folder_in(None, false, Some(&temp.path().join("arko")))
+            .with_codex_home(&home);
+        let error = crate::context::with_env(env, || chatgpt_accounts(&[], None).err());
+        let error = error.expect("no login");
+        assert!(error.contains(&home.display().to_string()), "{error}");
+    }
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// A ChatGPT backend that answers each account (by its
