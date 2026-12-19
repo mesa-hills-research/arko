@@ -275,12 +275,10 @@ impl Control {
             Control::Region => {
                 "Keeps requests in a region. It needs OpenRouter's Business or Enterprise plan, and the model list shows only the models offered there. US or EU uses the US for the models offered there, and the EU for the rest."
             }
-            Control::Sort => "Provider order. Default lets OpenRouter choose.",
+            Control::Sort => "Default lets OpenRouter choose.",
             Control::Precision => "Least precise weights allowed.",
-            Control::Only => {
-                "Comma-separated slugs, such as anthropic, google-vertex. Others never serve."
-            }
-            Control::Ignore => "Comma-separated slugs. Never used.",
+            Control::Only => "Comma-separated slugs, such as anthropic, google-vertex.",
+            Control::Ignore => "Comma-separated slugs.",
         }
     }
 

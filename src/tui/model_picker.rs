@@ -996,15 +996,18 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, picker: &ModelPicker) 
                 } else {
                     theme.text()
                 };
+                let about = about(*effort, n == 0);
                 let mut spans = vec![
                     marker(chosen),
                     Span::styled(format!("{:<8}", effort.to_string()), style),
-                    Span::styled(about(*effort, n == 0).to_string(), theme.dim()),
+                    Span::styled(about.to_string(), theme.dim()),
                 ];
+                // In the words' column when the effort has none.
+                let gap = if about.is_empty() { "" } else { "  " };
                 if same_model && effort.to_string() == picker.effort {
-                    spans.push(Span::styled("  now", theme.accent()));
+                    spans.push(Span::styled(format!("{gap}now"), theme.accent()));
                 } else if *last == Some(*effort) {
-                    spans.push(Span::styled("  last used", theme.dim()));
+                    spans.push(Span::styled(format!("{gap}last used"), theme.dim()));
                 }
                 lines.push(Line::from(spans));
             }

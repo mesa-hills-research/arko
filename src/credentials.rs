@@ -998,7 +998,7 @@ pub struct Key {
     pub from: &'static str,
     /// How its keys start.
     pub prefix: &'static str,
-    /// What it is for, in a few words ("Claude models").
+    /// What it is for, as a sentence.
     pub purpose: &'static str,
 }
 
@@ -1009,7 +1009,7 @@ pub const ANTHROPIC: Key = Key {
     what: "an Anthropic API key",
     from: "console.anthropic.com",
     prefix: "sk-ant-",
-    purpose: "Claude models",
+    purpose: "For Claude models on the Anthropic API, billed per token.",
 };
 pub const OPENAI: Key = Key {
     provider: "OpenAI",
@@ -1018,7 +1018,7 @@ pub const OPENAI: Key = Key {
     what: "an OpenAI API key",
     from: "platform.openai.com/api-keys",
     prefix: "sk-",
-    purpose: "GPT models",
+    purpose: "For OpenAI models, billed per token.",
 };
 pub const GEMINI: Key = Key {
     provider: "Google",
@@ -1027,7 +1027,7 @@ pub const GEMINI: Key = Key {
     what: "a Gemini API key",
     from: "aistudio.google.com/apikey",
     prefix: "AIza",
-    purpose: "Gemini models",
+    purpose: "For Google's Gemini models, billed per token.",
 };
 pub const OPENROUTER: Key = Key {
     provider: "OpenRouter",
@@ -1036,7 +1036,7 @@ pub const OPENROUTER: Key = Key {
     what: "an OpenRouter API key",
     from: "openrouter.ai/keys",
     prefix: "sk-or-",
-    purpose: "openrouter: models",
+    purpose: "For the models OpenRouter serves (openrouter:<slug>), billed per token.",
 };
 pub const VOYAGE: Key = Key {
     provider: "Voyage",
@@ -1045,8 +1045,23 @@ pub const VOYAGE: Key = Key {
     what: "a Voyage API key",
     from: "dashboard.voyageai.com",
     prefix: "pa-",
-    purpose: "Search indexes",
+    purpose: "The search indexes embed with it, to search by meaning.",
 };
+impl Key {
+    /// Returns what it is for in a few words ("Claude models"), as the keys
+    /// menu says it beside a key that isn't set.
+    pub fn uses(&self) -> &'static str {
+        match self.id {
+            "anthropic" => "Claude models",
+            "openai" => "GPT models",
+            "gemini" => "Gemini models",
+            "openrouter" => "openrouter: models",
+            "voyage" => "Search indexes",
+            _ => self.purpose,
+        }
+    }
+}
+
 /// The API keys, in the keys menu's order.
 pub const KEYS: [&Key; 5] = [&ANTHROPIC, &OPENAI, &GEMINI, &OPENROUTER, &VOYAGE];
 
@@ -1994,6 +2009,16 @@ impl Helper for Prompt {}
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// Each key says what it is for in a few words, and in a sentence.
+    #[test]
+    fn each_key_says_what_it_is_for_in_a_few_words() {
+        for key in KEYS {
+            assert!(key.uses().split_whitespace().count() <= 2, "{}", key.uses());
+            assert!(key.purpose.ends_with('.'), "{}", key.purpose);
+        }
+        assert_eq!(OPENAI.uses(), "GPT models");
+    }
 
     /// A Codex auth.json holding a login for `account`.
     pub(crate) fn write_login(path: &Path, account: &str) {

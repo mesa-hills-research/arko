@@ -294,7 +294,7 @@ fn source_word(source: &KeySource) -> &'static str {
 /// the environment is read from, and a variable Arko doesn't use.
 fn detail(state: &KeyState) -> Option<String> {
     match &state.source {
-        None => Some(state.key.purpose.to_string()),
+        None => Some(state.key.uses().to_string()),
         Some(KeySource::Keyring) => state
             .unused
             .map(|unused| format!("{unused} in Arko's environment isn't used.")),
@@ -364,6 +364,10 @@ pub fn draw(frame: &mut Frame, theme: &Theme, area: Rect, menu: &KeysMenu) {
                         );
                     } else if let Some(detail) = detail(row) {
                         wrapped(&mut lines, &detail, theme.dim(), LABEL + 2);
+                    } else {
+                        // A blank line where there is nothing to say, so the
+                        // box keeps its height as the choice moves.
+                        lines.push(Line::default());
                     }
                 }
             }

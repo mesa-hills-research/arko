@@ -80,14 +80,14 @@ style 14 24 31 fg=#9d9d9d bg=#101010
 style 14 31 106 fg=#dedede bg=#101010
 style 14 106 107 fg=#303030 bg=#101010
 style 14 107 120 fg=#dedede bg=#131313
-text 15 "            │ ▸ high      now                                                                             │"
+text 15 "            │ ▸ high    now                                                                               │"
 style 15 0 12 fg=#dedede bg=#131313
 style 15 12 13 fg=#303030 bg=#101010
 style 15 13 14 fg=#dedede bg=#101010
 style 15 14 16 fg=#419cff bg=#101010
 style 15 16 24 fg=#419cff bg=#101010 bold
-style 15 24 29 fg=#419cff bg=#101010
-style 15 29 106 fg=#dedede bg=#101010
+style 15 24 27 fg=#419cff bg=#101010
+style 15 27 106 fg=#dedede bg=#101010
 style 15 106 107 fg=#303030 bg=#101010
 style 15 107 120 fg=#dedede bg=#131313
 text 16 "            │   xhigh   default                                                                           │"

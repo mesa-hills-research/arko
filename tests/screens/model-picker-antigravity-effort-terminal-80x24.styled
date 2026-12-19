@@ -16,10 +16,10 @@ style 4 3 36 bold
 text 5 "  │                                                                          │"
 text 6 "  │   low     fastest                                                        │"
 style 6 14 21 dim
-text 7 "  │ ▸ high      now                                                          │"
+text 7 "  │ ▸ high    now                                                            │"
 style 7 4 6 fg=cyan
 style 7 6 14 fg=cyan bold
-style 7 14 19 fg=cyan
+style 7 14 17 fg=cyan
 text 8 "  │   xhigh   default                                                        │"
 style 8 14 21 dim
 text 9 "  │                                                                          │"

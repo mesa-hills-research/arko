@@ -17,10 +17,10 @@ text 5 "  │                                                                   
 text 6 "  │   low     fastest                                                        │"
 style 6 14 21 dim
 text 7 "  │   medium                                                                 │"
-text 8 "  │ ▸ high      now                                                          │"
+text 8 "  │ ▸ high    now                                                            │"
 style 8 4 6 fg=cyan
 style 8 6 14 fg=cyan bold
-style 8 14 19 fg=cyan
+style 8 14 17 fg=cyan
 text 9 "  │   xhigh   default                                                        │"
 style 9 14 21 dim
 text 10 "▎ │   max     slowest                                                        │"

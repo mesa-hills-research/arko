@@ -2,9 +2,8 @@
 
 ## Unreleased
 
-- The model picker's efforts say only what their order doesn't: "fastest", "default", and
-  "slowest". The workers' picker says "New workers only.", and the Antigravity heading shows the
-  plan alone.
+- The model picker's efforts keep only "fastest", "default", and "slowest". The workers' picker
+  says "New workers only.", and the Antigravity heading shows the plan alone.
 - The API keys menu says less beside a key. A key that isn't set says what it's for ("GPT
   models"), and one from the environment names its variable. The OpenRouter menu's lines are
   shorter too.
@@ -13,6 +12,8 @@
 
 ### For apps
 
+- `Key::uses` returns what an API key is for in a few words, as the keys menu shows it. `purpose`
+  stays a sentence.
 - `ModelGroup::way` returns a group's way in a few words, such as "Anthropic API" or "ChatGPT
   Plan", to show beside a model's name.
 - `ModelGroup::lack` returns why a group's models can't be used, as a `models::Lack`. Its

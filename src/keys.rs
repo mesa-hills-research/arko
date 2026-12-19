@@ -1339,7 +1339,7 @@ mod tests {
                 "API keys
   Anthropic      sk-ant-…a1b2    saved in {}
   Google         AIza…x9Yz       from GOOGLE_API_KEY in Arko's environment
-  Voyage         not set         Search indexes",
+  Voyage         not set         The search indexes embed with it, to search by meaning.",
                 crate::keyring::NAME
             )
         );
