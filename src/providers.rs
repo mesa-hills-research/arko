@@ -1231,16 +1231,17 @@ impl ModelGroup {
         })
     }
 
-    /// The reason the group's models can't be used, in a few words
-    /// ([`Lack::words`](crate::models::Lack::words)), from what it
-    /// [`needs`](Self::needs). `None` when they can be.
+    /// Returns why the group's models can't be used, from what it
+    /// [`needs`](Self::needs), or `None` when they can be.
+    /// [`Lack::words`](crate::models::Lack::words) says it in a few words.
     pub fn lack(&self) -> Option<crate::models::Lack> {
         self.needs.as_deref().map(crate::models::Lack::of)
     }
 }
 
-/// The heading of the model picker's group of `provider`'s models reached
-/// `way` (for OpenAI's), and the way in a few words.
+/// Returns the heading of a group in the model picker and its way in a few
+/// words, for the models of `provider`. `way` tells OpenAI's two groups
+/// apart.
 fn way_names(provider: &Provider, way: Option<OpenAiAuth>) -> (&'static str, &'static str) {
     match (provider, way) {
         (Provider::ClaudeCode, _) => ("Anthropic · Claude Plan", "Claude Plan"),

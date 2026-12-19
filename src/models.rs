@@ -120,8 +120,7 @@ pub fn needs(models: &Models, name: &str) -> Option<String> {
 }
 
 /// Why a model can't be used, in the few words a list shows beside it
-/// ([`words`](Self::words)). What the model [`needs`] says more, for an
-/// error.
+/// ([`words`](Self::words)). [`needs`] gives the longer text for errors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Lack {
@@ -690,6 +689,28 @@ mod tests {
                 .map(Lack::words),
             Some("No login")
         );
+        // Every group the menus can't use, in a session and before one opens,
+        // has a named reason.
+        let root = tempfile::tempdir().unwrap();
+        for antigravity in [false, true] {
+            for auth in [None, Some("ChatGPT login"), Some("OpenAI API key")] {
+                let models = Models {
+                    openai_auth: auth.map(String::from),
+                    antigravity,
+                    ..Models::default()
+                };
+                let groups = menu(&models, |name| needs(&models, name));
+                let before = for_new_session(root.path(), Some(root.path()), antigravity).groups;
+                for group in groups.iter().chain(&before) {
+                    let lack = group.lack();
+                    assert!(
+                        group.needs.is_none() || lack.is_some_and(|lack| lack != Lack::Other),
+                        "{:?}: {lack:?}",
+                        group.needs
+                    );
+                }
+            }
+        }
     }
 
     #[test]

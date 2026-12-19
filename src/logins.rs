@@ -515,6 +515,7 @@ mod tests {
     use base64::Engine;
     use std::collections::VecDeque;
     use std::sync::Mutex;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// Without a login set, the error names Codex's own login in the
     /// settings' Codex home, not the one of the computer the test runs on.
@@ -528,7 +529,6 @@ mod tests {
         let error = error.expect("no login");
         assert!(error.contains(&home.display().to_string()), "{error}");
     }
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// A ChatGPT backend that answers each account (by its
     /// `chatgpt-account-id`) from its own script, and notes who asked.
