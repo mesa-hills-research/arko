@@ -1992,7 +1992,7 @@ impl Validator for Prompt {}
 impl Helper for Prompt {}
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A Codex auth.json holding a login for `account`.

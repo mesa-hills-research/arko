@@ -25,10 +25,9 @@ use std::sync::{Arc, OnceLock};
 
 use arko_ai::model::ModelType;
 use arko_ai::{
-    BillingKind, ChatGptWindows, CodexAuthFile, GeminiThinkingLevel, GenerationConfig, LLMClient,
-    Model, OpenAIRoute, OpenAIServiceTier, OpenRouterCatalog, OpenRouterReasoning, PlanUsage,
-    Provider, ReasoningConfig, ReasoningEffort, ReasoningSummary, ServiceTier, SubscriptionPlan,
-    UsageInfo,
+    BillingKind, ChatGptWindows, GeminiThinkingLevel, GenerationConfig, LLMClient, Model,
+    OpenAIRoute, OpenAIServiceTier, OpenRouterCatalog, OpenRouterReasoning, PlanUsage, Provider,
+    ReasoningConfig, ReasoningEffort, ReasoningSummary, ServiceTier, SubscriptionPlan, UsageInfo,
 };
 use arko_workflows::budget::{CostLedger, CostSource};
 use serde::{Deserialize, Serialize};
@@ -711,7 +710,7 @@ impl From<OpenAIRoute> for OpenAiAuth {
 pub fn has_chatgpt_login(codex_auth: Option<&Path>) -> bool {
     credentials::codex_auth(codex_auth).is_some()
         || credentials::var("OPENAI_OAUTH_ACCESS_TOKEN").is_some()
-        || CodexAuthFile::default_path().is_some_and(|path| path.is_file())
+        || credentials::codex_own_login().is_some_and(|path| path.is_file())
 }
 
 /// Selects OpenAI authentication for a new session. `flag` takes precedence
@@ -1019,7 +1018,7 @@ fn openai_credentials(
         && var("OPENAI_OAUTH_ACCOUNT_ID").is_some())
         || auth_files.iter().any(|path| path.is_file())
         || (auth_files.is_empty()
-            && CodexAuthFile::default_path().is_some_and(|path| path.is_file()));
+            && credentials::codex_own_login().is_some_and(|path| path.is_file()));
     (login, var(credentials::OPENAI_KEY).is_some())
 }
 
@@ -2764,6 +2763,32 @@ pub fn cache_prices(model: &Model, tokens: usize, fast: bool, long_cache: bool) 
 mod tests {
     use super::*;
     use arko_ai::AnthropicCacheTtl;
+
+    /// Codex's own login is the one in the settings' Codex home, also where
+    /// Arko checks whether there is a ChatGPT login, so a test doesn't see
+    /// the login of the computer it runs on.
+    #[test]
+    fn codex_own_login_is_looked_up_in_one_place() {
+        if ["OPENAI_OAUTH_ACCESS_TOKEN", credentials::CODEX_AUTH]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some())
+        {
+            return; // (Set in this process, so they come first.)
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("arko");
+        let signed_in = temp.path().join("signed-in");
+        credentials::tests::write_login(&signed_in.join("auth.json"), "acct");
+        let none = |_: &str| None;
+        for (home, login) in [(signed_in, true), (temp.path().join("signed-out"), false)] {
+            let env =
+                credentials::Env::for_folder_in(None, false, Some(&root)).with_codex_home(&home);
+            crate::context::with_env(env, || {
+                assert_eq!(has_chatgpt_login(None), login, "{}", home.display());
+                assert_eq!(openai_credentials(&none, &[]), (login, false));
+            });
+        }
+    }
 
     /// The cache's prices are those in effect now, with the fast mode's at its
     /// price, and the long-context rates above their threshold.
