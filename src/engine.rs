@@ -4297,6 +4297,9 @@ mod tests {
                 text_replies: Some(true),
                 worker_billing: Some(crate::billing::WorkerBilling::Plans),
                 client: Some(GivenClient(Arc::new(server.gemini_client()))),
+                // A login file that isn't there, so the ChatGPT login of the
+                // computer the test runs on isn't the session's.
+                codex_auth: Some(temp.path().join("codex").join("auth.json")),
                 ..Options::default()
             },
             Arc::new(NoPrompter),
