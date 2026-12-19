@@ -193,13 +193,10 @@ pub fn setting_command(setting: Option<Limits>) -> String {
 pub fn setting_sentence(setting: Option<Limits>) -> String {
     match setting.and_then(|limits| Some((limits.idle_hours?, limits.dollars))) {
         Some((hours, most)) => format!(
-            "Every session keeps its prompt cache warm while it waits for you, for up to {}{}.",
+            "Refreshes the prompt cache for up to {} after your last message{}.",
             hours_words(hours),
-            most.map(|most| format!(
-                " after the last message or {} (estimated on a plan)",
-                dollars(most)
-            ))
-            .unwrap_or_else(|| " after the last message".into())
+            most.map(|most| format!(" or {}", dollars(most)))
+                .unwrap_or_default()
         ),
         None => "Sessions keep their prompt cache warm only when you turn it on.".into(),
     }
@@ -1904,7 +1901,7 @@ mod tests {
         );
         assert_eq!(
             setting_sentence(Some(setting)),
-            "Every session keeps its prompt cache warm while it waits for you, for up to 15 hours after the last message or $5.00 (estimated on a plan)."
+            "Refreshes the prompt cache for up to 15 hours after your last message or $5.00."
         );
         save(temp.path(), None).unwrap();
         assert_eq!(load(temp.path()), None);
@@ -2206,7 +2203,7 @@ mod tests {
         assert_eq!((setting.idle_hours, setting.dollars), (Some(15), Some(5.0)));
         assert!(
             said(&harness.feed).last().unwrap().starts_with(
-                "Every session keeps its prompt cache warm while it waits for you, for up to 15 hours after the last message or $5.00 (estimated on a plan)."
+                "Refreshes the prompt cache for up to 15 hours after your last message or $5.00."
             ),
             "{:?}",
             said(&harness.feed)

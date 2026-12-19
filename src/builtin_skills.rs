@@ -52,7 +52,7 @@ pub(crate) const BUILTIN: [Builtin; 3] = [
 impl Builtin {
     /// What the skill is for, the `description` in its front matter (on one
     /// line, or on the indented lines after `description: >`).
-    #[cfg(any(test, feature = "tui"))]
+    #[cfg(test)]
     pub fn description(&self) -> String {
         let mut lines = self
             .text
@@ -73,11 +73,10 @@ impl Builtin {
 /// The name of the setting for whether the agents get the built-in skills
 /// at all, and the line under it. The terminal and the web page show both.
 pub const SETTING_NAME: &str = "Built-in skills";
-pub const SETTING_ABOUT: &str = "Off leaves out all of them, whatever the rows below say.";
+pub const SETTING_ABOUT: &str = "Off turns off every skill below.";
 
 /// What a change does once the conversation has started.
-pub const AFTER_START: &str =
-    "The conversation going on keeps its skills. New workers and new conversations get the change.";
+pub const AFTER_START: &str = "Applies to new conversations and workers.";
 
 /// The built-in skills' names, in the order they are listed. These are the
 /// names `Options::builtin_skills_off` takes.

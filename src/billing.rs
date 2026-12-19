@@ -76,7 +76,16 @@ impl WorkerBilling {
         format!("{COMMAND} {}", self.name())
     }
 
-    /// What the choice means, as a sentence every screen shows under it.
+    /// What a settings list says under the choice, when its label leaves
+    /// something out.
+    pub fn note(self) -> Option<&'static str> {
+        match self {
+            WorkerBilling::Plans => Some("cc:, agy: and ChatGPT login models only."),
+            WorkerBilling::Ask | WorkerBilling::Api => None,
+        }
+    }
+
+    /// What the choice means, as a sentence, as a command's reply says it.
     pub fn about(self) -> &'static str {
         match self {
             WorkerBilling::Plans => {
@@ -119,11 +128,11 @@ pub fn budget_command(on: bool) -> String {
 pub fn budget_about(budget: Option<f64>) -> String {
     match budget {
         None => format!(
-            "No daily limit. On, new workers on API models stop starting once {} is billed per token in a day, across your sessions.",
+            "On stops new API workers at {} a day.",
             money(DEFAULT_BUDGET)
         ),
         Some(budget) => format!(
-            "Once {} is billed per token today, across your sessions, new workers on API models stop starting. Running workers go on.",
+            "New API workers stop at {} a day, across sessions. Running ones continue.",
             money(budget)
         ),
     }

@@ -1278,12 +1278,12 @@ mod tests {
                 .any(|row| row.contains("▸ API keys           3 of 5 set ›")),
             "{rows:#?}"
         );
-        // A 24-row terminal scrolls the settings to show the row whole.
+        // A 24-row terminal scrolls the settings to show the row.
         let rows = screen(&mut app, 80, 24);
         println!("{}", rows.join("\n"));
         assert!(
             rows.iter()
-                .any(|row| row.contains("search indexes. Enter opens them.")),
+                .any(|row| row.contains("▸ API keys           3 of 5 set ›")),
             "{rows:#?}"
         );
     }
@@ -1835,7 +1835,7 @@ mod tests {
         );
         assert!(
             rows.iter()
-                .any(|row| row.contains("With background jobs running, quitting asks")),
+                .any(|row| row.contains("Asks before quitting with background jobs")),
             "{rows:#?}"
         );
     }
@@ -1988,10 +1988,9 @@ mod tests {
             let text = screen(&mut app, width, 30).join("\n");
             assert!(text.contains("API prices"), "{text}");
             assert!(
-                text.contains("Estimate plan-covered calls at API"),
+                text.contains("Show plan-covered calls at API list prices."),
                 "{text}"
             );
-            assert!(text.contains("Billed costs always show."), "{text}");
         }
     }
 
@@ -2665,22 +2664,12 @@ mod tests {
             (
                 SettingsRow::WorkerModels,
                 workers::MODELS_NAME,
-                format!(
-                    "{} {} {}",
-                    workers::MODELS_ABOUT,
-                    app.worker_models().about(),
-                    workers::MODELS_APPLIES
-                ),
+                workers::MODELS_APPLIES.to_string(),
             ),
             (
                 SettingsRow::WorkerBilling,
                 workers::BILLING_NAME,
-                format!(
-                    "{} {} {}",
-                    workers::BILLING_ABOUT,
-                    workers::WorkerBilling::Ask.about(),
-                    workers::MODELS_APPLIES
-                ),
+                workers::MODELS_APPLIES.to_string(),
             ),
             (
                 SettingsRow::ApiBudget,
@@ -2748,11 +2737,9 @@ mod tests {
         }];
         for (row, name, about) in [
             (SettingsRow::BuiltinSkills, SETTING_NAME, SETTING_ABOUT),
-            (
-                SettingsRow::BuiltinSkill(0),
-                "ui-taste",
-                "Checks for anything a person sees in an interface",
-            ),
+            // (A skill's row leaves out its description, which is written
+            // for the model.)
+            (SettingsRow::BuiltinSkill(0), "ui-taste", ""),
         ] {
             let at = app
                 .settings_rows()
@@ -2774,10 +2761,7 @@ mod tests {
                     .collect::<Vec<_>>()
                     .join(" ");
                 assert!(text.contains(about), "{text}");
-                assert_eq!(text.contains("keeps its skills"), started, "{text}");
-                if started {
-                    assert!(text.contains(AFTER_START), "{text}");
-                }
+                assert_eq!(text.contains(AFTER_START), started, "{text}");
             }
         }
     }
@@ -2788,8 +2772,8 @@ mod tests {
     #[test]
     fn the_approval_rows_and_the_question_show_their_words() {
         use crate::extension_prefs::{
-            ASK_MCP_ABOUT, ASK_MCP_NAME, ASK_MCP_OFF, CANCEL, KEEP_OUT_OF_GIT_ABOUT,
-            KEEP_OUT_OF_GIT_NAME, REVIEW_SKILLS_ABOUT, REVIEW_SKILLS_NAME, TURN_OFF,
+            ASK_MCP_NAME, ASK_MCP_OFF, CANCEL, KEEP_OUT_OF_GIT_ABOUT, KEEP_OUT_OF_GIT_LABEL,
+            REVIEW_SKILLS_ABOUT, REVIEW_SKILLS_NAME, TURN_OFF,
         };
         use crate::tui::overlay::{Overlay, SettingsRow};
         // The words in order, as the boxes wrap them.
@@ -2805,7 +2789,7 @@ mod tests {
         let mut app = app();
         app.reading.settings.ask_before_adding_mcp = true;
         for (row, name, about) in [
-            (SettingsRow::AskBeforeMcp, ASK_MCP_NAME, ASK_MCP_ABOUT),
+            (SettingsRow::AskBeforeMcp, ASK_MCP_NAME, ""),
             (
                 SettingsRow::ReviewProjectSkills,
                 REVIEW_SKILLS_NAME,
@@ -2813,7 +2797,7 @@ mod tests {
             ),
             (
                 SettingsRow::KeepProfilesOutOfGit,
-                KEEP_OUT_OF_GIT_NAME,
+                KEEP_OUT_OF_GIT_LABEL,
                 KEEP_OUT_OF_GIT_ABOUT,
             ),
         ] {
@@ -2833,11 +2817,11 @@ mod tests {
                     "{rows:#?}"
                 );
                 assert!(flat(&rows).contains(about), "{}", flat(&rows));
-                // The choices of the three rows start in one column.
+                // The choices of the two approvals rows start in one column.
                 let columns: Vec<usize> = rows
                     .iter()
                     .filter(|line| {
-                        [ASK_MCP_NAME, REVIEW_SKILLS_NAME, KEEP_OUT_OF_GIT_NAME]
+                        [ASK_MCP_NAME, REVIEW_SKILLS_NAME]
                             .iter()
                             .any(|name| line.contains(name))
                     })
@@ -2846,7 +2830,7 @@ mod tests {
                         line[..at].chars().count()
                     })
                     .collect();
-                assert_eq!(columns.len(), 3, "{rows:#?}");
+                assert_eq!(columns.len(), 2, "{rows:#?}");
                 assert!(
                     columns.iter().all(|c| *c == columns[0]),
                     "{columns:?} {rows:#?}"

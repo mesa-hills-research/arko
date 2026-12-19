@@ -70,27 +70,27 @@ style 6 47 75 fg=#dedede bg=#101010
 style 6 75 76 fg=#303030 bg=#101010
 style 6 76 78 fg=#303030 bg=#131313
 style 6 78 80 fg=#dedede bg=#131313
-text 7 "  │ │                     Enter opens the themes, and resting on one       │ │"
+text 7 "  │ │                                                                      │ │"
 style 7 0 2 fg=#dedede bg=#131313
 style 7 2 4 fg=#303030 bg=#131313
 style 7 4 5 fg=#303030 bg=#101010
-style 7 5 26 fg=#dedede bg=#101010
-style 7 26 68 fg=#9d9d9d bg=#101010
-style 7 68 75 fg=#dedede bg=#101010
+style 7 5 75 fg=#dedede bg=#101010
 style 7 75 76 fg=#303030 bg=#101010
 style 7 76 78 fg=#303030 bg=#131313
 style 7 78 80 fg=#dedede bg=#131313
-text 8 "  └─│                     previews it.                                     │─┘"
+text 8 "  └─│   Previews           on   off                                        │─┘"
 style 8 0 2 fg=#dedede bg=#131313
 style 8 2 4 fg=#303030 bg=#131313
 style 8 4 5 fg=#303030 bg=#101010
 style 8 5 26 fg=#dedede bg=#101010
-style 8 26 38 fg=#9d9d9d bg=#101010
-style 8 38 75 fg=#dedede bg=#101010
+style 8 26 30 fg=#f2f9ff bg=#006ee5
+style 8 30 31 fg=#dedede bg=#101010
+style 8 31 36 fg=#9d9d9d bg=#101010
+style 8 36 75 fg=#dedede bg=#101010
 style 8 75 76 fg=#303030 bg=#101010
 style 8 76 78 fg=#303030 bg=#131313
 style 8 78 80 fg=#dedede bg=#131313
-text 9 "    │   Previews           on   off                                        │"
+text 9 "    │   Mouse              on   off                                        │"
 style 9 0 4 fg=#dedede bg=#131313
 style 9 4 5 fg=#303030 bg=#101010
 style 9 5 26 fg=#dedede bg=#101010
@@ -100,63 +100,59 @@ style 9 31 36 fg=#9d9d9d bg=#101010
 style 9 36 75 fg=#dedede bg=#101010
 style 9 75 76 fg=#303030 bg=#101010
 style 9 76 80 fg=#dedede bg=#131313
-text 10 "▎ Ad│   Mouse              on   off                                        │"
+text 10 "▎ Ad│                                                                      │"
 style 10 0 2 fg=#419cff bg=#202020
 style 10 2 4 fg=#dedede bg=#202020
 style 10 4 5 fg=#303030 bg=#101010
-style 10 5 26 fg=#dedede bg=#101010
-style 10 26 30 fg=#f2f9ff bg=#006ee5
-style 10 30 31 fg=#dedede bg=#101010
-style 10 31 36 fg=#9d9d9d bg=#101010
-style 10 36 75 fg=#dedede bg=#101010
+style 10 5 75 fg=#dedede bg=#101010
 style 10 75 76 fg=#303030 bg=#101010
 style 10 76 80 fg=#dedede bg=#202020
-text 11 "    │                                                                      │"
+text 11 "    │ Quitting                                                             │"
 style 11 0 4 fg=#dedede bg=#131313
 style 11 4 5 fg=#303030 bg=#101010
-style 11 5 75 fg=#dedede bg=#101010
+style 11 5 6 fg=#dedede bg=#101010
+style 11 6 14 fg=#9d9d9d bg=#101010 bold
+style 11 14 75 fg=#dedede bg=#101010
 style 11 75 76 fg=#303030 bg=#101010
 style 11 76 80 fg=#dedede bg=#131313
-text 12 "  Do│ Quitting                                                             │"
+text 12 "  Do│   Ask first          on   off                                        │"
 style 12 0 4 fg=#dedede bg=#131313
 style 12 4 5 fg=#303030 bg=#101010
-style 12 5 6 fg=#dedede bg=#101010
-style 12 6 14 fg=#9d9d9d bg=#101010 bold
-style 12 14 75 fg=#dedede bg=#101010
+style 12 5 26 fg=#dedede bg=#101010
+style 12 26 30 fg=#f2f9ff bg=#006ee5
+style 12 30 31 fg=#dedede bg=#101010
+style 12 31 36 fg=#9d9d9d bg=#101010
+style 12 36 75 fg=#dedede bg=#101010
 style 12 75 76 fg=#303030 bg=#101010
 style 12 76 80 fg=#dedede bg=#131313
-text 13 "    │   Ask first          on   off                                        │"
+text 13 "    │                                                                      │"
 style 13 0 4 fg=#dedede bg=#131313
 style 13 4 5 fg=#303030 bg=#101010
-style 13 5 26 fg=#dedede bg=#101010
-style 13 26 30 fg=#f2f9ff bg=#006ee5
-style 13 30 31 fg=#dedede bg=#101010
-style 13 31 36 fg=#9d9d9d bg=#101010
-style 13 36 75 fg=#dedede bg=#101010
+style 13 5 75 fg=#dedede bg=#101010
 style 13 75 76 fg=#303030 bg=#101010
 style 13 76 80 fg=#dedede bg=#131313
-text 14 "    │                                                                      │"
+text 14 "    │ Status line                                                          │"
 style 14 0 4 fg=#dedede bg=#131313
 style 14 4 5 fg=#303030 bg=#101010
-style 14 5 75 fg=#dedede bg=#101010
+style 14 5 6 fg=#dedede bg=#101010
+style 14 6 17 fg=#9d9d9d bg=#101010 bold
+style 14 17 75 fg=#dedede bg=#101010
 style 14 75 76 fg=#303030 bg=#101010
 style 14 76 80 fg=#dedede bg=#131313
-text 15 "    │ Status line                                                          │"
+text 15 "    │   API prices         on   off                                        │"
 style 15 0 4 fg=#dedede bg=#131313
 style 15 4 5 fg=#303030 bg=#101010
-style 15 5 6 fg=#dedede bg=#101010
-style 15 6 17 fg=#9d9d9d bg=#101010 bold
-style 15 17 75 fg=#dedede bg=#101010
+style 15 5 26 fg=#dedede bg=#101010
+style 15 26 30 fg=#9d9d9d bg=#101010
+style 15 30 31 fg=#dedede bg=#101010
+style 15 31 36 fg=#f2f9ff bg=#006ee5
+style 15 36 75 fg=#dedede bg=#101010
 style 15 75 76 fg=#303030 bg=#101010
 style 15 76 80 fg=#dedede bg=#131313
-text 16 "    │   API prices         on   off                                        │"
+text 16 "    │                                                                      │"
 style 16 0 4 fg=#dedede bg=#131313
 style 16 4 5 fg=#303030 bg=#101010
-style 16 5 26 fg=#dedede bg=#101010
-style 16 26 30 fg=#9d9d9d bg=#101010
-style 16 30 31 fg=#dedede bg=#101010
-style 16 31 36 fg=#f2f9ff bg=#006ee5
-style 16 36 75 fg=#dedede bg=#101010
+style 16 5 75 fg=#dedede bg=#101010
 style 16 75 76 fg=#303030 bg=#101010
 style 16 76 80 fg=#dedede bg=#131313
 text 17 "    │                                                                      │"

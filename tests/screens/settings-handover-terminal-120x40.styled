@@ -88,19 +88,18 @@ style 26 28 46 fg=cyan bold
 style 26 46 48 dim
 style 26 48 54 reverse
 style 26 54 56 dim
-text 27 "                        │                     The input size at which the main agent writes    │"
-style 27 46 91 dim
-text 28 "                        │                     a report and goes on from it in a fresh          │"
-style 28 46 85 dim
-text 29 "                        │                     conversation. /handover does it now.             │"
-style 29 46 82 dim
-text 30 "                        │                                                                      │"
-text 31 "                        │ Project instructions                                                 │"
-style 31 26 46 bold dim
-text 32 "                        │   Files              one   both   off                                │"
-style 32 46 51 reverse
-style 32 52 58 dim
-style 32 59 64 dim
+text 27 "                        │                     At this size the main agent writes a report      │"
+style 27 46 89 dim
+text 28 "                        │                     and starts a fresh conversation.                 │"
+style 28 46 78 dim
+text 29 "                        │                                                                      │"
+text 30 "                        │ Project instructions                                                 │"
+style 30 26 46 bold dim
+text 31 "                        │   Files              one   both   off                                │"
+style 31 46 51 reverse
+style 31 52 58 dim
+style 31 59 64 dim
+text 32 "                        │                                                                      │"
 text 33 "                        │                                                                      │"
 text 34 "                        └───────────────────────────── ↑ ↓  choose   ← →  change   Esc  close ─┘"
 style 34 54 59 reverse

@@ -36,75 +36,65 @@ pub fn seconds_words(seconds: u64) -> String {
 }
 
 /// How long after the user's last message a monitor's warning wakes the
-/// agent, in words like "For 2 h after your last message", "Auto (54 min)", "Always",
-/// "Never".
+/// agent, in words like "For 2 h", "Auto (54 min)", "Always", "Never".
 pub fn wakes_words(setting: Option<&str>, within: Option<u64>) -> String {
     match within {
         None => "Always".into(),
         Some(0) => "Never".into(),
         Some(seconds) if setting == Some("auto") => format!("Auto ({})", seconds_words(seconds)),
-        Some(seconds) => format!("For {} after your last message", seconds_words(seconds)),
+        Some(seconds) => format!("For {}", seconds_words(seconds)),
     }
 }
 
 /// Who chooses the workers' models, as `/worker-models` takes it, with the
-/// library's names and sentences (`ModelChoice::label` and `about`, which
-/// a test of Arko's finds in the built page).
+/// library's names and notes (`ModelChoice::label` and `note`, which a test
+/// of Arko's finds in the built page).
 pub const WORKER_MODELS: [(&str, &str, &str); 3] = [
-    (
-        "agent",
-        "Main agent chooses",
-        "The main agent chooses a profile, model and effort for each worker, and can save profiles.",
-    ),
+    ("agent", "Main agent chooses", ""),
     (
         "profiles",
         "Profiles only",
-        "The main agent starts workers with a profile only and can't choose a model or effort.",
+        "Can't choose a model or effort.",
     ),
     (
         "session",
         "Session's worker model",
-        "Every worker runs the session's worker model, and none starts workers.",
+        "No worker starts workers.",
     ),
 ];
 
 /// Whether workers may run on models billed per token, as `/worker-billing`
-/// takes it, with the library's names and sentences (`WorkerBilling::label`
-/// and `about`, which a test of Arko's finds in the built page).
+/// takes it, with the library's names and notes (`WorkerBilling::label`
+/// and `note`, which a test of Arko's finds in the built page).
 pub const WORKER_BILLING: [(&str, &str, &str); 3] = [
     (
         "plans",
         "Plans only",
-        "Workers run only on your plans, through cc: or agy: models, or the ChatGPT login.",
+        "cc:, agy: and ChatGPT login models only.",
     ),
-    (
-        "ask",
-        "Ask before API",
-        "A worker on a model billed per token starts only once you allow it.",
-    ),
-    (
-        "api",
-        "API allowed",
-        "Workers may run on models billed per token without asking.",
-    ),
+    ("ask", "Ask before API", ""),
+    ("api", "API allowed", ""),
 ];
 
-/// What the worker billing setting is (the library's `workers::BILLING_ABOUT`
-/// and `MODELS_APPLIES`).
 /// Why a message to the main agent waits in the box, as the old model writes
 /// its report for a switch of the main agent's model. (The session says the
 /// same when one comes anyway.)
 pub const REPORTING: &str = "Writing the report. Stopping skips it.";
 
-pub const WORKER_BILLING_ABOUT: &str = "Whether workers may run on models billed per token. A change applies to the next worker started.";
+/// When a change to a workers' setting applies (the library's
+/// `workers::MODELS_APPLIES`).
+pub const WORKERS_APPLY: &str = "Applies to the next worker started.";
+
+/// What the workers' handover size row says, as the terminal says it.
+pub const WORKERS_HANDOVER: &str = "A model's or worker's own size comes first. The model caps it. Workers follow a change from their next step.";
 
 /// What the daily API budget does with `budget` (none means off), as the
 /// library's `workers::budget_about` says it.
 pub fn budget_about(budget: Option<f64>) -> String {
     match budget {
-        None => "No daily limit. On, new workers on API models stop starting once $10 is billed per token in a day, across your sessions.".into(),
+        None => "On stops new API workers at $10 a day.".into(),
         Some(budget) => format!(
-            "Once {} is billed per token today, across your sessions, new workers on API models stop starting. Running workers go on.",
+            "New API workers stop at {} a day, across sessions. Running ones continue.",
             money(budget)
         ),
     }
@@ -117,35 +107,37 @@ pub fn money(amount: f64) -> String {
 }
 
 /// What the worker depth setting does (the library's `workers::depth_about`).
-pub const WORKER_DEPTH_ABOUT: &str = "How many levels of workers there can be, from 1 to 4. With 1 only the main agent starts workers. With more, a worker can start workers of its own when the agent that starts it says so, down to that level.";
+pub const WORKER_DEPTH_ABOUT: &str =
+    "Levels of workers, 1 to 4. At 1 only the main agent starts workers.";
 
 /// What the worker retry cap does with `cap` (none means off), as the library's
 /// `workers::retry_cap_about` says it.
 pub fn retry_cap_about(cap: Option<u32>) -> String {
     match cap {
-        None => "Workers keep retrying failed model requests. On, a worker fails after 10 in a row, and the workers it started stop with it.".into(),
+        None => "Workers retry failed requests without limit.".into(),
         Some(cap) => format!(
-            "A worker fails after {} in a row, and the workers it started stop with it. A model response starts the count again.",
+            "Fails a worker, and the workers it started, after {} in a row.",
             plural(cap, "failed model request", "failed model requests")
         ),
     }
 }
 
-/// What the message copies setting does (the library's `workers::copies_about`).
+/// What the message copies setting does when on (the library's
+/// `workers::copies_about`). Off says nothing the switch doesn't.
 pub fn copies_about(on: bool) -> &'static str {
     if on {
-        "The agent that started a worker gets a copy of each message you send the worker, with its next news."
+        "The agent that started a worker gets a copy of your messages to it."
     } else {
-        "The agent that started a worker doesn’t see the messages you send the worker."
+        ""
     }
 }
 
 /// What the built-in skills setting does (the library's
 /// `builtin_skills::SETTING_ABOUT` and `AFTER_START`).
 pub fn builtin_skills_about(started: bool) -> String {
-    let mut text = String::from("Off leaves out all of them, whatever the rows below say.");
+    let mut text = String::from("Off turns off every skill below.");
     if started {
-        text.push_str(" The conversation going on keeps its skills. New workers and new conversations get the change.");
+        text.push_str(" Applies to new conversations and workers.");
     }
     text
 }
@@ -153,28 +145,19 @@ pub fn builtin_skills_about(started: bool) -> String {
 /// The settings for what agents add (the library's `extension_prefs`
 /// words, which the server's tests find on the page).
 pub const ASK_MCP_NAME: &str = "Ask before adding MCP servers";
-pub const ASK_MCP_ABOUT: &str =
-    "Agents ask before they add a server, for this project or every project.";
 pub const ASK_MCP_OFF: &str = "Agents add MCP servers without asking. A server runs a program the agent chose, with your permissions and outside the command guard.";
 pub const REVIEW_SKILLS_NAME: &str = "Review project skills";
-pub const REVIEW_SKILLS_ABOUT: &str = "Agents ask before they save a skill in the project too. Skills for every project, downloaded skills and skills that load into every conversation always ask. A skill folder an agent writes with its file tools or the shell loads as before, without asking.";
-pub const KEEP_OUT_OF_GIT_NAME: &str = "Keep agents' project files out of git";
-pub const KEEP_OUT_OF_GIT_ABOUT: &str = "Skills, MCP servers and worker profiles that agents save in the project's .arko folder stay out of git. Off removes Arko's .gitignore from that folder.";
+pub const REVIEW_SKILLS_ABOUT: &str = "Also ask before saving a skill in this project. Skills for every project, downloaded ones and auto-loading ones always ask. Skills written with file tools or the shell skip the check.";
+pub const KEEP_OUT_OF_GIT_LABEL: &str = "Keep out of git";
+pub const KEEP_OUT_OF_GIT_ABOUT: &str =
+    "Skills, MCP servers and worker profiles in .arko. Off removes Arko's .gitignore there.";
 
 /// Which of the project's instruction files the agents get, as
 /// `/project-instructions` takes it.
 pub const PROJECT: [(&str, &str, &str); 3] = [
-    (
-        "one",
-        "AGENTS.md, else CLAUDE.md",
-        "CLAUDE.md only when there is no AGENTS.md.",
-    ),
-    (
-        "both",
-        "Both",
-        "AGENTS.md and CLAUDE.md, each under its own name.",
-    ),
-    ("off", "Off", "The agents get neither file."),
+    ("one", "AGENTS.md, else CLAUDE.md", ""),
+    ("both", "Both", ""),
+    ("off", "Off", ""),
 ];
 
 /// How long a worker has run at `now`, in all its runs, or none until it has.
@@ -1098,30 +1081,27 @@ mod tests {
 
     #[test]
     fn the_monitor_wakes_and_workers_settings_read_as_words() {
-        assert_eq!(
-            wakes_words(Some("2h"), Some(7200)),
-            "For 2 h after your last message"
-        );
+        assert_eq!(wakes_words(Some("2h"), Some(7200)), "For 2 h");
         assert_eq!(wakes_words(Some("auto"), Some(3240)), "Auto (54 min)");
         assert_eq!(wakes_words(Some("always"), None), "Always");
         assert_eq!(wakes_words(Some("off"), Some(0)), "Never");
-        assert!(
-            retry_cap_about(Some(1))
-                .starts_with("A worker fails after 1 failed model request in a row")
+        assert!(retry_cap_about(Some(1)).ends_with("after 1 failed model request in a row."));
+        assert_eq!(
+            retry_cap_about(None),
+            "Workers retry failed requests without limit."
         );
-        assert!(retry_cap_about(None).starts_with("Workers keep retrying"));
         assert_eq!(
             budget_about(Some(7.5)),
-            "Once $7.50 is billed per token today, across your sessions, new workers on API models stop starting. Running workers go on."
+            "New API workers stop at $7.50 a day, across sessions. Running ones continue."
         );
-        assert!(budget_about(None).starts_with("No daily limit."));
+        assert_eq!(budget_about(None), "On stops new API workers at $10 a day.");
         assert_eq!(
             (money(20.0), money(0.254)),
             ("$20".to_string(), "$0.25".to_string())
         );
         assert_eq!(WORKER_BILLING.map(|(key, ..)| key), ["plans", "ask", "api"]);
-        assert!(builtin_skills_about(true).contains("keeps its skills"));
-        assert!(!builtin_skills_about(false).contains("keeps its skills"));
+        assert!(builtin_skills_about(true).contains("Applies to new conversations"));
+        assert!(!builtin_skills_about(false).contains("Applies to new conversations"));
     }
 
     /// The settings for what agents add read as one plain sentence each.
@@ -1129,11 +1109,10 @@ mod tests {
     fn the_approval_settings_have_no_colon_or_semicolon() {
         for text in [
             ASK_MCP_NAME,
-            ASK_MCP_ABOUT,
             ASK_MCP_OFF,
             REVIEW_SKILLS_NAME,
             REVIEW_SKILLS_ABOUT,
-            KEEP_OUT_OF_GIT_NAME,
+            KEEP_OUT_OF_GIT_LABEL,
             KEEP_OUT_OF_GIT_ABOUT,
         ] {
             assert!(!text.contains([':', ';']), "{text}");

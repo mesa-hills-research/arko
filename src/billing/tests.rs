@@ -353,9 +353,9 @@ fn the_setting_and_the_budget_read_and_write_alike() {
     assert_eq!(budget_command(false), "/api-budget off");
     assert_eq!(
         budget_about(Some(20.0)),
-        "Once $20 is billed per token today, across your sessions, new workers on API models stop starting. Running workers go on."
+        "New API workers stop at $20 a day, across sessions. Running ones continue."
     );
-    assert!(budget_about(None).starts_with("No daily limit. On, "));
+    assert_eq!(budget_about(None), "On stops new API workers at $10 a day.");
     assert_eq!(money(20.0), "$20");
     assert_eq!(money(7.5), "$7.50");
     assert_eq!(money(0.254), "$0.25");

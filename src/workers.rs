@@ -29,7 +29,7 @@ pub const MODELS_NAME: &str = "Models for workers";
 pub const MODELS_ABOUT: &str = "Who picks a worker's model.";
 
 /// What happens to a worker already started when the setting changes.
-pub const MODELS_APPLIES: &str = "A change applies to the next worker started.";
+pub const MODELS_APPLIES: &str = "Applies to the next worker started.";
 
 /// The command that sets it. It takes `agent`, `profiles`, or `session`
 /// ([`ModelChoice::command`] writes it, [`ModelChoice::parse`] reads the
@@ -112,7 +112,7 @@ pub fn copies_state(on: bool) -> &'static str {
 /// `on` as the setting is.
 pub fn copies_about(on: bool) -> &'static str {
     if on {
-        "The agent that started a worker gets a copy of each message you send the worker, with its next news."
+        "The agent that started a worker gets a copy of your messages to it."
     } else {
         "The agent that started a worker doesn’t see the messages you send the worker."
     }
@@ -128,11 +128,9 @@ pub fn retry_cap_command(on: bool) -> String {
 /// the setting is.
 pub fn retry_cap_about(cap: Option<u32>) -> String {
     match cap {
-        None => format!(
-            "Workers keep retrying failed model requests. On, a worker fails after {DEFAULT_RETRY_CAP} in a row, and the workers it started stop with it."
-        ),
+        None => "Workers retry failed requests without limit.".to_string(),
         Some(cap) => format!(
-            "A worker fails after {} in a row, and the workers it started stop with it. A model response starts the count again.",
+            "Fails a worker, and the workers it started, after {} in a row.",
             crate::remote::plural(cap, "failed model request", "failed model requests")
         ),
     }
@@ -187,7 +185,7 @@ pub fn depth_command(depth: u32) -> String {
 
 /// The line under the depth setting, saying what it does.
 pub fn depth_about() -> &'static str {
-    "How many levels of workers there can be, from 1 to 4. With 1 only the main agent starts workers. With more, a worker can start workers of its own when the agent that starts it says so, down to that level."
+    "Levels of workers, 1 to 4. At 1 only the main agent starts workers."
 }
 
 /// Explains how `depth` applies under the current model `choice`. The
@@ -288,7 +286,7 @@ mod tests {
             depth_effect(3, ModelChoice::Profiles),
             depth_effect(3, agent)
         );
-        assert!(depth_about().contains("With 1 only the main agent starts workers"));
+        assert!(depth_about().contains("At 1 only the main agent starts workers"));
         assert!(!depth_about().contains("takes effect"));
         assert_eq!(parse_depth(" 4 "), Ok(4));
         assert_eq!(check_depth(1), Ok(1));
@@ -302,16 +300,9 @@ mod tests {
         assert_eq!(retry_cap_command(false), "/worker-retry-cap off");
         assert_eq!(
             retry_cap_about(Some(1)),
-            "A worker fails after 1 failed model request in a row, and the workers it started stop with it. A model response starts the count again."
+            "Fails a worker, and the workers it started, after 1 failed model request in a row."
         );
-        assert!(
-            retry_cap_about(Some(2))
-                .starts_with("A worker fails after 2 failed model requests in a row")
-        );
-        assert!(
-            retry_cap_about(Some(5))
-                .starts_with("A worker fails after 5 failed model requests in a row")
-        );
+        assert!(retry_cap_about(Some(5)).contains("after 5 failed model requests in a row"));
         assert_eq!(parse_retry_cap(" off "), Ok(None));
         assert_eq!(parse_retry_cap("on"), Ok(Some(DEFAULT_RETRY_CAP)));
         assert_eq!(parse_retry_cap("7"), Ok(Some(7)));

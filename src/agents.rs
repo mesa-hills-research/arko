@@ -161,8 +161,17 @@ impl ModelChoice {
         format!("{} {}", crate::workers::MODELS_COMMAND, self.name())
     }
 
-    /// What the choice means, as a sentence every screen shows under the
-    /// choice.
+    /// What a settings list says under the choice, when its label leaves
+    /// something out.
+    pub fn note(self) -> Option<&'static str> {
+        match self {
+            ModelChoice::Agent => None,
+            ModelChoice::Profiles => Some("Can't choose a model or effort."),
+            ModelChoice::Session => Some("No worker starts workers."),
+        }
+    }
+
+    /// What the choice means, as a sentence, as a command's reply says it.
     pub fn about(self) -> &'static str {
         match self {
             ModelChoice::Agent => {

@@ -31,10 +31,14 @@ pub const CANCEL: &str = "Cancel";
 pub const ASK_MCP_OFF_LINE: &str = "Agents add MCP servers without asking.";
 
 pub const REVIEW_SKILLS_NAME: &str = "Review project skills";
-pub const REVIEW_SKILLS_ABOUT: &str = "Agents ask before they save a skill in the project too. Skills for every project, downloaded skills and skills that load into every conversation always ask. A skill folder an agent writes with its file tools or the shell loads as before, without asking.";
+pub const REVIEW_SKILLS_ABOUT: &str = "Also ask before saving a skill in this project. Skills for every project, downloaded ones and auto-loading ones always ask. Skills written with file tools or the shell skip the check.";
 
 pub const KEEP_OUT_OF_GIT_NAME: &str = "Keep agents' project files out of git";
-pub const KEEP_OUT_OF_GIT_ABOUT: &str = "Skills, MCP servers and worker profiles that agents save in the project's .arko folder stay out of git. Off removes Arko's .gitignore from that folder.";
+/// Its label under the settings' "Project files" heading, which says the
+/// rest.
+pub const KEEP_OUT_OF_GIT_LABEL: &str = "Keep out of git";
+pub const KEEP_OUT_OF_GIT_ABOUT: &str =
+    "Skills, MCP servers and worker profiles in .arko. Off removes Arko's .gitignore there.";
 
 /// The user's choices about what agents add, in `extensions.json`. Without
 /// the file, or when it can't be read, the defaults apply.
@@ -386,6 +390,7 @@ mod tests {
             REVIEW_SKILLS_NAME,
             REVIEW_SKILLS_ABOUT,
             KEEP_OUT_OF_GIT_NAME,
+            KEEP_OUT_OF_GIT_LABEL,
             KEEP_OUT_OF_GIT_ABOUT,
         ] {
             assert!(!text.contains([':', ';']), "{text}");
@@ -394,6 +399,7 @@ mod tests {
             KEEP_OUT_OF_GIT_NAME,
             "Keep agents' project files out of git"
         );
+        assert_eq!(KEEP_OUT_OF_GIT_LABEL, "Keep out of git");
     }
 
     #[cfg(feature = "tui")]

@@ -90,14 +90,12 @@ impl Wakes {
     /// (`within`'s).
     pub fn sentence(self, now: Option<Duration>) -> String {
         match self {
-            Wakes::Always => {
-                "A monitor's warning always wakes the agent, so it can keep the monitor.".into()
-            }
+            Wakes::Always => "A monitor's warning always wakes the agent.".into(),
             Wakes::Never => {
                 "A monitor's warning never wakes the agent. It goes with your next message.".into()
             }
             Wakes::For(seconds) => format!(
-                "A monitor's warning wakes the agent for {} after your last message, so it can keep the monitor. Later it goes with your next message.",
+                "A monitor's warning wakes the agent for {} after your last message.",
                 crate::shell::background_after_words(seconds)
             ),
             Wakes::Auto => {
@@ -108,7 +106,7 @@ impl Wakes {
                     )
                 });
                 format!(
-                    "A monitor's warning wakes the agent while the prompt cache from your last message lasts{}, so it can keep the monitor. Later it goes with your next message.",
+                    "A monitor's warning wakes the agent while the prompt cache from your last message lasts{}.",
                     now.unwrap_or_default()
                 )
             }
@@ -227,8 +225,6 @@ mod tests {
                 .any(|bytes| bytes == NAME.as_bytes()),
             "the page's row"
         );
-        let settings = crate::commands::find("/settings").unwrap();
-        assert!(settings.about.contains(&NAME.to_lowercase()));
         let reference = include_str!("../docs/cli.md");
         assert!(reference.contains(NAME));
         assert!(reference.contains(COMMAND));
@@ -269,11 +265,11 @@ mod tests {
         assert_eq!(Wakes::Never.shown(), "off");
         assert_eq!(
             Wakes::For(7_200).sentence(None),
-            "A monitor's warning wakes the agent for 2 hours after your last message, so it can keep the monitor. Later it goes with your next message."
+            "A monitor's warning wakes the agent for 2 hours after your last message."
         );
         assert_eq!(
             Wakes::Auto.sentence(Wakes::Auto.within(Some(HOUR))),
-            "A monitor's warning wakes the agent while the prompt cache from your last message lasts (now 54 minutes), so it can keep the monitor. Later it goes with your next message."
+            "A monitor's warning wakes the agent while the prompt cache from your last message lasts (now 54 minutes)."
         );
         assert_eq!(
             Wakes::Auto.shown_now(Wakes::Auto.within(Some(HOUR))),

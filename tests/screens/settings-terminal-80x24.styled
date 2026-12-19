@@ -18,9 +18,9 @@ style 3 26 32 reverse
 style 3 33 40 dim
 style 3 41 51 dim
 style 3 76 78 dim
-text 4 "  │ │                     Everything, with the workers' calls inline.      │ │"
+text 4 "  │ │                     Everything                                       │ │"
 style 4 2 4 dim
-style 4 26 69 dim
+style 4 26 36 dim
 style 4 76 78 dim
 text 5 "  │ │                                                                      │ │"
 style 5 2 4 dim

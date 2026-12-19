@@ -36,12 +36,12 @@ style 3 41 51 fg=idx:247 bg=idx:233
 style 3 51 75 fg=idx:253 bg=idx:233
 style 3 75 78 fg=idx:236 bg=idx:233
 style 3 78 80 fg=idx:253 bg=idx:233
-text 4 "  │ │                     Everything, with the workers' calls inline.      │ │"
+text 4 "  │ │                     Everything                                       │ │"
 style 4 0 2 fg=idx:253 bg=idx:233
 style 4 2 5 fg=idx:236 bg=idx:233
 style 4 5 26 fg=idx:253 bg=idx:233
-style 4 26 69 fg=idx:247 bg=idx:233
-style 4 69 75 fg=idx:253 bg=idx:233
+style 4 26 36 fg=idx:247 bg=idx:233
+style 4 36 75 fg=idx:253 bg=idx:233
 style 4 75 78 fg=idx:236 bg=idx:233
 style 4 78 80 fg=idx:253 bg=idx:233
 text 5 "  │ │                                                                      │ │"

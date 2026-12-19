@@ -23,6 +23,10 @@
 //! which it reaches through the tools the run is bound to
 //! (`Tool::bind_runtime`). The shell tool keeps them in [`Runs`].
 
+/// What the workers' handover size says in the settings, the terminal's and
+/// the web page's.
+pub(crate) const WORKERS_ABOUT: &str = "A model's or worker's own size comes first. The model caps it. Workers follow a change from their next step.";
+
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

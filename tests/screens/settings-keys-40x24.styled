@@ -12,117 +12,121 @@ style 1 1 2 fg=#303030 bg=#101010
 style 1 2 38 fg=#dedede bg=#101010
 style 1 38 39 fg=#303030 bg=#101010
 style 1 39 40 fg=#dedede bg=#131313
-text 2 " │   Ask before adding MCP servers    │"
+text 2 " │   Files              one   both    │"
 style 2 0 1 fg=#dedede bg=#131313
 style 2 1 2 fg=#303030 bg=#101010
-style 2 2 38 fg=#dedede bg=#101010
+style 2 2 23 fg=#dedede bg=#101010
+style 2 23 28 fg=#f2f9ff bg=#006ee5
+style 2 28 29 fg=#dedede bg=#101010
+style 2 29 35 fg=#9d9d9d bg=#101010
+style 2 35 36 fg=#dedede bg=#101010
+style 2 36 37 fg=#9d9d9d bg=#101010
+style 2 37 38 fg=#dedede bg=#101010
 style 2 38 39 fg=#303030 bg=#101010
 style 2 39 40 fg=#dedede bg=#131313
-text 3 " │   Review project skills            │"
+text 3 " │                                    │"
 style 3 0 1 fg=#dedede bg=#131313
 style 3 1 2 fg=#303030 bg=#101010
 style 3 2 38 fg=#dedede bg=#101010
 style 3 38 39 fg=#303030 bg=#101010
 style 3 39 40 fg=#dedede bg=#131313
-text 4 " │                                    │"
+text 4 " │ Skills                             │"
 style 4 0 1 fg=#dedede bg=#131313
 style 4 1 2 fg=#303030 bg=#101010
-style 4 2 38 fg=#dedede bg=#101010
+style 4 2 3 fg=#dedede bg=#101010
+style 4 3 9 fg=#9d9d9d bg=#101010 bold
+style 4 9 38 fg=#dedede bg=#101010
 style 4 38 39 fg=#303030 bg=#101010
 style 4 39 40 fg=#dedede bg=#131313
-text 5 " │ Project files                      │"
+text 5 " │   Built-in skills    on   off      │"
 style 5 0 1 fg=#dedede bg=#131313
 style 5 1 2 fg=#303030 bg=#101010
-style 5 2 3 fg=#dedede bg=#101010
-style 5 3 16 fg=#9d9d9d bg=#101010 bold
-style 5 16 38 fg=#dedede bg=#101010
+style 5 2 23 fg=#dedede bg=#101010
+style 5 23 27 fg=#9d9d9d bg=#101010
+style 5 27 28 fg=#dedede bg=#101010
+style 5 28 33 fg=#f2f9ff bg=#006ee5
+style 5 33 38 fg=#dedede bg=#101010
 style 5 38 39 fg=#303030 bg=#101010
 style 5 39 40 fg=#dedede bg=#131313
-text 6 " │   Keep agents' project files out o │"
+text 6 " │                                    │"
 style 6 0 1 fg=#dedede bg=#131313
 style 6 1 2 fg=#303030 bg=#101010
 style 6 2 38 fg=#dedede bg=#101010
 style 6 38 39 fg=#303030 bg=#101010
 style 6 39 40 fg=#dedede bg=#131313
-text 7 " │                                    │"
+text 7 " │ Approvals                          │"
 style 7 0 1 fg=#dedede bg=#131313
 style 7 1 2 fg=#303030 bg=#101010
-style 7 2 38 fg=#dedede bg=#101010
+style 7 2 3 fg=#dedede bg=#101010
+style 7 3 12 fg=#9d9d9d bg=#101010 bold
+style 7 12 38 fg=#dedede bg=#101010
 style 7 38 39 fg=#303030 bg=#101010
 style 7 39 40 fg=#dedede bg=#131313
-text 8 " │ Providers                          │"
+text 8 " │   Ask before adding MCP servers    │"
 style 8 0 1 fg=#dedede bg=#131313
 style 8 1 2 fg=#303030 bg=#101010
-style 8 2 3 fg=#dedede bg=#101010
-style 8 3 12 fg=#9d9d9d bg=#101010 bold
-style 8 12 38 fg=#dedede bg=#101010
+style 8 2 38 fg=#dedede bg=#101010
 style 8 38 39 fg=#303030 bg=#101010
 style 8 39 40 fg=#dedede bg=#131313
-text 9 " │ ▸ API keys           3 of 5 set ›  │"
+text 9 " │   Review project skills            │"
 style 9 0 1 fg=#dedede bg=#131313
 style 9 1 2 fg=#303030 bg=#101010
-style 9 2 3 fg=#dedede bg=#101010
-style 9 3 5 fg=#419cff bg=#101010
-style 9 5 23 fg=#419cff bg=#101010 bold
-style 9 23 35 fg=#dedede bg=#101010
-style 9 35 36 fg=#9d9d9d bg=#101010
-style 9 36 38 fg=#dedede bg=#101010
+style 9 2 38 fg=#dedede bg=#101010
 style 9 38 39 fg=#303030 bg=#101010
 style 9 39 40 fg=#dedede bg=#131313
-text 10 " │                     The model      │"
+text 10 " │                                    │"
 style 10 0 1 fg=#dedede bg=#131313
 style 10 1 2 fg=#303030 bg=#101010
-style 10 2 23 fg=#dedede bg=#101010
-style 10 23 32 fg=#9d9d9d bg=#101010
-style 10 32 38 fg=#dedede bg=#101010
+style 10 2 38 fg=#dedede bg=#101010
 style 10 38 39 fg=#303030 bg=#101010
 style 10 39 40 fg=#dedede bg=#131313
-text 11 "▎│                     providers'     │"
+text 11 "▎│ Project files                      │"
 style 11 0 1 fg=#419cff bg=#202020
 style 11 1 2 fg=#303030 bg=#101010
-style 11 2 23 fg=#dedede bg=#101010
-style 11 23 33 fg=#9d9d9d bg=#101010
-style 11 33 38 fg=#dedede bg=#101010
+style 11 2 3 fg=#dedede bg=#101010
+style 11 3 16 fg=#9d9d9d bg=#101010 bold
+style 11 16 38 fg=#dedede bg=#101010
 style 11 38 39 fg=#303030 bg=#101010
 style 11 39 40 fg=#dedede bg=#202020
-text 12 " │                     keys, and      │"
+text 12 " │   Keep out of git    on   off      │"
 style 12 0 1 fg=#dedede bg=#131313
 style 12 1 2 fg=#303030 bg=#101010
 style 12 2 23 fg=#dedede bg=#101010
-style 12 23 32 fg=#9d9d9d bg=#101010
-style 12 32 38 fg=#dedede bg=#101010
+style 12 23 27 fg=#f2f9ff bg=#006ee5
+style 12 27 28 fg=#dedede bg=#101010
+style 12 28 33 fg=#9d9d9d bg=#101010
+style 12 33 38 fg=#dedede bg=#101010
 style 12 38 39 fg=#303030 bg=#101010
 style 12 39 40 fg=#dedede bg=#131313
-text 13 " │                     Voyage's for   │"
+text 13 " │                                    │"
 style 13 0 1 fg=#dedede bg=#131313
 style 13 1 2 fg=#303030 bg=#101010
-style 13 2 23 fg=#dedede bg=#101010
-style 13 23 35 fg=#9d9d9d bg=#101010
-style 13 35 38 fg=#dedede bg=#101010
+style 13 2 38 fg=#dedede bg=#101010
 style 13 38 39 fg=#303030 bg=#101010
 style 13 39 40 fg=#dedede bg=#131313
-text 14 " │                     the search     │"
+text 14 " │ Providers                          │"
 style 14 0 1 fg=#dedede bg=#131313
 style 14 1 2 fg=#303030 bg=#101010
-style 14 2 23 fg=#dedede bg=#101010
-style 14 23 33 fg=#9d9d9d bg=#101010
-style 14 33 38 fg=#dedede bg=#101010
+style 14 2 3 fg=#dedede bg=#101010
+style 14 3 12 fg=#9d9d9d bg=#101010 bold
+style 14 12 38 fg=#dedede bg=#101010
 style 14 38 39 fg=#303030 bg=#101010
 style 14 39 40 fg=#dedede bg=#131313
-text 15 " │                     indexes. Enter │"
+text 15 " │ ▸ API keys           3 of 5 set ›  │"
 style 15 0 1 fg=#dedede bg=#131313
 style 15 1 2 fg=#303030 bg=#101010
-style 15 2 23 fg=#dedede bg=#101010
-style 15 23 37 fg=#9d9d9d bg=#101010
-style 15 37 38 fg=#dedede bg=#101010
+style 15 2 3 fg=#dedede bg=#101010
+style 15 3 5 fg=#419cff bg=#101010
+style 15 5 23 fg=#419cff bg=#101010 bold
+style 15 23 35 fg=#dedede bg=#101010
+style 15 35 36 fg=#9d9d9d bg=#101010
+style 15 36 38 fg=#dedede bg=#101010
 style 15 38 39 fg=#303030 bg=#101010
 style 15 39 40 fg=#dedede bg=#131313
-text 16 " │                     opens them.    │"
+text 16 " │                                    │"
 style 16 0 1 fg=#dedede bg=#131313
 style 16 1 2 fg=#303030 bg=#101010
-style 16 2 23 fg=#dedede bg=#101010
-style 16 23 34 fg=#9d9d9d bg=#101010
-style 16 34 38 fg=#dedede bg=#101010
+style 16 2 38 fg=#dedede bg=#101010
 style 16 38 39 fg=#303030 bg=#101010
 style 16 39 40 fg=#dedede bg=#131313
 text 17 " │                                    │"

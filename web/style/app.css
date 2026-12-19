@@ -376,6 +376,7 @@ button.cache { padding: 0; border: 0; background: none; }
 }
 .menu .name { font-weight: 600; }
 .menu .about { color: var(--muted); font-size: 13px; }
+.menu .menu-note { margin: 0; padding: 6px 10px 2px; }
 
 @keyframes fade { from { opacity: 0; } }
 

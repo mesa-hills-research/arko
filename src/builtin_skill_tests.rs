@@ -890,7 +890,7 @@ async fn a_change_to_the_built_in_skills_after_the_start_reaches_the_next_conver
     assert!(harness.live_command("/builtin-skills worker-choice off", Source::Terminal));
     assert_eq!(
         last_said(&harness.feed),
-        "worker-choice is now off. The conversation going on keeps its skills. New workers and new conversations get the change."
+        "worker-choice is now off. Applies to new conversations and workers."
     );
     let going_on = say(&mut harness, "Second.").await;
     assert!(going_on.contains("**worker-choice**"), "kept");

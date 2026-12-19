@@ -32,9 +32,9 @@ impl View {
 
     pub fn about(self) -> &'static str {
         match self {
-            View::Full => "Everything, with the workers’ calls inline.",
-            View::Quiet => "Each call in a few words, and each worker as one line.",
-            View::Messages => "Just the messages, with a count of each turn’s tool calls.",
+            View::Full => "Everything",
+            View::Quiet => "One line per call and worker",
+            View::Messages => "Messages and a call count",
         }
     }
 

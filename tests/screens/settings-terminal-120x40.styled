@@ -19,9 +19,9 @@ style 3 46 52 reverse
 style 3 53 60 dim
 style 3 61 71 dim
 style 3 116 118 dim
-text 4 "  │ Workspace  /home/ada│                     Everything, with the workers' calls inline.      │                     │"
+text 4 "  │ Workspace  /home/ada│                     Everything                                       │                     │"
 style 4 2 15 dim
-style 4 46 89 dim
+style 4 46 56 dim
 style 4 116 118 dim
 text 5 "  │ Session    20261110-│                                                                      │                     │"
 style 5 2 15 dim

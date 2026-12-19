@@ -209,16 +209,20 @@ pub fn Header() -> impl IntoView {
                                 </button>
                             }.into_any()
                         } else {
-                            [("Keep warm for 1 hour", "/keep-warm 1h"), ("Keep warm for 8 hours", "/keep-warm 8h")]
-                                .into_iter()
-                                .map(|(name, command)| view! {
-                                    <button type="button" role="menuitem" on:click=move |_| keep_warm(command)>
-                                        <span class="name">{name}</span>
-                                        {move || refresh_each().map(|each| view! { <span class="about">{each}</span> })}
-                                    </button>
-                                })
-                                .collect_view()
-                                .into_any()
+                            // (The menu's name says what its items do, and the
+                            // price of a refresh shows once.)
+                            view! {
+                                {move || refresh_each().map(|each| view! { <p class="about menu-note">{each}</p> })}
+                                {[("1 hour", "/keep-warm 1h"), ("8 hours", "/keep-warm 8h")]
+                                    .into_iter()
+                                    .map(|(name, command)| view! {
+                                        <button type="button" role="menuitem" on:click=move |_| keep_warm(command)>
+                                            <span class="name">{name}</span>
+                                        </button>
+                                    })
+                                    .collect_view()}
+                            }
+                            .into_any()
                         }}
                     </div>
                 </Show>

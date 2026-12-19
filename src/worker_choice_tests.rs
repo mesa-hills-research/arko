@@ -916,7 +916,7 @@ async fn the_worker_retry_cap_is_kept_and_reaches_the_workers() {
     assert!(harness.live_command("/worker-retry-cap", Source::Terminal));
     assert_eq!(
         last_said(&harness.feed),
-        "Worker retry cap is off. Workers keep retrying failed model requests. On, a worker fails after 10 in a row, and the workers it started stop with it. /worker-retry-cap off, on or a number changes it."
+        "Worker retry cap is off. Workers retry failed requests without limit. /worker-retry-cap off, on or a number changes it."
     );
     for bad in ["0", "-1", "many"] {
         assert!(harness.live_command(&format!("/worker-retry-cap {bad}"), Source::Terminal));
@@ -930,7 +930,7 @@ async fn the_worker_retry_cap_is_kept_and_reaches_the_workers() {
     assert!(harness.live_command("/worker-retry-cap on", Source::Terminal));
     assert_eq!(
         last_said(&harness.feed),
-        "Worker retry cap is now 10. A worker fails after 10 failed model requests in a row, and the workers it started stop with it. A model response starts the count again."
+        "Worker retry cap is now 10. Fails a worker, and the workers it started, after 10 failed model requests in a row."
     );
     assert_eq!(capped(&harness), Some(10));
     assert!(harness.live_command("/worker-retry-cap 3", Source::Terminal));
@@ -945,7 +945,7 @@ async fn the_worker_retry_cap_is_kept_and_reaches_the_workers() {
     assert!(harness.live_command("/worker-retry-cap 5", Source::Terminal));
     assert_eq!(
         last_said(&harness.feed),
-        "Worker retry cap is now 5. A worker fails after 5 failed model requests in a row, and the workers it started stop with it. A model response starts the count again."
+        "Worker retry cap is now 5. Fails a worker, and the workers it started, after 5 failed model requests in a row."
     );
     assert_eq!(harness.session.load_settings().unwrap().worker_retry_cap, Some(5));
     assert_eq!(capped(&harness), Some(5));
@@ -1175,7 +1175,7 @@ async fn the_message_copies_command_says_and_sets_them() {
     assert!(harness.live_command("/message-copies", Source::Terminal));
     assert_eq!(
         last_said(&harness.feed),
-        "Message copies are on. The agent that started a worker gets a copy of each message you send the worker, with its next news. /message-copies off changes that."
+        "Message copies are on. The agent that started a worker gets a copy of your messages to it. /message-copies off changes that."
     );
     assert!(harness.live_command("/message-copies off", Source::Terminal));
     assert_eq!(
@@ -1197,7 +1197,7 @@ async fn the_message_copies_command_says_and_sets_them() {
     assert!(harness.live_command("/message-copies on", Source::Web));
     assert_eq!(
         last_said(&harness.feed),
-        "Message copies are now on. The agent that started a worker gets a copy of each message you send the worker, with its next news."
+        "Message copies are now on. The agent that started a worker gets a copy of your messages to it."
     );
     assert!(harness.session.load_settings().unwrap().message_copies);
     for bad in ["maybe", "1", "off please"] {

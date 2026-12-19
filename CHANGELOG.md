@@ -9,9 +9,18 @@
   shorter too.
 - The command menu and /help say what each command does in a few words. /settings says "change
   settings" instead of listing them all.
+- Settings, in the terminal and on the web page, say less under each row and nothing where the
+  row's label and value say it. A setting that can't change once the conversation has started
+  says "Fixed for the session.", and the workers' settings say they apply to the next worker
+  started.
 
 ### For apps
 
+- `ModelChoice::note` and `WorkerBilling::note` give the line a settings list shows under a
+  choice, when there is one. `about` stays the sentence a command's reply gives. The workers'
+  settings sentences (`workers::budget_about`, `depth_about`, `retry_cap_about`, and
+  `copies_about(true)`) are shorter, and `MODELS_APPLIES` reads "Applies to the next worker
+  started."
 - `Key::uses` returns what an API key is for in a few words, as the keys menu shows it. `purpose`
   stays a sentence.
 - `ModelGroup::way` returns a group's way in a few words, such as "Anthropic API" or "ChatGPT

@@ -1969,24 +1969,23 @@ mod tests {
         use crate::workers::{self, ModelChoice};
         for choice in ModelChoice::ALL {
             assert!(page_has(choice.label()), "{}", choice.label());
-            assert!(page_has(choice.about()), "{}", choice.about());
+            if let Some(note) = choice.note() {
+                assert!(page_has(note), "{note}");
+            }
         }
         for billing in workers::WorkerBilling::ALL {
             assert!(page_has(billing.label()), "{}", billing.label());
-            assert!(page_has(billing.about()), "{}", billing.about());
+            if let Some(note) = billing.note() {
+                assert!(page_has(note), "{note}");
+            }
         }
-        assert!(page_has(&format!(
-            "{} {}",
-            workers::BILLING_ABOUT,
-            workers::MODELS_APPLIES
-        )));
+        assert!(page_has(workers::MODELS_APPLIES));
         assert!(page_has(&workers::budget_about(None)));
         assert!(page_has(workers::depth_about()));
         // The page writes the cap's sentence for a number from a template.
         assert!(page_has(&workers::retry_cap_about(None)));
-        for on in [true, false] {
-            assert!(page_has(workers::copies_about(on)), "{on}");
-        }
+        // Off says nothing the switch doesn't.
+        assert!(page_has(workers::copies_about(true)));
         for name in [
             workers::MODELS_NAME,
             workers::BILLING_NAME,
@@ -1997,11 +1996,7 @@ mod tests {
         ] {
             assert!(page_has(name), "{name}");
         }
-        assert!(page_has(&format!(
-            "{} {}",
-            workers::MODELS_ABOUT,
-            workers::MODELS_APPLIES
-        )));
+        assert!(page_has(crate::handover::WORKERS_ABOUT));
     }
 
     /// The words of the built-in skills setting on the page are the
@@ -2022,13 +2017,12 @@ mod tests {
         use crate::extension_prefs::*;
         for text in [
             ASK_MCP_NAME,
-            ASK_MCP_ABOUT,
             ASK_MCP_OFF,
             TURN_OFF,
             CANCEL,
             REVIEW_SKILLS_NAME,
             REVIEW_SKILLS_ABOUT,
-            KEEP_OUT_OF_GIT_NAME,
+            KEEP_OUT_OF_GIT_LABEL,
             KEEP_OUT_OF_GIT_ABOUT,
             super::super::protocol::GENERAL_FOLDER,
             "Only for this session",

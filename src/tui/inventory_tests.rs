@@ -682,8 +682,9 @@ fn worker_handover_settings_show_the_group_size_and_explain_overrides() {
                     .any(|line| line.contains("Workers") && line.contains("150k")),
                 "{text}"
             );
-            assert!(text.contains("A size set for a model or worker"), "{text}");
-            assert_eq!(text.contains("Claude Code compacts"), cc, "{text}");
+            assert!(text.contains("A model's or worker's own size"), "{text}");
+            // (The main agent's row says what Claude Code does.)
+            assert!(!text.contains("Claude Code compacts"), "{text}");
         }
     }
 }

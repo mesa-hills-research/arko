@@ -32,69 +32,69 @@ style 3 30 37 fg=#9d9d9d bg=#101010
 style 3 37 38 fg=#dedede bg=#101010
 style 3 38 39 fg=#303030 bg=#101010
 style 3 39 40 fg=#dedede bg=#131313
-text 4 " │                     Everything,    │"
+text 4 " │                     Everything     │"
 style 4 0 1 fg=#dedede bg=#131313
 style 4 1 2 fg=#303030 bg=#101010
 style 4 2 23 fg=#dedede bg=#101010
-style 4 23 34 fg=#9d9d9d bg=#101010
-style 4 34 38 fg=#dedede bg=#101010
+style 4 23 33 fg=#9d9d9d bg=#101010
+style 4 33 38 fg=#dedede bg=#101010
 style 4 38 39 fg=#303030 bg=#101010
 style 4 39 40 fg=#dedede bg=#131313
-text 5 " │                     with the       │"
+text 5 " │                                    │"
 style 5 0 1 fg=#dedede bg=#131313
 style 5 1 2 fg=#303030 bg=#101010
-style 5 2 23 fg=#dedede bg=#101010
-style 5 23 31 fg=#9d9d9d bg=#101010
-style 5 31 38 fg=#dedede bg=#101010
+style 5 2 38 fg=#dedede bg=#101010
 style 5 38 39 fg=#303030 bg=#101010
 style 5 39 40 fg=#dedede bg=#131313
-text 6 " │                     workers' calls │"
+text 6 " │ Look                               │"
 style 6 0 1 fg=#dedede bg=#131313
 style 6 1 2 fg=#303030 bg=#101010
-style 6 2 23 fg=#dedede bg=#101010
-style 6 23 37 fg=#9d9d9d bg=#101010
-style 6 37 38 fg=#dedede bg=#101010
+style 6 2 3 fg=#dedede bg=#101010
+style 6 3 7 fg=#9d9d9d bg=#101010 bold
+style 6 7 38 fg=#dedede bg=#101010
 style 6 38 39 fg=#303030 bg=#101010
 style 6 39 40 fg=#dedede bg=#131313
-text 7 " │                     inline.        │"
+text 7 " │   Theme              macOS Classic │"
 style 7 0 1 fg=#dedede bg=#131313
 style 7 1 2 fg=#303030 bg=#101010
-style 7 2 23 fg=#dedede bg=#101010
-style 7 23 30 fg=#9d9d9d bg=#101010
-style 7 30 38 fg=#dedede bg=#101010
+style 7 2 38 fg=#dedede bg=#101010
 style 7 38 39 fg=#303030 bg=#101010
 style 7 39 40 fg=#dedede bg=#131313
-text 8 " │                                    │"
+text 8 " │   Previews           on   off      │"
 style 8 0 1 fg=#dedede bg=#131313
 style 8 1 2 fg=#303030 bg=#101010
-style 8 2 38 fg=#dedede bg=#101010
+style 8 2 23 fg=#dedede bg=#101010
+style 8 23 27 fg=#f2f9ff bg=#006ee5
+style 8 27 28 fg=#dedede bg=#101010
+style 8 28 33 fg=#9d9d9d bg=#101010
+style 8 33 38 fg=#dedede bg=#101010
 style 8 38 39 fg=#303030 bg=#101010
 style 8 39 40 fg=#dedede bg=#131313
-text 9 " │ Look                               │"
+text 9 " │   Mouse              on   off      │"
 style 9 0 1 fg=#dedede bg=#131313
 style 9 1 2 fg=#303030 bg=#101010
-style 9 2 3 fg=#dedede bg=#101010
-style 9 3 7 fg=#9d9d9d bg=#101010 bold
-style 9 7 38 fg=#dedede bg=#101010
+style 9 2 23 fg=#dedede bg=#101010
+style 9 23 27 fg=#f2f9ff bg=#006ee5
+style 9 27 28 fg=#dedede bg=#101010
+style 9 28 33 fg=#9d9d9d bg=#101010
+style 9 33 38 fg=#dedede bg=#101010
 style 9 38 39 fg=#303030 bg=#101010
 style 9 39 40 fg=#dedede bg=#131313
-text 10 " │   Theme              macOS Classic │"
+text 10 " │                                    │"
 style 10 0 1 fg=#dedede bg=#131313
 style 10 1 2 fg=#303030 bg=#101010
 style 10 2 38 fg=#dedede bg=#101010
 style 10 38 39 fg=#303030 bg=#101010
 style 10 39 40 fg=#dedede bg=#131313
-text 11 "▎│   Previews           on   off      │"
+text 11 "▎│ Quitting                           │"
 style 11 0 1 fg=#419cff bg=#202020
 style 11 1 2 fg=#303030 bg=#101010
-style 11 2 23 fg=#dedede bg=#101010
-style 11 23 27 fg=#f2f9ff bg=#006ee5
-style 11 27 28 fg=#dedede bg=#101010
-style 11 28 33 fg=#9d9d9d bg=#101010
-style 11 33 38 fg=#dedede bg=#101010
+style 11 2 3 fg=#dedede bg=#101010
+style 11 3 11 fg=#9d9d9d bg=#101010 bold
+style 11 11 38 fg=#dedede bg=#101010
 style 11 38 39 fg=#303030 bg=#101010
 style 11 39 40 fg=#dedede bg=#202020
-text 12 " │   Mouse              on   off      │"
+text 12 " │   Ask first          on   off      │"
 style 12 0 1 fg=#dedede bg=#131313
 style 12 1 2 fg=#303030 bg=#101010
 style 12 2 23 fg=#dedede bg=#101010
@@ -110,21 +110,21 @@ style 13 1 2 fg=#303030 bg=#101010
 style 13 2 38 fg=#dedede bg=#101010
 style 13 38 39 fg=#303030 bg=#101010
 style 13 39 40 fg=#dedede bg=#131313
-text 14 " │ Quitting                           │"
+text 14 " │ Status line                        │"
 style 14 0 1 fg=#dedede bg=#131313
 style 14 1 2 fg=#303030 bg=#101010
 style 14 2 3 fg=#dedede bg=#101010
-style 14 3 11 fg=#9d9d9d bg=#101010 bold
-style 14 11 38 fg=#dedede bg=#101010
+style 14 3 14 fg=#9d9d9d bg=#101010 bold
+style 14 14 38 fg=#dedede bg=#101010
 style 14 38 39 fg=#303030 bg=#101010
 style 14 39 40 fg=#dedede bg=#131313
-text 15 " │   Ask first          on   off      │"
+text 15 " │   API prices         on   off      │"
 style 15 0 1 fg=#dedede bg=#131313
 style 15 1 2 fg=#303030 bg=#101010
 style 15 2 23 fg=#dedede bg=#101010
-style 15 23 27 fg=#f2f9ff bg=#006ee5
+style 15 23 27 fg=#9d9d9d bg=#101010
 style 15 27 28 fg=#dedede bg=#101010
-style 15 28 33 fg=#9d9d9d bg=#101010
+style 15 28 33 fg=#f2f9ff bg=#006ee5
 style 15 33 38 fg=#dedede bg=#101010
 style 15 38 39 fg=#303030 bg=#101010
 style 15 39 40 fg=#dedede bg=#131313

@@ -671,6 +671,23 @@ fn choices_in(theme: &Theme, options: &[&str], current: usize, room: usize) -> V
 }
 
 /// A value that ← and → change.
+/// The line under a setting that can't change once the conversation has
+/// started, when it has.
+fn fixed(started: bool) -> String {
+    match started {
+        true => "Fixed for the session.".to_string(),
+        false => String::new(),
+    }
+}
+
+/// The line under a workers' setting, with the `note` of its choice.
+fn applies(note: Option<&str>) -> String {
+    match note {
+        Some(note) => format!("{note} {}", crate::workers::MODELS_APPLIES),
+        None => crate::workers::MODELS_APPLIES.to_string(),
+    }
+}
+
 fn stepper(theme: &Theme, value: &str) -> Vec<Span<'static>> {
     vec![
         Span::styled(format!("{} ", glyphs::render("←")), theme.dim()),
@@ -704,9 +721,9 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                     View::ALL.iter().position(|v| *v == app.view).unwrap_or(0),
                 ),
                 match app.view {
-                    View::Full => "Everything, with the workers' calls inline.",
-                    View::Quiet => "Each call in a few words, and each worker as one line.",
-                    View::Messages => "Just the messages, with a count of each turn's tool calls.",
+                    View::Full => "Everything",
+                    View::Quiet => "One line per call and worker",
+                    View::Messages => "Messages and a call count",
                 }
                 .to_string(),
             ),
@@ -719,10 +736,8 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 ],
                 if app.depth == Depth::Ansi16 {
                     "This terminal shows 16 colours, so its own are used.".to_string()
-                } else if app.previews() {
-                    "Enter opens the themes, and resting on one previews it.".to_string()
                 } else {
-                    "Enter opens the themes. A theme shows when you choose it.".to_string()
+                    String::new()
                 },
             ),
             SettingsRow::Previews => (
@@ -730,9 +745,10 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 "Previews",
                 choices(theme, &["on", "off"], usize::from(!app.previews())),
                 if app.previews() {
-                    "Resting on a theme in the list shows it. Moving between light and dark themes makes the screen flash.".to_string()
+                    "Resting on a theme shows it. Moving between light and dark flashes the screen."
+                        .to_string()
                 } else {
-                    "The themes list changes nothing until you choose a theme with Enter.".to_string()
+                    "Themes change only on Enter.".to_string()
                 },
             ),
             SettingsRow::Mouse => (
@@ -740,9 +756,9 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 "Mouse",
                 choices(theme, &["on", "off"], usize::from(!app.mouse)),
                 if app.mouse {
-                    "The wheel scrolls, and a drag selects text and copies it.".to_string()
+                    "Wheel scrolls, drag copies.".to_string()
                 } else {
-                    "The terminal's own selection applies, and PgUp and PgDn scroll.".to_string()
+                    "Terminal selection. PgUp and PgDn scroll.".to_string()
                 },
             ),
             SettingsRow::ConfirmQuit => (
@@ -750,9 +766,9 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 "Ask first",
                 choices(theme, &["on", "off"], usize::from(!app.confirms_quit())),
                 if app.confirms_quit() {
-                    "With background jobs running, quitting asks first, since they stop when Arko exits."
+                    "Asks before quitting with background jobs running."
                 } else {
-                    "Quitting doesn't ask about background jobs, which stop when Arko exits."
+                    "Quits without asking. Jobs stop."
                 }
                 .to_string(),
             ),
@@ -760,8 +776,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 "Status line",
                 "API prices",
                 choices(theme, &["on", "off"], usize::from(!app.prefs.api_prices)),
-                "Estimate plan-covered calls at API list prices. Billed costs always show."
-                    .to_string(),
+                "Show plan-covered calls at API list prices.".to_string(),
             ),
             SettingsRow::Outside => (
                 "Session",
@@ -778,9 +793,9 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                     Span::styled(format!(" {}", glyphs::render("→")), theme.dim()),
                 ],
                 if app.cc_compact() {
-                    "The input size at which the main agent writes a report and goes on from it in a fresh conversation. On cc: models, Claude Code compacts the conversation at that size instead. /handover does it now."
+                    "At this size the main agent writes a report and starts a fresh conversation. On cc: models Claude Code compacts instead."
                 } else {
-                    "The input size at which the main agent writes a report and goes on from it in a fresh conversation. /handover does it now."
+                    "At this size the main agent writes a report and starts a fresh conversation."
                 }
                 .to_string(),
             ),
@@ -795,12 +810,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                     ),
                     Span::styled(format!(" {}", glyphs::render("→")), theme.dim()),
                 ],
-                if app.cc_compact() {
-                    "A size set for a model or worker comes first. Workers follow changes from their next step, up to what their model allows. On cc: models, Claude Code compacts the conversation instead."
-                } else {
-                    "A size set for a model or worker comes first. Workers follow changes from their next step, up to what their model allows."
-                }
-                .to_string(),
+                crate::handover::WORKERS_ABOUT.to_string(),
             ),
             SettingsRow::ContextWindow => {
                 let window = app.reading.settings.chatgpt_window.clone().unwrap_or(
@@ -838,7 +848,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                         ),
                     ],
                     format!(
-                        "What {} takes on the ChatGPT login, in every session, {} by default and up to {}. The handover size follows it unless you set one.",
+                        "{} on the ChatGPT login. Default {}, up to {}. Handover follows it.",
                         crate::providers::short_model_name(&window.model),
                         crate::handover::shown(window.default),
                         crate::handover::shown(window.max),
@@ -862,12 +872,10 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                     Span::styled(format!(" {}", glyphs::render("→")), theme.dim()),
                 ],
                 match app.background_after() {
-                    0 => "Shell commands and other long calls stay in the foreground until they finish. Ctrl+B moves one to the background at once.".to_string(),
-                    after => format!(
-                        "A shell command or other long call (an MCP tool, index_create) still running after {} moves to the background as a job, and the agent carries on. Ctrl+B moves one at once.",
-                        crate::shell::background_after_words(after)
-                    ),
-                },
+                    0 => "Long calls stay in the foreground. Ctrl+B moves one.",
+                    _ => "Long calls become background jobs. Ctrl+B does it at once.",
+                }
+                .to_string(),
             ),
             SettingsRow::MonitorWakes => (
                 "Session",
@@ -897,7 +905,11 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                         None => "off".into(),
                     },
                 ),
-                crate::keep_warm::setting_sentence(app.keep_warm_setting()),
+                // (Off says nothing the value doesn't.)
+                match app.keep_warm_setting() {
+                    Some(_) => crate::keep_warm::setting_sentence(app.keep_warm_setting()),
+                    None => String::new(),
+                },
             ),
             SettingsRow::KeepWarmLimit => (
                 "Session",
@@ -910,9 +922,9 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                     },
                 ),
                 if app.keep_warm_setting().and_then(|setting| setting.dollars).is_some() {
-                    "Keep-warm stops before a session's refreshes cost more at API prices, estimated on a plan."
+                    "Stops keep-warm before refreshes cost more than this (API prices)."
                 } else {
-                    "Only the hours stop keep-warm."
+                    ""
                 }
                 .to_string(),
             ),
@@ -920,18 +932,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 "Session",
                 "Text replies",
                 choices(theme, &["on", "off"], usize::from(!app.text_replies())),
-                {
-                    let mode = if app.text_replies() {
-                        "The agent ends its turn with a plain reply."
-                    } else {
-                        "The agent ends its turn by calling complete_task."
-                    };
-                    if app.conversation_started() {
-                        format!("{mode} It keeps this for the session.")
-                    } else {
-                        format!("{mode} It changes before the conversation starts.")
-                    }
-                },
+                fixed(app.conversation_started()),
             ),
             SettingsRow::Tools => {
                 let modes = crate::code_mode::Tools::ALL.map(crate::code_mode::Tools::name);
@@ -951,14 +952,13 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 ),
                 {
                     let mode = if app.cc_compact() {
-                        "At the handover size, Claude Code compacts the conversation of the agents on cc: models, and they go on in it."
+                        "Compact at the handover size."
                     } else {
-                        "At the handover size, the agents on cc: models write a report and go on from it in a fresh conversation."
+                        "Hand over at the handover size."
                     };
-                    if app.conversation_started() {
-                        format!("{mode} The session keeps this.")
-                    } else {
-                        format!("{mode} It changes before the conversation starts.")
+                    match app.conversation_started() {
+                        true => format!("{mode} {}", fixed(true)),
+                        false => mode.to_string(),
                     }
                 },
             ),
@@ -973,12 +973,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                         .position(|choice| *choice == app.worker_models())
                         .unwrap_or(0),
                 ),
-                format!(
-                    "{} {} {}",
-                    crate::workers::MODELS_ABOUT,
-                    app.worker_models().about(),
-                    crate::workers::MODELS_APPLIES
-                ),
+                applies(app.worker_models().note()),
             ),
             SettingsRow::WorkerBilling => (
                 "Workers",
@@ -991,12 +986,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                         .position(|billing| *billing == app.worker_billing())
                         .unwrap_or(0),
                 ),
-                format!(
-                    "{} {} {}",
-                    crate::workers::BILLING_ABOUT,
-                    app.worker_billing().about(),
-                    crate::workers::MODELS_APPLIES
-                ),
+                applies(app.worker_billing().note()),
             ),
             SettingsRow::ApiBudget => (
                 "Workers",
@@ -1028,7 +1018,10 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 "Workers",
                 crate::workers::COPIES_NAME,
                 choices(theme, &["on", "off"], usize::from(!app.message_copies())),
-                crate::workers::copies_about(app.message_copies()).to_string(),
+                match app.message_copies() {
+                    true => crate::workers::copies_about(true).to_string(),
+                    false => String::new(),
+                },
             ),
             SettingsRow::AskBeforeMcp => (
                 "Approvals",
@@ -1038,7 +1031,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                     &["on", "off"],
                     usize::from(!app.reading.settings.ask_before_adding_mcp),
                 ),
-                extension_prefs::ASK_MCP_ABOUT.to_string(),
+                String::new(),
             ),
             SettingsRow::ReviewProjectSkills => (
                 "Approvals",
@@ -1052,7 +1045,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
             ),
             SettingsRow::KeepProfilesOutOfGit => (
                 "Project files",
-                extension_prefs::KEEP_OUT_OF_GIT_NAME,
+                extension_prefs::KEEP_OUT_OF_GIT_LABEL,
                 choices(
                     theme,
                     &["on", "off"],
@@ -1069,9 +1062,9 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                     usize::from(!app.profile_prefs.repo_root),
                 ),
                 if app.profile_prefs.repo_root {
-                    "In a subfolder of a git repo, the profiles in the repo root's .arko folder are read too."
+                    "Also read the repo root's .arko profiles."
                 } else {
-                    "Only the profiles in the project's own .arko folder are read."
+                    "Only this project's .arko profiles."
                 }
                 .to_string(),
             ),
@@ -1079,7 +1072,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                 "Session",
                 "Web page",
                 choices(theme, &["on", "off"], usize::from(!page_on)),
-                "Follow and drive this session from a browser (/remote shows its code)."
+                "Follow and drive this session from a browser. /remote shows the link."
                     .to_string(),
             ),
             SettingsRow::ProjectFiles => (
@@ -1093,18 +1086,15 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                         .position(|files| *files == app.project_instructions())
                         .unwrap_or(0),
                 ),
-                match app.project_instructions() {
-                    project::Files::One => {
-                        "The agents get AGENTS.md, or CLAUDE.md when there is none. The main agent gets it once per conversation, in its first message. A change reaches the conversations and workers that start after it."
-                    }
-                    project::Files::Both => {
-                        "The agents get AGENTS.md and CLAUDE.md, each under its own name. The main agent gets them once per conversation, in its first message. A change reaches the conversations and workers that start after it."
-                    }
-                    project::Files::Off => {
-                        "The agents get neither AGENTS.md nor CLAUDE.md. A change reaches the conversations and workers that start after it."
-                    }
-                }
-                .to_string(),
+                format!(
+                    "{} {}",
+                    match app.project_instructions() {
+                        project::Files::One => "AGENTS.md, or CLAUDE.md when there is none.",
+                        project::Files::Both => "AGENTS.md and CLAUDE.md.",
+                        project::Files::Off => "Neither file.",
+                    },
+                    "Applies to new conversations and workers."
+                ),
             ),
             SettingsRow::ProjectWorkers => (
                 "Project instructions",
@@ -1114,12 +1104,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                     &["on", "off"],
                     usize::from(!app.worker_project_instructions()),
                 ),
-                if app.worker_project_instructions() {
-                    "Each worker gets the same files once, in its first message."
-                } else {
-                    "Only the main agent gets the files."
-                }
-                .to_string(),
+                String::new(),
             ),
             SettingsRow::BuiltinSkills => (
                 "Skills",
@@ -1146,14 +1131,11 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                         &["on", "off"],
                         usize::from(skill.is_some_and(|skill| !skill.on)),
                     ),
-                    {
-                        let about = crate::builtin_skills::find(name)
-                            .map_or_else(String::new, |skill| skill.description());
-                        if app.conversation_started() {
-                            format!("{about} {}", crate::builtin_skills::AFTER_START)
-                        } else {
-                            about
-                        }
+                    // (A skill's description is written for the model, and
+                    // too long for a row.)
+                    match app.conversation_started() {
+                        true => crate::builtin_skills::AFTER_START.to_string(),
+                        false => String::new(),
                     },
                 )
             }
@@ -1167,8 +1149,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                         Span::styled(format!(" {set} of {} set ", states.len()), theme.text()),
                         Span::styled(glyphs::render("›").into_owned(), theme.dim()),
                     ],
-                    "The model providers' keys, and Voyage's for the search indexes. Enter opens them."
-                        .to_string(),
+                    String::new(),
                 )
             }
             SettingsRow::Logins => {
@@ -1181,7 +1162,7 @@ fn settings(frame: &mut Frame, app: &App, area: Rect, selected: usize) {
                     .join(" · ");
                 let about = match logins.is_empty() {
                     true => "None. /chatgpt add PATH adds one.".to_string(),
-                    false => format!("{list}. /chatgpt adds, removes and orders them."),
+                    false => format!("{list}."),
                 };
                 (
                     "Providers",

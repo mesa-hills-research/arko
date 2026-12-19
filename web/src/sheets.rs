@@ -115,6 +115,10 @@ thread_local! {
 /// server looks for changes in the status every 2 s.
 const ANSWER_WAIT_MS: i32 = 3000;
 
+/// What a setting says once the conversation has started and it can't
+/// change, as the terminal says it.
+const FIXED: &str = "Fixed for the session.";
+
 /// What the settings show meanwhile, the setting's key and the value it's
 /// turning to. And what Arko said of a setting's command, by the feed it
 /// was said in and the setting.
@@ -569,7 +573,7 @@ fn SettingsBody() -> impl IntoView {
             <h3>"Access"</h3>
             <Switch name="Outside the workspace" key="outside"
                 about=Signal::derive(move || if s().outside {
-                    "The agents may work anywhere on this computer.".to_string()
+                    String::new()
                 } else {
                     let workspace = info().workspace;
                     format!("The agents stay in {}.", if workspace.is_empty() { "the workspace".into() } else { workspace })
@@ -601,9 +605,7 @@ fn SettingsBody() -> impl IntoView {
         <section class="group">
             <h3>"Conversation"</h3>
             <Switch name="Text replies" key="replies"
-                about=Signal::derive(move || format!("{}{}",
-                    if s().text_replies { "The agent ends its turn with a plain reply." } else { "The agent ends its turn by calling complete_task." },
-                    if started() { " It keeps this for the session." } else { " It changes before the conversation starts." }))
+                about=Signal::derive(move || if started() { FIXED.to_string() } else { String::new() })
                 on=Signal::derive(move || s().text_replies)
                 disabled=Signal::derive(started)
                 toggle=move |on| settings.command(format!("/text-replies {}", if on { "on" } else { "off" }), "replies",
@@ -622,12 +624,12 @@ fn SettingsBody() -> impl IntoView {
                 } />
             <Show when=has_workers>
                 <Switch name="Workers get them" key="project-workers"
-                    about=Signal::derive(move || if s().worker_project_instructions { "Each worker gets them once, in its first message.".to_string() } else { "Only the main agent gets them.".to_string() })
+                    about=String::new()
                     on=Signal::derive(move || s().worker_project_instructions)
                     toggle=move |on| settings.command(format!("/project-instructions workers {}", if on { "on" } else { "off" }), "project",
                         Some(Box::new(move |s| s.worker_project_instructions == on)), Some(("project-workers", on.to_string()))) />
             </Show>
-            <p class="setting-about">"The main agent gets them once per conversation, in its first message. A change reaches the conversations and workers that start after it."</p>
+            <p class="setting-about">"Applies to new conversations and workers."</p>
             <Note key="project" />
         </section>
 
@@ -667,7 +669,7 @@ fn SettingsBody() -> impl IntoView {
         <section class="group">
             <h3>"Approvals"</h3>
             <Switch name=words::ASK_MCP_NAME key="ask-mcp"
-                about=words::ASK_MCP_ABOUT
+                about=String::new()
                 on=Signal::derive(move || s().ask_before_adding_mcp != Some(false))
                 toggle=move |on| {
                     if on {
@@ -701,7 +703,7 @@ fn SettingsBody() -> impl IntoView {
 
         <section class="group">
             <h3>"Project files"</h3>
-            <Switch name=words::KEEP_OUT_OF_GIT_NAME key="keep-out-of-git"
+            <Switch name=words::KEEP_OUT_OF_GIT_LABEL key="keep-out-of-git"
                 about=words::KEEP_OUT_OF_GIT_ABOUT
                 on=Signal::derive(move || s().keep_agents_files_out_of_git != Some(false))
                 toggle=move |on| settings.command(format!("/extensions keep-out-of-git {}", if on { "on" } else { "off" }), "project-files",
@@ -714,7 +716,7 @@ fn SettingsBody() -> impl IntoView {
                 <h3>"Workers"</h3>
                 <div class="setting"><div class="setting-text">
                     <span class="setting-name">"Models for workers"</span>
-                    <span class="setting-about">"Who picks a worker's model. A change applies to the next worker started."</span>
+                    <span class="setting-about">{words::WORKERS_APPLY}</span>
                 </div></div>
                 <Options label="Models for workers" key="worker-models" options=option_list(&words::WORKER_MODELS)
                     chosen=Signal::derive(move || s().worker_models.unwrap_or_else(|| "agent".into()))
@@ -724,7 +726,7 @@ fn SettingsBody() -> impl IntoView {
                     } />
                 <div class="setting"><div class="setting-text">
                     <span class="setting-name">"Worker billing"</span>
-                    <span class="setting-about">{words::WORKER_BILLING_ABOUT}</span>
+                    <span class="setting-about">{words::WORKERS_APPLY}</span>
                 </div></div>
                 <Options label="Worker billing" key="worker-billing" options=option_list(&words::WORKER_BILLING)
                     chosen=Signal::derive(move || s().worker_billing.unwrap_or_else(|| "ask".into()))
@@ -767,8 +769,7 @@ fn SettingsBody() -> impl IntoView {
             <div class="setting">
                 <div class="setting-text">
                     <span class="setting-name">"Main agent"</span>
-                    <span class="setting-about">"At this size it writes a report and goes on in a fresh conversation."
-                        {move || compacts().then_some(" On cc: models, Claude Code compacts the conversation instead.")}</span>
+                    <span class="setting-about">"At this size the main agent writes a report and starts a fresh conversation."</span>
                 </div>
                 <span class="setting-value">{move || { let at = s().handover_at; if at > 0 { format!("{} tokens", words::tokens(at)) } else { "Not set".into() } }}</span>
             </div>
@@ -776,7 +777,7 @@ fn SettingsBody() -> impl IntoView {
                 <div class="setting">
                     <div class="setting-text">
                         <span class="setting-name">"Workers"</span>
-                        <span class="setting-about">"A size set for a model or worker comes first. Workers follow changes from their next step, up to what their model allows."</span>
+                        <span class="setting-about">{words::WORKERS_HANDOVER}</span>
                     </div>
                     <span class="setting-value">{move || { let at = s().workers_handover_at; if at > 0 { format!("{} tokens", words::tokens(at)) } else { "Not set".into() } }}</span>
                 </div>
@@ -784,9 +785,8 @@ fn SettingsBody() -> impl IntoView {
             <Show when=cc>
                 <Switch name="Claude Code compacts" key="compact"
                     about=Signal::derive(move || format!("{}{}",
-                        if compacts() { "At the handover size, Claude Code compacts the conversation of the agents on cc: models." }
-                        else { "At the handover size, the agents on cc: models write a report and go on in a fresh conversation." },
-                        if started() { " The session keeps this." } else { " It changes before the conversation starts." }))
+                        if compacts() { "Compact at the handover size." } else { "Hand over at the handover size." },
+                        if started() { format!(" {FIXED}") } else { String::new() }))
                     on=Signal::derive(move || s().cc_compact != Some(false))
                     disabled=Signal::derive(started)
                     toggle=move |on| settings.command(format!("/cc-compact {}", if on { "on" } else { "off" }), "handover",
@@ -833,7 +833,7 @@ fn SettingsBody() -> impl IntoView {
             <div class="setting">
                 <div class="setting-text">
                     <span class="setting-name">"Move to the background after"</span>
-                    <span class="setting-about">"A shell command or other long call still running after this long moves to the background as a job, and the agent carries on."</span>
+                    <span class="setting-about">"Long calls become background jobs."</span>
                 </div>
                 <span class="setting-value">{move || { let after = s().background_after; if after > 0 { words::seconds_words(after) } else { "Off".into() } }}</span>
             </div>
@@ -846,7 +846,7 @@ fn SettingsBody() -> impl IntoView {
             <div class="setting">
                 <div class="setting-text">
                     <span class="setting-name">"Monitor wakes"</span>
-                    <span class="setting-about">"How long after your last message a monitor's warning wakes the agent, so it can keep the monitor. Auto follows the prompt cache."</span>
+                    <span class="setting-about">"How long after your last message a warning wakes the agent. Auto follows the prompt cache."</span>
                 </div>
                 <span class="setting-value">{move || { let s = s(); words::wakes_words(s.monitor_wakes.as_deref(), s.monitor_wakes_within) }}</span>
             </div>
@@ -863,7 +863,7 @@ fn SettingsBody() -> impl IntoView {
             <div class="setting">
                 <div class="setting-text">
                     <span class="setting-name">"Keep warm"</span>
-                    <span class="setting-about">"Keeps every session's prompt cache warm while it waits for you, for up to these hours after your last message, or until its refreshes reach the dollars you give (at API prices, estimated on a plan)."</span>
+                    <span class="setting-about">"Refreshes the prompt cache while you're away, up to these hours or dollars."</span>
                 </div>
                 <span class="setting-value">{move || words::keep_warm_setting(s().keep_warm.as_ref())}</span>
             </div>
@@ -893,7 +893,7 @@ fn SettingsBody() -> impl IntoView {
         })}
 
         <section class="group">
-            <h3>"Session"</h3>
+            <h3>"This session"</h3>
             <dl class="session-info">
                 {move || {
                     let info = info();
